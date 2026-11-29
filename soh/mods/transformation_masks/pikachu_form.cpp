@@ -580,8 +580,8 @@ static bool PikaAnims_EnsureLoaded(void) {
         f32 frameRate = PikaBin_RdF(e + 8);
         u32 framesByte = PikaBin_Rd32(e + 12);
 
-        if (i == PIKA_ANIM_WAIT1 && (numFrames == 0 || (numBones != 47 && numBones != 48) ||
-                                    !(frameRate > 0.0f && frameRate <= 120.0f))) {
+        if (i == PIKA_ANIM_WAIT1 &&
+            (numFrames == 0 || (numBones != 47 && numBones != 48) || !(frameRate > 0.0f && frameRate <= 120.0f))) {
             PikaAnims_ResetMasterTable(i);
             sPikaAnimHeaders.clear();
             sPikaAnimBlob.clear();

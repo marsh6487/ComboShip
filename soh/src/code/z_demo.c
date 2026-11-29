@@ -2213,8 +2213,7 @@ void Cutscene_HandleEntranceTriggers(PlayState* play) {
             (gSaveContext.respawnFlag <= 0)) {
             // AREG(6) is still the mounted-arrival flag before Horse_InitPlayerHorse consumes it.
             // Defer the ranch intro until Link can enter on foot.
-            if (entranceCutscene->entrance == ENTR_LON_LON_RANCH_ENTRANCE && AREG(6) != 0 &&
-                Horse_CanUseYoungEpona()) {
+            if (entranceCutscene->entrance == ENTR_LON_LON_RANCH_ENTRANCE && AREG(6) != 0 && Horse_CanUseYoungEpona()) {
                 break;
             }
             Flags_SetEventChkInf(entranceCutscene->flag);
