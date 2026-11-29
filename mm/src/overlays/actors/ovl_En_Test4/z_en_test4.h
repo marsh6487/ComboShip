@@ -32,4 +32,6 @@ typedef enum ThreeDayWeather {
     /* 1 */ THREEDAY_WEATHER_RAIN
 } ThreeDayWeather;
 
+void EnTest4_Reset(void);
+
 #endif // Z_EN_TEST4_H

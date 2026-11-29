@@ -17,7 +17,6 @@
 void EnTest4_Init(Actor* thisx, PlayState* play);
 void EnTest4_Destroy(Actor* thisx, PlayState* play);
 void EnTest4_Update(Actor* thisx, PlayState* play);
-void EnTest4_Reset(void);
 
 void EnTest4_HandleEvents(EnTest4* this, PlayState* play);
 void EnTest4_HandleCutscene(EnTest4* this, PlayState* play);
