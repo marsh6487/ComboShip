@@ -15,7 +15,20 @@ FILE* Nei_OpenCrossoverFile(const char* path);
 
 #ifdef __cplusplus
 }
+#endif
 
+static inline const char* Nei_FindDefaultSm64Rom(void) {
+    const char* const names[] = { "sm64.z64", "sm64.n64", "Super Mario 64 (USA).z64" };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        const char* path = Nei_FindCrossoverAsset(names[i]);
+        if (path != NULL) {
+            return path;
+        }
+    }
+    return NULL;
+}
+
+#ifdef __cplusplus
 #include <filesystem>
 #include <string>
 #include <string_view>
