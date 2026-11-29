@@ -11,7 +11,7 @@ static s32 sPikachuDefinition = -1;
 
 s32 PikachuForm_IsSelected(void) {
     return CVarGetInteger("gBrokenItems.Enabled", 0) && CVarGetInteger("gPikachuMode", 0) &&
-           !CVarGetInteger("gSm64Mario", 0) && Nei_Save()->pokeballOwned;
+           !CVarGetInteger("gSm64Mario", 0) && Nei_Save()->pokeballOwned && PikachuForm_HasAnimations();
 }
 
 void PikachuForm_Destroy(void) {
@@ -34,7 +34,6 @@ static s32 PikachuForm_Init(PlayState* play) {
             return false;
         }
         sPikachu.def->scale = PIKACHU_MODEL_SCALE;
-        sPikachu.def->skinMesh->drawBindPose = true;
         sPikachu.def->skinMesh->useDefinitionScale = true;
         sPikachu.def->skinMesh->materialDL = pikachu_ssbb_mat_main;
         sPikachu.ssbbAnim = PikachuForm_GetAnimation(PIKA_ANIM_WAIT1);
@@ -66,9 +65,6 @@ void PikachuForm_Update(PlayState* play, Player* player) {
     }
 
     const struct SSBBAnim* clip = PikachuForm_GetAnimation(animation);
-    if (clip == NULL) {
-        clip = PikachuForm_GetAnimation(PIKA_ANIM_WAIT1);
-    }
     if (clip == NULL) {
         return;
     }
@@ -117,9 +113,6 @@ s32 PikachuForm_Draw(PlayState* play, Player* player) {
         return false;
     }
     Vec3f pos = player->actor.world.pos;
-    if (sPikachu.ssbbAnim == NULL) {
-        pos.y += 2.7f; // center the bundled bind-pose feet above the ground
-    }
     return PikachuForm_DrawMesh(play, &pos, player->actor.shape.rot.y);
 }
 

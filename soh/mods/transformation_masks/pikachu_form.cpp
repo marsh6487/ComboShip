@@ -466,10 +466,6 @@ static f32 Pika_StickMag(PlayState* play) {
 
 // ── Public API (extern "C" interface for transformation_masks.c) ────────────
 
-extern "C" u8 PikachuForm_IsEnabled(void) {
-    return 1; // Always enabled — use Pokeball to transform
-}
-
 // ── Pikachu animation binary (NEI) ───────────────────────────────────────────
 // The 322 SSBBAnim float tables used to be compiled in (~82 MB of *_ssbb.c).
 // They now ship as NEI/pikachu_anims.bin (little-endian, so one file is portable
@@ -478,7 +474,6 @@ extern "C" u8 PikachuForm_IsEnabled(void) {
 // Binary format is defined in apps/ssbb_anim_bin.py.
 static std::vector<u8> sPikaAnimBlob;                 // owns the .bin bytes for the run
 static std::vector<struct SSBBAnim> sPikaAnimHeaders; // 322 headers pointing into the blob
-static u8 sPikaAnimsLoaded = 0;
 
 // Little-endian field readers (memcpy avoids alignment / strict-aliasing issues).
 static inline u32 PikaBin_Rd32(const u8* p) {
@@ -509,11 +504,7 @@ static void PikaAnims_ResetMasterTable(u32 upTo) {
     }
 }
 
-static u8 PikaAnims_EnsureLoaded(void) {
-    if (sPikaAnimsLoaded) {
-        return 1;
-    }
-
+static bool PikaAnims_EnsureLoaded(void) {
     const char* path = Nei_FindCrossoverAsset("pikachu_anims.bin");
     if (path == nullptr) {
         return 0;
@@ -589,6 +580,14 @@ static u8 PikaAnims_EnsureLoaded(void) {
         f32 frameRate = PikaBin_RdF(e + 8);
         u32 framesByte = PikaBin_Rd32(e + 12);
 
+        if (i == PIKA_ANIM_WAIT1 && (numFrames == 0 || (numBones != 47 && numBones != 48) ||
+                                    !(frameRate > 0.0f && frameRate <= 120.0f))) {
+            PikaAnims_ResetMasterTable(i);
+            sPikaAnimHeaders.clear();
+            sPikaAnimBlob.clear();
+            return false;
+        }
+
         // Name: NUL-terminated string at namesOff+nameOff. Require the start to be
         // strictly inside the file and a NUL terminator to exist before EOF, so
         // a->name is a usable C string (no run-off-the-end strlen at playback).
@@ -632,23 +631,25 @@ static u8 PikaAnims_EnsureLoaded(void) {
         a->frames = (const SSBBBoneFrame*)(b + framesStart);
         pikachu_ssbb_all_anims[i] = a; // fill the master table consumed by SSBBAction_GetAnim
     }
-    sPikaAnimsLoaded = 1;
-    return 1;
+    return true;
+}
+
+extern "C" u8 PikachuForm_HasAnimations(void) {
+    static const bool loaded = [] {
+        if (PikaAnims_EnsureLoaded()) {
+            return true;
+        }
+        lusprintf(__FILE__, __LINE__, 2,
+                  "[Pikachu] Could not load pikachu_anims.bin. Install the animation pack in nei/ and restart.");
+        return false;
+    }();
+    return loaded;
 }
 
 extern "C" u8 PikachuForm_LoadSkeleton(PlayState* play) {
     memset(&sPika, 0, sizeof(sPika));
 
-    // The 322 SSBB animations live in nei/pikachu_anims.bin (no longer compiled in).
-    // Load them once and fill pikachu_ssbb_all_anims[]; without the binary Pikachu
-    // cannot animate, so the transform is unavailable (drop the .bin in the nei folder).
-    if (!PikaAnims_EnsureLoaded()) {
-        static bool reportedMissingPack = false;
-        if (!reportedMissingPack) {
-            lusprintf(__FILE__, __LINE__, 2,
-                      "[Pikachu] Could not load pikachu_anims.bin from nei/soh, nei, or the game directory.");
-            reportedMissingPack = true;
-        }
+    if (!PikachuForm_HasAnimations()) {
         return 0;
     }
 

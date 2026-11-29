@@ -164,7 +164,7 @@ static struct {
 static u8 sDekuBubbleActive, sZoraBoomerangActive;
 static bool extBackup, windHandles, formEnabled = true, combined = true, vanillaNewFile, allowPreflight = true;
 static bool vanillaPreflight = true, debugQuest, gerudoAnims, ritoAnims, bowActive;
-static bool crossoverEnabled, pikaMode, marioMode;
+static bool crossoverEnabled, pikaMode, marioMode, pikaAnimations;
 static struct {
     bool pokeballOwned;
 } neiSave;
@@ -242,6 +242,9 @@ static auto Nei_Save() {
 static void WolfLinkForm_Cleanup() {
 }
 static void PikachuForm_Cleanup() {
+}
+static u8 PikachuForm_HasAnimations() {
+    return pikaAnimations;
 }
 static bool MaskProgression_CanTransform(int) {
     return true;
@@ -470,6 +473,13 @@ int main(int argc, char** argv) {
         Require(gFormState.state == MMFORM_STATE_INACTIVE, "Pikachu activated during Mario mode");
 
         marioMode = false;
+        for (int frame = 0; frame < 3; ++frame) {
+            MmForm_Update(&play, &player);
+            Require(gFormState.state == MMFORM_STATE_INACTIVE && !sForceInstantTransform,
+                    "Missing Pikachu animations started a transform");
+        }
+
+        pikaAnimations = true;
         MmForm_Update(&play, &player);
         Require(gFormState.state == MMFORM_STATE_TRANSFORMING &&
                     gFormState.targetForm == MM_PLAYER_FORM_PIKACHU && sForceInstantTransform,

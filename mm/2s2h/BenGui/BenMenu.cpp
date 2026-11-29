@@ -3670,7 +3670,7 @@ void BenMenu::AddNEI() {
             "Mario needs the Mario Mask and Pikachu needs the Pokeball; both are randomizer items\n"
             "(see 'Include Mario Mask' / 'Include Pikachu Pokeball' in the rando item pool).\n"
             "Pikachu replaces human Link's model and keeps MM controls. Install pikachu_anims.bin "
-            "in nei/ for movement animations."));
+            "in nei/ and restart to use Pikachu."));
 
     // Quick transform. The pad button is read straight from SDL (CrossoverHotkey_Tick in
     // BenPort.cpp) because Back/Select has no N64 button to map it onto.
