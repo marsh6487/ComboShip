@@ -993,8 +993,8 @@ static void DrawPriorityItemsPopup() {
     std::string headerLabel = "Priority Items (" + std::to_string(priorityItemsList.size()) + "/" +
                               std::to_string(SARIA_MAX_PRIORITY_ITEMS) + ")";
     ImGui::SeparatorText(headerLabel.c_str());
-    ImGui::TextWrapped("Saria's Song hints whichever of these is reachable and not yet found, checked in the "
-                       "order listed below.");
+    ImGui::TextWrapped("New files save this list. Saria checks these items in order for a reachable, uncollected "
+                       "reward. If none qualify, the hint stays available for later.");
     if (Button(
             ICON_FA_UNDO " Reset to Default",
             ButtonOptions({ { .tooltip = "Replace this list with the default priority items" } }).Size(ImVec2(0, 0)))) {
@@ -1254,11 +1254,8 @@ static void DrawItemPoolTab() {
     ItemPoolCheckbox("Inverted Song of Time", RO_SHUFFLE_SONG_INVERTED_TIME,
                      "Adds the Inverted Song of Time to the item pool.", 1);
     ItemPoolCheckbox("Saria's Song", RO_SHUFFLE_SONG_SARIA,
-                     "Adds Saria's Song to the item pool, playing it will give you a hint to a reachable "
-                     "item, preferring items from your Priority Items list (configurable via the button to "
-                     "the right) in order, and falling back to a random reachable major item or mask if none "
-                     "of your priority items are currently available. The song is one time use, you will "
-                     "lose it after using it.",
+                     "Adds Saria's Song to the item pool. Play it for one hint about a reachable, uncollected item "
+                     "from the file's Priority Items list. If none qualify, you can try again later.",
                      1);
     if (CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_SONG_SARIA].cvar, 0)) {
         ImGui::SameLine();

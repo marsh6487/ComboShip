@@ -115,18 +115,22 @@ static std::string sSensorHintText;
 static bool reachable = true;
 namespace Rando::Logic {
 std::map<RandoRegionId, RandoRegion> Regions;
+uint64_t gCurrentRegionTime = 0;
 std::unordered_map<RandoRegionId, RegionTimeState>
 InitializeRegionTimeStates(RandoRegionId) {
   return {};
 }
 void FindReachableRegions(
     RandoRegionId, std::set<RandoRegionId> &regions,
-    std::unordered_map<RandoRegionId, RegionTimeState> &) {
-  if (reachable)
-    regions.insert(static_cast<RandoRegionId>(0));
+    std::unordered_map<RandoRegionId, RegionTimeState> &times) {
+  if (reachable) {
+    const auto region = static_cast<RandoRegionId>(0);
+    regions.insert(region);
+    times[region] = {TIME_BIT_ONE << TIME_DAY2_AM_06_00, false};
+  }
 }
 RandoRegionId GetRegionIdFromEntrance(s32) {
-  return static_cast<RandoRegionId>(0);
+  return reachable ? static_cast<RandoRegionId>(0) : RR_MAX;
 }
 } // namespace Rando::Logic
 extern "C" s32 Ship_Random(s32 first, s32) { return first; }
@@ -179,6 +183,14 @@ int main() {
   SetSariaPriorityItemsInSave(*save, wishes);
   assert(GetSariaPriorityItemsFromSave(*save) == wishes);
   wishes.clear();
+  SetSariaPriorityItemsInSpoiler(spoiler, wishes);
+  assert(spoiler["sariaPriorityItems"].is_array());
+  assert(GetSariaPriorityItemsFromSpoiler(spoiler).empty());
+  spoiler["sariaPriorityItems"] = nullptr;
+  assert(GetSariaPriorityItemsFromSpoiler(spoiler).empty());
+  spoiler.erase("sariaPriorityItems");
+  assert(GetSariaPriorityItemsFromSpoiler(spoiler) ==
+         GetDefaultSariaPriorityItems());
   SetSariaPriorityItemsInSave(*save, wishes);
   assert(GetSariaPriorityItemsFromSave(*save).empty());
 
@@ -241,15 +253,15 @@ int main() {
          std::vector<RandoCheckId>{check});
   assert(FindMultiItemPlacement(RI_SINGLE_MAGIC) ==
          std::vector<RandoCheckId>{check});
-  assert(GetProgressiveCheckInLogic() == check);
+  assert(GetSariaHintTarget().check == check);
   assert(SensorFindOutstandingCheck(RI_PROGRESSIVE_MAGIC) == check);
   // A removed/excluded placement is not a valid actionable hint.
   RANDO_SAVE_CHECKS[check].skipped = true;
-  assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+  assert(!GetSariaHintTarget().IsValid());
   assert(SensorFindOutstandingCheck(RI_PROGRESSIVE_MAGIC) == RC_UNKNOWN);
   RANDO_SAVE_CHECKS[check].skipped = false;
   RANDO_SAVE_CHECKS[check].cycleObtained = true;
-  assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+  assert(!GetSariaHintTarget().IsValid());
   RANDO_SAVE_CHECKS[check].cycleObtained = false;
   SetTier(RI_DOUBLE_MAGIC);
   assert(FindMultiItemPlacement(RI_DOUBLE_MAGIC) ==
@@ -262,7 +274,25 @@ int main() {
   configuredUpgrades.clear();
   SetTier(RI_JUNK);
   assert(FindMultiItemPlacement(RI_DOUBLE_MAGIC).empty());
-  assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+  assert(!GetSariaHintTarget().IsValid());
+
+  // Unlisted rewards cannot consume a Saria hint when no selected item qualifies.
+  RANDO_SAVE_CHECKS[check].randoItemId = RI_SONG_NOVA;
+  assert(!GetSariaHintTarget().IsValid());
+  std::vector<RandoItemId> swordAndCape{RI_PROGRESSIVE_SWORD,
+                                       RI_OOT_EXT_MAGIC_CAPE};
+  SetSariaPriorityItemsInSave(gSaveContext.save.shipSaveInfo.rando,
+                              swordAndCape);
+  assert(!GetSariaHintTarget().IsValid());
+  RANDO_SAVE_CHECKS[check].randoItemId = RI_OOT_EXT_MAGIC_CAPE;
+  auto &checkAccess =
+      Logic::Regions[static_cast<RandoRegionId>(0)].checks[check].first;
+  checkAccess = [] { return Logic::RawAt(Logic::TIME_DAY2_AM_06_00); };
+  const auto previousTime = Logic::gCurrentRegionTime;
+  assert(GetSariaHintTarget().item == RI_OOT_EXT_MAGIC_CAPE);
+  assert(Logic::gCurrentRegionTime == previousTime);
+  SetSariaPriorityItemsInSave(gSaveContext.save.shipSaveInfo.rando, wishes);
+  assert(!GetSariaHintTarget().IsValid());
 
 #ifdef COMBO_BUILD
   RANDO_SAVE_CHECKS[check].randoItemId = RI_COMBO_FOREIGN;
@@ -298,7 +328,7 @@ int main() {
     std::vector<RandoItemId> rpgWish{id};
     SetSariaPriorityItemsInSave(gSaveContext.save.shipSaveInfo.rando, rpgWish);
     SetTier(RI_COMBO_FOREIGN);
-    assert(GetProgressiveCheckInLogic() == check);
+    assert(GetSariaHintTarget().check == check);
     const auto nativeTarget = GetSariaHintTarget();
     assert(nativeTarget.check == RC_ASTRAL_OBSERVATORY_PASSAGE_CHEST &&
            nativeTarget.item == id);
@@ -307,44 +337,45 @@ int main() {
     rpg.knownMask = rpg.enabledMask = static_cast<uint8_t>(1u << stat);
     rpg.required[stat] = 5;
     rpg.level[stat] = 4;
-    assert(GetProgressiveCheckInLogic() == check);
+    assert(GetSariaHintTarget().check == check);
     rpg.level[stat] = 5;
-    assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
-    const auto fallback = RC_BENEATH_THE_GRAVEYARD_CHEST;
-    StaticData::Checks[fallback] = {};
-    RANDO_SAVE_CHECKS[fallback].shuffled = true;
-    RANDO_SAVE_CHECKS[fallback].randoItemId = RI_HOOKSHOT;
-    Logic::Regions[static_cast<RandoRegionId>(0)].checks[fallback] = {
+    assert(!GetSariaHintTarget().IsValid());
+    const auto hookshot = RC_BENEATH_THE_GRAVEYARD_CHEST;
+    StaticData::Checks[hookshot] = {};
+    RANDO_SAVE_CHECKS[hookshot].shuffled = true;
+    RANDO_SAVE_CHECKS[hookshot].randoItemId = RI_HOOKSHOT;
+    Logic::Regions[static_cast<RandoRegionId>(0)].checks[hookshot] = {
         [] { return true; }, "fixture access"};
-    assert(GetProgressiveCheckInLogic() == fallback);
-    // Plentiful copies beyond a configured cap must also yield to a useful
-    // item.
+    assert(!GetSariaHintTarget().IsValid());
+    // Capped copies yield only to another item in the list.
+    rpgWish.push_back(RI_HOOKSHOT);
+    SetSariaPriorityItemsInSave(gSaveContext.save.shipSaveInfo.rando, rpgWish);
     rpg.level[stat] = 7;
-    assert(GetProgressiveCheckInLogic() == fallback);
+    assert(GetSariaHintTarget().check == hookshot);
     rpg.required[stat] = 9;
-    assert(GetProgressiveCheckInLogic() == check);
+    assert(GetSariaHintTarget().check == check);
     rpg.required[stat] = 5;
     // Desired Items retains OoT's explicit wish for uncollected raw copies.
     assert(SensorFindOutstandingCheck(id) == check);
     rpg.level[stat] = 0;
     rpg.enabledMask = 0;
-    assert(GetProgressiveCheckInLogic() == fallback);
-    RANDO_SAVE_CHECKS[fallback].shuffled = false;
-    assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+    assert(GetSariaHintTarget().check == hookshot);
+    RANDO_SAVE_CHECKS[hookshot].shuffled = false;
+    assert(!GetSariaHintTarget().IsValid());
     // Older paired saves without mirrored RPG rules keep prior guidance.
     rpg.knownMask = 0;
-    assert(GetProgressiveCheckInLogic() == check);
+    assert(GetSariaHintTarget().check == check);
     RANDO_SAVE_CHECKS[check].obtained = true;
-    assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+    assert(!GetSariaHintTarget().IsValid());
     assert(SensorFindOutstandingCheck(id) == RC_UNKNOWN);
     RANDO_SAVE_CHECKS[check].obtained = false;
     reachable = false;
-    assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+    assert(!GetSariaHintTarget().IsValid());
     reachable = true;
     foreign.trap = true;
     assert(FindMultiItemPlacement(id).empty());
     SetTier(RI_JUNK);
-    assert(GetProgressiveCheckInLogic() == RC_UNKNOWN);
+    assert(!GetSariaHintTarget().IsValid());
     foreign.trap = false;
     foreign.itemGame = ComboRando::GAME_MM;
     assert(FindMultiItemPlacement(id).empty());
@@ -438,6 +469,13 @@ int main() {
   crossReachable = true;
   SetTier(RI_JUNK);
   assert(!GetSariaHintTarget().IsValid());
+  crossCandidates = {{{"itemName", "Speed Upgrade"},
+                      {"itemGame", "oot"},
+                      {"checkName", "Hyrule Field Open Grotto Chest"}}};
+  assert(!GetSariaHintTarget().IsValid());
+  crossWish.push_back(RI_HINT_SPEED_UPGRADE);
+  SetSariaPriorityItemsInSave(gSaveContext.save.shipSaveInfo.rando, crossWish);
+  assert(GetSariaHintTarget().item == RI_HINT_SPEED_UPGRADE);
   for (const auto soul : sharedMmIds) {
     const auto definition = SoulShuffle::Find(soul);
     const int flag = definition ? definition->flag

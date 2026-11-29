@@ -58,7 +58,7 @@ static std::unordered_map<RandoCheckId,std::string> checkLocationHints;
         (build / 'convert.inc').write_text(function((ROOT / 'mm/2s2h/Rando/ConvertItem.cpp').read_text(), 'Rando::ConvertItem'))
         rpg = (ROOT / 'mm/mods/combo_rpg.cpp').read_text()
         (build / 'native_magic.inc').write_text(function(rpg,'ComboRpg_IsEnabled') + function(rpg,'ComboRpg_NativeMagicTier'))
-        bodies = [function(saria,name) for name in ('IsExcludedFromSariaPriorityItemCandidates',
+        bodies = [function(saria,name) for name in ('Rando::GetDefaultSariaPriorityItems','IsExcludedFromSariaPriorityItemCandidates',
                   'Rando::GetSariaPriorityItemCandidates','Rando::GetSariaPriorityItemsFromSpoiler',
                   'Rando::SetSariaPriorityItemsInSpoiler','Rando::GetSariaPriorityItemsFromSave',
                   'Rando::SetSariaPriorityItemsInSave')]
@@ -67,7 +67,7 @@ static std::unordered_map<RandoCheckId,std::string> checkLocationHints;
         menu = (ROOT / 'mm/2s2h/BenGui/BenMenu.cpp').read_text()
         (build / 'sensor_menu.inc').write_text(function(menu,'SensorItemChoices') + function(menu,'SensorDesireName'))
         (build / 'placement.inc').write_text(function(runtime,'Rando::FindMultiItemPlacement'))
-        (build / 'selection.inc').write_text(function(saria,'GetProgressiveCheckInLogic') +
+        (build / 'selection.inc').write_text(function(saria,'GetReachableSariaTargets') +
             function(runtime,'SensorFindOutstandingCheck') + function(runtime,'Rando::GetCrossWorldHintTargets') +
             function(saria,'Rando::GetSariaHintTarget') + function(runtime,'Rando::GetDesiredItemHintTarget') +
             function(runtime,'SensorGetDesire') + function(runtime,'SensorRune_PrepareHint'))
