@@ -325,6 +325,12 @@ int main() {
   Tick(Press(BTN_B));
   assert(explosions == 0 && "A disabled native B button must not detonate");
   Reset();
+  gSaveContext.linkAge = LINK_AGE_CHILD;
+  gSaveContext.equips.buttonItems[0] = ITEM_NONE;
+  AssertBTexture("__OTR__do_action_static/gDoActionExplodeENGTex");
+  Tick(Press(BTN_B));
+  AssertDetonation();
+  Reset();
   Input restricted = Press(BTN_B);
   play.state.input[0] = restricted;
   TransformMasks_FilterB(&restricted);
