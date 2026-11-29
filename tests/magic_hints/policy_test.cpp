@@ -16,16 +16,18 @@ std::map<RandoCheckId, Rando::StaticData::RandoStaticCheck> Rando::StaticData::C
 static RandoItemId nextTier = RI_SINGLE_MAGIC;
 RandoItemId Rando::ConvertItem(RandoItemId item, RandoCheckId check) { return nextTier; }
 #include "placement.inc"
-static bool Select(RandoItemId wish, RandoItemId raw, RandoItemId itemId) {
+static bool Select(RandoItemId wish, RandoItemId raw, RandoItemId convertedItem) {
     RandoCheckId randoCheckId = RC_UNKNOWN;
     RANDO_SAVE_CHECKS[randoCheckId].randoItemId = raw;
+    const auto previousTier = nextTier;
+    nextTier = convertedItem;
     std::vector<RandoItemId> priorityItems{wish};
-    std::unordered_map<RandoItemId, RandoCheckId> priorityItemChecks;
-    std::vector<RandoCheckId> otherChecks;
+    std::unordered_map<RandoItemId, Rando::HintTarget> priorityTargets;
     do {
 #include "selection.inc"
     } while (false);
-    return priorityItemChecks.count(wish) || !otherChecks.empty();
+    nextTier = previousTier;
+    return priorityTargets.contains(wish);
 }
 int main() {
     using namespace Rando;

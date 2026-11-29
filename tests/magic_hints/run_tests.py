@@ -12,9 +12,8 @@ with tempfile.TemporaryDirectory(prefix='magic-hints-') as temporary:
     source = (ROOT/'mm/2s2h/Rando/MiscBehavior/SariasSongHint.cpp').read_text()
     (Path(temporary)/'candidates.inc').write_text(function(source, 'IsExcludedFromSariaPriorityItemCandidates') + function(source, 'Rando::GetSariaPriorityItemCandidates'))
     (Path(temporary)/'placement.inc').write_text(function((ROOT/'mm/2s2h/Rando/Rando.cpp').read_text(), 'Rando::FindMultiItemPlacement'))
-    start = source.index('                RandoItemId rawItem =')
-    end = source.index('                    otherChecks.push_back(randoCheckId);', start)
-    end = source.index('}', end) + 1
+    start = source.index('                const RandoItemId rawItem =')
+    end = source.index('\n            }', start)
     (Path(temporary)/'selection.inc').write_text(source[start:end])
     for combo in (False, True):
         flags = [s for s in compiler_flags('mm', combo) if not s.startswith('-Wno-')

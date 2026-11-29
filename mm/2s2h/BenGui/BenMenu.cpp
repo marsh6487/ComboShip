@@ -1393,8 +1393,8 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().Tooltip(
             "Replaces Link with Mario from Super Mario 64, driven by libsm64. Mario keeps SM64 "
             "physics and animations.\n\n"
-            "Requires a US Super Mario 64 ROM in big-endian format (sm64.z64). "
-            "Place it in nei/ or set gSm64RomPath to its location.\n\n"
+            "Place a big-endian US Super Mario 64 ROM named sm64.z64 or Super Mario 64 (USA).z64 "
+            "beside the executable or in nei/. You can also set gSm64RomPath to its location.\n\n"
             "C-Left = Cappy, C-Right = Roll; these override equipped MM items in those slots.\n"
             "C-Down keeps its equipped item. D-pad controls Wing, Metal, Vanish, and Fire caps."));
     AddWidget(path, "Mario Master Volume", WIDGET_CVAR_SLIDER_FLOAT)
@@ -1402,9 +1402,7 @@ void BenMenu::AddEnhancements() {
         .Options(FloatSliderOptions().Min(0.0f).Max(1.0f).DefaultValue(0.8f).Step(0.05f).Format("%.2f").Tooltip(
             "Volume multiplier for Mario voice samples and SFX (jumps, "
             "punches, coin pickups, death sounds). 0 mutes Mario; 1 is full "
-            "volume. Default 0.8 to blend with MM's BGM.\n\n"
-            "Place your SM64 US Z64 ROM as `sm64.z64` next to 2ship.exe to "
-            "enable Mario Mode."));
+            "volume. Default 0.8 to blend with MM's BGM."));
     AddWidget(path, "Other", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Milk Run Reward Options", WIDGET_CVAR_COMBOBOX)
         .CVar("gEnhancements.Minigames.CremiaHugs")
@@ -3672,7 +3670,7 @@ void BenMenu::AddNEI() {
             "Mario needs the Mario Mask and Pikachu needs the Pokeball; both are randomizer items\n"
             "(see 'Include Mario Mask' / 'Include Pikachu Pokeball' in the rando item pool).\n"
             "Pikachu replaces human Link's model and keeps MM controls. Install pikachu_anims.bin "
-            "in nei/ for movement animations."));
+            "in nei/ and restart to use Pikachu."));
 
     // Quick transform. The pad button is read straight from SDL (CrossoverHotkey_Tick in
     // BenPort.cpp) because Back/Select has no N64 button to map it onto.

@@ -2,6 +2,7 @@
 #include "rando/CrossEntranceBoss.h"
 #include "ui_visibility.h"
 #include "global.h"
+#include "young_epona.h"
 #include "z64camera.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRainBridge.h"
 
@@ -2210,6 +2211,11 @@ void Cutscene_HandleEntranceTriggers(PlayState* play) {
             (!Flags_GetEventChkInf(entranceCutscene->flag) || (entranceCutscene->flag == EVENTCHKINF_EPONA_OBTAINED)) &&
             (gSaveContext.cutsceneIndex < 0xFFF0) && ((u8)gSaveContext.linkAge == requiredAge) &&
             (gSaveContext.respawnFlag <= 0)) {
+            // AREG(6) is still the mounted-arrival flag before Horse_InitPlayerHorse consumes it.
+            // Defer the ranch intro until Link can enter on foot.
+            if (entranceCutscene->entrance == ENTR_LON_LON_RANCH_ENTRANCE && AREG(6) != 0 && Horse_CanUseYoungEpona()) {
+                break;
+            }
             Flags_SetEventChkInf(entranceCutscene->flag);
             if (GameInteractor_Should(VB_PLAY_ENTRANCE_CS, true, entranceCutscene->flag, entranceCutscene->entrance,
                                       entranceCutscene->segAddr)) {

@@ -31,6 +31,7 @@ def main():
         rpg = (ROOT / 'mm/mods/combo_rpg.cpp').read_text()
         (build / 'native_magic.inc').write_text(function(rpg, 'ComboRpg_IsEnabled') + function(rpg, 'ComboRpg_NativeMagicTier'))
         bodies = [function(source, name) for name in (
+            'Rando::GetDefaultSariaPriorityItems',
             'IsExcludedFromSariaPriorityItemCandidates',
             'Rando::GetSariaPriorityItemCandidates',
             'Rando::GetSariaPriorityItemsFromSpoiler',
@@ -43,7 +44,7 @@ def main():
         (build / 'sensor_menu.inc').write_text(function(menu, 'SensorItemChoices') +
                                                function(menu, 'SensorDesireName'))
         (build / 'placement.inc').write_text(function(runtime, 'Rando::FindMultiItemPlacement'))
-        (build / 'selection.inc').write_text(function(source, 'GetProgressiveCheckInLogic') +
+        (build / 'selection.inc').write_text(function(source, 'GetReachableSariaTargets') +
                                               function(runtime, 'SensorFindOutstandingCheck') +
                                               function(runtime, 'Rando::GetCrossWorldHintTargets') +
                                               function(source, 'Rando::GetSariaHintTarget') +

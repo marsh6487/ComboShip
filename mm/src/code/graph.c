@@ -22,6 +22,9 @@ OSTime sGraphPrevUpdateEndTime;
 #include "sys_cfb.h"
 #include "system_malloc.h"
 #include "z64speed_meter.h"
+#ifdef COMBO_BUILD
+#include "overlays/actors/ovl_En_Test4/z_en_test4.h"
+#endif
 #include "overlays/gamestates/ovl_daytelop/z_daytelop.h"
 #include "overlays/gamestates/ovl_file_choose/z_file_select.h"
 #include "overlays/gamestates/ovl_opening/z_opening.h"
@@ -433,11 +436,11 @@ void Graph_ThreadEntry(void* arg0) {
 }
 
 #ifdef COMBO_BUILD
-// ComboShip: on OOT->MM return, reset the frame state machine so the next MM_RunGameLoop re-seeds
-// from the first overlay (Setup) and re-runs Graph_Init. Otherwise it resumes (state == 1) into the
-// gamestate destroyed when MM first handed off to OOT, which falls through to WindowClose() and exits
-// the process. Mirrors SOH_ResetFrameLoopForResume.
+// Restart at Setup and re-run Graph_Init when the resident MM DLL takes over again.
 void MM_ResetFrameLoopForResume(void) {
+    // The cross-game exit can leave RunFrame before its normal actor teardown.
+    // Release the old three-day controller's singleton so the new scene can start its clock actor.
+    EnTest4_Reset();
     runFrameContext.state = 0;
 }
 #endif

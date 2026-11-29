@@ -76,7 +76,7 @@ u8 PikachuForm_LoadSkeleton(PlayState* play);
 void PikachuForm_Update(Player* player, PlayState* play);
 void PikachuForm_Draw(PlayState* play, Player* player);
 void PikachuForm_Cleanup(void);
-u8 PikachuForm_IsEnabled(void);
+u8 PikachuForm_HasAnimations(void);
 // mm_player_form.cpp: launch jump kick (called from z_player.c Handler_10)
 s32 MmForm_LaunchJumpKick(Player* player, PlayState* play);
 // mm_player_form.cpp: get Zora boomerang animation (called from z_player.c upper actions)
@@ -18378,14 +18378,14 @@ TransformMaskId MmForm_GetMaskType(s32 item) {
 
 void MmForm_HandleMaskUse(PlayState* play, Player* player, s32 item) {
 
-    // Pikachu (Pokeball ONLY — the Keaton Mask belongs to the Keaton skin
-    // form now) does NOT require mm.o2r — check its own CVar first.
+    // Pikachu uses a separate animation pack and does not require mm.o2r.
     if (item == ITEM_POKEBALL) {
-        if (!PikachuForm_IsEnabled())
-            return;
         // Do not change the owner while an active Wolf instance still needs its
         // cleanup. Press once to detransform, then Pokeball again for Pikachu.
         if (gFormState.state == MMFORM_STATE_INACTIVE) {
+            if (!PikachuForm_HasAnimations()) {
+                return;
+            }
             WolfLinkForm_Select(0);
         }
         // Fall through to common transform logic below (maskId will be TRANSFORM_MASK_PIKACHU)
@@ -18762,9 +18762,9 @@ void MmForm_Update(PlayState* play, Player* player) {
         u8 modeOn = BrokenItems_Enabled() && CVarGetInteger("gPikachuMode", 0) != 0 && Nei_Save()->pokeballOwned &&
                     !CVarGetInteger("gSm64Mario", 0);
         u8 pikaActive = MmForm_IsPikachuActive();
-        // Crossover Pikachu uses its own skeleton and animation pack.
         if (modeOn) {
-            if (gFormState.state == MMFORM_STATE_INACTIVE && !(player->stateFlags1 & PLAYER_STATE1_DEAD)) {
+            if (gFormState.state == MMFORM_STATE_INACTIVE && !(player->stateFlags1 & PLAYER_STATE1_DEAD) &&
+                PikachuForm_HasAnimations()) {
                 WolfLinkForm_Select(0);
                 gFormState.targetForm = MM_PLAYER_FORM_PIKACHU;
                 gFormState.state = MMFORM_STATE_TRANSFORMING;

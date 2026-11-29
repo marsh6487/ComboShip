@@ -164,6 +164,10 @@ extern "C" u8 WolfLinkForm_IsSelected() {
 extern "C" void WolfLinkForm_Select(u8) {
     assert(false && "Goron audio cases must not enter Crossover Pikachu mode");
 }
+extern "C" u8 PikachuForm_HasAnimations() {
+    assert(false && "Goron audio cases must not load Pikachu animations");
+    return 0;
+}
 static u8 MmForm_IsEnabled() {
     return 1;
 }

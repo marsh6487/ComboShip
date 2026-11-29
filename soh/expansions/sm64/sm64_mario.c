@@ -405,10 +405,7 @@ static s32 Sm64_InitLibrary(void) {
 
     romPath = CVarGetString("gSm64RomPath", "");
     if (romPath == NULL || romPath[0] == '\0') {
-        romPath = Nei_FindCrossoverAsset("sm64.z64");
-        if (romPath == NULL) {
-            romPath = Nei_FindCrossoverAsset("sm64.n64");
-        }
+        romPath = Nei_FindDefaultSm64Rom();
     }
 
     sSm64RomData = romPath != NULL ? Sm64_LoadRomFile(romPath, &romSize) : NULL;

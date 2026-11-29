@@ -1104,6 +1104,11 @@ void func_80083108(PlayState* play) {
                             if (gSaveContext.equips.buttonItems[0] != ITEM_NONE) {
                                 Interface_LoadItemIcon1(play, 0);
                             }
+                        } else if (gSaveContext.equips.buttonItems[0] == ITEM_NONE &&
+                                   gSaveContext.buttonStatus[0] == BTN_DISABLED) {
+                            // An empty B slot can still offer contextual actions such as Blast Mask.
+                            gSaveContext.buttonStatus[0] = BTN_ENABLED;
+                            sp28 = 1;
                         }
                     } else if ((gSaveContext.buttonStatus[0] & 0xFF) == BTN_DISABLED) {
                         sp28 = 1;

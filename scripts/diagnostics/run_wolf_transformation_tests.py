@@ -61,6 +61,7 @@ constexpr int MM_NA_SE_PL_PUT_OUT_ITEM = 1, MM_NA_SE_IT_SET_TRANSFORM_MASK = 2,
 constexpr float ZORA_SWIM_THRESHOLD = 20;
 static u8 sNativeMaskInstantFallback = 0, sForceInstantTransform = 0, sCutsceneMaskAnim = 0;
 static bool selected = true, instant = false, loadOk = true, pikachuMode = false;
+static bool pikachuAnimationsReady = true;
 static struct { bool pokeballOwned = true; } save;
 static int loads = 0, soundsIn = 0, soundsOut = 0, formTicks = 0, restricted = 0, restored = 0;
 #define MMFORM_LOG(...) ((void)0)
@@ -74,6 +75,7 @@ int CVarGetInteger(const char* name, int fallback) {
 int BrokenItems_Enabled() { return true; }
 auto* Nei_Save() { return &save; }
 u8 MmForm_IsEnabled() { return true; }
+u8 PikachuForm_HasAnimations() { return pikachuAnimationsReady; }
 u8 WolfLinkForm_IsSelected() { return selected; }
 void WolfLinkForm_Select(u8 wolf) { selected = wolf; }
 void WolfLinkForm_PlayTransformSfx(u8 in) { in ? ++soundsIn : ++soundsOut; }
@@ -188,6 +190,17 @@ int main(int argc, char** argv) {
         assert(!selected && gFormState.state == MMFORM_STATE_TRANSFORMING);
         assert(Run(player, play, true) == 5);
         assert(gFormState.state == MMFORM_STATE_ACTIVE && soundsIn == 0);
+    } else if (!std::strcmp(test, "pikachu-missing-animations")) {
+        pikachuMode = true;
+        pikachuAnimationsReady = false;
+        UpdatePikachuMode(&player);
+        assert(selected && gFormState.state == MMFORM_STATE_INACTIVE && !sForceInstantTransform);
+
+        pikachuAnimationsReady = true;
+        UpdatePikachuMode(&player);
+        assert(!selected && gFormState.state == MMFORM_STATE_TRANSFORMING);
+        assert(Run(player, play, true) == 5);
+        assert(gFormState.state == MMFORM_STATE_ACTIVE && soundsIn == 0);
     } else if (!std::strcmp(test, "pikachu-around-active-wolf")) {
         assert(selected);
         gFormState.state = MMFORM_STATE_ACTIVE;
@@ -236,7 +249,7 @@ def main():
         failed = []
         for case in args.case or ("entry", "exit", "exit-after-reload", "buttons", "repeat", "load-failure", "rito",
                                   "pokeball-owner", "pikachu-mode-exit", "pikachu-after-wolf",
-                                  "pikachu-around-active-wolf"):
+                                  "pikachu-around-active-wolf", "pikachu-missing-animations"):
             result = subprocess.run([str(path / "sequence"), case], capture_output=True, text=True)
             print(result.stdout, end="")
             if result.returncode:

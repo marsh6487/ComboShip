@@ -3,6 +3,8 @@
 #include <fstream>
 #include <vector>
 
+#include <libultraship/log/luslog.h>
+
 #include "../../../combo/gameplay/CrossoverAssetPath.h"
 
 extern "C" {
@@ -32,10 +34,10 @@ template <typename T, std::size_t Size> T ReadField(const std::array<char, Size>
     return field;
 }
 
-void LoadClips() {
+bool LoadClips() {
     const char* path = Nei_FindCrossoverAsset("pikachu_anims.bin");
     if (path == nullptr) {
-        return;
+        return false;
     }
     std::ifstream file(Crossover::Utf8Path(path), std::ios::binary | std::ios::ate);
     const std::streamoff size = file.tellg();
@@ -43,7 +45,7 @@ void LoadClips() {
     if (size < (std::streamoff)header.size() || !file.seekg(0).read(header.data(), header.size()) ||
         std::memcmp(header.data(), "NEIPKANM", 8) != 0 || ReadField<u32>(header, 8) != 1 ||
         ReadField<u32>(header, 12) != PIKA_ANIM_MAX) {
-        return;
+        return false;
     }
 
     // Both games' exports use the same animation indices and little-endian TRS records.
@@ -52,13 +54,13 @@ void LoadClips() {
     const std::streamoff framesOffset = ReadField<u32>(header, 24);
     if (table < (std::streamoff)header.size() || table + PIKA_ANIM_MAX * kEntrySize > size ||
         framesOffset < table + PIKA_ANIM_MAX * kEntrySize || framesOffset > size) {
-        return;
+        return false;
     }
 
     for (auto& clip : sClips) {
         std::array<char, kEntrySize> entry;
         if (!file.seekg(table + clip.index * kEntrySize).read(entry.data(), entry.size())) {
-            return;
+            return false;
         }
         const u16 frames = ReadField<u16>(entry, 4);
         const u16 bones = ReadField<u16>(entry, 6);
@@ -67,27 +69,37 @@ void LoadClips() {
         const std::streamoff span = (std::streamoff)frames * bones * sizeof(SSBBBoneFrame);
         if (frames == 0 || (bones != 47 && bones != 48) || !(rate > 0.0f && rate <= 120.0f) || offset > size ||
             span > size - offset) {
-            continue;
+            return false;
         }
 
         clip.frames.resize((size_t)frames * bones);
         if (!file.seekg(offset).read(reinterpret_cast<char*>(clip.frames.data()), span)) {
-            clip.frames.clear();
-            return;
+            return false;
         }
         clip.animation = { "Pikachu", frames, bones, rate, clip.frames.data() };
     }
+    return true;
 }
 } // namespace
 
-extern "C" const SSBBAnim* PikachuForm_GetAnimation(s32 index) {
+extern "C" s32 PikachuForm_HasAnimations(void) {
     static const bool loaded = [] {
-        LoadClips();
-        return true;
+        if (LoadClips()) {
+            return true;
+        }
+        lusprintf(__FILE__, __LINE__, 2,
+                  "[Pikachu] Could not load pikachu_anims.bin. Install the animation pack in nei/ and restart.");
+        return false;
     }();
-    (void)loaded;
+    return loaded;
+}
+
+extern "C" const SSBBAnim* PikachuForm_GetAnimation(s32 index) {
+    if (!PikachuForm_HasAnimations()) {
+        return nullptr;
+    }
     for (const auto& clip : sClips) {
-        if (clip.index == index && clip.animation.frames != nullptr) {
+        if (clip.index == index) {
             return &clip.animation;
         }
     }

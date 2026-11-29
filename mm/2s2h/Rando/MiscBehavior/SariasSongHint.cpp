@@ -27,7 +27,13 @@ std::vector<RandoItemId> Rando::GetDefaultSariaPriorityItems() {
 }
 
 std::vector<RandoItemId> Rando::GetSariaPriorityItemsFromSpoiler(nlohmann::json& spoiler) {
-    auto priorityItemsStrings = spoiler["sariaPriorityItems"].get<std::vector<std::string>>();
+    const auto items = spoiler.find("sariaPriorityItems");
+    if (items == spoiler.end())
+        return GetDefaultSariaPriorityItems();
+    if (items->is_null())
+        return {};
+
+    auto priorityItemsStrings = items->get<std::vector<std::string>>();
     std::vector<RandoItemId> priorityItems;
 
     for (auto& itemName : priorityItemsStrings) {
@@ -41,7 +47,7 @@ std::vector<RandoItemId> Rando::GetSariaPriorityItemsFromSpoiler(nlohmann::json&
 }
 
 void Rando::SetSariaPriorityItemsInSpoiler(nlohmann::json& spoiler, std::vector<RandoItemId>& priorityItems) {
-    std::vector<std::string> priorityItemsJson;
+    auto priorityItemsJson = nlohmann::json::array();
     for (auto& randoItemId : priorityItems) {
         if (randoItemId > RI_UNKNOWN && randoItemId < RI_MAX) {
             priorityItemsJson.push_back(Rando::StaticData::Items[randoItemId].spoilerName);
@@ -143,83 +149,64 @@ std::vector<RandoItemId> Rando::GetSariaPriorityItemCandidates() {
 
 static int playedSariasSongState = 0;
 
-RandoCheckId GetProgressiveCheckInLogic(bool allowFallback = true, RandoItemId onlyWish = RI_UNKNOWN) {
-    std::vector<RandoItemId> priorityItems = Rando::GetSariaPriorityItemsFromSave(gSaveContext.save.shipSaveInfo.rando);
-
-    if (onlyWish != RI_UNKNOWN)
-        priorityItems = { onlyWish };
-
+static auto GetReachableSariaTargets(const std::vector<RandoItemId>& priorityItems) {
+    const auto previousRegionTime = Rando::Logic::gCurrentRegionTime;
     std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState> regionTimeStates =
         Rando::Logic::InitializeRegionTimeStates(RR_MAX);
     std::set<RandoRegionId> reachableRegions = {};
     // Get connected entrances from starting & warp points
     Rando::Logic::FindReachableRegions(RR_MAX, reachableRegions, regionTimeStates);
     // Get connected regions from current entrance (TODO: Make this optional)
-    Rando::Logic::FindReachableRegions(Rando::Logic::GetRegionIdFromEntrance(gSaveContext.save.entrance),
-                                       reachableRegions, regionTimeStates);
+    const auto currentRegion = Rando::Logic::GetRegionIdFromEntrance(gSaveContext.save.entrance);
+    if (currentRegion != RR_MAX) {
+        reachableRegions.insert(currentRegion);
+        Rando::Logic::FindReachableRegions(currentRegion, reachableRegions, regionTimeStates);
+    }
 
-    std::unordered_map<RandoItemId, RandoCheckId> priorityItemChecks = {};
-    std::vector<RandoCheckId> otherChecks = {};
+    std::unordered_map<RandoItemId, Rando::HintTarget> priorityTargets;
 
     for (RandoRegionId regionId : reachableRegions) {
+        Rando::Logic::SetCurrentRegionTime(regionTimeStates, regionId);
         auto& randoRegion = Rando::Logic::Regions[regionId];
         for (auto& [randoCheckId, accessLogicFunc] : randoRegion.checks) {
             if (accessLogicFunc.first() && Rando::HintPlacementOutstanding(randoCheckId)) {
-                RandoItemId itemId = Rando::ConvertItem(RANDO_SAVE_CHECKS[randoCheckId].randoItemId, randoCheckId);
-                RandoItemId rawItem = RANDO_SAVE_CHECKS[randoCheckId].randoItemId;
-                RandoItemId hintItem = Rando::MagicHintIdentity(rawItem, randoCheckId);
-                if (hintItem != rawItem && !Rando::IsRpgHintUpgrade(hintItem))
-                    itemId = Rando::ConvertItem(hintItem, randoCheckId);
+                const RandoItemId rawItem = RANDO_SAVE_CHECKS[randoCheckId].randoItemId;
+                const RandoItemId hintItem = Rando::MagicHintIdentity(rawItem, randoCheckId);
                 if (!Rando::SoulHintUseful(hintItem))
                     continue;
-                auto type = Rando::StaticData::Items[itemId].randoItemType;
-                if (Rando::IsRpgHintUpgrade(hintItem)) {
-                    if (!Rando::RpgHintUseful(hintItem))
-                        continue;
-                    type = RITYPE_MAJOR; // Only a verified non-trap RPG target gains eligibility.
-                }
+                const bool isRpgUpgrade = Rando::IsRpgHintUpgrade(hintItem);
+                if (isRpgUpgrade && !Rando::RpgHintUseful(hintItem))
+                    continue;
+                const auto itemId = isRpgUpgrade ? hintItem : Rando::ConvertItem(hintItem, randoCheckId);
+                const auto type = isRpgUpgrade ? RITYPE_MAJOR : Rando::StaticData::Items[itemId].randoItemType;
                 if (type != RITYPE_MAJOR && type != RITYPE_MASK && !Rando::IsHallmarkHintUpgrade(itemId) &&
                     !Rando::IsSoulHintItem(itemId)) {
                     continue; // Converted duplicates/ammo must not win a progressive-family wish.
                 }
 
-                bool prioritized = false;
                 for (RandoItemId wish : priorityItems) {
                     if (Rando::MagicHintMatches(wish, hintItem) || wish == itemId) {
-                        priorityItemChecks.try_emplace(wish, randoCheckId);
-                        prioritized = true;
+                        priorityTargets.try_emplace(wish, Rando::HintTarget{ randoCheckId, itemId, {} });
                     }
-                }
-                if (!prioritized && (type == RITYPE_MAJOR || type == RITYPE_MASK || Rando::IsSoulHintItem(itemId))) {
-                    otherChecks.push_back(randoCheckId);
                 }
             }
         }
     }
 
-    // Walk the user-ordered priority list and return the check for the first entry that's actually available
-    // right now.
-    for (RandoItemId priorityItemId : priorityItems) {
-        auto priorityCheck = priorityItemChecks.find(priorityItemId);
-        if (priorityCheck != priorityItemChecks.end()) {
-            return priorityCheck->second;
-        }
-    }
-
-    // None of the priority items are currently available; fall back to a random reachable major item/mask check.
-    return !allowFallback || otherChecks.empty() ? RC_UNKNOWN : otherChecks[Ship_Random(0, otherChecks.size())];
+    Rando::Logic::gCurrentRegionTime = previousRegionTime;
+    return priorityTargets;
 }
 
 Rando::HintTarget Rando::GetSariaHintTarget() {
+    const auto priorityItems = GetSariaPriorityItemsFromSave(gSaveContext.save.shipSaveInfo.rando);
+    if (priorityItems.empty())
+        return {};
+
+    const auto local = GetReachableSariaTargets(priorityItems);
     const auto cross = GetCrossWorldHintTargets(true);
-    for (auto wish : GetSariaPriorityItemsFromSave(gSaveContext.save.shipSaveInfo.rando)) {
-        auto check = GetProgressiveCheckInLogic(false, wish);
-        if (check != RC_UNKNOWN)
-            return { check,
-                     IsRpgHintUpgrade(MagicHintIdentity(RANDO_SAVE_CHECKS[check].randoItemId, check))
-                         ? MagicHintIdentity(RANDO_SAVE_CHECKS[check].randoItemId, check)
-                         : ConvertItem(MagicHintIdentity(RANDO_SAVE_CHECKS[check].randoItemId, check), check),
-                     {} };
+    for (const auto wish : priorityItems) {
+        if (const auto found = local.find(wish); found != local.end())
+            return found->second;
         for (const auto& target : cross) {
             if (!SoulHintUseful(target.item))
                 continue;
@@ -232,26 +219,6 @@ Rando::HintTarget Rando::GetSariaHintTarget() {
             if (MagicHintMatches(wish, target.item) || wish == converted)
                 return { target.check, converted, target.locationText };
         }
-    }
-    auto check = GetProgressiveCheckInLogic();
-    if (check != RC_UNKNOWN)
-        return { check,
-                 IsRpgHintUpgrade(MagicHintIdentity(RANDO_SAVE_CHECKS[check].randoItemId, check))
-                     ? MagicHintIdentity(RANDO_SAVE_CHECKS[check].randoItemId, check)
-                     : ConvertItem(MagicHintIdentity(RANDO_SAVE_CHECKS[check].randoItemId, check), check),
-                 {} };
-    for (const auto& target : cross) {
-        if (!SoulHintUseful(target.item))
-            continue;
-        if (IsRpgHintUpgrade(target.item)) {
-            if (RpgHintUseful(target.item))
-                return target;
-            continue;
-        }
-        const auto converted = ConvertItem(target.item, RC_UNKNOWN);
-        const auto type = StaticData::Items[converted].randoItemType;
-        if (type == RITYPE_MAJOR || type == RITYPE_MASK || IsSoulHintItem(converted))
-            return { target.check, converted, target.locationText };
     }
     return {};
 }

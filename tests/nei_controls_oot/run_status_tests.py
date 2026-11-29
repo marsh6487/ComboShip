@@ -75,6 +75,27 @@ int main(void) {
             assert(gSaveContext.buttonStatus[BUTTON_STATUS_INDEX(button)] == BTN_DISABLED);
         }
     }
+    memset(&gSaveContext, 0, sizeof(gSaveContext));
+    memset(&play.interfaceCtx.restrictions, 0, sizeof(play.interfaceCtx.restrictions));
+    memset(gSaveContext.equips.buttonItems, ITEM_NONE, sizeof(gSaveContext.equips.buttonItems));
+    gSaveContext.linkAge = LINK_AGE_CHILD;
+    gSaveContext.equips.buttonItems[4] = ITEM_BOMB;
+    hazard = 2;
+    func_80083108(&play);
+    assert(gSaveContext.buttonStatus[0] == BTN_DISABLED);
+    assert(gSaveContext.buttonStatus[BUTTON_STATUS_INDEX(4)] == BTN_DISABLED);
+
+    hazard = 0;
+    play.interfaceCtx.restrictions.bButton = 1;
+    func_80083108(&play);
+    assert(gSaveContext.buttonStatus[0] == BTN_DISABLED && "B is still restricted");
+    assert(gSaveContext.buttonStatus[BUTTON_STATUS_INDEX(4)] == BTN_ENABLED);
+
+    play.interfaceCtx.restrictions.bButton = 0;
+    func_80083108(&play);
+    assert(gSaveContext.equips.buttonItems[0] == ITEM_NONE);
+    assert(gSaveContext.buttonStatus[0] == BTN_ENABLED && "Swordless B stays disabled after a temporary restriction");
+    puts("PASS OoT swordless B recovery after leaving water and a scene that restricts B");
     puts("PASS OoT status updater: all 12 aliases/legacy equipment x seven buttons, underwater hazards and scene restriction; ordinary full-ID/native item controls");
 }
 '''
