@@ -1,5 +1,7 @@
 #include "global.h"
 
+#include <string.h>
+
 static u16 sATan2Tbl[] = {
     0x0000, 0x000A, 0x0014, 0x001F, 0x0029, 0x0033, 0x003D, 0x0047, 0x0051, 0x005C, 0x0066, 0x0070, 0x007A, 0x0084,
     0x008F, 0x0099, 0x00A3, 0x00AD, 0x00B7, 0x00C2, 0x00CC, 0x00D6, 0x00E0, 0x00EA, 0x00F4, 0x00FF, 0x0109, 0x0113,
@@ -78,17 +80,18 @@ static u16 sATan2Tbl[] = {
 };
 
 u16 Math_GetAtan2Tbl(f32 x, f32 y) {
-    s32 tblIdx = ((x / y) * 1024.0f) + 0.5f;
-    u16 ret;
-
     if (y == 0.0f) {
-        ret = sATan2Tbl[0];
-    } else if (tblIdx >= ARRAY_COUNT(sATan2Tbl)) {
-        ret = sATan2Tbl[0];
-    } else {
-        ret = sATan2Tbl[tblIdx];
+        return sATan2Tbl[0];
     }
-    return ret;
+
+    f32 index = ((x / y) * 1024.0f) + 0.5f;
+    u32 indexBits;
+    memcpy(&indexBits, &index, sizeof(indexBits));
+    // Check the IEEE 754 exponent directly because fast-math can discard NaN and infinity checks.
+    if ((indexBits & 0x7F800000u) == 0x7F800000u || index < 0.0f || index >= ARRAY_COUNT(sATan2Tbl)) {
+        return sATan2Tbl[0];
+    }
+    return sATan2Tbl[(s32)index];
 }
 
 s16 Math_Atan2S(f32 x, f32 y) {
