@@ -66,8 +66,11 @@ def prepare(build):
     (build / 'import.inc').write_text(function(imports, 'ApplyToSaveContext'))
     starts = (ROOT / 'mm/2s2h/Rando/StartingItems.cpp').read_text()
     priority = (ROOT / 'mm/2s2h/Rando/MiscBehavior/SariasSongHint.cpp').read_text()
-    (build / 'spoiler_start.inc').write_text(function(starts, 'GetStartingItemsFromSpoiler') + '\n' +
-        function(priority, 'GetSariaPriorityItemsFromSpoiler').replace('Rando::GetSariaPriorityItemsFromSpoiler', 'GetSariaPriorityItemsFromSpoiler'))
+    priority_helpers = '\n'.join(
+        function(priority, 'Rando::' + name).replace('Rando::' + name, name, 1)
+        for name in ('GetDefaultSariaPriorityItems', 'GetSariaPriorityItemsFromSpoiler')
+    )
+    (build / 'spoiler_start.inc').write_text(function(starts, 'GetStartingItemsFromSpoiler') + '\n' + priority_helpers)
 
 
 # Reuse the native pool fixture's compile protocol and exact catalogue/service
