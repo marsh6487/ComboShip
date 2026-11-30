@@ -5,6 +5,12 @@
 #include <stdint.h>
 #include <string.h>
 
+enum { CW_SPIN_ACCENT_MAX = 32 };
+
+static inline size_t CwSpinAccents_BurstCount(int great) {
+    return great ? CW_SPIN_ACCENT_MAX : 18;
+}
+
 typedef struct {
     float x, y, z, size;
     uint8_t r, g, b, a;
@@ -17,7 +23,7 @@ static inline size_t CwSpinAccents_Build(uint8_t element, int great, float phase
         return 0;
     if (alpha > 1)
         alpha = 1;
-    size_t count = great ? 24 : 12;
+    size_t count = CwSpinAccents_BurstCount(great);
     if (count > capacity)
         count = capacity;
     for (size_t i = 0; i < count; ++i) {

@@ -23,7 +23,8 @@ inline bool Finite(float value) {
     return (bits & 0x7f800000u) != 0x7f800000u;
 }
 inline std::optional<Plan> Decode(const std::vector<uint16_t>& words, unsigned nativeCount) {
-    if (nativeCount < 1 || nativeCount > 32 || words.size() < 4 || words[0] != 0x4e53 || words[1] != 1 ||
+    if (nativeCount < 1 || nativeCount > 32 || words.size() < 4 || words[0] != 0x4e53 ||
+        (words[1] != 1 && words[1] != 2) ||
         words[2] != nativeCount || words[3] == 0 || nativeCount + words[3] > 256 ||
         words.size() != 4 + nativeCount * 24 + size_t(words[3]) * 3)
         return {};
@@ -50,7 +51,8 @@ inline std::optional<Plan> Decode(const std::vector<uint16_t>& words, unsigned n
     }
     for (size_t at = 4 + nativeCount * 24; at < words.size(); at += 3) {
         Influence blend{ words[at], words[at + 1], words[at + 2] };
-        if (blend.a >= blend.b || blend.b >= nativeCount || blend.weight == 0 || blend.weight >= 16)
+        const bool nativeCopy = words[1] == 2 && blend.a == blend.b && blend.weight == 0;
+        if (blend.b >= nativeCount || (!nativeCopy && (blend.a >= blend.b || blend.weight == 0 || blend.weight >= 16)))
             return {};
         plan.blends.push_back(blend);
     }
@@ -59,6 +61,8 @@ inline std::optional<Plan> Decode(const std::vector<uint16_t>& words, unsigned n
 inline Matrix Blend(const Plan& plan, size_t index, const Matrix* native) {
     Matrix result{};
     const auto& blend = plan.blends[index];
+    if (blend.a == blend.b)
+        return native[blend.a]; // Clone a native slot for selected limb-local vertices.
     for (int influence = 0; influence < 2; ++influence) {
         const unsigned bone = influence ? blend.b : blend.a;
         const float weight = (influence ? blend.weight : 16 - blend.weight) / 16.f;

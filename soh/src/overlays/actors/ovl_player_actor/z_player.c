@@ -700,6 +700,7 @@ static u16 D_8085361C[] = {
 };
 
 #include "../../../../../combo/actors/ZeldaRun.h"
+#include "../../../../../combo/actors/LinkLocomotion.h"
 #define GET_PLAYER_ANIM(group, type) D_80853914[group][type]
 
 static LinkAnimationHeader* D_80853914[PLAYER_ANIMGROUP_MAX][PLAYER_ANIMTYPE_MAX] = {
@@ -2493,6 +2494,10 @@ void Player_ProcessFidgetAnimSfxList(Player* this, s32 fidgetAnimIndex) {
     }
 }
 
+static LinkAnimationHeader* Player_GetWalkAnim(Player* this) {
+    return LinkLocomotion_SelectPrivate(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType), false);
+}
+
 LinkAnimationHeader* func_80833438(Player* this) {
     if (this->unk_890 != 0) {
         return GET_PLAYER_ANIM(PLAYER_ANIMGROUP_damage_run, this->modelAnimType);
@@ -2500,7 +2505,8 @@ LinkAnimationHeader* func_80833438(Player* this) {
                (this->currentBoots == PLAYER_BOOTS_IRON)) {
         return GET_PLAYER_ANIM(PLAYER_ANIMGROUP_heavy_run, this->modelAnimType);
     } else {
-        return ZeldaRun_Select(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType));
+        return ZeldaRun_Select(
+            this, LinkLocomotion_SelectPrivate(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType), true));
     }
 }
 
@@ -8244,8 +8250,10 @@ void func_8083C858(Player* this, PlayState* play) {
     }
 
     Player_SetupAction(play, this, actionFunc, 1);
-    Player_AnimChangeLoopMorph(play, this,
-                               ZeldaRun_Select(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType)));
+    Player_AnimChangeLoopMorph(
+        play, this,
+        ZeldaRun_Select(this, LinkLocomotion_SelectPrivate(
+                                  this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType), true)));
 
     this->unk_89C = 0;
     this->unk_864 = this->unk_868 = 0.0f;
@@ -8327,7 +8335,7 @@ void func_8083CB2C(Player* this, s16 yaw, PlayState* play) {
 
 void func_8083CB94(Player* this, PlayState* play) {
     Player_SetupAction(play, this, Player_Action_80840DE4, 1);
-    Player_AnimChangeLoopMorph(play, this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType));
+    Player_AnimChangeLoopMorph(play, this, Player_GetWalkAnim(this));
 }
 
 void func_8083CBF0(Player* this, s16 yaw, PlayState* play) {
@@ -10484,11 +10492,9 @@ void func_80841CC4(Player* this, s32 arg1, PlayState* play) {
 
     if ((this->modelAnimType == PLAYER_ANIMTYPE_3) || ((this->unk_89C == 0) && (this->unk_6C4 <= 0.0f))) {
         if (arg1 == 0) {
-            LinkAnimation_LoadToJoint(play, &this->skelAnime,
-                                      GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType), this->unk_868);
+            LinkAnimation_LoadToJoint(play, &this->skelAnime, Player_GetWalkAnim(this), this->unk_868);
         } else {
-            LinkAnimation_LoadToMorph(play, &this->skelAnime,
-                                      GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType), this->unk_868);
+            LinkAnimation_LoadToMorph(play, &this->skelAnime, Player_GetWalkAnim(this), this->unk_868);
         }
         return;
     }
@@ -10513,11 +10519,11 @@ void func_80841CC4(Player* this, s32 arg1, PlayState* play) {
     }
 
     if (arg1 == 0) {
-        LinkAnimation_BlendToJoint(play, &this->skelAnime, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType),
-                                   this->unk_868, anim, this->unk_868, rate, this->blendTable);
+        LinkAnimation_BlendToJoint(play, &this->skelAnime, Player_GetWalkAnim(this), this->unk_868, anim, this->unk_868,
+                                   rate, this->blendTable);
     } else {
-        LinkAnimation_BlendToMorph(play, &this->skelAnime, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType),
-                                   this->unk_868, anim, this->unk_868, rate, this->blendTable);
+        LinkAnimation_BlendToMorph(play, &this->skelAnime, Player_GetWalkAnim(this), this->unk_868, anim, this->unk_868,
+                                   rate, this->blendTable);
     }
 }
 
@@ -10529,8 +10535,7 @@ void func_80841EE4(Player* this, PlayState* play) {
         temp1 = R_UPDATE_RATE * 0.5f;
 
         func_8084029C(this, REG(35) / 1000.0f);
-        LinkAnimation_LoadToJoint(play, &this->skelAnime, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType),
-                                  this->unk_868);
+        LinkAnimation_LoadToJoint(play, &this->skelAnime, Player_GetWalkAnim(this), this->unk_868);
 
         this->unk_864 += 1 * temp1;
         if (this->unk_864 >= 1.0f) {
@@ -14665,6 +14670,8 @@ static Gfx* sMaskDlists[PLAYER_MASK_MAX - 1] = {
     gLinkChildGoronMaskDL,  gLinkChildZoraMaskDL,  gLinkChildGerudoMaskDL, gLinkChildMaskOfTruthDL,
 };
 
+#include "../../../../../combo/actors/LinkRagDollDraw.inc"
+
 static Vec3s D_80854864 = { 0, 0, 0 };
 
 void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList, OverrideLimbDrawOpa overrideLimbDraw) {
@@ -14720,8 +14727,13 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
                             this->currentTunic, this->currentBoots, this->actor.shape.face,
                             CustomForms_OverrideLimbDraw, Player_PostLimbDrawGameplay, this);
         } else {
+            OverrideLimbDrawOpa bodyOverride = overrideLimbDraw;
+            if (overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault && !TransformMasks_IsTransformedAny() &&
+                LinkRagDoll_Begin(play, this, this->actionFunc == Player_Action_8084411C, sYDistToFloor)) {
+                bodyOverride = LinkRagDoll_Override;
+            }
             Player_DrawImpl(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount, lod,
-                            this->currentTunic, this->currentBoots, this->actor.shape.face, overrideLimbDraw,
+                            this->currentTunic, this->currentBoots, this->actor.shape.face, bodyOverride,
                             Player_PostLimbDrawGameplay, this);
         }
     }

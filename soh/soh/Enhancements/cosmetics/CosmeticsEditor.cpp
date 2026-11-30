@@ -2205,10 +2205,12 @@ void ApplySideEffects(CosmeticOption& cosmeticOption) {
         CopyMultipliedColor(cosmeticOption, cosmeticOptions.at("Navi.PropsSecondary"), 1.0f);
     } else if (cosmeticOption.label == "Ivan Idle Primary") {
         CopyMultipliedColor(cosmeticOption, cosmeticOptions.at("Ivan.IdleSecondary"), 0.5f);
-    } else if (cosmeticOption.label == "Level 1 Secondary") {
-        CopyMultipliedColor(cosmeticOption, cosmeticOptions.at("SpinAttack.Level1Primary"), 2.0f);
-    } else if (cosmeticOption.label == "Level 2 Secondary") {
-        CopyMultipliedColor(cosmeticOption, cosmeticOptions.at("SpinAttack.Level2Primary"), 2.0f);
+    } else if (cosmeticOption.label == "Level 1 Secondary" || cosmeticOption.label == "Level 2 Secondary") {
+        auto& primary = cosmeticOptions.at(cosmeticOption.label == "Level 1 Secondary" ? "SpinAttack.Level1Primary"
+                                                                                       : "SpinAttack.Level2Primary");
+        if (!CVarGetInteger(primary.lockedCvar, 0)) {
+            CopyMultipliedColor(cosmeticOption, primary, 2.0f);
+        }
     }
 }
 
@@ -2308,14 +2310,24 @@ void DrawCosmeticRow(CosmeticOption& cosmeticOption, bool compact) {
     }
 }
 
+void DrawSpinAttackRandomizeButton() {
+    ImGui::BeginDisabled(CVarGetInteger(CVAR_SETTING("DisableChanges"), 0));
+    if (UIWidgets::Button("Randomize All##SpinAttack", UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
+        CosmeticsEditor_RandomizeGroup(COSMETICS_GROUP_SPIN_ATTACK);
+    }
+    ImGui::EndDisabled();
+}
+
 void DrawCosmeticGroup(CosmeticGroup cosmeticGroup) {
     std::string label = groupLabels.at(cosmeticGroup);
     ImGui::Text("%s", label.c_str());
     // the longest option name
     ImGui::SameLine((ImGui::CalcTextSize("Message Light Blue (None No Shadow)").x * 1.0f) + 60.0f);
-    if (UIWidgets::Button(
-            ("Random##" + label).c_str(),
-            UIWidgets::ButtonOptions().Size(ImVec2(80, 31)).Padding(ImVec2(2.0f, 0.0f)).Color(THEME_COLOR))) {
+    if (cosmeticGroup == COSMETICS_GROUP_SPIN_ATTACK) {
+        DrawSpinAttackRandomizeButton();
+    } else if (UIWidgets::Button(
+                   ("Random##" + label).c_str(),
+                   UIWidgets::ButtonOptions().Size(ImVec2(80, 31)).Padding(ImVec2(2.0f, 0.0f)).Color(THEME_COLOR))) {
         for (auto& [id, cosmeticOption] : cosmeticOptions) {
             if (cosmeticOption.group == cosmeticGroup &&
                 (!cosmeticOption.advancedOption || CVarGetInteger(CVAR_COSMETIC("AdvancedMode"), 0)) &&

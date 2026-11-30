@@ -5407,7 +5407,7 @@ void Health_GiveHearts(s16 hearts) {
 }
 
 void Rupees_ChangeBy(s16 rupeeChange) {
-    if (!RandoCapacity_HasWallet()) {
+    if (!RandoCapacity_HasSpendableWallet()) {
         RandoCapacity_RepairWallet();
         return;
     }

@@ -31,6 +31,7 @@ extern "C" {
   } while (0)
 
 extern "C" {
+int32_t CVarGetInteger(const char *, int32_t value) { return value; }
 #ifdef HOST_OOT
 void IkanaTest_SetMatrixStack(MtxF *stack);
 MtxF *Matrix_GetCurrent(void);
@@ -45,7 +46,6 @@ s32 NativeNpcPose_SkinMatrixCount(const void *) { return 0; }
 void NativeNpcPose_BlendSkinMatrix(const void *, s32, const MtxF *, MtxF *) {
   CHECK(false);
 }
-int32_t CVarGetInteger(const char *, int32_t value) { return value; }
 void osSyncPrintfUnused(const char *, ...) {}
 void lusprintf(const char *, int32_t, int32_t, const char *, ...) {}
 Gfx *PakLoader_GetDLOverride(const char *) { return nullptr; }
@@ -87,6 +87,15 @@ static std::map<std::string, std::shared_ptr<Ship::IResource>> sSkinResources;
 static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string &path) {
   const auto found = sSkinResources.find(path);
   return found == sSkinResources.end() ? nullptr : found->second;
+}
+PlayState* gPlayState;
+static bool PlayerFlexSkin_SpringHostEligible(const Player&) { return true; }
+static s16 PlayerFlexSkin_SpringScene(const PlayState& play) {
+#ifdef HOST_OOT
+  return play.sceneNum;
+#else
+  return play.sceneId;
+#endif
 }
 #include "../../combo/actors/PlayerFlexSkinBridge.inc"
 #include "../../combo/actors/SeasonalIdle.h"

@@ -4246,7 +4246,7 @@ void Combo_ApplyItemReceiveSideEffects(const GetItemEntry& gie) {
 void Combo_FlushDormantAccumulators(void) {
     if (gSaveContext.rupeeAccumulator != 0) {
         s32 total = (s32)gSaveContext.rupees + gSaveContext.rupeeAccumulator;
-        gSaveContext.rupees = (s16)std::clamp<s32>(total, 0, CUR_CAPACITY(UPG_WALLET));
+        gSaveContext.rupees = (s16)std::clamp<s32>(total, 0, OotWallet_PlayCapacity());
         gSaveContext.rupeeAccumulator = 0;
     }
     if (gSaveContext.magicState == MAGIC_STATE_FILL) {
@@ -6128,7 +6128,8 @@ extern "C" COMBO_EXPORT const char* SOH_DumpRandoStaticData(void) {
         }
 
         // ComboShip: accessibility settings the combo fill maps to an OotAccess mode (per-game relax).
-        zfgWallet = static_cast<bool>(ctx->GetOption(RSK_INCLUDE_ZFG_WALLET));
+        zfgWallet = ZfgWallet_IsShuffled(ctx->GetOption(RSK_INCLUDE_ZFG_WALLET).Get(),
+                                         ctx->GetOption(RSK_ZFG_WALLET_MODE).Get());
         accessibility["noLogic"] = ctx->GetOption(RSK_NO_LOGIC).Is(RO_GENERIC_ON);
         accessibility["allLocationsReachable"] = static_cast<bool>(ctx->GetOption(RSK_ALL_CHECKS_REACHABLE));
         accessibility["lockOverworldDoors"] = static_cast<bool>(ctx->GetOption(RSK_LOCK_OVERWORLD_DOORS));

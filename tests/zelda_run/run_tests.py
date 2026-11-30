@@ -22,6 +22,8 @@ for host in ['soh','mm']:
     with tempfile.TemporaryDirectory(prefix='zelda-run-') as tmp:
         work=Path(tmp)
         (work/'native_eligibility.inc').write_text(block(source,'ZeldaRun_Adult')+'\n'+block(source,'ZeldaRun_Eligible'))
+        private=(ROOT/'combo/actors/LinkLocomotionBridge.inc').read_text()
+        (work/'private_locomotion.inc').write_text(private[private.index('extern "C" void* LinkLocomotion_SelectPrivate'):])
         flags=['-std=c++20','-DF3DEX_GBI_2','-DCOMBO_BUILD','-DLOG_LEVEL_GAME_PRINTS=0','-fno-pie','-no-pie',
                '-fsanitize=address,undefined','-fno-sanitize-recover=all']
         if host=='mm':flags+=['-DZELDA_TEST_MM','-DCONTROLLERBUTTONS_T=uint32_t']
@@ -30,7 +32,13 @@ for host in ['soh','mm']:
             flags+=['-I'+str(ROOT/p)]
         subprocess.run(['g++-14',*flags,'-I'+str(work),str(ROOT/'tests/zelda_run/native_test.cpp'),'-o',str(work/'test')],check=True)
         subprocess.run([str(work/'test')],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
-        # Only the two native run selection sites are wrapped, before native range calculation.
-        player=(ROOT/host/'src/overlays/actors/ovl_player_actor/z_player.c').read_text()
-        assert player.count('ZeldaRun_Select(this,')==2
-        assert 'ZeldaRun_Select(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk' not in player
+        # Native paths choose private clips before changing the pose or calculating its frame range.
+        player=re.sub(r'\s+', ' ', (ROOT/host/'src/overlays/actors/ovl_player_actor/z_player.c').read_text())
+        run_sites=re.findall(r'ZeldaRun_Select\(\s*this,\s*LinkLocomotion_SelectPrivate\(', player)
+        if host=='soh':
+            assert len(run_sites)==2
+            assert player.count('Player_GetWalkAnim(this)')==6
+        else:
+            assert len(run_sites)==1
+            assert 'animation != original ? animation : LinkLocomotion_SelectPrivate(this, original, false)' in player
+            assert 'animation != original ? animation : ZeldaRun_Select(this, LinkLocomotion_SelectPrivate(' in player

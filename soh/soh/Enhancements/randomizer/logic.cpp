@@ -3067,12 +3067,14 @@ void Logic::ApplyItemEffect(Item& item, bool state) {
                         break;
                     }
 
-                    const auto reward = OotWallet::NextUpgrade(
-                        currentLevel, CheckRandoInf(RAND_INF_HAS_WALLET),
-                        ctx->GetOption(RSK_INCLUDE_TYCOON_WALLET).Get(), ctx->GetOption(RSK_INCLUDE_ZFG_WALLET).Get(),
-                        CheckRandoInf(RAND_INF_HAS_ZFG_WALLET),
-                        !ctx->GetOption(RSK_INFINITE_UPGRADES).Is(RO_INF_UPGRADES_OFF),
-                        CheckRandoInf(RAND_INF_HAS_INFINITE_MONEY));
+                    const auto reward =
+                        OotWallet::NextUpgrade(currentLevel, CheckRandoInf(RAND_INF_HAS_WALLET),
+                                               ctx->GetOption(RSK_INCLUDE_TYCOON_WALLET).Get(),
+                                               ZfgWallet_IsShuffled(ctx->GetOption(RSK_INCLUDE_ZFG_WALLET).Get(),
+                                                                    ctx->GetOption(RSK_ZFG_WALLET_MODE).Get()),
+                                               CheckRandoInf(RAND_INF_HAS_ZFG_WALLET),
+                                               !ctx->GetOption(RSK_INFINITE_UPGRADES).Is(RO_INF_UPGRADES_OFF),
+                                               CheckRandoInf(RAND_INF_HAS_INFINITE_MONEY));
                     if (reward == RG_CHILD_WALLET) {
                         SetRandoInf(RAND_INF_HAS_WALLET, true);
                     } else if (reward == RG_ZFG_WALLET) {

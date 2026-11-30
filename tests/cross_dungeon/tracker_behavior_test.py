@@ -12,6 +12,10 @@ p.add_argument('--sanitize', action='store_true')
 a = p.parse_args()
 ui = (a.source_root/'soh/soh/Enhancements/randomizer/randomizer_entrance_tracker.cpp').read_text()
 header = (ROOT/'soh/soh/Enhancements/randomizer/randomizer_entrance_tracker.h').read_text()
+mm_ui = (a.source_root/'mm/2s2h/Rando/EntranceTracker.cpp').read_text()
+mm_names = mm_ui[mm_ui.index('std::string MmArrivalName(' if 'std::string MmArrivalName(' in mm_ui
+                            else 'std::string ArrivalName('):mm_ui.index('std::vector<Row> BuildRows(')]
+mm_bridge = mm_ui[mm_ui.index('extern "C" COMBO_EXPORT const char* MM_GetEntranceTrackerDestinationLabel'):mm_ui.rindex('#endif')]
 assert ui.count('IsEntranceDiscovered(entrance.index)') == 2
 assert 'IsEntranceDiscovered(entrance.override)' not in ui
 if 'trackerSeedRevision != Combo_SOH_TrackerSeedRevision()' in ui:
@@ -31,6 +35,7 @@ else:
     initialization = ''
 source = r'''
 #include "combo/rando/CrossDungeonTracker.h"
+#include "mm/2s2h/Rando/EntranceTrackerNames.h"
 #include <array>
 #include <cassert>
 #include <cctype>
@@ -57,14 +62,34 @@ static const EntranceData data[] = {
  {0x3d4,0x88,{},"Ice Cavern","Zoras Fountain",ENTRANCE_GROUP_ZORAS_FOUNTAIN,ENTRANCE_GROUP_ZORAS_FOUNTAIN,ENTRANCE_TYPE_DUNGEON,"ice exit",0}};
 const EntranceData* GetEntranceData(s16 index) { for(const auto& d:data) if(d.index==index) return &d; return nullptr; }
 bool Entrance_EntranceIsNull(const EntranceOverride* e) {return e->index==0 && e->override==0 && e->destination==0;}
-static const char* MmDestinationLabel(int32_t entrance) {
- return entrance == 0x405 ? "Zora Hall Shop" : nullptr;
-}
+extern "C" const char* MM_GetEntranceTrackerDestinationLabel(int32_t entrance);
+#define COMBO_EXPORT
 void* Combo_ResolveSym(const char* owner, const char* symbol) {
  assert(std::strcmp(owner, "2ship") == 0);
  assert(std::strcmp(symbol, "MM_GetEntranceTrackerDestinationLabel") == 0);
- return reinterpret_cast<void*>(&MmDestinationLabel);
+ return reinterpret_cast<void*>(&MM_GetEntranceTrackerDestinationLabel);
 }
+namespace fmt {
+std::string format(const char*, int32_t) { return "Entrance 0x0000"; }
+}
+namespace Rando::Logic {
+struct Region { const char* name; int sceneId; };
+std::map<int32_t, Region> Regions;
+int32_t GetRegionIdFromEntrance(int32_t entrance) { return entrance; }
+}
+const char* Ship_GetSceneName(int scene) {
+ if (scene == 1) return "Swamp Spider House";
+ if (scene == 2) return "Pirates' Fortress Moat";
+ if (scene == 3) return "Secret Shrine";
+ return "Unknown";
+}
+namespace Rando::EntranceTracker {
+RuntimeState mmState(1);
+const RuntimeState& GetRuntime(uint64_t& revision) { revision = 0; return mmState; }
+std::string PortalSourceName(const Dungeon& portal) {
+ return portal.id == "mm:interior:zora_hall_rooms:5" ? "Zora Hall Shop" : "";
+}
+''' + mm_names + '\n}\n' + mm_bridge + r'''
 ''' + metadata + r'''
 constexpr int RSK_SHUFFLE_ENTRANCES=0;
 struct FixtureShuffler { std::array<EntranceOverride,ENTRANCE_OVERRIDES_MAX_COUNT> entranceOverrides{}; };
@@ -85,6 +110,9 @@ int main() {
  trackerCatalogue = {{"oot:gtg",{0,8},{0,0x3a8},{0,0x3d4}},
  {"oot:fire",{0,0x165},{0,0x24a},{0,0x3d4}},
  {"mm:pirates-fortress",{1,0x165},{1,0x200},{1,0x201}}};
+ using Rando::EntranceTracker::mmState;
+ mmState.Install(Encode(trackerCatalogue,{1,2,0}));
+ Rando::Logic::Regions[0x165] = {"Pirates' Fortress Moat",2};
  state.Install(Encode(trackerCatalogue,{1,2,0}));
  EntranceOverride ice{0,0x88,0,8,0}, fire{0,0x165,0,0x165,0}, exit{0,0x24a,0,8,0};
  const auto iceNative = ice;
@@ -97,7 +125,7 @@ int main() {
  assert(shown->dstGroup == ENTRANCE_GROUP_DEATH_MOUNTAIN_CRATER);
  assert(shown->metaTag.find("fire") != std::string::npos);
  assert(GetDestinationData(exit)->destination == "Zoras Fountain");
- assert(GetDestinationData(fire)->destination == "MM Pirates Fortress");
+ assert(GetDestinationData(fire)->destination == "MM Pirates' Fortress Moat");
  assert(GetDestinationData(fire)->reverseIndex == -1);
  assert(GetDestinationData(fire)->dstGroup == ENTRANCE_GROUP_MM);
  for (int i=0;i<100;++i) { GetDestinationData(ice); GetDestinationData(fire); }
@@ -113,7 +141,7 @@ int main() {
  {"mm:pirates-fortress",{1,0x165},{1,0x200},{1,0x201}}},{1,0}));
  trackerCatalogue={{"oot:gtg",{0,8},{0,0x3a8},{0,0x3d4}},
  {"mm:pirates-fortress",{1,0x165},{1,0x200},{1,0x201}}};++trackerRevision;
- assert(GetDestinationData(ice)->destination=="MM Pirates Fortress");
+ assert(GetDestinationData(ice)->destination=="MM Pirates' Fortress Moat");
  EntranceOverride unknown{0,0x555,0,0x701,0};
  assert(GetDestinationData(unknown));
  assert(GetDestinationData(unknown)->destination.find("unknown")!=std::string::npos);
@@ -122,7 +150,26 @@ int main() {
  ootShop.pool = mmShop.pool = Pool::Shop;
  trackerCatalogue = {ootShop,mmShop};
  state.Install(Encode(trackerCatalogue,{1,0}));
+ mmState.Install(Encode(trackerCatalogue,{1,0}));
  assert(GetDestinationData({0,0x87,0,0x87,0})->destination=="MM Zora Hall Shop");
+
+ trackerCatalogue = {
+  {"oot:0",{0,0},{0,0x209},{0,0x209}},
+  {"oot:40",{0,0x28},{0,0x221},{0,0x221}},
+  {"mm:swamp-spider-house",{1,0x4800},{1,0x8480},{1,0x8480}},
+  {"mm:secret-shrine",{1,0xba00},{1,0x20c0},{1,0x20c0}},
+  {"mm:pirates-fortress",{1,0x165},{1,0x200},{1,0x201}}};
+ auto crossSeed = Encode(trackerCatalogue,{2,3,4,0,1});
+ state.Install(crossSeed);
+ mmState.Install(crossSeed);
+ Rando::Logic::Regions = {{0x4800,{"Entrance",1}}, {0xba00,{"Entrance",3}}, {0x165,{"Lower",2}}};
+ assert(GetDestinationData({0,0,0x209,0x28,0x221})->destination=="MM Secret Shrine");
+ assert(GetDestinationData({0,0,0x209,0,0x209})->destination=="MM Swamp Spider House");
+ assert(Rando::EntranceTracker::ArrivalName({1,0x165},trackerCatalogue)=="Pirates' Fortress Moat");
+ assert(Rando::EntranceTracker::ArrivalName({1,0x4800},trackerCatalogue)=="Swamp Spider House");
+ Rando::Logic::Regions.clear();
+ assert(!MM_GetEntranceTrackerDestinationLabel(0xba00));
+ assert(GetDestinationData({0,0,0x209,0x28,0x221})->destination=="MM Secret Shrine");
  std::cout << "tracker host/UI metadata tests passed\n";
 }
 '''

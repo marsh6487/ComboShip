@@ -115,4 +115,26 @@ int main() {
         REQUIRE(Rando::Wallets::NextProgressiveItem() == RI_WALLET_ZFG);
     }
     std::puts("PASS ZFG wallet direct grant, native-tier floor, four-digit HUD, spend, deduplication and removal");
+
+    gSaveContext = {};
+    gSaveContext.save.shipSaveInfo.saveType = SAVETYPE_RANDO;
+    RANDO_SAVE_OPTIONS[RO_SHUFFLE_CHILD_WALLET] = 1;
+    RANDO_SAVE_OPTIONS[RO_ZFG_WALLET_MODE] = ZFG_WALLET_INSTANT;
+    REQUIRE(CUR_CAPACITY(UPG_WALLET) == 0);
+    RANDO_SAVE_OPTIONS[RO_SHUFFLE_ZFG_WALLET] = 1;
+    REQUIRE(CUR_CAPACITY(UPG_WALLET) == 9999 && NativeWalletFourDigits());
+    REQUIRE(RandoCapacity_HasSpendableWallet() && !RandoCapacity_HasWallet());
+    REQUIRE(CUR_UPG_VALUE(UPG_WALLET) == 0 && !RandoCapacity_HasZfgWallet());
+    REQUIRE(Rando::Wallets::NextProgressiveItem() == RI_WALLET_CHILD);
+    REQUIRE(!CAN_PAY_FEE(1));
+    REQUIRE(!feeChecks.checks.at(RC_CLOCK_TOWN_EAST_SHOOTING_GALLERY_HIGH_SCORE).first());
+    Rupees_ChangeBy(8000);
+    Combo_MM_FlushAccumulators();
+    REQUIRE(gSaveContext.save.saveInfo.playerData.rupees == 8000);
+    Inventory_ChangeUpgrade(UPG_WALLET, 2);
+    REQUIRE(CAN_PAY_FEE(500) && !CAN_PAY_FEE(501));
+    REQUIRE(Rando::Wallets::NextProgressiveItem() == RI_JUNK);
+    gSaveContext.save.shipSaveInfo.saveType = SAVETYPE_VANILLA;
+    REQUIRE(!RandoCapacity_HasInstantZfgWallet());
+    std::puts("PASS instant ZFG capacity is separate from earned wallet ownership, progression and logic");
 }

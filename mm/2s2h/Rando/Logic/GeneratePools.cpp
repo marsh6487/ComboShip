@@ -532,7 +532,9 @@ void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool
     if (saveInfo.randoSaveOptions[RO_SHUFFLE_TYCOON_WALLET] == RO_GENERIC_YES) {
         itemPool.push_back(RI_PROGRESSIVE_WALLET);
     }
-    if (saveInfo.randoSaveOptions[RO_SHUFFLE_ZFG_WALLET] == RO_GENERIC_YES) {
+    const bool shuffleZfg = ZfgWallet_IsShuffled(saveInfo.randoSaveOptions[RO_SHUFFLE_ZFG_WALLET],
+                                                 saveInfo.randoSaveOptions[RO_ZFG_WALLET_MODE]);
+    if (shuffleZfg) {
         itemPool.push_back(RI_PROGRESSIVE_WALLET);
     }
 
@@ -607,7 +609,7 @@ void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool
     for (RandoItemId startingItem : startingItems) {
         if (startingItem == RI_WALLET_CHILD && saveInfo.randoSaveOptions[RO_SHUFFLE_CHILD_WALLET])
             startingItem = RI_PROGRESSIVE_WALLET;
-        if (startingItem == RI_WALLET_ZFG && saveInfo.randoSaveOptions[RO_SHUFFLE_ZFG_WALLET])
+        if (startingItem == RI_WALLET_ZFG && shuffleZfg)
             startingItem = RI_PROGRESSIVE_WALLET;
         auto it = std::find(itemPool.begin(), itemPool.end(), startingItem);
         if (it != itemPool.end()) {

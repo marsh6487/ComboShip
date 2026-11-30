@@ -2547,7 +2547,8 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
             break;
         }
         case VB_RENDER_RUPEE_COUNTER: {
-            if (!Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) || Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MONEY)) {
+            if ((!Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) && !OotWallet_HasInstantCapacity()) ||
+                Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MONEY)) {
                 *should = false;
             }
             break;
@@ -3213,10 +3214,10 @@ void RandomizerOnGameFrameUpdateHandler() {
     }
 
     if (Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MONEY)) {
-        gSaveContext.rupees = static_cast<s16>(CUR_CAPACITY(UPG_WALLET));
+        gSaveContext.rupees = static_cast<s16>(OotWallet_PlayCapacity());
     }
 
-    if (!Flags_GetRandomizerInf(RAND_INF_HAS_WALLET)) {
+    if (!Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) && !OotWallet_HasInstantCapacity()) {
         gSaveContext.rupees = 0;
     }
 }

@@ -4,10 +4,12 @@
 #include "global.h"
 #include "mods/boss_remains/boss_remains.h"
 #include "mods/extended_equipment.h"
+#include "mods/extended_player.h"
 #include "mods/nei_save.h"
 #include "overlays/actors/ovl_En_M_Thunder/z_en_m_thunder.h"
 #include "spin_attack_style.h"
 #include "sword_element.h"
+#include "../../combo/render/SpinAttackRodStyle.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -296,6 +298,36 @@ int main(void) {
     EnMThunder_Init(&s.actor, &play);
     CHECK(s.spinStyle.released && s.spinStyle.element == 0 && consumes == 1);
     CHECK(EnMThunder_VisualStyle(&s, &play).style == variant);
+  }
+
+  const int rods[] = {PLAYER_IA_ROD_FIRE, PLAYER_IA_ROD_ICE, PLAYER_IA_ROD_LIGHT};
+  for (int rod = 0; rod < ARRAY_COUNT(rods); ++rod) {
+    for (int attack = 0; attack < 3; ++attack) {
+      setup(&s);
+      player.heldItemId = ITEM_NONE;
+      player.heldItemAction = rods[rod];
+      element = 3;
+      effects = 0;
+      s.actor.params = 0x103;
+      if (attack == 0)
+        player.stateFlags2 |= SPIN_FLAG;
+      EnMThunder_Init(&s.actor, &play);
+      if (attack != 0) {
+        CHECK(EnMThunder_BurstStyle(&s, &play).style == CW_SPIN_STYLE_NATIVE);
+        CHARGE_AMOUNT = attack == 2 ? 1.0f : .5f;
+        player.stateFlags2 |= SPIN_FLAG;
+        CHARGE(&s, &play);
+      }
+      CwSpinVisualSelection burst = EnMThunder_BurstStyle(&s, &play);
+      CHECK(s.spinStyle.released && burst.style == CW_SPIN_STYLE_FIRE + rod);
+      CHECK(!burst.accentElement && !burst.nativeMaterialElement);
+      CHECK(EnMThunder_VisualStyle(&s, &play).style == CW_SPIN_STYLE_NATIVE);
+      CHECK(FLAGS(&s.collider) == s.spinStyle.originalFlags);
+      player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
+      CHECK(EnMThunder_BurstStyle(&s, &play).style == burst.style);
+      ++SCENE;
+      CHECK(EnMThunder_BurstStyle(&s, &play).style == CW_SPIN_STYLE_NATIVE);
+    }
   }
 
   // Quick spins and both charge tiers retain native hit flags even when an

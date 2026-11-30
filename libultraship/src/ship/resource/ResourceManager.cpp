@@ -195,7 +195,10 @@ std::shared_ptr<IResource> ResourceManager::LoadResourceProcess(const ResourceId
                                            : mArchiveManager->HasFile(identifier.Path + ".meta");
     if (file == nullptr && !hasMeta) {
         SPDLOG_TRACE("Failed to load resource file at path {}", identifier.Path);
-        mResourceCache[identifier] = ResourceLoadError::NotFound;
+        {
+            const std::lock_guard<std::mutex> lock(mMutex);
+            mResourceCache[identifier] = ResourceLoadError::NotFound;
+        }
         coldTrace.Detail("not_found");
         PerformanceTrace::Count("resource.errors");
         return nullptr;

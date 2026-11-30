@@ -81,7 +81,7 @@ std::string GetItemTrackerItemName(TrackerItemType itemType, u32 itemId) {
             return "Shield (None)";
         } break;
         case TRACKER_ITEM_WALLET: {
-            if (RandoCapacity_HasZfgWallet()) {
+            if (RandoCapacity_HasZfgWallet() || RandoCapacity_HasInstantZfgWallet()) {
                 return Rando::StaticData::Items[RI_WALLET_ZFG].name;
             }
             if (CUR_UPG_VALUE(UPG_WALLET) >= 3) {

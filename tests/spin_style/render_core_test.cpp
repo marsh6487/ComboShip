@@ -6,21 +6,21 @@
 #include <cstring>
 
 int main() {
-  CwSpinAccentParticle p[24], other[24];
-  assert(CwSpinAccents_Build(0, 1, 0, 1, p, 24) == 0);
-  assert(CwSpinAccents_Build(255, 1, 0, 1, p, 24) == 0);
-  assert(CwSpinAccents_Build(1, 1, 0, 0, p, 24) == 0);
-  assert(CwSpinAccents_Build(1, 1, NAN, 1, p, 24) == 0);
-  assert(CwSpinAccents_Build(1, 1, 0, 1, nullptr, 24) == 0);
+  CwSpinAccentParticle p[CW_SPIN_ACCENT_MAX], other[CW_SPIN_ACCENT_MAX];
+  assert(CwSpinAccents_Build(0, 1, 0, 1, p, CW_SPIN_ACCENT_MAX) == 0);
+  assert(CwSpinAccents_Build(255, 1, 0, 1, p, CW_SPIN_ACCENT_MAX) == 0);
+  assert(CwSpinAccents_Build(1, 1, 0, 0, p, CW_SPIN_ACCENT_MAX) == 0);
+  assert(CwSpinAccents_Build(1, 1, NAN, 1, p, CW_SPIN_ACCENT_MAX) == 0);
+  assert(CwSpinAccents_Build(1, 1, 0, 1, nullptr, CW_SPIN_ACCENT_MAX) == 0);
   for (unsigned element = 1; element <= 3; ++element) {
-    assert(CwSpinAccents_Build(element, 0, 0.2f, 1, p, 24) == 12);
-    assert(CwSpinAccents_Build(element, 1, 0.2f, 1, p, 24) == 24);
-    assert(CwSpinAccents_Build(element, 1, 0.2f, 1, other, 24) == 24);
+    assert(CwSpinAccents_Build(element, 0, 0.2f, 1, p, CW_SPIN_ACCENT_MAX) == 18);
+    assert(CwSpinAccents_Build(element, 1, 0.2f, 1, p, CW_SPIN_ACCENT_MAX) == 32);
+    assert(CwSpinAccents_Build(element, 1, 0.2f, 1, other, CW_SPIN_ACCENT_MAX) == 32);
     assert(std::memcmp(p, other, sizeof(p)) == 0);
-    CwSpinAccents_Build(element, 1, 0.7f, 1, other, 24);
+    CwSpinAccents_Build(element, 1, 0.7f, 1, other, CW_SPIN_ACCENT_MAX);
     assert(std::memcmp(p, other, sizeof(p)) != 0);
-    CwSpinAccents_Build(element, 1, 0.2f, 0.25f, other, 24);
-    for (unsigned i = 0; i < 24; ++i) {
+    CwSpinAccents_Build(element, 1, 0.2f, 0.25f, other, CW_SPIN_ACCENT_MAX);
+    for (unsigned i = 0; i < CW_SPIN_ACCENT_MAX; ++i) {
       assert(std::isfinite(p[i].x) && std::isfinite(p[i].y) &&
              std::isfinite(p[i].z));
       assert(std::hypot(p[i].x, p[i].z) < 2400.0f &&

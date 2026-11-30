@@ -36,18 +36,13 @@ struct Row {
     }
 };
 
-std::string ArrivalName(Endpoint endpoint, const std::vector<Dungeon>& catalogue) {
-    if (endpoint.game == 0) {
-        const auto getName = reinterpret_cast<const char* (*)(int32_t)>(
-            Combo_ResolveSym("soh", "SOH_GetEntranceTrackerDestinationLabel"));
-        if (const char* name = getName ? getName(endpoint.index) : nullptr)
-            return std::string("OoT · ") + name;
-        return fmt::format("OoT entrance {:#06x}", endpoint.index);
-    }
+std::string MmArrivalName(Endpoint endpoint, const std::vector<Dungeon>& catalogue) {
+    bool preferSceneName = false;
     if (const auto* portal = FindTrackerPortal(catalogue, endpoint)) {
         if (endpoint == portal->entrance) {
             if (const auto* doorway = NamedDoorway(portal->id))
                 return doorway->arrival;
+            preferSceneName = portal->pool == Pool::Dungeon || portal->pool == Pool::Boss;
         }
         if (portal->pool == Pool::Grotto || IsInteriorPool(portal->pool)) {
             const std::string name = PortalSourceName(*portal);
@@ -57,11 +52,26 @@ std::string ArrivalName(Endpoint endpoint, const std::vector<Dungeon>& catalogue
     }
     const auto region = Logic::Regions.find(Logic::GetRegionIdFromEntrance(endpoint.index));
     if (region != Logic::Regions.end()) {
-        if (region->second.name[0] != '\0')
-            return region->second.name;
+        // Dungeon regions describe individual rooms, such as "Entrance" or "Lower".
+        const std::string_view room = region->second.name;
+        if (!preferSceneName && !room.empty() && room != "Entrance")
+            return std::string(room);
         if (const std::string_view scene = Ship_GetSceneName(region->second.sceneId); scene != "Unknown")
             return std::string(scene);
     }
+    return {};
+}
+
+std::string ArrivalName(Endpoint endpoint, const std::vector<Dungeon>& catalogue) {
+    if (endpoint.game == 0) {
+        const auto getName = reinterpret_cast<const char* (*)(int32_t)>(
+            Combo_ResolveSym("soh", "SOH_GetEntranceTrackerDestinationLabel"));
+        if (const char* name = getName ? getName(endpoint.index) : nullptr)
+            return std::string("OoT · ") + name;
+        return fmt::format("OoT entrance {:#06x}", endpoint.index);
+    }
+    if (auto name = MmArrivalName(endpoint, catalogue); !name.empty())
+        return name;
     return fmt::format("Entrance {:#06x}", endpoint.index);
 }
 
@@ -231,7 +241,7 @@ extern "C" COMBO_EXPORT const char* MM_GetEntranceTrackerDestinationLabel(int32_
     uint64_t revision;
     const auto& runtime = GetRuntime(revision);
     static std::string label;
-    label = ArrivalName({ 1, entrance }, runtime.Catalogue());
-    return label.c_str();
+    label = MmArrivalName({ 1, entrance }, runtime.Catalogue());
+    return label.empty() ? nullptr : label.c_str();
 }
 #endif

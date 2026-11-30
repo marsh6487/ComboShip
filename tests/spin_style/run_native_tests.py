@@ -61,7 +61,7 @@ def main():
                 constants += ["#define ENMTHUNDER_TYPE_MAX 4", re.search(r'typedef enum \{.*?\} EnMThunderSubType;', source, re.S).group(0),
                               declaration(source, "sDamages"), declaration(source, "sChargingSfxIds")]
             names = ["EnMThunder_CanStyleSpin", "EnMThunder_InitStyle", "EnMThunder_PreviewStyle",
-                     "EnMThunder_ReleaseStyle", "EnMThunder_VisualStyle"]
+                     "EnMThunder_ReleaseStyle", "EnMThunder_VisualStyle", "EnMThunder_BurstStyle"]
             if host == "soh": names += ["EnMThunder_SetupAction"]
             names += ["EnMThunder_Init", "EnMThunder_ChargingSpinAttack" if host == "soh" else "EnMThunder_Charge",
                       "EnMThunder_Destroy"]

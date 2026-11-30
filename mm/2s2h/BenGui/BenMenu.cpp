@@ -1,4 +1,6 @@
 #include "mods/pak_loader/pak_loader.h"
+#include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/actors/SeasonalOutfits.h"
 #include "../../../combo/actors/ZeldaRun.h"
 #include "../../../combo/NeiWolfAssetResource.h"
@@ -1676,12 +1678,7 @@ void BenMenu::AddEnhancements() {
 #endif
     ComboMenuPopout::EnsureWindow(mBenMenu, "Spin Attack##MM", "gWindows.SpinAttackMM", path.sectionName.c_str(),
                                   path.sidebarName.c_str(), { CW_SPIN_STYLE_CVAR, CW_SPIN_ELEMENT_EFFECTS_CVAR },
-                                  ImVec2(420, 410), spinForeground, [] {
-                                      for (const char* id : { "Effects.SpinSlashCharge", "Effects.SpinSlashBurst",
-                                                              "Effects.GreatSpinCharge", "Effects.GreatSpinBurst" }) {
-                                          CosmeticEditorDrawRow(cosmeticOptions.at(id), true);
-                                      }
-                                  });
+                                  ImVec2(420, 410), spinForeground, &CosmeticEditorDrawSpinAttackRows);
     AddWidget(path, "Item Get Light Shaft", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.ItemGetLightShaft")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -1747,6 +1744,17 @@ void BenMenu::AddEnhancements() {
                      .DefaultIndex(ZELDA_RUN_BOTH)
                      .ComboMap(&zeldaRunAgeOptions)
                      .Tooltip("Choose which Link ages use Zelda Run. Transformation forms keep their own animations."));
+    AddWidget(path, "Jiggle Physics", WIDGET_CVAR_CHECKBOX)
+        .CVar(PLAYER_JIGGLE_PHYSICS_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip("Enable spring motion on player models that support it."));
+    AddWidget(path, "Remake Death Flame", WIDGET_CVAR_CHECKBOX)
+        .CVar(DEATH_FLAME_REMAKE_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use layered flames and embers for enemy deaths and burning webs."));
+    AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
+        .CVar(RAG_DOLL_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add physics-driven motion to supported defeated enemies and Link's long falls."));
     AddWidget(path, "Seasonal Player Outfits", WIDGET_CVAR_CHECKBOX)
         .CVar(SEASONAL_OUTFITS_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip("Automatically use outfits for the current season. Off "

@@ -27,9 +27,11 @@ static Gfx debugOverlay[32];
 alignas(16) static uint8_t allocation[32768];
 static Gfx *opa = (Gfx *)allocation;
 static size_t allocated;
+static bool lightReleaseAvailable, fireReleaseAvailable;
 static size_t allocationCursor, submittedVertices;
 static std::vector<uint32_t> particleColors;
 static std::vector<uint8_t> particleAlphas;
+static std::vector<uint32_t> particleEnvironment;
 static std::vector<Gfx *> submittedLists;
 static Gfx nativeList[8], privateList[6], brokenList[2];
 static Gfx accentNativeList[3][14];
@@ -81,15 +83,22 @@ void gSPVertex(Gfx *p, uintptr_t vtx, int n, int v0) {
   submittedVertices += n;
   __gSPVertex(p, vtx, n, v0);
 }
+void gSPSegment(void *p, int segment, uintptr_t base) {
+  __gSPSegment(p, segment, base);
+}
 void gSPDisplayList(Gfx *p, Gfx *dl) {
   submittedLists.push_back(dl);
   if ((dl[0].words.w0 >> 24) == 0x33) {
-    uint32_t rgba = 0;
-    for (const Gfx *command = xlu; command < p; ++command)
+    uint32_t rgba = 0, environment = 0;
+    for (const Gfx *command = xlu; command < p; ++command) {
       if ((command->words.w0 >> 24) == 0xfa)
         rgba = command->words.w1;
+      if ((command->words.w0 >> 24) == 0xfb)
+        environment = command->words.w1;
+    }
     particleColors.push_back(rgba >> 8);
     particleAlphas.push_back(rgba & 255);
+    particleEnvironment.push_back(environment);
   }
   __gSPDisplayList(p, dl);
 }
@@ -102,6 +111,10 @@ Color_RGB8 CVarGetColor24(const char *name, Color_RGB8 fallback) {
                         : fallback;
 }
 void *ResourceGetDataByName(const char *name) {
+  if (strstr(name, "/light_release/") && !lightReleaseAvailable)
+    return nullptr;
+  if (strstr(name, "/fire_release/") && !fireReleaseAvailable)
+    return nullptr;
   if (strstr(name, "gEff") && accentMissing)
     return nullptr;
   if (strstr(name, "gEff") && accentMalformed)
@@ -214,6 +227,7 @@ static void CheckRestoredColors(uint32_t primary, uint32_t environment,
 
 static void ResetDraw() {
   gfx.polyXlu.p = xlu;
+  gfx.polyXlu.d = xlu + std::size(xlu);
   gfx.overlay.p = debugOverlay;
   gfx.polyOpa.p = opa;
   gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
@@ -221,6 +235,7 @@ static void ResetDraw() {
   submittedLists.clear();
   particleColors.clear();
   particleAlphas.clear();
+  particleEnvironment.clear();
   matrixSnapshots.clear();
 }
 
@@ -245,7 +260,7 @@ static void CheckShippedThemeBindings() {
       const auto beforeDisk = ShippedList(disk.c_str());
       const auto beforeCylinder = ShippedList(cylinder.c_str());
       ResetDraw();
-      assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1"));
+      assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
       assert(submittedLists.size() == 2);
       for (int part = 0; part < 2; ++part) {
         std::string first = prefix + "burst0";
@@ -277,7 +292,7 @@ static void CheckShippedThemeBindings() {
         malformed = failure == 1;
         ResetDraw();
         assert(
-            !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1"));
+            !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
         assert(submittedLists.empty() && gfx.polyXlu.p == xlu);
       }
       missing = malformed = false;
@@ -287,7 +302,7 @@ static void CheckShippedThemeBindings() {
         allocationFailure = true;
         ResetDraw();
         assert(
-            !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1"));
+            !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
         assert(submittedLists.empty() && gfx.polyXlu.p == xlu);
         allocationFailure = false;
 #endif
@@ -297,7 +312,7 @@ static void CheckShippedThemeBindings() {
         gfx.polyOpa.d = gfx.polyOpa.p + 1;
         const auto *tail = gfx.polyOpa.d;
         assert(
-            !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1"));
+            !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
         assert(submittedLists.empty() && gfx.polyXlu.p == xlu &&
                gfx.polyOpa.d == tail);
         // Exercise both native Open/CloseDisps bodies and real tail movement.
@@ -312,7 +327,7 @@ static void CheckShippedThemeBindings() {
               reinterpret_cast<Gfx *>(allocation + sizeof(allocation) - bytes) -
               headroom;
           const int drawn =
-              CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1");
+              CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f);
           if (drawn) {
             assert(submittedLists.size() == 2);
             CheckShippedMaterial(submittedLists[0], beforeDisk,
@@ -335,6 +350,85 @@ static void CheckShippedThemeBindings() {
             "preservation and fallback");
 }
 
+static void CheckLightRelease() {
+  shippedResources = lightReleaseAvailable = true;
+  const std::string prefix = "objects/combo_spin/light_release/";
+  const auto light = CwSpinStyle_Resolve(CW_SPIN_STYLE_LIGHT, 0, 0, 1);
+  for (int great = 0; great <= 1; ++great) {
+    ResetDraw();
+    const std::string level = great ? "_great" : "_regular";
+    assert(CwSpinDraw_Burst(&play, light, great, .5f, "native0", "native1", 0.0f));
+    assert(submittedLists.size() == 2);
+    assert(gfx.polyOpa.d == (Gfx *)(allocation + sizeof(allocation)));
+    for (int part = 0; part < 2; ++part) {
+      const std::string name = prefix + (part ? "cylinder" : "disk");
+      const auto &material = ShippedList((name + level).c_str());
+      CheckShippedMaterial(submittedLists[part], material, name + "0",
+                           name + "1");
+      assert(submittedLists[part] == material.data());
+    }
+  }
+  shippedResources = lightReleaseAvailable = false;
+  ResetDraw();
+  std::puts("PASS approved Light disk and wall at both release tiers");
+}
+
+static void CheckFireRelease() {
+  shippedResources = fireReleaseAvailable = true;
+  const std::string original = "objects/combo_spin/fire/";
+  const std::string release = "objects/combo_spin/fire_release/";
+  const auto fire = CwSpinStyle_Resolve(CW_SPIN_STYLE_FIRE, 0, 0, 1);
+  for (int great = 0; great <= 1; ++great) {
+    ResetDraw();
+    const std::string level = great ? "_great" : "_regular";
+    const float phase = 3.5f + great;
+    assert(CwSpinDraw_Burst(&play, fire, great, .5f, "native0", "native1", phase));
+    assert(submittedLists.size() == 2);
+    const Gfx *scroll = nullptr;
+    for (const Gfx *command = xlu; command < gfx.polyXlu.p; ++command) {
+      if (command->words.w0 == 0xdb060020)
+        scroll = reinterpret_cast<const Gfx *>(command->words.w1);
+    }
+    assert(scroll && (scroll[11].words.w0 >> 24) == 0xdf);
+    for (int tile = 0; tile < 2; ++tile) {
+      const Gfx *cmd = scroll + 1 + tile * 5;
+      assert((cmd->words.w0 >> 24) == G_SETTILESIZE_LERP);
+      const auto coord = [cmd](int i) {
+        float value;
+        uint32_t bits = cmd[i].words.w0;
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
+      };
+      const float origin = tile == 0 ? 243.2f + phase * 3.15f : 224.768f + phase * 4.37f;
+      assert(std::fabs(coord(1) - std::fmod(origin, 256.f)) < .0001f);
+      assert(std::fabs(coord(2) - coord(1) - 252.f) < .0001f);
+      assert(std::fabs(coord(3) - coord(1) - (tile == 0 ? 3.15f : 4.37f)) < .0001f);
+      if (tile == 0 && !great)
+        assert(coord(3) > 256.f); // Positive interpolation through the tile wrap.
+    }
+    const auto &disk = ShippedList((original + "disk" + level).c_str());
+    const auto &wall = ShippedList((release + "cylinder" + level).c_str());
+    assert(submittedLists[0] == disk.data());
+    assert(submittedLists[1] == wall.data());
+    const std::string second = original + (great ? "spin_lightning_mm_poc1/gSpinLightningLevel2Tex" : "burst1");
+    CheckShippedMaterial(submittedLists[1], wall, release + "cylinder0", second);
+    const auto &old = ShippedList((original + "cylinder" + level).c_str());
+    assert(old.size() == wall.size());
+    size_t changed = 0;
+    for (size_t i = 0; i < old.size(); ++i)
+      changed += std::memcmp(&old[i], &wall[i], sizeof(Gfx)) != 0;
+    assert(changed == 1 && "Only the first texture hash may change");
+  }
+  ResetDraw();
+  gfx.polyOpa.d = gfx.polyOpa.p + 12;
+  assert(CwSpinDraw_Burst(&play, fire, 1, 1.f, "native0", "native1", 3.f));
+  for (const Gfx *command = xlu; command < gfx.polyXlu.p; ++command)
+    assert(command->words.w0 != 0xdb060020);
+  shippedResources = fireReleaseAvailable = false;
+  ResetDraw();
+  std::puts("PASS Fire retains its geometry and binds independent, interpolated scroll layers");
+}
+
 static void CheckNativeAccents() {
   Gfx original[3][14];
   std::memcpy(original, accentNativeList, sizeof(original));
@@ -343,7 +437,7 @@ static void CheckNativeAccents() {
       ResetDraw();
       const MtxF before = parentMatrix;
       CwSpinAccents_Draw(&play, element, great, .3f, .5f);
-      const size_t count = great ? 24 : 12;
+      const size_t count = great ? 32 : 18;
       assert(AccentDraws() == count && submittedVertices == 0);
       assert(matrixSnapshots.size() == count + 1);
       assert(std::memcmp(&before, &parentMatrix, sizeof(before)) == 0);
@@ -377,14 +471,21 @@ static void CheckNativeAccents() {
       assert(
           (gfx.polyXlu.p - 1)->words.w1 ==
           (uintptr_t)matrixSnapshots[0].first); // Parent GPU matrix restored.
-      assert(particleColors[0] == (element == 1   ? 0xff8c2d
-                                   : element == 2 ? 0x91e1ff
-                                                  : 0xfff2aa));
-      assert(particleAlphas[0] ==
-             85); // Native material cannot replace the fade with 255.
+      const uint32_t brightPrimary[] = {0xffe597, 0xcef7ff, 0xffffed};
+      const uint32_t brightEnvironment[] = {0xdc581400, 0x64b7e87f, 0xfad35f00};
+      assert(particleColors[0] == brightPrimary[element - 1]);
+      assert(particleEnvironment[0] == brightEnvironment[element - 1]);
+      assert(particleAlphas[0] == 127); // Previously 85 at this fade.
+      assert(particleAlphas.back() > particleAlphas[0]);
+      ResetDraw();
+      CwSpinAccents_Draw(&play, element, great, .3f, .1f);
+      assert(particleAlphas[0] < 127 && particleAlphas[0] > 17);
       ResetDraw();
       CwSpinAccents_DrawCharge(&play, element, great, 0, 1);
       assert(AccentDraws() == (great ? 8u : 4u));
+      const uint32_t chargePrimary[] = {0xff8c2d, 0x91e1ff, 0xfff2aa};
+      assert(particleColors[0] == chargePrimary[element - 1]);
+      assert(particleAlphas[0] == 170);
       const auto &first = matrixSnapshots[1].second;
       assert(std::fabs(first.xw - (great ? -656.25f : -812.5f)) < .001f);
       float centerY = first.yw + (element == 1 ? first.yy * 8000 : 0);
@@ -444,6 +545,24 @@ static void CheckNativeAccents() {
   assert(gfx.polyXlu.p == xlu && submittedLists.empty());
   allocationFailure = false;
 #endif
+  ResetDraw();
+  faithfulArena = true;
+  gfx.polyXlu.d = xlu + 16 + 4 * 6;
+  CwSpinAccents_Draw(&play, 2, 1, .3f, .5f);
+  assert(AccentDraws() == 4 && gfx.polyXlu.p < gfx.polyXlu.d);
+  ResetDraw();
+  const size_t matrixBytes = sizeof(Mtx) + (14 + 12) * sizeof(Gfx) +
+                             5 * (sizeof(Mtx) + sizeof(LookAt));
+  gfx.polyOpa.d = reinterpret_cast<Gfx *>(
+      allocation + ((matrixBytes + 15) & ~(size_t)15) + 2 * sizeof(Gfx));
+  CwSpinAccents_Draw(&play, 2, 1, .3f, .5f);
+  assert(AccentDraws() == 5 && gfx.polyOpa.p < gfx.polyOpa.d);
+  faithfulArena = false;
+  ResetDraw();
+  gfx.polyXlu.d = xlu + 16;
+  CwSpinAccents_Draw(&play, 2, 1, .3f, .5f);
+  assert(submittedLists.empty() && gfx.polyXlu.p == xlu);
+  ResetDraw();
   // Camera changes affect flame/sparkle orientation; a shard remains a 3D
   // object in the scaled parent frame. Hand-computed rotated/scaled fixture.
   MtxF parent = {}, camera = {}, model;
@@ -490,7 +609,7 @@ static void CheckBurstTemporalMotion() {
       ++play.gameplayFrames;
       // Both native burst actors advance their texture counter by 2*alpha.
       CwSpinDraw_Accents(&play, visual, great, 2, 1);
-      const size_t particles = element ? (great ? 24 : 12) : (great ? 8 : 4);
+      const size_t particles = element ? (great ? 32 : 18) : (great ? 8 : 4);
       assert(previous.size() == matrixSnapshots.size() &&
              matrixSnapshots.size() == particles + 1);
       for (size_t i = 1; i < matrixSnapshots.size(); ++i) {
@@ -589,9 +708,7 @@ int main() {
   assert(((output[2].words.w0 >> 20) & 15) == 3);
   assert(((output[2].words.w1 >> 28) & 15) == 5);
   play.state.gfxCtx = &gfx;
-  gfx.polyXlu.p = xlu;
-  gfx.polyOpa.p = opa;
-  gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
+  ResetDraw();
   CwSpinAccents_Draw(&play, 2, 1, .3f, .5f);
   // Regression: elemental accents must submit the native textured effect
   // geometry. The former shade-only triangle fans never submit a donor DL.
@@ -600,7 +717,7 @@ int main() {
 #ifdef HOST_MM
   allocated = allocation + sizeof(allocation) - (uint8_t *)gfx.polyOpa.d;
 #endif
-  assert(allocated > 0 && allocated <= 24 * 9 * sizeof(Vtx));
+  assert(allocated > 0 && allocated <= CW_SPIN_ACCENT_MAX * 9 * sizeof(Vtx));
   const auto end = gfx.polyXlu.p;
   CwSpinAccents_Draw(&play, 0, 1, .3f, .5f);
   assert(gfx.polyXlu.p == end);
@@ -613,30 +730,32 @@ int main() {
   privateList[4].words.w0 = 0xE7000000;
   privateList[5].words.w0 = 0xDF000000;
   CheckShippedThemeBindings();
+  CheckLightRelease();
+  CheckFireRelease();
   for (unsigned element = 1; element <= 3; ++element) {
     ResetDraw();
     assert(CwSpinDraw_Burst(&play, CwSpinStyle_Resolve(0, 1, element, 1), 0,
-                            .5f, "native0", "native1"));
+                            .5f, "native0", "native1", 0.0f));
     assert(submittedLists.size() == 2 && submittedLists[0] != privateList &&
            submittedLists[1] != privateList);
     assert(std::memcmp(nativeList, copy, sizeof(nativeList)) == 0);
   }
   const auto beforeFallback = gfx.polyXlu.p;
   auto noLayer = CwSpinStyle_Resolve(0, 1, 0, 1);
-  assert(!CwSpinDraw_Burst(&play, noLayer, 0, .5f, "native0", "native1"));
+  assert(!CwSpinDraw_Burst(&play, noLayer, 0, .5f, "native0", "native1", 0.0f));
   assert(gfx.polyXlu.p == beforeFallback);
   missing = true;
   auto arcane = CwSpinStyle_Resolve(5, 1, 2, 1);
-  assert(!CwSpinDraw_Burst(&play, arcane, 0, .5f, "native0", "native1"));
+  assert(!CwSpinDraw_Burst(&play, arcane, 0, .5f, "native0", "native1", 0.0f));
   assert(gfx.polyXlu.p == beforeFallback);
   missing = false;
   malformed = true;
-  assert(!CwSpinDraw_Burst(&play, arcane, 0, .5f, "native0", "native1"));
+  assert(!CwSpinDraw_Burst(&play, arcane, 0, .5f, "native0", "native1", 0.0f));
   assert(gfx.polyXlu.p == beforeFallback);
   malformed = false;
-  assert(CwSpinDraw_Burst(&play, arcane, 0, .5f, "native0", "native1"));
+  assert(CwSpinDraw_Burst(&play, arcane, 0, .5f, "native0", "native1", 0.0f));
   assert(CwSpinDraw_Burst(&play, CwSpinStyle_Resolve(0, 1, 2, 1), 0, .5f,
-                          "native0", "native1"));
+                          "native0", "native1", 0.0f));
   cosmeticEdited = true;
   for (int style = 0; style < CW_SPIN_STYLE_COUNT; ++style) {
     for (int great = 0; great <= 1; ++great) {
@@ -661,7 +780,7 @@ int main() {
       gfx.polyXlu.p = xlu;
       gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
       allocationCursor = 0;
-      assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1"));
+      assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
       assert((xlu[0].words.w1 >> 8) == 0x0A141E);
 #ifdef HOST_MM
       assert((xlu[1].words.w1 >> 8) == 0x0A141E);
@@ -717,7 +836,7 @@ int main() {
     gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
     CwSpinDraw_Accents(&play, CwSpinStyle_Resolve(7, 1, element, 1), 1, .4f,
                        .6f);
-    assert(AccentDraws() == (element ? 24u : 8u) && submittedVertices == 0);
+    assert(AccentDraws() == (element ? 32u : 8u) && submittedVertices == 0);
 #ifdef HOST_MM
     CheckRestoredColors(0x0a141e, 0x0a141e, 153);
 #else

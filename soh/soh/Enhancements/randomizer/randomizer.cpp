@@ -1097,7 +1097,9 @@ ItemObtainability Randomizer::GetItemObtainabilityFromRandomizerGet(RandomizerGe
             return CUR_UPG_VALUE(UPG_STRENGTH) < 3 ? CAN_OBTAIN : CANT_OBTAIN_ALREADY_HAVE;
         case RG_PROGRESSIVE_WALLET:
             return OotWallet::NextUpgrade(CUR_UPG_VALUE(UPG_WALLET), Flags_GetRandomizerInf(RAND_INF_HAS_WALLET),
-                                          tycoonWallet, GetRandoSettingValue(RSK_INCLUDE_ZFG_WALLET),
+                                          tycoonWallet,
+                                          ZfgWallet_IsShuffled(GetRandoSettingValue(RSK_INCLUDE_ZFG_WALLET),
+                                                               GetRandoSettingValue(RSK_ZFG_WALLET_MODE)),
                                           OotWallet_HasZfg(), infiniteUpgrades != RO_INF_UPGRADES_OFF,
                                           Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MONEY)) != RG_BLUE_RUPEE
                        ? CAN_OBTAIN
@@ -1523,6 +1525,11 @@ CheckIdentity Randomizer::IdentifySilver(s32 sceneNum, Vec3f pos) {
 
 u8 Randomizer::GetRandoSettingValue(RandomizerSettingKey randoSettingKey) {
     return Rando::Context::GetInstance()->GetOption(randoSettingKey).Get();
+}
+
+extern "C" int OotWallet_HasInstantCapacity(void) {
+    return IS_RANDO && ZfgWallet_IsInstant(Randomizer_GetSettingValue(RSK_INCLUDE_ZFG_WALLET),
+                                           Randomizer_GetSettingValue(RSK_ZFG_WALLET_MODE));
 }
 
 u8 Randomizer::GetTriforcePiecesRequired() {

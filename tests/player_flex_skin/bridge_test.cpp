@@ -34,6 +34,20 @@ Gfx* DisplayList::GetPointer() { return Instructions.data(); }
 size_t DisplayList::GetPointerSize() { return Instructions.size() * sizeof(Gfx); }
 }
 static bool alt;
+static bool jiggleEnabled, springHostEligible = true;
+PlayState* gPlayState;
+extern "C" int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    assert(std::string_view(name) == "gEnhancements.PlayerJigglePhysics" && fallback == 0);
+    return jiggleEnabled;
+}
+static bool PlayerFlexSkin_SpringHostEligible(const Player&) { return springHostEligible; }
+static s16& PlayerFlexSkin_SpringScene(PlayState& play) {
+#ifdef PLAYER_SKIN_MM
+    return play.sceneId;
+#else
+    return play.sceneNum;
+#endif
+}
 static std::map<std::string, std::shared_ptr<Ship::IResource>> resources;
 static const char* privatePath;
 static void** privateSkeleton;
@@ -76,6 +90,100 @@ static std::shared_ptr<SOH::Skeleton> Rig(void** limbs) {
     rig->skeletonData.flexSkeletonHeader.dListCount = 2;
     return rig;
 }
+static void CheckSprings(const std::string& base, void** skeleton, const void* ordinaryPlan) {
+    PlayState play{};
+    Player player{};
+    Vec3s joints[3]{};
+    gPlayState = &play;
+#ifdef PLAYER_SKIN_MM
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+#else
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].head = &player.actor;
+#endif
+    player.skelAnime.jointTable = joints;
+    MtxF native[2]{};
+    for (auto& matrix : native)
+        matrix.xx = matrix.yy = matrix.zz = matrix.ww = 1;
+    Vec3f offsets[PLAYER_SKIN_MAX_SPRINGS]{};
+    const auto fingerprint = PlayerSpringMotion::PaletteFingerprint(Words());
+    std::vector<uint16_t> words{
+        0x5350, 1, 1, 1, uint16_t(fingerprint), uint16_t(fingerprint >> 16),
+        1, 0, 10, 0, 45, 25, 45, 200, // anchor at slot 1 + a local Y offset
+        0, 0, 50,
+    };
+    const auto prepare = [&](const void* plan) {
+        return PlayerFlexSkin_PrepareSprings(plan, &play, &player, joints, native, offsets);
+    };
+    jiggleEnabled = true;
+    assert(!prepare(ordinaryPlan));
+    for (auto badField : {0, 1, 2, 3, 4, 6, 10, 11, 12, 13, 14, 15, 16}) {
+        auto malformed = words;
+        malformed[badField] = 0xffff;
+        PlayerFlexSkin_ClearCache();
+        resources[base + "Springs"] = Palette(malformed);
+        const auto plan = PlayerFlexSkin_GetPlan(skeleton, 2);
+        assert(plan && !prepare(plan));
+    }
+    PlayerFlexSkin_ClearCache();
+    resources[base + "Springs"] = Palette(words);
+    const auto plan = PlayerFlexSkin_GetPlan(skeleton, 2);
+    jiggleEnabled = false;
+    assert(plan && !prepare(plan));
+    jiggleEnabled = true;
+    assert(!PlayerFlexSkin_PrepareSprings(plan, &play, &player, joints + 1, native, offsets));
+    assert(!PlayerFlexSkin_PrepareSprings(plan, &play, &play, joints, native, offsets));
+    assert(prepare(plan) && offsets[0].x == 0.f);
+    ++play.gameplayFrames;
+    // The anchor rotates while the actor remains in place. Its local tip drives the spring.
+    native[1].xy = -1.f;
+    assert(prepare(plan) && offsets[0].x > 0.5f && offsets[0].x <= 2.f);
+    const float offset = offsets[0].x;
+    assert(prepare(plan) && offsets[0].x == offset); // repeat draw in the same update
+    MtxF ordinary{}, animated{};
+    PlayerFlexSkin_BlendMatrix(plan, 0, native, &ordinary, nullptr);
+    PlayerFlexSkin_BlendMatrix(plan, 0, native, &animated, offsets);
+    assert(std::abs(animated.xw - ordinary.xw - offset / 2.f) < 1e-6 && animated.xx == ordinary.xx);
+    bool overshot = false;
+    for (int i = 0; i < 80; ++i) {
+        ++play.gameplayFrames;
+        assert(prepare(plan) && std::abs(offsets[0].x) <= 2.f);
+        overshot |= offsets[0].x < -0.01f;
+    }
+    assert(overshot && std::abs(offsets[0].x) < 0.001f);
+    const auto translate = [&](float x) {
+        ++play.gameplayFrames;
+        native[1].xw += x;
+        assert(prepare(plan));
+    };
+    translate(6.f);
+    assert(offsets[0].x < 0.f);
+    for (int i = 0; i < 80; ++i)
+        translate(1.f);
+    assert(std::abs(offsets[0].x) < 0.001f);
+    jiggleEnabled = false;
+    assert(!prepare(plan));
+    jiggleEnabled = true;
+    assert(prepare(plan) && offsets[0].x == 0.f);
+    translate(6.f);
+    springHostEligible = false;
+    assert(!prepare(plan));
+    springHostEligible = true;
+    assert(prepare(plan) && offsets[0].x == 0.f);
+    translate(100.f);
+    assert(offsets[0].x == 0.f); // teleport
+    translate(6.f);
+    ++PlayerFlexSkin_SpringScene(play);
+    assert(prepare(plan) && offsets[0].x == 0.f);
+    translate(6.f);
+    play.gameplayFrames += 8;
+    assert(prepare(plan) && offsets[0].x == 0.f);
+    translate(6.f);
+    assert(!prepare(nullptr));
+    assert(prepare(plan) && offsets[0].x == 0.f);
+    gPlayState = nullptr;
+    PlayerFlexSkin_ClearCache();
+    std::cout << "PASS model springs: opt-in, profile validation, animation drive, bounds, settling and live resets\n";
+}
 int main() {
     const std::string path = "objects/object_link_boy/gLinkAdultSkel";
     const std::string base = path + "/Skin/";
@@ -99,14 +207,27 @@ int main() {
     MtxF native[2]{}; for (auto& matrix : native) matrix.xx = matrix.yy = matrix.zz = matrix.ww = 1;
     native[1].xw = 1;
     MtxF result{};
-    PlayerFlexSkin_BlendMatrix(plan, 0, native, &result);
+    PlayerFlexSkin_BlendMatrix(plan, 0, native, &result, nullptr);
     assert(result.xx == 1 && result.yy == 1 && result.zz == 1 && result.xw == 0);
     native[1].xx = native[1].yy = 0; native[1].yx = 1; native[1].xy = -1;
-    PlayerFlexSkin_BlendMatrix(plan, 0, native, &result);
+    PlayerFlexSkin_BlendMatrix(plan, 0, native, &result, nullptr);
     assert(std::abs(result.xx * 1.f + result.xy * .2f + result.xw - .9f) < 1e-6);
     assert(std::abs(result.yx * 1.f + result.yy * .2f + result.yw - .1f) < 1e-6);
     assert(!PlayerFlexSkin_GetPlan(limbs, 3));
     assert(!PlayerFlexSkin_GetPlan(other, 2));
+    CheckSprings(base, limbs, plan);
+    // Limb-local vertices in NS/v2 retain the exact native matrix, including translation.
+    auto nativeCopy = Words();
+    nativeCopy[nativeCopy.size() - 3] = 1;
+    nativeCopy.back() = 0;
+    assert(!PlayerFlexSkin::Decode(nativeCopy, 2)); // NS/v1 still rejects a native copy.
+    nativeCopy[1] = 2;
+    const auto copyPlan = PlayerFlexSkin::Decode(nativeCopy, 2);
+    assert(copyPlan);
+    PlayerFlexSkin::Matrix inputs[2];
+    for (int i = 0; i < 2; ++i)
+        std::memcpy(inputs[i].data(), &native[i], sizeof(MtxF));
+    assert(PlayerFlexSkin::Blend(*copyPlan, 0, inputs) == inputs[1]);
     // Invalid sidecars never activate weighted companions.
     auto good = Words();
     for (int type = 0; type < 10; ++type) {

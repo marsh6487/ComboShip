@@ -604,7 +604,9 @@ ItemTrackerNumbers GetItemCurrentAndMax(ItemTrackerItem item) {
             case ITEM_WALLET_ADULT:
             case ITEM_WALLET_GIANT:
                 result.currentCapacity =
-                    IS_RANDO && !Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) ? 0 : CUR_CAPACITY(UPG_WALLET);
+                    IS_RANDO && !Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) && !OotWallet_HasInstantCapacity()
+                        ? 0
+                        : OotWallet_PlayCapacity();
                 if (OotWallet_HasZfg() ||
                     (IS_RANDO && OTRGlobals::Instance->gRandomizer->GetRandoSettingValue(RSK_INCLUDE_ZFG_WALLET))) {
                     result.maxCapacity = OOT_ZFG_WALLET_CAPACITY;
@@ -1091,7 +1093,7 @@ void DrawItem(ItemTrackerItem item) {
             case ITEM_WALLET_ADULT:
             case ITEM_WALLET_GIANT:
                 actualItemId = CUR_UPG_VALUE(UPG_WALLET) == 2 ? ITEM_WALLET_GIANT : ITEM_WALLET_ADULT;
-                hasItem = !IS_RANDO || Flags_GetRandomizerInf(RAND_INF_HAS_WALLET);
+                hasItem = !IS_RANDO || Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) || OotWallet_HasInstantCapacity();
                 break;
             case ITEM_BRACELET:
             case ITEM_GAUNTLETS_SILVER:

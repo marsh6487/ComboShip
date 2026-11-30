@@ -24,14 +24,17 @@ def test_mm(directory):
 #include <string.h>
 #include "global.h"
 #include "2s2h/BenPort.h"
+#include "combo/actors/LinkLocomotion.h"
 #include "combo/actors/ZeldaRun.h"
 #include "combo/actors/ZoraLocomotion.h"
 
 PlayerAnimationHeader* D_8085BE84[PLAYER_ANIMGROUP_MAX][PLAYER_ANIMTYPE_MAX];
 static PlayerAnimationHeader stock, zeldaRun;
 static PlayerAnimationHeader customIdle = { { 35 } }, customWalk = { { 29 } }, customRun = { { 20 } };
+static PlayerAnimationHeader privateWalk = { { 29 } }, privateRun = { { 20 } };
 static int loads;
 static bool packHasRun;
+static bool privateEnabled;
 
 PlayerAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeaderInPlaceResampled(const char* path, uint8_t stripY,
                                                                         int16_t frames) {
@@ -50,7 +53,13 @@ PlayerAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeaderInPlaceResampled(const 
 }
 
 void* ZeldaRun_Select(Player* player, void* original) {
-    return player->transformation == PLAYER_FORM_HUMAN ? &zeldaRun : original;
+    return player->transformation == PLAYER_FORM_HUMAN && original == &stock ? &zeldaRun : original;
+}
+
+void* LinkLocomotion_SelectPrivate(Player* player, void* original, int run) {
+    return privateEnabled && player->transformation == PLAYER_FORM_HUMAN && original == &stock
+               ? (run ? &privateRun : &privateWalk)
+               : original;
 }
 
 int ResourceMgr_OTRSigCheck(char* data) {
@@ -68,6 +77,9 @@ int main(int argc, char** argv) {
     player.transformation = PLAYER_FORM_HUMAN;
     assert(Player_GetWalkAnim(&player) == &stock);
     assert(Player_GetRunAnim(&player) == &zeldaRun);
+    privateEnabled = true;
+    assert(Player_GetWalkAnim(&player) == &privateWalk);
+    assert(Player_GetRunAnim(&player) == &privateRun);
     player.transformation = PLAYER_FORM_ZORA;
     player.actor.id = ACTOR_EN_TEST3;
     assert(Player_GetWalkAnim(&player) == &stock);

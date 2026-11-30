@@ -5,12 +5,14 @@ import base64
 import hashlib
 import json
 import os
+import struct
 from pathlib import Path, PurePosixPath
 import tempfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / 'tools/spin_styles/bundled'
+LIGHT_RELEASE_BUNDLE = BUNDLE / 'light_release'
 MAX_RAW = 64 * 1024 * 1024
 MAX_PACKED = 16 * 1024 * 1024
 PART_BYTES = 96 * 1024
@@ -65,15 +67,97 @@ def decode(bundle=BUNDLE):
     return manifest, raw
 
 
+def spin_resource_hash(name):
+    value = 0xFFFFFFFFFFFFFFFF
+    for byte in name.encode('ascii'):
+        value ^= byte << 56
+        for _ in range(8):
+            value = ((value << 1) ^ (0x42F0E1EBA9EA3693 if value >> 63 else 0)) & 0xFFFFFFFFFFFFFFFF
+    return struct.pack('<II', value >> 32, value & 0xFFFFFFFF)
+
+
+def feather_fire_mask(source):
+    if len(source) < 92:
+        raise ValueError('truncated Fire mask')
+    kind, width, height, flags = struct.unpack_from('<4I', source, 64)
+    if (kind, width, height, flags) != (6, 1024, 512, 3) or len(source) != 92 + width * height * 4:
+        raise ValueError('unexpected Fire mask format')
+
+    def smooth(low, high, x):
+        t = min(1.0, max(0.0, (x - low) / (high - low)))
+        return t * t * (3 - 2 * t)
+
+    rows = [source[:92]]
+    for y in range(height):
+        v = (y + .5) / height
+        fade = smooth(.025, .30, v) * (1 - smooth(.76, .997, v))
+        table = bytes(round(value * fade) for value in range(256))
+        start = 92 + width * 4 * y
+        rows.append(source[start:start + width * 4].translate(table))
+    return b''.join(rows)
+
+
+def bind_fire_cylinder(source, first_texture, new_texture):
+    result = bytearray(source)
+    count = 0
+    i = 72
+    while i + 8 <= len(result):
+        op = result[i + 3]
+        size = 16 if op in (0x20, 0x31, 0x32, 0x33, 0x36, 0x37, 0x39) else 8
+        if i + size > len(result):
+            break
+        if op == 0x20:
+            if count == 0:
+                if result[i + 8:i + 16] != first_texture:
+                    raise ValueError('unexpected first Fire cylinder texture')
+                result[i + 8:i + 16] = new_texture
+            count += 1
+        i += size
+        if op == 0xDF and i == len(result) and count == 2:
+            return bytes(result)
+    raise ValueError('invalid Fire cylinder display list')
+
+
+def fire_release(resources):
+    donor = 'objects/combo_spin/fire/'
+    release = 'objects/combo_spin/fire_release/'
+    texture_name = release + 'cylinder0'
+    old_hash = spin_resource_hash(donor + 'burst0')
+    new_hash = spin_resource_hash(texture_name)
+    outputs = {}
+    for host in ('soh', 'mm'):
+        prefix = f'{host}/assets/custom/'
+
+        def source(name):
+            entry, raw = resources[prefix + donor + name]
+            return raw[entry['offset']:entry['offset'] + entry['bytes']]
+
+        outputs[prefix + texture_name] = feather_fire_mask(source('burst0'))
+        for level in ('regular', 'great'):
+            name = 'cylinder_' + level
+            outputs[prefix + release + name] = bind_fire_cylinder(source(name), old_hash, new_hash)
+    return outputs
+
+
 def prepare(output_root=ROOT, bundle=BUNDLE):
-    manifest, raw = decode(bundle)
+    bundle_paths = (BUNDLE, LIGHT_RELEASE_BUNDLE) if Path(bundle) == BUNDLE else (bundle,)
+    decoded = [decode(path) for path in bundle_paths]
     root = Path(output_root).resolve()
+    resources = {}
     # Validate every destination before creating any output.
-    for entry in manifest['files']:
-        if not (root / entry['path']).resolve().is_relative_to(root):
-            raise ValueError('spin resource destination escapes output root')
+    for manifest, raw in decoded:
+        for entry in manifest['files']:
+            path = entry['path']
+            if path in resources or not (root / path).resolve().is_relative_to(root):
+                raise ValueError('duplicate or escaping spin resource destination: ' + path)
+            resources[path] = (entry, raw)
+    if Path(bundle) == BUNDLE:
+        for path, data in fire_release(resources).items():
+            if path in resources or not (root / path).resolve().is_relative_to(root):
+                raise ValueError('duplicate or escaping Fire release destination: ' + path)
+            resources[path] = ({'path': path, 'offset': 0, 'bytes': len(data)}, data)
     written = 0
-    for entry in manifest['files']:
+    for entry, raw in resources.values():
         target = root / entry['path']
         data = raw[entry['offset']:entry['offset'] + entry['bytes']]
         if target.is_file() and target.read_bytes() == data:
@@ -89,18 +173,19 @@ def prepare(output_root=ROOT, bundle=BUNDLE):
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
-    print(f'PASS exact spin resources ({len(manifest["files"])} paths; {written} files written)')
+    print(f'PASS exact spin resources ({len(resources)} paths; {written} files written)')
     return written
 
 
-def pack():
-    """Author source parts only from resources matching the preserved manifest."""
-    outputs = json.loads((ROOT / 'tools/spin_styles/manifest.json').read_text())['outputs']
+def pack(outputs=None, input_root=ROOT, bundle=BUNDLE):
+    """Author source parts only from resources matching the supplied manifest."""
+    if outputs is None:
+        outputs = json.loads((ROOT / 'tools/spin_styles/manifest.json').read_text())['outputs']
     unique, entries = {}, []
     for host, resources in sorted(outputs.items()):
         for name, digest in sorted(resources.items()):
             path = Path(host) / 'assets/custom' / name
-            data = (ROOT / path).read_bytes()
+            data = (input_root / path).read_bytes()
             if sha(data) != digest:
                 raise ValueError('Refusing to package changed spin resource: ' + str(path))
             unique[digest] = data
@@ -114,19 +199,19 @@ def pack():
     packed = zlib.compress(raw, 9)
     if len(raw) > MAX_RAW or len(packed) > MAX_PACKED:
         raise ValueError('spin source pool size limit')
-    BUNDLE.mkdir(parents=True, exist_ok=True)
+    bundle.mkdir(parents=True, exist_ok=True)
     parts = []
     for number, start in enumerate(range(0, len(packed), PART_BYTES), 1):
         name = f'pool.zlib.{number:03d}.b64'
         encoded = base64.b64encode(packed[start:start + PART_BYTES])
-        (BUNDLE / name).write_bytes(encoded)
+        (bundle / name).write_bytes(encoded)
         parts.append({'name': name, 'encoded_bytes': len(encoded), 'sha256': sha(encoded)})
     for entry in entries:
         entry['offset'] = offsets[entry['sha256']]
     manifest = {'version': 1, 'raw_bytes': len(raw), 'raw_sha256': sha(raw),
                 'packed_bytes': len(packed), 'packed_sha256': sha(packed),
                 'parts': parts, 'files': entries}
-    (BUNDLE / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Packed {len(entries)} exact resources, {len(unique)} unique, {len(parts)} bounded parts')
 
 

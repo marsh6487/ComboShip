@@ -15,9 +15,11 @@
 
 template <typename... Args> static void IgnoreDiagnostic(const Args&...) {}
 #define SPDLOG_ERROR(...) IgnoreDiagnostic(__VA_ARGS__)
+#define SUPPORT_CHECK(condition) assert(condition)
 
 // External linkage lets dladdr recognize these low mapped addresses in non-PIE tests.
 alignas(8) unsigned char gTestRawTexture[128] = { 0x12, 0x34, 0x56, 0x78 };
+alignas(16) unsigned char gTestWideFlame[128 * 256 * 2];
 alignas(8) char gTestTexturePath[] = "__OTR__textures/test/scene_texture";
 alignas(8) char gTestPauseTilePath[] = "__OTR__@pause-page:test";
 
@@ -58,12 +60,15 @@ class Interpreter {
     void* SegAddr(uintptr_t address);
     void GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t width, const void* path, uint32_t flags,
                               RawTexMetadata metadata, void* pixels) {
-        assert(format == 0 && size == 2 && width == 32);
-        ++sets;
-        lastPath = path;
-        lastFlags = flags;
-        lastMetadata = metadata;
-        lastPixels = pixels;
+      assert((format == G_IM_FMT_RGBA && size == G_IM_SIZ_16b && width == 32) ||
+             (format == G_IM_FMT_IA && size == G_IM_SIZ_16b && width == 128));
+      ++sets;
+      lastPath = path;
+      lastFlags = flags;
+      lastMetadata = metadata;
+      lastPixels = pixels;
+      rdp.texture_to_load = {metadata, static_cast<const uint8_t *>(pixels),
+                             size, width, flags};
     }
     int sets = 0;
     const void* lastPath = nullptr;
@@ -75,12 +80,20 @@ class Interpreter {
         RawTexMetadata raw_tex_metadata{};
         const uint8_t* addr{};
         uint32_t orig_size_bytes{}, size_bytes{}, line_size_bytes{}, full_image_line_size_bytes{};
+        uint32_t tex_flags{};
+        bool masked{}, blended{};
     };
     struct {
+      struct {
+        RawTexMetadata raw_tex_metadata{};
+        const uint8_t *addr{};
+        uint32_t siz{}, width{}, tex_flags{};
+      } texture_to_load;
         LoadedTexture loaded_texture[1];
         struct {
             uint32_t tmem_index = 0, line_size_bytes = 16;
-        } texture_tile[1];
+        } texture_tile[8];
+        bool textures_changed[1]{};
     } rdp;
     decltype(rdp)* mRdp = &rdp;
     struct {
@@ -99,7 +112,10 @@ class Interpreter {
         uploadedHeight = height;
     }
     std::string_view GetBaseTexturePath(std::string_view path);
+    void GfxDpLoadBlock(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t lrs,
+                        uint32_t dxt);
     void ImportTextureIA8(int tile, bool importReplacement);
+    void ImportTextureIA16(int tile, bool importReplacement);
 };
 
 static auto sInterpreter = std::make_shared<Interpreter>();
@@ -240,6 +256,43 @@ static void LegacyHeartPiece() {
     puts("PASS legacy MM and OoT quest heart textures upload all IA8 pixels");
 }
 
+static void WideDeathFlame() {
+  constexpr uint32_t width = 128, height = 256;
+  static_assert(sizeof(gTestWideFlame) == width * height * 2);
+  for (uint32_t i = 0; i < width * height; ++i) {
+    gTestWideFlame[2 * i] = (i ^ (i >> 7)) & 255;
+    gTestWideFlame[2 * i + 1] = (i * 19u + 71u) & 255;
+  }
+  // Submit the same raw IA16 commands as the HD death flame. The 32-bit
+  // load count is much larger than the ordinary block's clamped field.
+  F3DGfx commands[4]{};
+  commands[0].words.w0 = (uint32_t(uint8_t(RDP_G_SETTIMG)) << 24) |
+                         (G_IM_FMT_IA << 21) | (G_IM_SIZ_16b << 19) | (width - 1);
+  commands[0].words.w1 = reinterpret_cast<uintptr_t>(gTestWideFlame);
+  commands[1].words.w0 = (uint32_t(uint8_t(RDP_G_LOADBLOCK_WIDE)) << 24) | 7;
+  commands[1].words.w1 = width * height - 1;
+  Interpreter gfx;
+  F3DGfx *command = commands;
+  assert(!gfx_set_timg_handler_rdp(&gfx, &command));
+  assert(command == commands);
+  ++command;
+  assert(!gfx_load_block_wide_handler_rdp(&gfx, &command));
+  assert(command ==
+         commands + 2); // Leave the following real command for the dispatcher.
+  assert(gfx.rdp.loaded_texture[0].line_size_bytes == width * 2);
+  assert(gfx.rdp.loaded_texture[0].orig_size_bytes == sizeof(gTestWideFlame));
+  gfx.rdp.texture_tile[0].line_size_bytes = width * 2;
+  gfx.ImportTextureIA16(0, false);
+  assert(gfx.uploadedWidth == width && gfx.uploadedHeight == height);
+  for (size_t i = 0; i < width * height; ++i) {
+    for (size_t channel = 0; channel < 3; ++channel) {
+      assert(gfx.texels[4 * i + channel] == gTestWideFlame[2 * i]);
+    }
+    assert(gfx.texels[4 * i + 3] == gTestWideFlame[2 * i + 1]);
+  }
+  puts("PASS wide IA16 death flame uploads heat and alpha for all 128 x 256 texels");
+}
+
 static void UnscaledHdHeartPiece() {
     Interpreter gfx;
     const auto init = std::make_shared<Ship::ResourceInitData>();
@@ -290,5 +343,6 @@ int main(int argc, char** argv) {
         Fast::LegacySongNote();
         Fast::LegacyHeartPiece();
         Fast::UnscaledHdHeartPiece();
+        Fast::WideDeathFlame();
     }
 }

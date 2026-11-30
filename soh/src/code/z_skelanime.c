@@ -303,7 +303,8 @@ static void SkelAnime_DrawFlexLodImpl(PlayState* play, void** skeleton, Vec3s* j
 
     Matrix_Pop();
     SkelAnime_ApplyNpcSkin(skin, matrixBase, dListCount);
-    PlayerFlexSkin_ApplyMatrices(playerSkin, matrixBase, dListCount);
+    if (bindXlu)
+        PlayerFlexSkin_ApplyMatrices(playerSkin, matrixBase, dListCount, play, arg, jointTable);
     sPlayerFlexSkinPlan = previousPlayerSkin;
     sPlayerFlexSkinFrame = previousSkinFrame;
 

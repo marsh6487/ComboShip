@@ -1,5 +1,6 @@
 #include "global.h"
 #include "soh/ResourceManagerHelpers.h"
+#include "soh/resource/type/PlayerAnimation.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "expansions/sm64/sm64_mario.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -13,3 +14,5 @@ static bool ZeldaRun_Eligible(Player* player) {
            !Sm64Mario_ShouldHideLink();
 }
 #include "../../../../combo/actors/ZeldaRunBridge.inc"
+using PrivateLinkAnimationHeader = LinkAnimationHeader;
+#include "../../../../combo/actors/LinkLocomotionBridge.inc"

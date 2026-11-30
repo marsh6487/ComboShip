@@ -18,8 +18,10 @@ static uint64_t ShippedResourceHash(const std::string &name) {
 
 static bool IsShippedList(const char *name) {
   const char *leaf = std::strrchr(name, '/');
-  return leaf && (!std::strncmp(leaf + 1, "disk_", 5) ||
-                  !std::strncmp(leaf + 1, "cylinder_", 9) ||
+  return leaf && (!std::strcmp(leaf + 1, "disk_regular") ||
+                  !std::strcmp(leaf + 1, "disk_great") ||
+                  !std::strcmp(leaf + 1, "cylinder_regular") ||
+                  !std::strcmp(leaf + 1, "cylinder_great") ||
                   !std::strcmp(leaf + 1, "charge"));
 }
 

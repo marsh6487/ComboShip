@@ -35,6 +35,7 @@ typedef struct EnMThunder {
     u8 coneWait;  // frames spent waiting, so a cancelled swing can never strand it
     s16 coneYaw;  // her facing at release — the cone does not turn with her afterwards
     CwSpinAttackState spinStyle;
+    CwSpinStyle rodBurstStyle;
 } EnMThunder; // size = 0x01D0
 
 // Vanilla inlined the charge glow because Link holds one sword. Gerudo's second blade and the Four

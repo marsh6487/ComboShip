@@ -200,6 +200,7 @@
 #define G_MTX_OTR 0x36
 #define G_TEXRECT_WIDE 0x37
 #define G_FILLWIDERECT 0x38
+#define G_LOADBLOCK_WIDE 0x47
 
 /* GFX Effects */
 
@@ -3157,6 +3158,16 @@ typedef union {
         (_SHIFTL(G_LOADBLOCK, 24, 8) | _SHIFTL(uls, 12, 12) | _SHIFTL(ult, 0, 12)),                        \
             (_SHIFTL(tile, 24, 3) | _SHIFTL((MIN(lrs, G_TX_LDBLK_MAX_TXL)), 12, 12) | _SHIFTL(dxt, 0, 12)) \
     }
+
+/* PC renderer extension: a two-command block load with an unclamped texel count. */
+#define gDPLoadBlockWide(pkt, tile, uls, ult, lrs, dxt)                            \
+    _DW({                                                                          \
+        Gfx* _g = (Gfx*)(pkt);                                                     \
+        _g[0].words.w0 = _SHIFTL(G_LOADBLOCK_WIDE, 24, 8) | _SHIFTL((tile), 0, 3); \
+        _g[0].words.w1 = (uint32_t)(lrs);                                          \
+        _g[1].words.w0 = _SHIFTL((uls), 16, 16) | _SHIFTL((ult), 0, 16);           \
+        _g[1].words.w1 = _SHIFTL((dxt), 0, 12);                                    \
+    })
 
 #define gDPLoadTLUTCmd(pkt, tile, count)                                  \
     _DW({                                                                 \

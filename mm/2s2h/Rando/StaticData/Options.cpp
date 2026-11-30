@@ -1,4 +1,5 @@
 #include "StaticData.h"
+#include "combo/rando/ZfgWalletMode.h"
 
 extern "C" {
 #include "overlays/actors/ovl_En_Sth/z_en_sth.h"
@@ -22,6 +23,7 @@ std::map<RandoOptionId, RandoStaticOption> Options = {
     RO(RO_SHUFFLE_DEKU_NUT_BAG, RO_GENERIC_OFF),
     RO(RO_SHUFFLE_CHILD_WALLET, RO_GENERIC_OFF),
     { RO_SHUFFLE_ZFG_WALLET, { RO_SHUFFLE_ZFG_WALLET, "RO_SHUFFLE_ZFG_WALLET", "gRandoSettings.IncludeZfgWallet", RO_GENERIC_OFF } },
+    { RO_ZFG_WALLET_MODE, { RO_ZFG_WALLET_MODE, "RO_ZFG_WALLET_MODE", ZFG_WALLET_MODE_CVAR, ZFG_WALLET_SHUFFLED } },
     RO(RO_INFINITE_UPGRADES, RO_GENERIC_OFF),
     RO(RO_SHUFFLE_LOTTERY_NIGHTS, RO_GENERIC_OFF),
     RO(RO_SHUFFLE_ICICLE_DROPS, RO_GENERIC_OFF),

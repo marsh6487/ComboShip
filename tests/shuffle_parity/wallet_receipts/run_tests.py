@@ -108,7 +108,9 @@ extern "C" void Flags_SetEventChkInf(s32){assert(false);}
 extern "C" s32 Inventory_HasEmptyBottle(){return 1;}
 static bool zfgEnabled = false;
 static bool tycoonEnabled = false;
+static uint8_t zfgMode = ZFG_WALLET_SHUFFLED;
 extern "C" u8 Randomizer_GetSettingValue(RandomizerSettingKey key){
+ if (key == RSK_ZFG_WALLET_MODE) return zfgMode;
  return key == RSK_INCLUDE_ZFG_WALLET ? zfgEnabled : key == RSK_INCLUDE_TYCOON_WALLET && tycoonEnabled;
 }
 int gComboSuppressAnchorSend = 0;
@@ -141,14 +143,16 @@ struct OTRGlobals {static OTRGlobals* Instance;Randomizer* gRandomizer=&randomiz
  s+=glue('soh')+'\n'+transport('soh')+'\n'
  param=read('soh/src/code/z_parameter.c');a=param.index('    } else if (item == ITEM_WALLET_ADULT) {');b=param.index('    } else if (item == ITEM_STICK_UPGRADE_20)',a)
  s+='extern "C" u8 Return_Item(u8,ModIndex,ItemID){return ITEM_NONE;}\nextern "C" void Rupees_ChangeBy(s16){}\nextern "C" u8 Item_Give(PlayState*,u8 item){if(false){'+param[a:b]+'}else{assert(item==ITEM_RUPEE_BLUE);}return ITEM_NONE;}\nextern "C" u16 Randomizer_Item_Give(PlayState*,GetItemEntry gie){switch(gie.getItemId){'+block(rnd,'        case RG_ZFG_WALLET: {')+' default:assert(false);}return 0;}\n'
+ s+=block(rnd,'extern "C" int OotWallet_HasInstantCapacity(')+'\n'
  s+=block(bridge,'void Combo_ApplyItemReceiveSideEffects(')+'\n'+block(bridge,'void Combo_FlushDormantAccumulators(')+'\n'+block(bridge,'void Combo_GrantResolvedOOT(')+'\n'+block(bridge,'static bool GrantOotItemByName(')+'\n'+block(bridge,'extern "C" COMBO_EXPORT void SOH_GrantCrossItem(')+'\n'+block(bridge,'extern "C" COMBO_EXPORT void SOH_GrantSharedItem(')+'\n'
  for marker in ('extern "C" COMBO_EXPORT int SOH_GetSharedTier(','extern "C" COMBO_EXPORT void SOH_RaiseSharedTier('):
   s+=block(bridge,marker)+' catch (...) { abort(); }\n'
  s+=r'''
-static void Reset(){gSaveContext={};nei={};persisted=forwards=0;sReceiveDepth=0;sPullPending=false;zfgEnabled=tycoonEnabled=false;Rando::walletLogic->SetSaveContext(&gSaveContext);Flags_SetRandomizerInf(RAND_INF_HAS_WALLET);}
+static void Reset(){gSaveContext={};nei={};persisted=forwards=0;sReceiveDepth=0;sPullPending=false;zfgEnabled=tycoonEnabled=false;zfgMode=ZFG_WALLET_SHUFFLED;Rando::walletLogic->SetSaveContext(&gSaveContext);Flags_SetRandomizerInf(RAND_INF_HAS_WALLET);}
 static void EnableZfg(bool tycoon){zfgEnabled=true;tycoonEnabled=tycoon;}
+static void EnableInstant(){EnableZfg(false);zfgMode=ZFG_WALLET_INSTANT;gSaveContext.ship.quest.id=QUEST_RANDOMIZER;}
 static void Home(){const bool can=randomizer.GetItemObtainabilityFromRandomizerGet(RG_PROGRESSIVE_WALLET)==CAN_OBTAIN;auto gie=can?Rando::StaticData::RetrieveItem(RG_PROGRESSIVE_WALLET).GetGIEntry_Copy():itm.RetrieveItemEntry(MOD_NONE,GI_RUPEE_BLUE);if(gie.modIndex==MOD_NONE)Item_Give(gPlayState,gie.itemId);else Randomizer_Item_Give(gPlayState,gie);}
-static json State(){return {{"tier",SOH_GetSharedTier(ComboRando::SF_WALLET)},{"level",CUR_UPG_VALUE(UPG_WALLET)},{"capacity",CUR_CAPACITY(UPG_WALLET)},{"childFlag",bool(Flags_GetRandomizerInf(RAND_INF_HAS_WALLET))},{"hasWallet",bool(Flags_GetRandomizerInf(RAND_INF_HAS_WALLET))},{"obtained",nei.comboObtainedFc[FCI_WALLET]},{"applied",nei.comboAppliedFc[FCI_WALLET]},{"forwards",forwards},{"persisted",persisted},{"receiveDepth",sReceiveDepth}};}
+static json State(){return {{"tier",SOH_GetSharedTier(ComboRando::SF_WALLET)},{"level",CUR_UPG_VALUE(UPG_WALLET)},{"capacity",OotWallet_PlayCapacity()},{"logicCapacity",CUR_CAPACITY(UPG_WALLET)},{"childFlag",bool(Flags_GetRandomizerInf(RAND_INF_HAS_WALLET))},{"hasWallet",bool(Flags_GetRandomizerInf(RAND_INF_HAS_WALLET))},{"obtained",nei.comboObtainedFc[FCI_WALLET]},{"applied",nei.comboAppliedFc[FCI_WALLET]},{"forwards",forwards},{"persisted",persisted},{"receiveDepth",sReceiveDepth}};}
 '''
  sync=read('soh/soh/FleetShipCombo/FleetSync.cpp');a=sync.index('        auto upg = [&u]');b=sync.index('\n        Inventory_ChangeUpgrade(UPG_QUIVER',a)
  s+='void ApplyWalletSnapshot(const json& sh){const auto& u=sh["upgrades"];'+sync[a:b]+'}\n'
@@ -210,8 +214,9 @@ namespace Rando {bool gComboDormantGive=false;thread_local bool gItemGrantSimula
  s+=r'''
 static void Reset(){gSaveContext={};nei={};persisted=forwards=0;sReceiveDepth=0;sPullPending=false;gSaveContext.save.shipSaveInfo.saveType=SAVETYPE_RANDO;RANDO_SAVE_OPTIONS[RO_SHUFFLE_CHILD_WALLET]=1;}
 static void EnableZfg(bool tycoon){RANDO_SAVE_OPTIONS[RO_SHUFFLE_ZFG_WALLET]=1;RANDO_SAVE_OPTIONS[RO_SHUFFLE_TYCOON_WALLET]=tycoon;}
+static void EnableInstant(){EnableZfg(false);RANDO_SAVE_OPTIONS[RO_ZFG_WALLET_MODE]=ZFG_WALLET_INSTANT;}
 static void Home(){Rando::GiveItem(Rando::ConvertItem(RI_PROGRESSIVE_WALLET));}
-static json State(){return {{"tier",MM_GetSharedTier(ComboRando::SF_WALLET)},{"level",CUR_UPG_VALUE(UPG_WALLET)},{"capacity",CUR_CAPACITY(UPG_WALLET)},{"childFlag",bool(Flags_GetRandoInf(RANDO_INF_WALLET_CHILD))},{"hasWallet",bool(RandoCapacity_HasWallet())},{"obtained",nei.comboObtainedFc[FCI_WALLET]},{"applied",nei.comboAppliedFc[FCI_WALLET]},{"forwards",forwards},{"persisted",persisted},{"receiveDepth",sReceiveDepth}};}
+static json State(){return {{"tier",MM_GetSharedTier(ComboRando::SF_WALLET)},{"level",CUR_UPG_VALUE(UPG_WALLET)},{"capacity",CUR_CAPACITY(UPG_WALLET)},{"logicCapacity",RandoCapacity_LogicWalletCapacity()},{"childFlag",bool(Flags_GetRandoInf(RANDO_INF_WALLET_CHILD))},{"hasWallet",bool(RandoCapacity_HasWallet())},{"obtained",nei.comboObtainedFc[FCI_WALLET]},{"applied",nei.comboAppliedFc[FCI_WALLET]},{"forwards",forwards},{"persisted",persisted},{"receiveDepth",sReceiveDepth}};}
 '''
  sync=read('mm/2s2h/FleetShipCombo/FleetSync.cpp');a=sync.index('        auto upg = [&u]');b=sync.index('\n        // Wallet level 3',a)
  s+='void ApplyWalletSnapshot(const json& sh){const auto& u=sh["upgrades"];'+sync[a:b]+'}\n'
@@ -221,7 +226,7 @@ static json State(){return {{"tier",MM_GetSharedTier(ComboRando::SF_WALLET)},{"l
 def protocol(game):
  prefix='SOH' if game=='soh' else 'MM'
  init='Rando::StaticData::InitItemTable();' if game=='soh' else ''
- return '\nint main(){'+init+r'''std::string line;while(std::getline(std::cin,line)){auto c=json::parse(line);auto op=c.at("op").get<std::string>();if(op=="reset")Reset();else if(op=="zfg")EnableZfg(c.at("tycoon").get<bool>());else if(op=="raise"){foreground=false;'''+prefix+r'''_RaiseSharedTier(ComboRando::SF_WALLET,c.at("tier").get<int>());}else if(op=="home"){foreground=true;Home();}else if(op=="cross"){foreground=false;'''+prefix+r'''_GrantCrossItem("Progressive Wallet");}else if(op=="shared"){foreground=false;'''+prefix+r'''_GrantSharedItem(c.at("name").get<std::string>().c_str());}else if(op=="sync")ApplyWalletSnapshot(c.at("state"));else if(op=="reload"){auto saved=gSaveContext;gSaveContext={};gSaveContext=saved;}else assert(op=="state");std::cout<<json({{"state",State()}}).dump()<<std::endl;}}
+ return '\nint main(){'+init+r'''std::string line;while(std::getline(std::cin,line)){auto c=json::parse(line);auto op=c.at("op").get<std::string>();if(op=="reset")Reset();else if(op=="instant")EnableInstant();else if(op=="zfg")EnableZfg(c.at("tycoon").get<bool>());else if(op=="raise"){foreground=false;'''+prefix+r'''_RaiseSharedTier(ComboRando::SF_WALLET,c.at("tier").get<int>());}else if(op=="home"){foreground=true;Home();}else if(op=="cross"){foreground=false;'''+prefix+r'''_GrantCrossItem("Progressive Wallet");}else if(op=="shared"){foreground=false;'''+prefix+r'''_GrantSharedItem(c.at("name").get<std::string>().c_str());}else if(op=="sync")ApplyWalletSnapshot(c.at("state"));else if(op=="reload"){auto saved=gSaveContext;gSaveContext={};gSaveContext=saved;}else assert(op=="state");std::cout<<json({{"state",State()}}).dump()<<std::endl;}}
 '''
 
 def exercise(build):
@@ -283,6 +288,13 @@ def exercise(build):
      restored = request(game,{'op':'reload'})
      assert restored['tier']==4 and restored['capacity']==9999 and restored['obtained']==restored['applied']==0,restored
   print('PASS ZFG foreign and absolute shared grants in both directions, duplicate suppression, and save reload')
+  for game in procs:
+   baseline = request(game,{'op':'reset'})
+   state = request(game,{'op':'instant'})
+   assert state['capacity']==9999 and state['logicCapacity']==baseline['logicCapacity'],(game,state)
+   assert state['tier']==baseline['tier'] and state['obtained']==state['applied']==0,(game,state)
+   assert request(game,{'op':'reload'})==state,(game,state)
+  print('PASS instant capacity stays separate from earned and shared wallet tiers in both games')
   output={'result':'PASS','fixtureSha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'sourceCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'nativeHostSaves':'real OoT/MM SaveContext and native item/flag/upgrade layouts','scenarioCount':len(results),'explicitChildFlagFinalVariants':sorted({r['final']['mm']['childFlag'] for r in results}),'scope':'actual source-component grant/dispatch/conversion/relay/wallet-snapshot paths; renderer, notification, transport scheduling and persistence I/O are controlled; not gameplay or graph substitution','scenarios':results}
   ((build.parent if ARGS.output else build)/'result.json').write_text(json.dumps(output,indent=2)+'\n')
   print('PASS actual native-wallet source components:',len(results),'receipt/order/physical-delivery/switch schedules; MM final native base/Adult/Giant capacity500; FC counters stable; save reloads')

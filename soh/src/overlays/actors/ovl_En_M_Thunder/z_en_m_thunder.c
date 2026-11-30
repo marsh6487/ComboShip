@@ -6,6 +6,7 @@
 #include "overlays/effects/ovl_Effect_Ss_Blast/z_eff_ss_blast.h"
 #include "sword_element.h"
 #include "../../../../../combo/render/SpinAttackDraw.h"
+#include "../../../../../combo/render/SpinAttackRodStyle.h"
 
 #define FLAGS 0
 
@@ -113,6 +114,7 @@ static void EnMThunder_InitStyle(EnMThunder* this, PlayState* play) {
     int eligible = EnMThunder_CanStyleSpin(play, player) && gSaveContext.isMagicAcquired &&
                    !(this->actor.params & EN_M_THUNDER_SWORD_BEAM_FLAG) && !GerudoMhr_UsesConeBurst(player) &&
                    (this->actor.parent == NULL || this->actor.parent == &player->actor);
+    this->rodBurstStyle = CW_SPIN_STYLE_NATIVE;
     CwSpinAttack_Init(&this->spinStyle, CVarGetInteger(CW_SPIN_STYLE_CVAR, 0),
                       CVarGetInteger(CW_SPIN_ELEMENT_EFFECTS_CVAR, 1), eligible, (uintptr_t)player, (uintptr_t)play,
                       play->sceneNum);
@@ -130,10 +132,15 @@ static void EnMThunder_PreviewStyle(EnMThunder* this, PlayState* play) {
 
 static void EnMThunder_ReleaseStyle(EnMThunder* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
-    int eligible = this->spinStyle.owner == (uintptr_t)player && this->spinStyle.context == (uintptr_t)play &&
-                   this->spinStyle.scene == play->sceneNum && EnMThunder_CanStyleSpin(play, player) &&
-                   !this->isGerudoCone && !GerudoMhr_UsesConeBurst(player) &&
-                   (this->actor.parent == NULL || this->actor.parent == &player->actor);
+    int ownedRing = player != NULL && this->spinStyle.owner == (uintptr_t)player &&
+                    this->spinStyle.context == (uintptr_t)play && this->spinStyle.scene == play->sceneNum &&
+                    (this->actor.parent == NULL || this->actor.parent == &player->actor) && !this->isGerudoCone &&
+                    !GerudoMhr_UsesConeBurst(player);
+    // Keep the rod's release artwork fixed while the burst fades.
+    if (ownedRing && !this->spinStyle.released) {
+        this->rodBurstStyle = CwSpinStyle_FromRodAction(player->heldItemAction);
+    }
+    int eligible = ownedRing && EnMThunder_CanStyleSpin(play, player);
     this->collider.info.toucher.dmgFlags =
         CwSpinAttack_Release(&this->spinStyle, SwordElement_Active(play, player), eligible,
                              this->collider.info.toucher.dmgFlags, DMG_ARROW_FIRE, DMG_ARROW_ICE, DMG_ARROW_LIGHT);
@@ -715,10 +722,18 @@ static CwSpinVisualSelection EnMThunder_VisualStyle(EnMThunder* thunder, PlaySta
                                eligible);
 }
 
+static CwSpinVisualSelection EnMThunder_BurstStyle(EnMThunder* thunder, PlayState* play) {
+    if (thunder->rodBurstStyle != CW_SPIN_STYLE_NATIVE && thunder->spinStyle.owner == (uintptr_t)GET_PLAYER(play) &&
+        thunder->spinStyle.context == (uintptr_t)play && thunder->spinStyle.scene == play->sceneNum) {
+        return CwSpinStyle_Resolve(thunder->rodBurstStyle, 0, 0, 1);
+    }
+    return EnMThunder_VisualStyle(thunder, play);
+}
+
 static int EnMThunder_DrawChargeStyle(EnMThunder* thunder, PlayState* play) {
     CwSpinVisualSelection visual = EnMThunder_VisualStyle(thunder, play);
     if (thunder->spinStyle.released)
-        visual.accentElement = 0; // Released bursts own the entire 12/24 particle budget.
+        visual.accentElement = 0; // Released bursts own the particle budget.
     return CwSpinDraw_Charge(play, visual, thunder->spinChargePercent >= 0.85f, thunder->chargeAlpha / 255.0f,
                              gSpinAttackChargingDL);
 }
@@ -878,8 +893,8 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
             } else {
                 gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x80, 255, 255, 170, (u8)(this->spinAttackAlpha * 255));
             }
-            if (!CwSpinDraw_Burst(play, EnMThunder_VisualStyle(this, play), 1, this->spinAttackAlpha, gSpinAttack3DL,
-                                  gSpinAttack4DL)) {
+            if (!CwSpinDraw_Burst(play, EnMThunder_BurstStyle(this, play), 1, this->spinAttackAlpha, gSpinAttack3DL,
+                                  gSpinAttack4DL, this->spinTrailTexScroll)) {
                 gSPDisplayList(POLY_XLU_DISP++, gSpinAttack3DL);
                 gSPDisplayList(POLY_XLU_DISP++, gSpinAttack4DL);
             }
@@ -892,8 +907,8 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
             } else {
                 gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x80, 170, 255, 255, (u8)(this->spinAttackAlpha * 255));
             }
-            if (!CwSpinDraw_Burst(play, EnMThunder_VisualStyle(this, play), 0, this->spinAttackAlpha, gSpinAttack1DL,
-                                  gSpinAttack2DL)) {
+            if (!CwSpinDraw_Burst(play, EnMThunder_BurstStyle(this, play), 0, this->spinAttackAlpha, gSpinAttack1DL,
+                                  gSpinAttack2DL, this->spinTrailTexScroll)) {
                 gSPDisplayList(POLY_XLU_DISP++, gSpinAttack1DL);
                 gSPDisplayList(POLY_XLU_DISP++, gSpinAttack2DL);
             }

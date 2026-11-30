@@ -4,6 +4,10 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <array>
+#include <map>
+#include <memory>
+#include <vector>
 #ifdef ZELDA_TEST_MM
 #include "mods/forms/custom_forms.h"
 #endif
@@ -34,6 +38,48 @@ extern "C" int ResourceMgr_OTRSigCheck(char *path) {
 #include "native_eligibility.inc"
 #include "combo/actors/ZeldaRunBridge.inc"
 
+namespace Ship {
+struct ClipResource {
+  virtual ~ClipResource() = default;
+};
+struct ArchiveManager {
+  std::map<std::string, std::shared_ptr<ClipResource>> files;
+  uint64_t revision = 0;
+  uint64_t GetMountRevision() const { return revision; }
+  bool HasFile(const std::string &name) const { return files.contains(name); }
+};
+struct ResourceManager {
+  std::shared_ptr<ArchiveManager> archives = std::make_shared<ArchiveManager>();
+  bool alt = false;
+  std::shared_ptr<ArchiveManager> GetArchiveManager() { return archives; }
+  bool IsAltAssetsEnabled() const { return alt; }
+  std::shared_ptr<ClipResource> LoadResource(const std::string &name) {
+    const auto key = alt && archives->HasFile("alt/" + name) ? "alt/" + name : name;
+    return archives->files.at(key);
+  }
+};
+struct Context {
+  std::shared_ptr<ResourceManager> manager = std::make_shared<ResourceManager>();
+  static Context *GetRawInstance() {
+    static Context context;
+    return &context;
+  }
+  std::shared_ptr<ResourceManager> GetResourceManager() { return manager; }
+};
+}
+namespace SOH {
+struct PlayerAnimation : Ship::ClipResource {
+  std::vector<int16_t> data;
+  PlayerAnimation(size_t words, int16_t marker) : data(words, marker) {}
+  int16_t *GetPointer() { return data.data(); }
+  size_t GetPointerSize() const { return data.size() * sizeof(data[0]); }
+};
+}
+using PrivateLinkAnimationHeader = LinkAnimationHeader;
+static const char *activeOutfit;
+static const char * PakLoader_GetSeasonalSkeletonPath() { return activeOutfit; }
+#include "private_locomotion.inc"
+
 static void Age(bool adult) {
   adultMode = adult;
 #ifndef ZELDA_TEST_MM
@@ -52,7 +98,54 @@ int main() {
   char walk[] =
       "__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_walk_free";
   char sword[] = "__OTR__objects/gameplay_keep/gPlayerAnim_link_fighter_run";
+  assert(LinkLocomotion::Frames(false) == 29 && LinkLocomotion::Frames(true) == 20);
+  assert(LinkLocomotion::IsFreeCycle(walk, false) && !LinkLocomotion::IsFreeCycle(walk, true));
+  assert(LinkLocomotion::IsFreeCycle(run, true) && !LinkLocomotion::IsFreeCycle(sword, true));
+  assert(LinkLocomotion::ClipPath(false, false, nullptr) == "custom/link_locomotion/child/FreeWalk");
+  assert(LinkLocomotion::ClipPath(false, true, nullptr) == "custom/link_locomotion/child/FreeRun");
+  assert(LinkLocomotion::ClipPath(true, false, nullptr) == "custom/link_locomotion/adult/FreeWalk");
+  assert(LinkLocomotion::ClipPath(true, true, nullptr) == "custom/link_locomotion/adult/FreeRun");
+  assert(LinkLocomotion::ClipPath(true, false, "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel") ==
+         "objects/seasonal_outfits/din/adult/autumn/Animations/FreeWalk");
+  assert(LinkLocomotion::ClipPath(false, true, "__OTR__objects/seasonal_outfits/din/child/summer/gLinkChildSkel") ==
+         "objects/seasonal_outfits/din/child/summer/Animations/FreeRun");
   player.skelAnime.limbCount = PLAYER_LIMB_MAX;
+  player.csAction = PLAYER_CSACTION_NONE;
+  play.csCtx.state = CS_STATE_IDLE;
+  auto manager = Ship::Context::GetRawInstance()->manager;
+  auto archives = manager->archives;
+  constexpr size_t words = 3 * PLAYER_LIMB_MAX + 1;
+  const auto childWalk = LinkLocomotion::ClipPath(false, false, nullptr);
+  const auto adultRun = LinkLocomotion::ClipPath(true, true, nullptr);
+  Age(false);
+  assert(LinkLocomotion_SelectPrivate(&player, walk, false) == walk);
+  archives->files[childWalk] = std::make_shared<SOH::PlayerAnimation>(29 * words, 1);
+  archives->files[adultRun] = std::make_shared<SOH::PlayerAnimation>(20 * words, 2);
+  ++archives->revision;
+  auto *privateWalk = static_cast<PrivateLinkAnimationHeader *>(LinkLocomotion_SelectPrivate(&player, walk, false));
+  assert(privateWalk != reinterpret_cast<PrivateLinkAnimationHeader *>(walk) && privateWalk->common.frameCount == 29);
+  assert(LinkLocomotion_SelectPrivate(&player, run, true) == run);
+  Age(true);
+  assert(LinkLocomotion_SelectPrivate(&player, walk, false) == walk);
+  auto *privateRun = static_cast<PrivateLinkAnimationHeader *>(LinkLocomotion_SelectPrivate(&player, run, true));
+  assert(privateRun != reinterpret_cast<PrivateLinkAnimationHeader *>(run) && privateRun->common.frameCount == 20);
+  const char outfit[] = "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel";
+  activeOutfit = outfit;
+  assert(LinkLocomotion_SelectPrivate(&player, run, true) == run);
+  const auto outfitRun = LinkLocomotion::ClipPath(true, true, activeOutfit);
+  archives->files[outfitRun] = std::make_shared<SOH::PlayerAnimation>(20 * words - 1, 3);
+  ++archives->revision;
+  assert(LinkLocomotion_SelectPrivate(&player, run, true) == run);
+  archives->files["alt/" + outfitRun] = std::make_shared<SOH::PlayerAnimation>(20 * words, 4);
+  manager->alt = true;
+  assert(LinkLocomotion_SelectPrivate(&player, run, true) != run);
+  assert(LinkLocomotion_SelectPrivate(&other, run, true) == run);
+  assert(LinkLocomotion_SelectPrivate(&player, sword, true) == sword);
+  activeOutfit = nullptr;
+  manager->alt = false;
+  archives->files.erase(adultRun);
+  ++archives->revision;
+  assert(LinkLocomotion_SelectPrivate(&player, run, true) == run && privateRun->common.frameCount == 20);
   Age(true);
   assert(ZeldaRun_Select(&player, run) == run);
   enabled = true;

@@ -17,6 +17,7 @@ static size_t used, lastAllocation;
 static int planFlag, failure, postCount;
 static void** target;
 static bool nested, idleMode;
+static bool springMode;
 static int idleArmCount;
 static PlayState* activePlay;
 static void** nestedSkeleton;
@@ -53,7 +54,15 @@ s32 PlayerFlexSkin_MatrixCount(const void* plan) { return plan ? 1 : 0; }
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32, Gfx* selected, Gfx* original) {
     return plan && selected && selected == original ? weighted : selected;
 }
-void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF* out) {
+bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState*, const void*, const Vec3s*, const MtxF* native,
+                                  Vec3f* offsets) {
+    if (!plan || !springMode)
+        return false;
+    assert(native && native[0].yw == 210.f && native[1].yw == 230.f);
+    offsets[0] = {0, 2, 0};
+    return true;
+}
+void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF* out, const Vec3f* offsets) {
     assert(index == 0);
     PlayerFlexSkin::Plan plan;
     plan.inverse.resize(2);
@@ -66,6 +75,8 @@ void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF
     std::memcpy(matrices[1].data(), &native[1].xx, sizeof(MtxF));
     auto result = PlayerFlexSkin::Blend(plan, 0, matrices);
     std::memcpy(&out->xx, result.data(), sizeof(MtxF));
+    if (offsets)
+        out->yw += offsets[0].y;
 }
 void* Graph_Alloc(GraphicsContext*, size_t size) {
     assert(size % sizeof(Mtx) == 0 && used + size / sizeof(Mtx) <= 256);
@@ -153,7 +164,7 @@ int main() {
     Vec3s joints[3]{{0, 10, 0}, {}, {}};
     target = skeleton; nestedSkeleton = other; activeJoints = joints; activePlay = &play;
     play.state.gfxCtx = &gfx;
-    for (int test = 0; test < 9; ++test) {
+    for (int test = 0; test < 10; ++test) {
         current = {}; current.xx = current.yy = current.zz = current.ww = 1;
         current.xw = 100; current.yw = 200;
         const MtxF before = current;
@@ -163,6 +174,7 @@ int main() {
         planFlag = test != 0;
         failure = test == 7 ? 1 : test == 8 ? 5 : test <= 4 ? test : 0;
         nested = test == 6 || test == 7;
+        springMode = test == 9;
         if (test == 5) gfx.polyOpa.d = opa + (2 * sizeof(Mtx) + 32 * sizeof(Gfx)) / sizeof(Gfx);
         const uintptr_t initialTail = reinterpret_cast<uintptr_t>(gfx.polyOpa.d);
         SkelAnime_DrawFlexLodWithXlu(&play, skeleton, joints, 2, Override, Post, nullptr, 0);
@@ -196,7 +208,13 @@ int main() {
             // weighted commands roll back; the nested rigid body stays intact.
             failure = 1;
         }
+        if (springMode) {
+            auto* matrixBase = reinterpret_cast<Mtx*>(segments[0]);
+            assert(values.at(matrixBase + 2).yw == 222.f);
+            assert(values.at(matrixBase + 1).yw == 230.f);
+        }
     }
+    springMode = false;
     LodLimb shoulder{{0, 20, 0}, 15, LIMB_DONE, {rigid, rigid}};
     LodLimb left{{-10, 0, 0}, LIMB_DONE, 18, {rigid, rigid}};
     LodLimb right{{10, 0, 0}, LIMB_DONE, LIMB_DONE, {rigid, rigid}};

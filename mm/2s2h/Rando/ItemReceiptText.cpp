@@ -11,6 +11,7 @@
 #include "ComboCapeReceiptChoice.h"
 #include "ComboVanillaItemReceiptText.h"
 #include "ComboSongReceiptText.h"
+#include "ComboStrayFairyReceiptText.h"
 #include "ComboMagicItemReceiptText.h"
 #include "ComboToolReceiptText.h"
 #include "ComboMaskReceiptText.h"
@@ -1163,17 +1164,27 @@ bool Rando::ApplyItemReceiptText(RandoItemId id, CustomMessage::Entry& entry) {
         return false;
     const auto& item = it->second;
     if (id == RI_WALLET_ZFG) {
-        SetReceiptBody(entry, "You found %gZFG's Wallet%w!\nIt holds up to %y9,999 Rupees%w.");
+        SetReceiptBody(
+            entry, ComboItemReceiptText::FromNeiMarkup("You found %gZFG's Wallet%w!&It holds up to %y9,999 Rupees%w."));
         return true;
     }
     if (id == RI_OOT_NEI_RITO_MASK) {
-        SetReceiptBody(entry, "You found the %gRito Mask%w!\nWear it to take to the skies.");
+        SetReceiptBody(
+            entry, ComboItemReceiptText::FromNeiMarkup("You found the %gRito Mask%w!&Wear it to take to the skies."));
         return true;
     }
     if (id == RI_OOT_NEI_MAGIC_MIRROR) {
-        SetReceiptBody(
-            entry,
-            "You found the %gMagic Mirror%w!\nEquip it to a C Button to return\nto the Lost Woods from outdoors.");
+        SetReceiptBody(entry, ComboItemReceiptText::FromNeiMarkup(
+                                  "You found the %gMagic Mirror%w!&Equip it to a %yC Button%w to return&"
+                                  "to the %cLost Woods%w from outdoors."));
+        return true;
+    }
+    if (id == RI_CLOCK_TOWN_STRAY_FAIRY) {
+        using namespace ComboStrayFairyReceiptText;
+        const char* text = gSaveContext.options.language == LANGUAGE_GER   ? kClockTownGerman
+                           : gSaveContext.options.language == LANGUAGE_FRE ? kClockTownFrench
+                                                                           : kClockTownEnglish;
+        SetReceiptBody(entry, ComboItemReceiptText::FromNeiMarkup(text));
         return true;
     }
     if (BossSoulItemReceipt(item.name, entry) || MaskItemReceipt(item.name, entry) ||
@@ -1244,7 +1255,7 @@ bool Rando::ApplyItemReceiptText(RandoItemId id, CustomMessage::Entry& entry) {
                 fairyDungeon = DUNGEON_SCENE_INDEX_STONE_TOWER_TEMPLE;
                 break;
             default:
-                return false; // Clock Town has one fairy and its own dialogue.
+                return false;
         }
         const unsigned count = gSaveContext.save.saveInfo.inventory.strayFairies[fairyDungeon] + 1;
         // Standard native message colors match the fairy's dungeon palette.

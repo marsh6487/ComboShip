@@ -2251,9 +2251,23 @@ static Gfx D_80B4A2F8[] = {
     gsSPEndDisplayList(),
 };
 
+static const RagDollJoint sLizalfosRagDollJoints[] = {
+    { ENZF_LIMB_UPPER_BODY_ROOT, RAG_DOLL_Z, 43 },      { ENZF_LIMB_HEAD_ROOT, RAG_DOLL_Z, -62 },
+    { ENZF_LIMB_RIGHT_UPPER_ARM_ROOT, RAG_DOLL_Z, 96 }, { ENZF_LIMB_RIGHT_FOREARM_ROOT, RAG_DOLL_Z, -78 },
+    { ENZF_LIMB_LEFT_UPPER_ARM_ROOT, RAG_DOLL_Z, -88 }, { ENZF_LIMB_LEFT_FOREARM_ROOT, RAG_DOLL_Z, 64 },
+    { ENZF_LIMB_RIGHT_THIGH_ROOT, RAG_DOLL_Z, 49 },     { ENZF_LIMB_LEFT_THIGH_ROOT, RAG_DOLL_Z, -54 },
+    { ENZF_LIMB_TAIL_BASE_ROOT, RAG_DOLL_X, 82 },
+};
+
 void EnZf_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     EnZf* this = (EnZf*)thisx;
+
+    SkelAnime drawPose = this->skelAnime;
+    Vec3s ragDollJoints[ARRAY_COUNT(this->jointTable)];
+    drawPose.jointTable = RagDoll_EnemyPose(play, thisx, &this->ragDoll, this->skelAnime.jointTable, ragDollJoints,
+                                            ARRAY_COUNT(this->jointTable), sLizalfosRagDollJoints,
+                                            ARRAY_COUNT(sLizalfosRagDollJoints), this->action == ENZF_ACTION_DIE);
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -2268,8 +2282,8 @@ void EnZf_Draw(Actor* thisx, PlayState* play) {
         gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, this->alpha);
         gSPSegment(POLY_OPA_DISP++, 0x09, &D_80116280[2]);
 
-        POLY_OPA_DISP = SkelAnime_DrawSkeleton2(play, &this->skelAnime, EnZf_OverrideLimbDraw, EnZf_PostLimbDraw, this,
-                                                POLY_OPA_DISP);
+        POLY_OPA_DISP =
+            SkelAnime_DrawSkeleton2(play, &drawPose, EnZf_OverrideLimbDraw, EnZf_PostLimbDraw, this, POLY_OPA_DISP);
 
         if (this->iceTimer != 0) {
             thisx->colorFilterTimer++;
@@ -2287,8 +2301,8 @@ void EnZf_Draw(Actor* thisx, PlayState* play) {
         gDPPipeSync(POLY_XLU_DISP++);
         gDPSetEnvColor(POLY_XLU_DISP++, 0, 0, 0, this->alpha);
         gSPSegment(POLY_XLU_DISP++, 0x09, &D_80116280[0]);
-        POLY_XLU_DISP = SkelAnime_DrawSkeleton2(play, &this->skelAnime, EnZf_OverrideLimbDraw, EnZf_PostLimbDraw, this,
-                                                POLY_XLU_DISP);
+        POLY_XLU_DISP =
+            SkelAnime_DrawSkeleton2(play, &drawPose, EnZf_OverrideLimbDraw, EnZf_PostLimbDraw, this, POLY_XLU_DISP);
     }
     CLOSE_DISPS(play->state.gfxCtx);
 }

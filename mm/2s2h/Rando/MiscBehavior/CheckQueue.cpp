@@ -320,7 +320,7 @@ void Rando::MiscBehavior::CheckQueue() {
                             CustomMessage::Entry entry = {
                                 .textboxType = 2,
                                 .icon = Rando::ComboForeignMessageIcon(cid),
-                                .msg = foreignTrap ? GetTrapMessage() : ("You found " + foreignName + "!"),
+                                .msg = foreignTrap ? GetTrapMessage() : ("You found %g" + foreignName + "%w!"),
                             };
                             if (!foreignTrap && fi != nullptr) {
                                 // Resolve before SendForeignCheck changes the donor's progressive tier.
@@ -407,7 +407,7 @@ void Rando::MiscBehavior::CheckQueue() {
                         CustomMessage::Entry entry = {
                             .textboxType = 2,
                             .icon = Rando::StaticData::GetIconForZMessage(randoItemId),
-                            .msg = (prefix == "" ? "" : prefix + " ") + message + (randoItemId == RI_TRAP ? "" : "!"),
+                            .msg = randoItemId == RI_TRAP ? message : prefix + " %g" + message + "%w!",
                         };
                         Rando::ApplyItemReceiptText(randoItemId, entry);
                         Rando::AppendReceiptSource(entry, BankRewardSourceSuffix((RandoCheckId)CUSTOM_ITEM_PARAM));

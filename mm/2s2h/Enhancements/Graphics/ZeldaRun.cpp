@@ -1,5 +1,6 @@
 #include "global.h"
 #include "BenPort.h"
+#include "2s2h/resource/type/PlayerAnimation.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "mods/forms/custom_forms.h"
 #include "2s2h/expansions/sm64/sm64_mario.h"
@@ -15,3 +16,5 @@ static bool ZeldaRun_Eligible(Player* player) {
            CustomForms_ActiveForm() == CUSTOM_FORM_NONE && !WolfLinkForm_IsSelected() && !Sm64Mario_ShouldHideLink();
 }
 #include "../../../../combo/actors/ZeldaRunBridge.inc"
+using PrivateLinkAnimationHeader = PlayerAnimationHeader;
+#include "../../../../combo/actors/LinkLocomotionBridge.inc"

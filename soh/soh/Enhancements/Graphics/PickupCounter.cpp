@@ -39,7 +39,9 @@ Snapshot ReadSnapshot() {
     const auto put = [&](Kind kind, int current, int capacity, RandomizerInf infinite) {
         result[Index(kind)] = { current, capacity, IS_RANDO && Flags_GetRandomizerInf(infinite) != 0 };
     };
-    const int wallet = !IS_RANDO || Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) ? CUR_CAPACITY(UPG_WALLET) : 0;
+    const int wallet = !IS_RANDO || Flags_GetRandomizerInf(RAND_INF_HAS_WALLET) || OotWallet_HasInstantCapacity()
+                           ? OotWallet_PlayCapacity()
+                           : 0;
     // Include the pending accumulator exactly once, instead of interpreting
     // every native count-up tick as a fresh rupee pickup.
     put(Kind::Rupees, gSaveContext.rupees + gSaveContext.rupeeAccumulator, wallet, RAND_INF_HAS_INFINITE_MONEY);

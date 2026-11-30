@@ -30,6 +30,7 @@
 #include "ComboDungeonKeyReceipt.h"
 #include "ComboBossSoulReceiptText.h"
 #include "ComboSoulReceiptText.h"
+#include "ComboStrayFairyReceiptText.h"
 #include "ComboLanternReceiptIcon.h"
 #include "ComboVanillaItemReceiptText.h"
 #include "soh/ShipInit.hpp"
@@ -1038,6 +1039,12 @@ void BuildItemMessage(u16* textId, bool* loadFromMessageTable) {
 // an already selected identity. En_Si's post-grant native GS textbox does not
 // call this builder; its existing native count message remains separate.
 bool BuildTokenReceiptMessage(RandomizerGet rg, CustomMessage& msg) {
+    if (rg == RG_MM_STRAY_FAIRY) {
+        using namespace ComboStrayFairyReceiptText;
+        msg = CustomMessage(kClockTownEnglish, kClockTownGerman, kClockTownFrench, TEXTBOX_TYPE_BLUE);
+        msg.AutoFormat(ITEM_CUSTOM);
+        return true;
+    }
     unsigned count;
     CustomMessage place;
     bool strayFairy = false;
