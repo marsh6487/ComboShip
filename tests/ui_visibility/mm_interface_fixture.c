@@ -16,6 +16,7 @@
 #define PICKUP_COUNTER_WALLET_MM
 #include "hud/PickupCounterWallet.h"
 #undef PICKUP_COUNTER_WALLET_MM
+#include "hud/DungeonKeyHud.h"
 
 static int minimal, enabled, hidden, minimapDisabled;
 static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
@@ -118,6 +119,7 @@ void Prerender_DrawBackground2D(Gfx **p, void *image, void *tlut, u16 width,
 uint32_t SysUcode_GetUCode(void) { return 0; }
 s16 Inventory_GetSkullTokenCount(s16 scene) { return 0; }
 void HudEditor_SetActiveElement(HudEditorElementID id) {}
+bool HudEditor_IsActiveElementHidden(void) { return false; }
 bool HudEditor_ShouldOverrideDraw(void) { return false; }
 void HudEditor_ModifyDrawValues(s16 *x, s16 *y, s16 *w, s16 *h, s16 *dx,
                                 s16 *dy) {}
@@ -134,6 +136,16 @@ Gfx *Gfx_DrawTexRectI8(Gfx *p, TexturePtr tex, s16 w, s16 h, s16 x, s16 y,
 Gfx *Gfx_DrawTexQuadIA8(Gfx *p, TexturePtr tex, s16 w, s16 h, u16 point) {
   return p + 1;
 }
+#define DUNGEON_KEY_DRAW_IA8 Gfx_DrawTexRectIA8
+#define DUNGEON_KEY_DRAW_I8 Gfx_DrawTexRectI8
+#include "hud/DungeonKeyHudDraw.h"
+#undef DUNGEON_KEY_DRAW_IA8
+#undef DUNGEON_KEY_DRAW_I8
+Color_RGBA8 CosmeticEditor_GetChangedColor(u8 r, u8 g, u8 b, u8 a,
+                                           const char *id) {
+  return (Color_RGBA8){r, g, b, a};
+}
+s32 GetItem_GetDungeonItemColor(s32 owner, Color_RGBA8 *color) { return false; }
 /* PRODUCTION */
 
 int main(void) {
