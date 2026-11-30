@@ -13,6 +13,7 @@
 #endif
 
 #include "mod_menu.h"
+#include "combo/actors/SeasonalOutfits.h"
 #include "soh/Enhancements/audio/OotrsArchive.h"
 #include "soh/OTRGlobals.h"
 #include "soh/util.h"
@@ -230,7 +231,7 @@ static bool ScanModsFolder(const std::string& modsPath, std::vector<std::filesys
     std::map<std::string, std::string> newMods;
     for (const std::filesystem::directory_entry& p : std::filesystem::recursive_directory_iterator(
              modsPath, std::filesystem::directory_options::follow_directory_symlink)) {
-        if (p.is_directory()) {
+        if (p.is_directory() || SeasonalOutfits::PrivateArchive(p.path().filename().generic_string())) {
             continue;
         }
         std::string filename =

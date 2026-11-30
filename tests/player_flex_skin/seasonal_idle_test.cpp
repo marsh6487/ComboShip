@@ -63,6 +63,7 @@ int main() {
     constexpr auto adult = "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel";
     constexpr auto young = "__OTR__objects/seasonal_outfits/din/child/autumn/gLinkChildSkel";
     constexpr auto spring = "__OTR__objects/seasonal_outfits/din/adult/spring/gLinkAdultSkel";
+    constexpr auto invalid = "__OTR__objects/seasonal_outfits/din/adult/winter/gLinkChildSkel";
     constexpr auto freeIdle = "__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_wait_free";
     const std::string adultRoot = "objects/seasonal_outfits/din/adult/autumn";
     const std::string youngRoot = "objects/seasonal_outfits/din/child/autumn";
@@ -118,6 +119,23 @@ int main() {
     assert(resolve().rotations[0].x == 444);
     active = routed = young;
     assert(resolve().active && resolve().rigid[0] == nullptr);
+    anim.curFrame = 0.f;
+    for (bool isAdult : { false, true }) {
+        for (const int season : { 1, 3 }) {
+            const std::string route = SeasonalOutfits::Skeleton("din_v6", isAdult, season);
+            const std::string root = route.substr(7, route.rfind('/') - 7);
+            active = routed = route.c_str();
+            auto motion = std::make_shared<SOH::PlayerAnimation>(*payload);
+            motion->limbRotData[42] = (isAdult ? 80 : 40) + season;
+            resources[root + "/Animations/FreeIdleArms"] = motion;
+            resources[root + "/IdleHands/Limb15"] = mesh;
+            const auto fitted = resolve();
+            assert(fitted.active && fitted.rotations[0].x == (isAdult ? 80 : 40) + season);
+            assert(fitted.rigid[0] == (isAdult ? mesh->GetPointer() : nullptr));
+        }
+    }
+    active = routed = spring;
+    assert(!resolve().active); // Existing outfits without authored motion keep the stock idle.
     active = routed = adult;
 
     const auto prior = loads;
@@ -126,7 +144,7 @@ int main() {
     assert(!resolve(nullptr, nullptr, pauseJoints).active);
     active = nullptr;
     assert(!resolve().active);
-    active = routed = spring;
+    active = routed = invalid;
     assert(!resolve().active);
     active = routed = adult;
     local.rightHandType = PLAYER_MODELTYPE_RH_CLOSED;
@@ -164,5 +182,5 @@ int main() {
     assert(!resolve().active);
     resources[adultRoot + "/Animations/FreeIdleArms"] = mesh;
     assert(!resolve().active);
-    std::puts("PASS Fall idle resolver: phase, Alt Assets, missing/invalid payload, exact rig, local/gear gates");
+    std::puts("PASS seasonal idle resolver: authored routes, phase, Alt Assets, missing/invalid payload, exact rig, local/gear gates");
 }

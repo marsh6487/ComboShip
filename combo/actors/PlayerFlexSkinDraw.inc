@@ -6,10 +6,23 @@ static const void* sPlayerFlexSkinPlan;
 typedef struct {
     Gfx* commands[32];
     Gfx* originals[32];
+    Gfx* weighted[32];
     s32 count;
     SeasonalIdleDraw idle;
+    bool seasonalRootActive;
+    Vec3f seasonalRoot;
 } PlayerFlexSkinFrame;
 static PlayerFlexSkinFrame* sPlayerFlexSkinFrame;
+
+void PlayerFlexSkin_ApplySeasonalRoot(Vec3f* position, const Vec3s* base, f32 scaleXZ, f32 scaleY) {
+    if (sPlayerFlexSkinFrame == NULL || !sPlayerFlexSkinFrame->seasonalRootActive)
+        return;
+    const Vec3f* anchor = &sPlayerFlexSkinFrame->seasonalRoot;
+    // The caller already applied its native age and movement-flag scaling.
+    position->x += anchor->x - base->x * scaleXZ;
+    position->y += anchor->y - base->y * scaleY;
+    position->z += anchor->z - base->z * scaleXZ;
+}
 
 static void PlayerFlexSkin_AddIdleArmRotation(s32 limbIndex, Vec3s* rotation) {
     const s32 arm = limbIndex - SEASONAL_IDLE_FIRST_ARM;
@@ -43,6 +56,7 @@ static void PlayerFlexSkin_RecordDraw(Gfx* command, Gfx* selected, Gfx* rigid) {
         s32 index = sPlayerFlexSkinFrame->count++;
         sPlayerFlexSkinFrame->commands[index] = command;
         sPlayerFlexSkinFrame->originals[index] = rigid;
+        sPlayerFlexSkinFrame->weighted[index] = selected;
     }
 }
 
@@ -106,10 +120,22 @@ static void PlayerFlexSkin_ApplyMatrices(const void* plan, Mtx* matrices, s32 na
             // GPU commands have not run yet. Keep this frame's ordinary rigid
             // companions instead of referencing an unrepresentable palette.
             PlayerFlexSkin_RestoreRigidDraws();
-            break;
+            Matrix_Pop();
+            return;
         }
         Matrix_Put(&blended);
         PLAYER_FLEX_SKIN_STORE(&matrices[nativeCount + i]);
     }
     Matrix_Pop();
+    if (sPlayerFlexSkinFrame == NULL || sPlayerFlexSkinFrame->count == 0)
+        return;
+    void* sourceFrame = PlayerFlexSkin_PrepareSource(plan, play, actor, joints, native,
+                                                          springMotion ? offsets : NULL);
+    if (sourceFrame != NULL) {
+        for (i = 0; i < sPlayerFlexSkinFrame->count; ++i) {
+            Gfx* source = PlayerFlexSkin_SourceLimb(plan, sourceFrame, sPlayerFlexSkinFrame->weighted[i]);
+            if (source != NULL)
+                gSPDisplayList(sPlayerFlexSkinFrame->commands[i], source);
+        }
+    }
 }

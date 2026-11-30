@@ -6,6 +6,8 @@
 #include "z64malloc.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
+#include "../../../combo/actors/LinkLocomotion.h"
+
 #define ANIM_INTERP 1
 
 #define PLAYER_FLEX_SKIN_STORE(matrix) Matrix_ToMtx(matrix)
@@ -233,8 +235,11 @@ static void SkelAnime_DrawFlexLodImpl(PlayState* play, void** skeleton, Vec3s* j
 
     sPlayerFlexSkinPlan = playerSkin;
     sPlayerFlexSkinFrame = &skinFrame;
-    if (bindXlu)
+    if (bindXlu) {
         PlayerFlexSkin_LoadSeasonalIdle(play, actor, skeleton, jointTable, &skinFrame.idle);
+        skinFrame.seasonalRootActive =
+            PlayerFlexSkin_LoadSeasonalRoot(play, actor, skeleton, jointTable, &skinFrame.seasonalRoot);
+    }
     if (playerSkin != NULL)
         PlayerFlexSkin_InitMatrices(matrixBase, dListCount);
     gSPSegment(POLY_OPA_DISP++, 0x0D, mtx);
@@ -1103,6 +1108,8 @@ void AnimTaskQueue_AddLoadPlayerFrame(PlayState* play, PlayerAnimationHeader* an
 
     if (GameInteractor_Should(VB_LOAD_PLAYER_ANIMATION_FRAME, task != NULL, task, animation, frame, limbCount,
                               frameTable)) {
+        // Retain the native animation identity and morph timing for fitted seasonal motions.
+        animation = LinkLocomotion_SelectSeasonalFrame(play, animation, frame, limbCount, frameTable);
         if (ResourceMgr_OTRSigCheck(animation) != 0)
             animation = ResourceMgr_LoadAnimByName(animation);
 

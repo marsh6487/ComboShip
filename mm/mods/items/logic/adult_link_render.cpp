@@ -280,7 +280,7 @@ static Gfx* AdultLink_LoadModelDL(const char* otrPath) {
     return AdultLink_LoadDL(otrPath);
 }
 
-static Gfx* AdultLink_SeasonalChildEquipment(Gfx* nativeDL) {
+static Gfx* AdultLink_SeasonalNativeEquipment(Gfx* nativeDL) {
     // A native hand may already be a resolved DL or a compound owned by
     // another item renderer. Only its original canonical asset can opt in.
     if (!sIsSeasonalRig || !nativeDL || ResourceMgr_OTRSigCheck(reinterpret_cast<char*>(nativeDL)) != 1)
@@ -288,6 +288,13 @@ static Gfx* AdultLink_SeasonalChildEquipment(Gfx* nativeDL) {
     const char* path = reinterpret_cast<const char*>(nativeDL);
     constexpr char prefix[] = ALC("");
     return std::strncmp(path, prefix, sizeof(prefix) - 1) == 0 ? AdultLink_LoadModelDL(path) : nullptr;
+}
+
+extern "C" Gfx* AdultLink_GetSeasonalBowString(PlayState* play, Player* player) {
+    if (player != GET_PLAYER(play) || player->unk_AA5 != PLAYER_UNKAA5_3 || !sIsSeasonalRig || sIsChildRig ||
+        !PakLoader_GetSeasonalSkeletonPath())
+        return nullptr;
+    return AdultLink_LoadModelDL(ALB("gLinkAdultBowStringDL"));
 }
 
 // A form/mode change invalidates every cached model resource; the next draw re-runs the setup with the
@@ -657,7 +664,7 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
 
         case PLAYER_LIMB_LEFT_HAND:
             if (sIsChildRig) {
-                if (Gfx* gear = AdultLink_SeasonalChildEquipment(*dList)) {
+                if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
                     *dList = gear;
                 } else if (p->leftHandType == PLAYER_MODELTYPE_LH_OPEN ||
                            p->leftHandType == PLAYER_MODELTYPE_LH_CLOSED) {
@@ -677,6 +684,10 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
                 *dList = sDL_LHBgs;
                 if (!sIsMod)
                     DinFireSword_SetHandModel(p, *dList, SWORD_AURA_NATIVE_OOT_BGS);
+            } else if (sIsSeasonalRig && sPlayerLeftHandType == PLAYER_MODELTYPE_LH_BOTTLE) {
+                if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
+                    *dList = gear;
+                }
             } else if ((sPlayerLeftHandType == PLAYER_MODELTYPE_LH_CLOSED ||
                         (p->leftHandType == PLAYER_MODELTYPE_LH_ONE_HAND_SWORD &&
                          (p->heldItemId == ITEM_NET || BossRemains_IsOdolwaWorn() || BossRemains_IsGohtWorn()))) &&
@@ -693,6 +704,8 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
                     if (Gfx* greatFairy = AdultLink_LoadModelDL(ALC("gLinkHumanLeftHandHoldingGreatFairysSwordDL"))) {
                         *dList = greatFairy;
                     }
+                } else if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
+                    *dList = gear;
                 }
             } else {
                 *dList = skelDL; // open / bottle / mod hand -> the skeleton's own hand
@@ -705,7 +718,7 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
                     sIsSeasonalRig && *dList != nullptr && p->heldItemAction == PLAYER_IA_SLINGSHOT
                         ? AdultLink_LoadModelDL(sPlayerLod == 0 ? ALC("gLinkChildRightHandHoldingSlingshotNearDL")
                                                                 : ALC("gLinkChildRightHandHoldingSlingshotFarDL"))
-                        : AdultLink_SeasonalChildEquipment(*dList);
+                        : AdultLink_SeasonalNativeEquipment(*dList);
                 if (gear != nullptr) {
                     *dList = gear;
                 } else if (p->rightHandType == PLAYER_MODELTYPE_RH_OPEN ||
@@ -740,8 +753,12 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
             break;
 
         case PLAYER_LIMB_SHEATH:
-            if (sIsMod) {
-                *dList = skelDL; // the mod's own sword+sheath mesh on the back
+            if (sIsMod && !sIsSeasonalRig) {
+                *dList = skelDL; // a generic mod's own sword+sheath mesh on the back
+            } else if (sIsSeasonalRig && sIsChildRig) {
+                if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
+                    *dList = gear;
+                }
             } else {
                 // Pick the back setup from the EQUIPPED
                 // sword/shield, mirroring MM's real sheath logic (z_player_lib.c:3233), NOT the hand-type
@@ -817,12 +834,16 @@ static s32 AdultLink_OverrideFirstPerson(PlayState* play, s32 limbIndex, Gfx** d
     if (p->unk_AA5 != PLAYER_UNKAA5_3)
         return ret;
     if (sIsChildRig) {
-        if (sIsSeasonalRig && *dList != nullptr) {
+        if (sIsSeasonalRig && limbIndex == PLAYER_LIMB_RIGHT_FOREARM) {
+            if (Gfx* forearm = AdultLink_LoadModelDL(ALC("gLinkHumanRightForearmDL"))) {
+                *dList = forearm;
+            }
+        } else if (sIsSeasonalRig && *dList != nullptr) {
             // Slingshot has already been loaded by the native callback;
             // left arm/hand and bow/hookshot still carry their native paths.
             Gfx* gear = limbIndex == PLAYER_LIMB_RIGHT_HAND && p->heldItemAction == PLAYER_IA_SLINGSHOT
                             ? AdultLink_LoadModelDL(ALC("gLinkChildRightArmStretchedSlingshotDL"))
-                            : AdultLink_SeasonalChildEquipment(*dList);
+                            : AdultLink_SeasonalNativeEquipment(*dList);
             if (gear != nullptr)
                 *dList = gear;
             if (limbIndex == PLAYER_LIMB_RIGHT_HAND)

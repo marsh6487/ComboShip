@@ -8,6 +8,8 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
+#include "../../../combo/actors/LinkLocomotion.h"
+
 #define ANIM_INTERP 1
 
 #define PLAYER_FLEX_SKIN_STORE(matrix) MATRIX_TOMTX(matrix)
@@ -252,8 +254,11 @@ static void SkelAnime_DrawFlexLodImpl(PlayState* play, void** skeleton, Vec3s* j
 
     sPlayerFlexSkinPlan = playerSkin;
     sPlayerFlexSkinFrame = &skinFrame;
-    if (bindXlu && skin == NULL)
+    if (bindXlu && skin == NULL) {
         PlayerFlexSkin_LoadSeasonalIdle(play, arg, skeleton, jointTable, &skinFrame.idle);
+        skinFrame.seasonalRootActive =
+            PlayerFlexSkin_LoadSeasonalRoot(play, arg, skeleton, jointTable, &skinFrame.seasonalRoot);
+    }
     if (playerSkin != NULL)
         PlayerFlexSkin_InitMatrices(matrixBase, dListCount);
     gSPSegment(POLY_OPA_DISP++, 0xD, mtx);
@@ -989,6 +994,8 @@ void AnimationContext_SetLoadFrame(PlayState* play, LinkAnimationHeader* animati
 
     if (GameInteractor_Should(VB_LOAD_PLAYER_ANIMATION_FRAME, entry != NULL, entry, animation, frame, limbCount,
                               frameTable)) {
+        // Retain the native animation identity and morph timing for fitted seasonal motions.
+        animation = LinkLocomotion_SelectSeasonalFrame(play, animation, frame, limbCount, frameTable);
         if (ResourceMgr_OTRSigCheck(animation) != 0)
             animation = ResourceMgr_LoadAnimByName(animation);
 

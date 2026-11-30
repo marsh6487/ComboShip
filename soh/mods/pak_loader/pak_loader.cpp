@@ -25,6 +25,7 @@ static void O2rUpdateMounts(void);
 #include "z64.h"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/Graphics/PreludeNativeMaterialScroll.h"
+#include "soh/Enhancements/cosmetics/CosmeticsEditor.h"
 #include <libultraship/bridge.h>       // CVarGet*/CVarSet* — was transitive via OTRGlobals.h before upstream #6636
 #include <libultraship/libultraship.h> // full Ship::Window (GetGui) — was transitive via OTRGlobals.h before #6636
 
@@ -2539,6 +2540,9 @@ static bool MountO2rArchive(PakModel& model) {
         return false;
     }
     model.o2rArchiveMounted = 1;
+    if (SeasonalOutfits::PrivateArchive(model.pakPath) && added->HasFile("CosmeticEntries")) {
+        ScanCustomCosmetics();
+    }
     PAK_LOG("MountO2rArchive: '%s' added to ArchiveManager", model.displayName);
     return true;
 }

@@ -17,6 +17,7 @@ extern "C" void Horse_ResetMountState(void);
 #include "../../combo/NeiWolfAssetResource.h"
 #include "../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../combo/actors/SeasonalOutfits.h"
 #include "BenPort.h"
 #ifdef COMBO_BUILD
 #include "ComboExport.h"
@@ -1323,7 +1324,7 @@ void OTRGlobals::Initialize() {
                 return s;
             };
             for (const auto& entry : std::filesystem::directory_iterator(folderPath)) {
-                if (!entry.is_regular_file()) {
+                if (!entry.is_regular_file() || SeasonalOutfits::PrivateArchive(entry.path().filename().string())) {
                     continue;
                 }
                 // The ROM archives are mounted above with their own priority order; re-adding one

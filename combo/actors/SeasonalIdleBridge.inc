@@ -1,12 +1,10 @@
 // Shared draw resolver, included by each host after its form and camera gates.
 #include "SeasonalIdle.h"
+#include "SeasonalOutfits.h"
 #include <bit>
 #include <string_view>
 
 namespace {
-constexpr std::string_view kAdultFall = "objects/seasonal_outfits/din/adult/autumn";
-constexpr std::string_view kYoungFall = "objects/seasonal_outfits/din/child/autumn";
-
 bool SeasonalIdle_IsFinite(float value) {
     return (std::bit_cast<uint32_t>(value) & 0x7f800000u) != 0x7f800000u;
 }
@@ -48,10 +46,10 @@ extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* act
     if (!active || !routed || std::string_view(active) != routed)
         return;
     const std::string_view route(active);
-    const bool adult = route == "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel";
-    if (!adult && route != "__OTR__objects/seasonal_outfits/din/child/autumn/gLinkChildSkel")
+    const bool adult = SeasonalOutfits::Season(active, true) >= 0;
+    if (!adult && SeasonalOutfits::Season(active, false) < 0)
         return;
-    const std::string root(adult ? kAdultFall : kYoungFall);
+    const std::string root(route.substr(7, route.rfind('/') - 7));
 
     constexpr size_t kFrames = 89;
     constexpr size_t kWordsPerFrame = 67;

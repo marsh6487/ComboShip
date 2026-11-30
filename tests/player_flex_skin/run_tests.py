@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
             run([str(binary)])
             bridge = temporary / f'bridge-{host}-{mode}'
             run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, '-I' + str(temporary),
-                 'tests/player_flex_skin/bridge_test.cpp', '-Wl,--gc-sections', '-o', str(bridge)])
+                 'tests/player_flex_skin/bridge_test.cpp', 'libultraship/src/ship/utils/StrHash64.cpp', '-Wl,--gc-sections', '-o', str(bridge)])
             run([str(bridge)])
             idle = temporary / f'idle-{host}-{mode}'
             run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, 'tests/player_flex_skin/seasonal_idle_test.cpp',

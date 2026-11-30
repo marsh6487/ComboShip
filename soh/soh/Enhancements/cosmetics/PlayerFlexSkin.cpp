@@ -40,3 +40,4 @@ static bool PlayerFlexSkin_SeasonalIdleHostEligible(const Player& player) {
            !(player.stateFlags2 & PLAYER_STATE2_CRAWLING) && !TransformMasks_IsTransformedAny();
 }
 #include "../../../../combo/actors/SeasonalIdleBridge.inc"
+#include "../../../../combo/actors/SeasonalRootBridge.inc"

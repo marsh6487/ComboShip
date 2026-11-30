@@ -53,3 +53,4 @@ static bool PlayerFlexSkin_SeasonalIdleHostEligible(const Player& player) {
            CustomForms_ActiveForm() == CUSTOM_FORM_NONE;
 }
 #include "../../../../combo/actors/SeasonalIdleBridge.inc"
+#include "../../../../combo/actors/SeasonalRootBridge.inc"
