@@ -1746,7 +1746,8 @@ void BenMenu::AddEnhancements() {
                      .Tooltip("Choose which Link ages use Zelda Run. Transformation forms keep their own animations."));
     AddWidget(path, "Jiggle Physics", WIDGET_CVAR_CHECKBOX)
         .CVar(PLAYER_JIGGLE_PHYSICS_CVAR)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip("Enable spring motion on player models that support it."));
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Enable spring motion on player models that support it."));
     AddWidget(path, "Remake Death Flame", WIDGET_CVAR_CHECKBOX)
         .CVar(DEATH_FLAME_REMAKE_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

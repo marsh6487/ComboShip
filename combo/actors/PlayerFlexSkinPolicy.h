@@ -24,8 +24,7 @@ inline bool Finite(float value) {
 }
 inline std::optional<Plan> Decode(const std::vector<uint16_t>& words, unsigned nativeCount) {
     if (nativeCount < 1 || nativeCount > 32 || words.size() < 4 || words[0] != 0x4e53 ||
-        (words[1] != 1 && words[1] != 2) ||
-        words[2] != nativeCount || words[3] == 0 || nativeCount + words[3] > 256 ||
+        (words[1] != 1 && words[1] != 2) || words[2] != nativeCount || words[3] == 0 || nativeCount + words[3] > 256 ||
         words.size() != 4 + nativeCount * 24 + size_t(words[3]) * 3)
         return {};
     Plan plan;

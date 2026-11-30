@@ -41,8 +41,8 @@ inline uint32_t PaletteFingerprint(const std::vector<uint16_t>& words) {
     return hash;
 }
 
-inline std::optional<Profile> Decode(const std::vector<uint16_t>& words, uint32_t paletteFingerprint,
-                                     size_t native, size_t blends) {
+inline std::optional<Profile> Decode(const std::vector<uint16_t>& words, uint32_t paletteFingerprint, size_t native,
+                                     size_t blends) {
     if (words.size() < HeaderWords || words[0] != 0x5350 || words[1] != 1)
         return {};
     const unsigned springs = words[2], bindings = words[3];
@@ -55,8 +55,8 @@ inline std::optional<Profile> Decode(const std::vector<uint16_t>& words, uint32_
     profile.bindings.resize(blends);
     for (unsigned i = 0; i < springs; ++i) {
         const auto* row = &words[HeaderWords + i * SpringWords];
-        if (row[0] >= native || row[4] < 1 || row[4] > 100 || row[5] < 15 || row[5] > 50 ||
-            row[6] < 20 || row[6] > 100 || row[7] < 1 || row[7] > 800)
+        if (row[0] >= native || row[4] < 1 || row[4] > 100 || row[5] < 15 || row[5] > 50 || row[6] < 20 ||
+            row[6] > 100 || row[7] < 1 || row[7] > 800)
             return {};
         const float angularFrequency = row[5] * 0.62831853f;
         profile.springs.push_back({
@@ -120,8 +120,8 @@ inline void Step(State& state, const Spring& spring, Vec3f anchor) {
     integrate(acceleration.x, state.offset.x, state.velocity.x);
     integrate(acceleration.y, state.offset.y, state.velocity.y);
     integrate(acceleration.z, state.offset.z, state.velocity.z);
-    const float lengthSq = state.offset.x * state.offset.x + state.offset.y * state.offset.y +
-                           state.offset.z * state.offset.z;
+    const float lengthSq =
+        state.offset.x * state.offset.x + state.offset.y * state.offset.y + state.offset.z * state.offset.z;
     if (lengthSq > spring.limit * spring.limit) {
         const float scale = spring.limit / std::sqrt(lengthSq);
         state.offset.x *= scale;

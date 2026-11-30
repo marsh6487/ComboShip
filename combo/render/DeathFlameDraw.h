@@ -71,9 +71,9 @@ static inline void DeathFlame_Palette(Color_RGBA8 primary, Color_RGB8 env, Color
     *edge = (Color_RGB8){ DeathFlame_Byte(8.f + 224.f * red + 44.f * cool),
                           DeathFlame_Byte(13.f + 39.f * red + 157.f * green + 68.f * cool),
                           DeathFlame_Byte(6.f + 22.f * green + 225.f * blue) };
-    *core = (Color_RGB8){ DeathFlame_Byte(91.f + .65f * primary.r - 45.f * cool),
-                          DeathFlame_Byte(88.f + .66f * primary.g),
-                          DeathFlame_Byte(88.f + .41f * primary.b + 58.f * cool) };
+    *core =
+        (Color_RGB8){ DeathFlame_Byte(91.f + .65f * primary.r - 45.f * cool), DeathFlame_Byte(88.f + .66f * primary.g),
+                      DeathFlame_Byte(88.f + .41f * primary.b + 58.f * cool) };
 }
 
 static inline Gfx* DeathFlame_LoadStamp(Gfx* command, const DeathFlameTexel* pixels) {
@@ -87,8 +87,8 @@ static inline Gfx* DeathFlame_LoadStamp(Gfx* command, const DeathFlameTexel* pix
                      CALC_DXT(DEATH_FLAME_WIDTH, G_IM_SIZ_16b_BYTES));
     command += 2;
     gDPPipeSync(command++);
-    gDPSetTile(command++, G_IM_FMT_IA, G_IM_SIZ_16b, DEATH_FLAME_WIDTH * G_IM_SIZ_16b_BYTES / 8, 0,
-               G_TX_RENDERTILE, 0, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOLOD, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOLOD);
+    gDPSetTile(command++, G_IM_FMT_IA, G_IM_SIZ_16b, DEATH_FLAME_WIDTH * G_IM_SIZ_16b_BYTES / 8, 0, G_TX_RENDERTILE, 0,
+               G_TX_CLAMP, G_TX_NOMASK, G_TX_NOLOD, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOLOD);
     gDPSetTileSize(command++, G_TX_RENDERTILE, 0, 0, (DEATH_FLAME_WIDTH - 1) << G_TEXTURE_IMAGE_FRAC,
                    (DEATH_FLAME_HEIGHT - 1) << G_TEXTURE_IMAGE_FRAC);
     return command;
@@ -133,8 +133,8 @@ static inline int DeathFlame_DrawRemake(PlayState* play, Vec3f pos, u32 index, i
     Color_RGB8 edge, core;
     DeathFlame_Palette(primary, environment, &edge, &core);
     DeathFlame_Quad(frame->vertices, -7.f + age * 15.f, 26.f + 2.f * variation,
-                    46.f + 9.f * DeathFlame_Smooth(age * 4.f) + variation * 4.f, 5.f * (variation - .5f),
-                    index & 1u, DeathFlame_Byte(opacity));
+                    46.f + 9.f * DeathFlame_Smooth(age * 4.f) + variation * 4.f, 5.f * (variation - .5f), index & 1u,
+                    DeathFlame_Byte(opacity));
 
     for (int i = 0; i < DEATH_FLAME_EMBERS; ++i) {
         const float seed = DeathFlame_Hash(index, i + 7);
@@ -180,8 +180,8 @@ static inline int DeathFlame_DrawRemake(PlayState* play, Vec3f pos, u32 index, i
     gDPSetEnvColor(POLY_XLU_DISP++, edge.r, edge.g, edge.b, 255);
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, core.r, core.g, core.b, 255);
     // Intensity mixes the heat colors. Texture alpha cuts out the flame independently.
-    gDPSetCombineLERP(POLY_XLU_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, SHADE, 0,
-                     PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, SHADE, 0);
+    gDPSetCombineLERP(POLY_XLU_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, SHADE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, SHADE, 0);
     POLY_XLU_DISP = DeathFlame_LoadStamp(POLY_XLU_DISP, &stamps[stamp][0][0]);
     gSPMatrix(POLY_XLU_DISP++, &frame->model, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPVertex(POLY_XLU_DISP++, (uintptr_t)frame->vertices, DEATH_FLAME_VERTICES, 0);

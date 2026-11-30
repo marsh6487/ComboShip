@@ -62,15 +62,9 @@ static inline void DeathFlame_Shape(DeathFlameTexel stamp[DEATH_FLAME_HEIGHT][DE
     static const struct {
         float origin, spread, ignition, speed, lean;
     } ribbons[] = {
-        { -.21f, .29f, -.16f, 1.48f, -.24f },
-        { .06f, .40f, -.10f, 1.67f, .15f },
-        { .23f, .24f, -.05f, 1.24f, .34f },
-        { -.13f, .33f, .055f, 1.54f, -.16f },
-        { .16f, .30f, .21f, 1.64f, .26f },
-        { -.20f, .245f, .24f, 1.87f, -.22f },
-        { -.04f, .41f, .39f, 1.68f, -.16f },
-        { .25f, .22f, .52f, 1.51f, .13f },
-        { -.19f, .25f, .60f, 1.55f, -.14f },
+        { -.21f, .29f, -.16f, 1.48f, -.24f }, { .06f, .40f, -.10f, 1.67f, .15f }, { .23f, .24f, -.05f, 1.24f, .34f },
+        { -.13f, .33f, .055f, 1.54f, -.16f }, { .16f, .30f, .21f, 1.64f, .26f },  { -.20f, .245f, .24f, 1.87f, -.22f },
+        { -.04f, .41f, .39f, 1.68f, -.16f },  { .25f, .22f, .52f, 1.51f, .13f },  { -.19f, .25f, .60f, 1.55f, -.14f },
     };
     enum { RIBBON_COUNT = sizeof(ribbons) / sizeof(*ribbons) };
     const float age = (float)frame / (DEATH_FLAME_FRAMES - 1);
@@ -117,8 +111,7 @@ static inline void DeathFlame_Shape(DeathFlameTexel stamp[DEATH_FLAME_HEIGHT][DE
                 continue;
 
             const float height = fminf(1.f, (y - active[i].tail) * active[i].inverseHeight);
-            const float center = active[i].origin + active[i].lean * (.12f + .74f * height) * height +
-                                 active[i].offset;
+            const float center = active[i].origin + active[i].lean * (.12f + .74f * height) * height + active[i].offset;
             const float width = active[i].width * powf(1.f - height, .60f);
             const float warp = .11f + .27f * height;
             const float fray = .14f * height;
