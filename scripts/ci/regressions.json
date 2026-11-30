@@ -272,6 +272,13 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Pikachu, Mario and Wolf Link mesh interpolation and native vertex layouts",
+    "run": "python3 -B tests/crossover_mesh_interpolation/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Din's Fire remake visuals, charge handoff, native textures and audio",
     "run": "python3 -B tests/dins_fire_assets/test_resources.py\npython3 -B scripts/assets/build_dins_fire_remake.py --check-native\npython3 -B scripts/assets/build_dins_fire_audio.py --check\npython3 -B scripts/diagnostics/check_dins_fire_native_geometry.py\npython3 -B scripts/diagnostics/run_dins_fire_native_actor_tests.py\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_dins_fire_native_actor_tests.py --sanitize\npython3 -B scripts/diagnostics/run_dins_fire_native_gameplay_tests.py\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_dins_fire_native_gameplay_tests.py --sanitize\npython3 -B scripts/diagnostics/run_dins_fire_native_gameplay_tests.py --standalone\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_dins_fire_native_gameplay_tests.py --standalone --sanitize\npython3 -B scripts/diagnostics/run_dins_fire_remake_tests.py\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_dins_fire_remake_tests.py --sanitize\npython3 -B scripts/diagnostics/run_mm_magic_fire_bindings_tests.py\npython3 -B scripts/diagnostics/run_dins_fire_native_texture_tests.py\npython3 -B tests/dins_fire_audio/run_tests.py\nASAN_OPTIONS=detect_leaks=0 python3 -B tests/dins_fire_audio/run_tests.py --sanitize\npython3 -B tests/dins_fire_audio/run_override_tests.py --build-starter\nASAN_OPTIONS=detect_leaks=0 python3 -B tests/dins_fire_audio/run_override_tests.py --build-starter --sanitize",
     "env": {
