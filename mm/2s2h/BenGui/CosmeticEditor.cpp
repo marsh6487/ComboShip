@@ -2,6 +2,7 @@
 #include "2s2h/BenGui/UIWidgets.hpp"
 #include "../../../combo/gui/CosmeticGrouping.h"
 #include "../../../combo/gui/WhatsNew.h"
+#include "../../../combo/gui/SpinAttackCosmetics.h"
 #include "2s2h/BenGui/BenGui.hpp"
 #include "CosmeticEditor.h"
 #include <cmath>
@@ -686,7 +687,17 @@ static void CosmeticEditorDrawSpinAttackRandomizeButton(const char* label) {
 }
 
 void CosmeticEditorDrawSpinAttackRows() {
-    CosmeticEditorDrawSpinAttackRandomizeButton("Randomize All##SpinAttack");
+    using namespace Combo::SpinAttackCosmetics;
+    CosmeticEditorDrawSpinAttackRandomizeButton(WhatsNew::kSpinRandomizeAction);
+    ImGui::SameLine();
+    if (UIWidgets::Button(kResetLabel, UIWidgets::ButtonOptions().Color(THEME_COLOR).Tooltip(kResetTooltip))) {
+        ResetSettings();
+        for (const char* id : kSpinAttackColorIds) {
+            CosmeticEditorResetElement(cosmeticOptions.at(id), false);
+        }
+        CosmeticEditorSave();
+    }
+    UIWidgets::CVarCheckbox(kReloadLabel, kReloadCvar, UIWidgets::CheckboxOptions().Tooltip(kReloadTooltip));
     for (const char* id : kSpinAttackColorIds) {
         CosmeticEditorDrawRow(cosmeticOptions.at(id), true);
     }
@@ -1364,8 +1375,11 @@ void CosmeticEditorWindow::InitElement() {
     ApplyDynamicCosmetics();
 
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s8 sceneId, s8 spawnNum) {
-        if (gSaveContext.gameMode == GAMEMODE_NORMAL && CVarGetInteger(kCosmeticRandomizeOnSceneLoadCvar, 0)) {
-            CosmeticEditorRandomizeAllElements();
+        if (gSaveContext.gameMode == GAMEMODE_NORMAL) {
+            Combo::SpinAttackCosmetics::RandomizeOnSceneReload();
+            if (CVarGetInteger(kCosmeticRandomizeOnSceneLoadCvar, 0)) {
+                CosmeticEditorRandomizeAllElements();
+            }
         }
     });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnRandoSeedGeneration>([]() {

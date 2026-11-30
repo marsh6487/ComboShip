@@ -924,7 +924,7 @@ void SohMenu::AddMenuEnhancements() {
     ComboMenuPopout::EnsureWindow(
         mSohMenu, "Spin Attack##OOT", "gOpenWindows.SpinAttack", path.sectionName.c_str(), path.sidebarName.c_str(),
         { CW_SPIN_STYLE_CVAR, CW_SPIN_ELEMENT_EFFECTS_CVAR }, ImVec2(440, 410), spinForeground, [] {
-            DrawSpinAttackRandomizeButton();
+            DrawSpinAttackPopoutControls();
             for (const char* id : { "SpinAttack.Level1Primary", "SpinAttack.Level1Secondary",
                                     "SpinAttack.Level2Primary", "SpinAttack.Level2Secondary" }) {
                 auto& option = cosmeticOptions.at(id);

@@ -163,7 +163,7 @@ bool HasCustomCosmetics();
 void DrawCustomCosmetics();
 void ApplyCustomCosmetics();
 void DrawCosmeticRow(CosmeticOption& cosmeticOption, bool compact = false);
-void DrawSpinAttackRandomizeButton();
+void DrawSpinAttackPopoutControls();
 union Gfx;
 void ApplyCustomCosmeticsToDisplayListCopy(const char* materialPath, Gfx* instructions, size_t count);
 void RandomizeColor(CosmeticOption& cosmeticOption, bool manual = true);

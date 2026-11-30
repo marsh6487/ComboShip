@@ -2,6 +2,7 @@
 #include "CosmeticsEditor.h"
 #include "../../../../combo/gui/CosmeticGrouping.h"
 #include "../../../../combo/gui/WhatsNew.h"
+#include "../../../../combo/gui/SpinAttackCosmetics.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "cosmeticsTypes.h"
 #include "authenticGfxPatches.h"
@@ -2321,6 +2322,20 @@ void DrawSpinAttackRandomizeButton() {
     ImGui::EndDisabled();
 }
 
+void DrawSpinAttackPopoutControls() {
+    using namespace Combo::SpinAttackCosmetics;
+    DrawSpinAttackRandomizeButton();
+    ImGui::SameLine();
+    const bool disabled = CVarGetInteger(CVAR_SETTING("DisableChanges"), 0) != 0;
+    ImGui::BeginDisabled(disabled);
+    if (UIWidgets::Button(kResetLabel, UIWidgets::ButtonOptions().Color(THEME_COLOR).Tooltip(kResetTooltip))) {
+        ResetSettings();
+        CosmeticsEditor_ResetGroup(COSMETICS_GROUP_SPIN_ATTACK);
+    }
+    UIWidgets::CVarCheckbox(kReloadLabel, kReloadCvar, UIWidgets::CheckboxOptions().Tooltip(kReloadTooltip));
+    ImGui::EndDisabled();
+}
+
 void DrawCosmeticGroup(CosmeticGroup cosmeticGroup) {
     std::string label = groupLabels.at(cosmeticGroup);
     ImGui::Text("%s", label.c_str());
@@ -2842,6 +2857,10 @@ void RegisterCosmeticHooks() {
     COND_HOOK(OnSceneInit,
               CVarGetInteger(CVAR_COSMETIC("RandomizeCosmeticsGenModes"), RANDOMIZE_OFF) == RANDOMIZE_ON_NEW_SCENE,
               [](s16 sceneNum) { CosmeticsEditor_AutoRandomizeAll(); });
+
+    COND_HOOK(OnSceneInit,
+              gSaveContext.gameMode == GAMEMODE_NORMAL && !CVarGetInteger(CVAR_SETTING("DisableChanges"), 0),
+              [](s16 sceneNum) { Combo::SpinAttackCosmetics::RandomizeOnSceneReload(); });
 
     COND_HOOK(OnGameFrameUpdate, true, CosmeticsUpdateTick);
     COND_HOOK(OnAssetAltChange, true, []() {

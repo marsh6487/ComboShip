@@ -5,6 +5,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 extern "C" {
@@ -18,6 +19,7 @@ extern "C" {
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_En_M_Thunder/z_en_m_thunder.h"
 }
+#include "combo/gui/SpinAttackCosmetics.h"
 #include "combo/render/SpinAttackNativeMaterial.h"
 #include "shipped_resources.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -41,6 +43,7 @@ static bool missing, malformed, cosmeticEdited, accentMissing, accentMalformed,
     allocationFailure, faithfulArena;
 // Selectively enable the real level-specific lookup in the ice palette checks.
 static std::string primaryOverride, secondaryOverride;
+static std::unordered_map<std::string, int32_t> spinSettings;
 static GraphicsContext gfx;
 static PlayState play;
 static MtxF parentMatrix;
@@ -107,7 +110,11 @@ void gSPDisplayList(Gfx *p, Gfx *dl) {
   }
   __gSPDisplayList(p, dl);
 }
+void CVarSetInteger(const char *key, int32_t value) { spinSettings[key] = value; }
+void CVarClear(const char *key) { spinSettings.erase(key); }
 int32_t CVarGetInteger(const char *key, int32_t fallback) {
+  if (const auto it = spinSettings.find(key); it != spinSettings.end())
+    return it->second;
   bool selected = (!primaryOverride.empty() && strstr(key, primaryOverride.c_str())) ||
                   (!secondaryOverride.empty() && strstr(key, secondaryOverride.c_str()));
   return (cosmeticEdited || selected) && strstr(key, ".Changed") ? 1 : fallback;
@@ -769,7 +776,36 @@ static void CheckBurstTemporalMotion() {
   ResetDraw();
 }
 
+static void CheckSpinCosmeticSettings() {
+  using namespace Combo::SpinAttackCosmetics;
+  const char *otherSetting = "gCosmetics.HUD.Hearts.Changed";
+  CVarSetInteger(CW_SPIN_STYLE_CVAR, CW_SPIN_STYLE_ICE);
+  CVarSetInteger(CW_SPIN_ELEMENT_EFFECTS_CVAR, 0);
+  CVarSetInteger(otherSetting, 1);
+  RandomizeOnSceneReload();
+  assert(CVarGetInteger(CW_SPIN_STYLE_CVAR, -1) == CW_SPIN_STYLE_ICE);
+  CVarSetInteger(kReloadCvar, 1);
+  for (int i = 0; i < 64; ++i) {
+    const int last = CVarGetInteger(CW_SPIN_STYLE_CVAR, -1);
+    RandomizeOnSceneReload();
+    const int next = CVarGetInteger(CW_SPIN_STYLE_CVAR, -1);
+    assert(next >= CW_SPIN_STYLE_NATIVE && next < CW_SPIN_STYLE_COUNT && next != last);
+    assert(CVarGetInteger(CW_SPIN_ELEMENT_EFFECTS_CVAR, 1) == 0);
+    assert(CVarGetInteger(otherSetting, 0) == 1);
+  }
+
+  ResetSettings();
+  assert(!spinSettings.contains(CW_SPIN_STYLE_CVAR));
+  assert(!spinSettings.contains(CW_SPIN_ELEMENT_EFFECTS_CVAR));
+  assert(!spinSettings.contains(kReloadCvar));
+  RandomizeOnSceneReload();
+  assert(spinSettings.size() == 1 && CVarGetInteger(otherSetting, 0) == 1);
+  spinSettings.clear();
+  std::puts("PASS opt-in, scene-to-scene spin variant selection and scoped reset");
+}
+
 int main() {
+  CheckSpinCosmeticSettings();
   parentMatrix.xx = parentMatrix.yy = parentMatrix.zz = parentMatrix.ww = 1;
   play.billboardMtxF = parentMatrix;
   // Native effect fixtures retain hashed texture/UV-bearing geometry, native
