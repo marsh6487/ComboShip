@@ -31,6 +31,7 @@ void trace(const char*,...) {}
 #define osSyncPrintf(...) ((void)0)
 void lusprintf(const char*, int, int, const char*, ...) {}
 using s32=int;
+constexpr int SCENE_TEMPLE_OF_TIME=67;
 constexpr int SCENE_DODONGOS_CAVERN=1, ENTR_DODONGOS_CAVERN_ENTRANCE=4, SDC_MAX=100, SDC_DEFAULT=0;
 struct Save {int entranceIndex=582, sceneLayer=5, cutsceneIndex=0xfff1, nextCutsceneIndex=0xffef, cutsceneTrigger=0, respawnFlag=2, linkAge=1;} gSaveContext;
 struct ActorEntry {struct {int16_t x=0,y=0,z=0;} pos; int16_t params=0;};
@@ -46,8 +47,12 @@ struct Context {std::shared_ptr<RM> rm; static Context* GetRawInstance(){static 
 struct CrossRMRegistry {inline static std::shared_ptr<RM> oot; static auto GetOrActive(const char*){return oot;}};
 struct OwnRMScope {std::shared_ptr<RM> prior; OwnRMScope(const char*){prior=Context::GetRawInstance()->rm; Context::GetRawInstance()->rm=CrossRMRegistry::oot;} ~OwnRMScope(){Context::GetRawInstance()->rm=prior;}};
 }
+namespace SOH::Unbound {
+Ship::RM* preloadOwner = nullptr;
+void PreloadTempleSagesDrawResources(Ship::RM& owner){preloadOwner=&owner;}
+}
 namespace SOH {struct Scene:Ship::IResource {};}
-struct SceneDB {struct Entry {bool valid=true; int drawConfig=0;}; inline static SceneDB* Instance; Entry entry; Entry& RetrieveEntry(int id){entry.valid=id!=999;return entry;} std::string GetScenePath(int id){return id==1?"fallback":id>=6&&id<=8?"scenes/request/scene.json":"missing";} std::string GetLegacyScenePath(int id,bool){return id==6?"native":id==7?"missing":"";}};
+struct SceneDB {struct Entry {bool valid=true; int drawConfig=0;}; inline static SceneDB* Instance; Entry entry; Entry& RetrieveEntry(int id){entry.valid=id!=999;return entry;} std::string GetScenePath(int id){return id==SCENE_TEMPLE_OF_TIME?"temple":id==1?"fallback":id>=6&&id<=8?"scenes/request/scene.json":"missing";} std::string GetLegacyScenePath(int id,bool){return id==6?"native":id==7?"missing":"";}};
 bool ResourceMgr_IsGameMasterQuest(){return false;}
 static int observedRespawn=-1, observedEntrance=-1, observedLayer=-1, observedCutscene=-1;
 void OTRPlay_InitScene(PlayState*,int){observedRespawn=gSaveContext.respawnFlag;observedEntrance=gSaveContext.entranceIndex;observedLayer=gSaveContext.sceneLayer;observedCutscene=gSaveContext.cutsceneIndex;}
@@ -63,6 +68,7 @@ int main(int argc,char** argv){
  Ship::CrossRMRegistry::oot=oot;Ship::Context::GetRawInstance()->rm=oot;
  std::string test=argv[1];
  if(test=="owner") {Ship::Context::GetRawInstance()->rm=mm;assert(OTRPlay_LoadFile(&play,"ok")==oot->resource.get());assert(Ship::Context::GetRawInstance()->rm==mm);}
+ else if(test=="temple") {Ship::Context::GetRawInstance()->rm=mm;OTRPlay_SpawnScene(&play,SCENE_TEMPLE_OF_TIME,0);assert(play.sceneNum==SCENE_TEMPLE_OF_TIME && SOH::Unbound::preloadOwner==oot.get() && Ship::Context::GetRawInstance()->rm==mm);}
  else if(test=="type") {oot->resource=std::make_shared<Ship::IResource>();assert(OTRPlay_LoadFile(&play,"ok")==oot->resource.get());}
  else if(test=="scene-type") {oot->resource=std::make_shared<Ship::IResource>();bool failed=false;try{OTRPlay_SpawnScene(&play,5,0);}catch(const std::runtime_error&){failed=true;}assert(failed && oot->calls==2);}
  else if(test=="terminal") {oot->missing=true;bool failed=false;try{OTRPlay_SpawnScene(&play,5,0);}catch(const std::runtime_error&){failed=true;}assert(failed && oot->calls==2);}
@@ -71,6 +77,7 @@ int main(int argc,char** argv){
  else if(test=="custom-no-native") {OTRPlay_SpawnScene(&play,8,1);assert(play.sceneNum==1 && oot->calls==2);}
  else if(test=="success") {gSaveContext.respawnFlag=2;OTRPlay_SpawnScene(&play,1,0);assert(observedRespawn==2 && observedEntrance==582 && observedLayer==5);}
  else {OTRPlay_SpawnScene(&play,test=="invalid"?999:5,0);assert(play.sceneNum==1);assert(observedRespawn==0 && observedEntrance==4 && observedLayer==0 && observedCutscene==0);}
+ if(test!="temple") assert(!SOH::Unbound::preloadOwner);
  puts("PASS");
 }
 '''
@@ -79,7 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
     cpp.write_text(prefix+function('Ship::IResource* OTRPlay_LoadFile(')+'\n'+function('extern "C" void OTRPlay_SpawnScene(')+main)
     subprocess.run(['c++','-std=c++20','-Werror=format','-fsanitize=undefined','-fno-sanitize-recover=all',str(cpp),'-o',str(binary)],check=True)
     failed=[]
-    for case in ['fallback','invalid','terminal','success','owner','type','scene-type','native-recovery','missing-native','custom-no-native']:
+    for case in ['fallback','invalid','terminal','success','temple','owner','type','scene-type','native-recovery','missing-native','custom-no-native']:
         p=subprocess.run([str(binary),case],capture_output=True,text=True)
         print(case, 'PASS' if p.returncode==0 else 'FAIL', p.stderr.strip())
         if p.returncode:failed.append(case)
