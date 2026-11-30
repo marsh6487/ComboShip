@@ -1,4 +1,5 @@
 #include "RustyDoorKeys.h"
+#include "../../../../combo/rando/ZfgWalletMode.h"
 #include "WalletProgression.h"
 #include "../../../../combo/ComboGameMode.h"
 #include "../../../../combo/menu/ItemGrantAuditBridge.h"

@@ -1,5 +1,6 @@
 #pragma once
 #include "Rando/Rando.h"
+#include "../../../combo/rando/ZfgWalletMode.h"
 extern "C" {
 #include "functions.h"
 }

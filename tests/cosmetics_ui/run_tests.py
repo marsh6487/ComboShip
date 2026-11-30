@@ -172,6 +172,8 @@ const std::map<CosmeticGroup, const char*> groupLabels = {
 const auto& sCosmeticGroupLabels = groupLabels;
 void DrawCosmeticRow(CosmeticOption& option) { Fixture::rows.push_back(option.id); }
 void CosmeticEditorDrawRow(CosmeticOption& option) { Fixture::rows.push_back(option.id); }
+void DrawSpinAttackRandomizeButton() {}
+void CosmeticEditorDrawSpinAttackRandomizeButton(const char*) {}
 void ApplyOrResetCustomGfxPatches() {}
 void RandomizeColor(CosmeticOption&) {}
 void ResetColor(CosmeticOption&) {}

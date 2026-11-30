@@ -1,4 +1,5 @@
 #include <initializer_list>
+#include "../../../../combo/rando/ZfgWalletMode.h"
 #include "WalletProgression.h"
 #include "SoulShuffleEnemy.h"
 #include "SoulShuffle.h"

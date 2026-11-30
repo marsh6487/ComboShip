@@ -5,6 +5,7 @@ extern "C" void Partners_Reset(void);
 #endif
 
 #include "soh/Enhancements/randomizer/RustyDoorKeys.h"
+#include "../../combo/rando/ZfgWalletMode.h"
 #include "rando/CrossDungeonCatalogue.h"
 #include "rando/MagicMirrorSettingsSnapshot.h"
 #include "rando/RitoMaskSettingsSnapshot.h"

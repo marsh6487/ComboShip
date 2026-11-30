@@ -1,4 +1,5 @@
 #include "combo/rando/SongEventDisplay.h"
+#include "../../../combo/rando/ZfgWalletMode.h"
 #include "combo/rando/SongEventsMenu.h"
 #include "Rando/Rando.h"
 #include "MMEnvironment.h"

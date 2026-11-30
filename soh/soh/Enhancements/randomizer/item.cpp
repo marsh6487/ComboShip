@@ -1,4 +1,5 @@
 #include "item.h"
+#include "../../../../combo/rando/ZfgWalletMode.h"
 #include "WalletProgression.h"
 #include "item_location.h"
 #include "OptionalNeiIcons.h"

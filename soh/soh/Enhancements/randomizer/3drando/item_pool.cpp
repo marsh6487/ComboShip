@@ -1,4 +1,5 @@
 #include "soh/Enhancements/randomizer/RustyDoorKeys.h"
+#include "../../../../../combo/rando/ZfgWalletMode.h"
 #include "../SoulShuffle.h"
 #include <algorithm>
 
