@@ -23,6 +23,7 @@ source=r'''
 #include "soh/Enhancements/randomizer/fishsanity.h"
 #include "soh/Enhancements/randomizer/3drando/pool_functions.hpp"
 #include <cstdio>
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "NeiGracePolicy.h"
 #include "NeiSeasonsPolicy.h"
 #include <cstdlib>
@@ -32,6 +33,7 @@ source=r'''
 #include <spdlog/spdlog.h>
 #include "soh/Enhancements/randomizer/randomizerEnumStrings.h"
 #define REQUIRE(expr) do{if(!(expr)){fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#expr);abort();}}while(0)
+extern "C" int32_t CVarGetInteger(const char*, int32_t fallback) { return fallback; }
 bool combined=false;
 #ifdef COMBO_BUILD
 extern "C" {int gComboGameMode=COMBO_GAME_OOT;}
@@ -345,7 +347,7 @@ int main(){
 '''
 with tempfile.TemporaryDirectory(prefix='oot-first-drop-pool-') as t:
  t=Path(t);cpp=t/'test.cpp';cpp.write_text(source)
- flags=['-O1','-std=c++20','-DF3DEX_GBI_2','-DCONTROLLERBUTTONS_T=uint32_t','-DSOH_BUILD_DLL','-I'+str(ROOT)]
+ flags=['-O1','-std=c++20','-DF3DEX_GBI_2','-DCONTROLLERBUTTONS_T=uint32_t','-DSOH_BUILD_DLL','-DCVAR_PREFIX_RANDOMIZER_SETTING="gRandoSettings"','-I'+str(ROOT)]
  for path in ('soh/include','soh/include/PR','soh/src','soh','soh/assets','soh/soh','libultraship/include','libultraship/src','combo','combo/menu'):
   flags+=['-isystem',str(ROOT/path)]
  # Native option headers require the project's pinned ImGui. An explicit -I
