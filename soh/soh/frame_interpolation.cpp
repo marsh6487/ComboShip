@@ -2,6 +2,7 @@
 #include <map>
 #include <unordered_map>
 #include <math.h>
+#include <libultraship/bridge/consolevariablebridge.h>
 
 #include "frame_interpolation.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
