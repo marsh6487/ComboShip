@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory(prefix="solo-mm-runtime-") as directory:
     # Compile the tracker data used by the fixture without its ImGui draw helpers.
     rows = "namespace Rando::EntranceTracker {\nnamespace {\nusing namespace ComboRando::CrossDungeon;\n"
     rows += block(tracker, "struct Row {") + ";\n"
+    rows += block(tracker, "std::string MmArrivalName(") + "\n"
     rows += block(tracker, "std::string ArrivalName(") + "\n"
     rows += block(tracker, "std::vector<Row> BuildRows(") + "\n"
     (temporary / "native_tracker_rows.inc").write_text(rows + "}\n}\n")

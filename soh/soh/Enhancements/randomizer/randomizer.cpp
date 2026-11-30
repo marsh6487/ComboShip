@@ -1529,8 +1529,11 @@ u8 Randomizer::GetRandoSettingValue(RandomizerSettingKey randoSettingKey) {
 }
 
 extern "C" int OotWallet_HasInstantCapacity(void) {
-    return IS_RANDO && ZfgWallet_IsInstant(Randomizer_GetSettingValue(RSK_INCLUDE_ZFG_WALLET),
-                                           Randomizer_GetSettingValue(RSK_ZFG_WALLET_MODE));
+    if (!IS_RANDO)
+        return 0;
+    const auto& randomizer = OTRGlobals::Instance->gRandomizer;
+    return ZfgWallet_IsInstant(randomizer->GetRandoSettingValue(RSK_INCLUDE_ZFG_WALLET),
+                               randomizer->GetRandoSettingValue(RSK_ZFG_WALLET_MODE));
 }
 
 u8 Randomizer::GetTriforcePiecesRequired() {
