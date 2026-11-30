@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "combo/gui/SpinAttackCosmetics.h"
+
 #define CHECK(condition)                                                      \
     do {                                                                      \
         if (!(condition)) {                                                   \
@@ -24,9 +26,12 @@ struct {
 } gSaveContext;
 
 static std::map<std::string, int> cvars;
-int CVarGetInteger(const char* key, int fallback) {
+int32_t CVarGetInteger(const char* key, int32_t fallback) {
     auto found = cvars.find(key);
     return found == cvars.end() ? fallback : found->second;
+}
+void CVarSetInteger(const char* key, int32_t value) {
+    cvars[key] = value;
 }
 #define CVAR_AUDIO(name) "gAudioEditor." name
 
@@ -84,9 +89,6 @@ struct GameInteractor {
 static GameInteractor interactor;
 GameInteractor* GameInteractor::Instance = &interactor;
 
-struct Color_RGBA8 {
-    uint8_t r, g, b, a;
-};
 struct ImVec4 {
     float x, y, z, w;
 };
@@ -170,10 +172,28 @@ int main() {
     GameInteractor::Callbacks<GameInteractor::OnActorUpdate>()[0](&player.actor);
     CHECK(player.actor.scale == 0.015f);
 
+    using Combo::SpinAttackCosmetics::kReloadCvar;
+    cvars[CW_SPIN_STYLE_CVAR] = CW_SPIN_STYLE_ICE;
+    cvars[CW_SPIN_ELEMENT_EFFECTS_CVAR] = 0;
     ReloadScene();
     CHECK(cosmeticRandomizations == 0);
     CHECK(audioRandomizations == 0);
     CHECK(queuedDestination == 10);
+    CHECK(cvars.at(CW_SPIN_STYLE_CVAR) == CW_SPIN_STYLE_ICE);
+
+    cvars[kReloadCvar] = 1;
+    for (int i = 0; i < 3; ++i) {
+        const int previousStyle = cvars.at(CW_SPIN_STYLE_CVAR);
+        ReloadScene(); // The same scene/spawn can pick a new variant.
+        const int style = cvars.at(CW_SPIN_STYLE_CVAR);
+        CHECK(style >= CW_SPIN_STYLE_NATIVE && style < CW_SPIN_STYLE_COUNT && style != previousStyle);
+    }
+    CHECK(cosmeticRandomizations == 0);
+    CHECK(audioRandomizations == 0);
+    CHECK(queuedDestination == 10);
+    CHECK(cvars.at(CW_SPIN_ELEMENT_EFFECTS_CVAR) == 0);
+    cvars[kReloadCvar] = 0;
+    const int selectedStyle = cvars.at(CW_SPIN_STYLE_CVAR);
 
     cvars["gCosmetics.RandomizeOnSceneLoad"] = 1;
     ReloadScene();
@@ -198,13 +218,17 @@ int main() {
     CHECK(audioRandomizations == 3);
     CHECK(queuedDestination == 13);
 
+    CHECK(cvars.at(CW_SPIN_STYLE_CVAR) == selectedStyle);
+    cvars[kReloadCvar] = 1;
     for (int mode : { GAMEMODE_TITLE_SCREEN, GAMEMODE_END_CREDITS }) {
         gSaveContext.gameMode = mode;
         ReloadScene();
         CHECK(cosmeticRandomizations == 3);
         CHECK(audioRandomizations == 3);
+        CHECK(cvars.at(CW_SPIN_STYLE_CVAR) == selectedStyle);
     }
     gSaveContext.gameMode = GAMEMODE_NORMAL;
+    cvars[kReloadCvar] = 0;
     cvars["gCosmetics.RandomizeOnSceneLoad"] = 0;
     cvars["gAudioEditor.RandomizeAllOnNewScene"] = 0;
     ReloadScene();
@@ -217,5 +241,7 @@ int main() {
         callback();
     }
     CHECK(cosmeticRandomizations == 4);
-    std::puts("PASS MM scene randomization: opt-in, independent toggles, repeat loads, destination audio ordering");
+    CHECK(cvars.at(CW_SPIN_STYLE_CVAR) == selectedStyle);
+    std::puts(
+        "PASS MM scene randomization: independent spin, cosmetic and audio toggles, repeat loads and audio order");
 }

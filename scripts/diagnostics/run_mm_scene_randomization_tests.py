@@ -43,7 +43,7 @@ def main():
         executable = build / "scene_randomization_test"
         subprocess.run([
             *shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", "-Wall", "-Wextra",
-            "-Werror", "-Wno-unused-parameter", "-I" + str(build),
+            "-Werror", "-Wno-unused-parameter", "-I" + str(build), "-I" + str(ROOT), "-I" + str(ROOT / "libultraship/include"),
             str(ROOT / "mm/tests/scene_randomization_test.cpp"), "-o", str(executable),
         ], check=True)
         subprocess.run([str(executable)], check=True)
