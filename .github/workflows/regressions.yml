@@ -25,7 +25,7 @@ jobs:
           python3 -B scripts/assets/prepare_lake_tunnel_sand.py
 
       - name: Install regression dependencies
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           bash scripts/ci/install_ubuntu_dependencies.sh \
             cmake ninja-build nlohmann-json3-dev libtinyxml2-dev libspdlog-dev libimgui-dev \

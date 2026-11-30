@@ -7,6 +7,7 @@ chmod 644 "$sources"
 apt_options=(
     -o "Dir::Etc::sourcelist=$sources"
     -o Dir::Etc::sourceparts=-
+    -o Acquire::Languages=none
     -o Acquire::Retries=0
     -o Acquire::http::Timeout=15
     -o Acquire::https::Timeout=15
@@ -23,8 +24,8 @@ for mirror in "${mirrors[@]}"; do
     printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] %s %s main restricted universe multiverse\n' \
         "$mirror" noble "$mirror" noble-updates "$mirror" noble-security > "$sources"
     echo "Installing Ubuntu dependencies from $mirror"
-    if sudo timeout 75s apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update &&
-       sudo timeout 90s apt-get "${apt_options[@]}" install -y --download-only "$@"
+    if sudo timeout --verbose 75s apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update &&
+       sudo timeout --verbose 180s apt-get "${apt_options[@]}" install -y --download-only "$@"
     then
         sudo apt-get "${apt_options[@]}" install -y --no-download "$@"
         exit

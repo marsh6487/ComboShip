@@ -23,7 +23,7 @@ jobs:
 
       # Upstream 2ship's apt-deps.txt set, plus libzip + tools for the ZAPD/o2r pipeline.
       - name: Install dependencies
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           bash scripts/ci/install_ubuntu_dependencies.sh \
             libusb-dev libusb-1.0-0-dev libsdl2-dev libsdl2-net-dev libpng-dev libglew-dev \
