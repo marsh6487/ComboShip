@@ -100,6 +100,10 @@ static s16 PlayerFlexSkin_SpringScene(const PlayState& play) {
 #include "../../combo/actors/PlayerFlexSkinBridge.inc"
 #include "../../combo/actors/SeasonalIdle.h"
 
+extern "C" const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount) {
+    return PlayerSkinFindPlan(skeleton, matrixCount);
+}
+
 extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void*, void**, Vec3s*, SeasonalIdleDraw*) {}
 
 // Only renderer state is local; the resolver body is extracted unchanged.

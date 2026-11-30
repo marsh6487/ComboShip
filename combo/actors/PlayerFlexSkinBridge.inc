@@ -46,6 +46,7 @@ std::optional<PlayerSpringMotion::Profile> PlayerSkinLoadSprings(const std::stri
 }
 
 const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::string& path) {
+    if (!skeleton || matrixCount < 1 || matrixCount > 32) return nullptr;
     auto rig = std::dynamic_pointer_cast<SOH::Skeleton>(PlayerFlexSkin_Load(path));
     if (!rig || rig->type != SOH::SkeletonType::Flex || rig->limbType != SOH::LimbType::LOD ||
         rig->skeletonData.flexSkeletonHeader.sh.segment != skeleton ||
@@ -90,7 +91,7 @@ extern "C" void PlayerFlexSkin_ClearCache(void) {
     playerSkinCache.clear();
 }
 
-extern "C" const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount) {
+static const void* PlayerSkinFindPlan(void** skeleton, s32 matrixCount) {
     if (!skeleton || matrixCount < 1 || matrixCount > 32) return nullptr;
     // A private PAK/o2r skeleton must use its own source, never a vanilla alias
     // left in SkeletonPatcher after the draw-time skeleton swap.

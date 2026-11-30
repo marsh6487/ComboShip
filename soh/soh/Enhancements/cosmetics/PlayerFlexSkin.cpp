@@ -31,6 +31,10 @@ static s16 PlayerFlexSkin_SpringScene(const PlayState& play) {
 
 #include "../../../../combo/actors/PlayerFlexSkinBridge.inc"
 
+extern "C" const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount) {
+    return PlayerSkinFindPlan(skeleton, matrixCount);
+}
+
 static bool PlayerFlexSkin_SeasonalIdleHostEligible(const Player& player) {
     return player.unk_6AD == 0 && !(player.stateFlags1 & PLAYER_STATE1_IN_WATER) &&
            !(player.stateFlags2 & PLAYER_STATE2_CRAWLING) && !TransformMasks_IsTransformedAny();

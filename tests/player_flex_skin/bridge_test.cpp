@@ -60,6 +60,7 @@ static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& p
     return resources.contains(path) ? resources.at(path) : nullptr;
 }
 #include "combo/actors/PlayerFlexSkinBridge.inc"
+#include "skin_lookup.inc"
 
 static std::vector<uint16_t> Words() {
     std::vector<uint16_t> words{0x4e53, 1, 2, 1};
@@ -269,5 +270,20 @@ int main() {
     assert(PlayerFlexSkin_GetPlan(other, 2));
     privatePath = nullptr;
     assert(!PlayerFlexSkin_GetPlan(other, 2));
+#ifdef PLAYER_SKIN_MM
+    SOH::SkeletonPatcher::skeletons.clear();
+    alt = true;
+    assert(!PlayerFlexSkin_GetPlan(limbs, 2));
+    assert(!PlayerFlexSkin_GetPlan(other, 3));
+    const auto directAdultPlan = PlayerFlexSkin_GetPlan(other, 2);
+    assert(directAdultPlan && PlayerFlexSkin_MatrixCount(directAdultPlan) == 1);
+    assert(PlayerFlexSkin_SelectLimb(directAdultPlan, 1, rigid, rigid) == altMesh->GetPointer());
+    assert(PlayerFlexSkin_SelectLimb(directAdultPlan, 1, equipment, rigid) == equipment);
+    resources.erase("alt/" + base + "Palette");
+    assert(!PlayerFlexSkin_GetPlan(other, 2)); // no borrowing a base palette
+    alt = false;
+    assert(!PlayerFlexSkin_GetPlan(other, 2));
+    std::cout << "PASS 2Ship direct Adult Link skinning, without a registered skeleton or Pak Loader\n";
+#endif
     std::cout << "PASS production player palette resolver/blend: bind/rest/bend, missing/invalid, Alt, private o2r, rigid/equipment/hidden fallbacks\n";
 }
