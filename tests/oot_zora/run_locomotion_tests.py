@@ -1,4 +1,4 @@
-"""Exercise both native Zora clip selectors with optional archive resources."""
+"""Exercise native Zora locomotion and 2Ship adult sword-contact routing."""
 import os
 from pathlib import Path
 import subprocess
@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_mm(directory):
     source = (ROOT / "mm/src/overlays/actors/ovl_player_actor/z_player.c").read_text()
     selectors = source[source.index("typedef enum ZoraLocomotionSlot"):source.index("/**\n * Get the appropriate Idle")]
-    selectors += function(source, "func_8082EEE0")
+    selectors += function(source, "Player_GetIdleAnim") + "\n" + function(source, "func_8082EEE0")
+    assert "Player_SelectAdultSwordContact(" in function(source, "func_8083AF30")
     assert "Player_GetWalkAnim(this)" in function(source, "func_8083F57C")
     assert "Player_GetWalkAnim(this)" in function(source, "func_8083F358")
     assert "Player_GetRunAnim(this)" in function(source, "func_8083A794")
@@ -27,6 +28,37 @@ def test_mm(directory):
 #include "combo/actors/LinkLocomotion.h"
 #include "combo/actors/ZeldaRun.h"
 #include "combo/actors/ZoraLocomotion.h"
+#include "mods/forms/custom_forms.h"
+#include "mods/items/logic/adult_link_render.h"
+#include "mods/pak_loader/pak_loader.h"
+#include "objects/gameplay_keep/gameplay_keep.h"
+
+static PlayState play;
+PlayState* gPlayState = &play;
+static bool adult, alt, hasContact, customForm, selectedModel, seasonalModel;
+static unsigned contactLookups;
+static const char* contactPaths[] = {
+    "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/wait_long",
+    "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/walk_long",
+    "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/run_long",
+};
+
+s32 AdultLink_IsActive(void) { return adult; }
+s32 CustomForms_ActiveForm(void) { return customForm ? CUSTOM_FORM_NONE + 1 : CUSTOM_FORM_NONE; }
+u8 PakLoader_HasActiveModel(void) { return selectedModel; }
+const char* PakLoader_GetSeasonalSkeletonPath(void) { return seasonalModel ? "seasonal-skeleton" : NULL; }
+bool ResourceMgr_IsAltAssetsEnabled(void) { return alt; }
+PlayerAnimationHeader* BossRemains_GetOdolwaIdleAnim(void) { return NULL; }
+uint8_t ResourceMgr_FileAltExists(const char* path) {
+    for (int i = 0; i < 3; ++i) {
+        if (strcmp(path, contactPaths[i]) == 0) {
+            ++contactLookups;
+            return hasContact;
+        }
+    }
+    assert(!"Unexpected Adult Din contact path");
+    return 0;
+}
 
 PlayerAnimationHeader* D_8085BE84[PLAYER_ANIMGROUP_MAX][PLAYER_ANIMTYPE_MAX];
 static PlayerAnimationHeader stock, zeldaRun;
@@ -98,6 +130,46 @@ int main(int argc, char** argv) {
     assert(func_8082EEE0(&player) == expectedRun && loads == 3);
     assert(Player_GetWalkAnim(&player) == &customWalk && loads == 3);
     assert(Player_GetRunAnim(&player) == expectedRun && loads == 3);
+
+    player.transformation = PLAYER_FORM_HUMAN;
+    player.heldItemId = ITEM_SWORD_BGS;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+    PlayerAnimationHeader* native[] = {
+        (PlayerAnimationHeader*)&gPlayerAnim_link_fighter_wait_long,
+        (PlayerAnimationHeader*)&gPlayerAnim_link_fighter_walk_long,
+        (PlayerAnimationHeader*)&gPlayerAnim_link_fighter_run_long,
+    };
+    D_8085BE84[PLAYER_ANIMGROUP_wait][0] = native[0];
+    D_8085BE84[PLAYER_ANIMGROUP_walk][0] = native[1];
+    D_8085BE84[PLAYER_ANIMGROUP_run][0] = native[2];
+    alt = hasContact = true;
+    assert(Player_GetIdleAnim(&player) == native[0] && contactLookups == 0);
+    adult = true;
+    assert(!strcmp((const char*)Player_GetIdleAnim(&player), contactPaths[0]));
+    assert(!strcmp((const char*)Player_GetWalkAnim(&player), contactPaths[1]));
+    assert(!strcmp((const char*)Player_GetRunAnim(&player), contactPaths[2]));
+    assert(contactLookups == 3);
+    hasContact = false;
+    assert(Player_GetRunAnim(&player) == native[2] && contactLookups == 4);
+    hasContact = true;
+    alt = false;
+    assert(Player_GetWalkAnim(&player) == native[1]);
+    alt = true;
+    seasonalModel = true;
+    assert(Player_GetRunAnim(&player) == native[2]);
+    seasonalModel = false;
+    selectedModel = true;
+    assert(Player_GetRunAnim(&player) == native[2]);
+    selectedModel = false;
+    customForm = true;
+    assert(Player_GetIdleAnim(&player) == native[0]);
+    customForm = false;
+    player.heldItemId = ITEM_SWORD_GREAT_FAIRY;
+    assert(Player_GetRunAnim(&player) == native[2]);
+    player.heldItemId = ITEM_SWORD_BGS;
+    Player other = player;
+    assert(Player_GetWalkAnim(&other) == native[1]);
+    assert(contactLookups == 4);
 }
 '''
     path = directory / "mm_locomotion.c"
@@ -105,7 +177,8 @@ int main(int argc, char** argv) {
     binary = directory / "mm_locomotion"
     includes = ["-I" + str(ROOT / path) for path in
                 (".", "mm/include", "mm/src", "mm", "mm/assets", "mm/2s2h", "libultraship/include")]
-    subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-DF3DEX_GBI_2", "-DLOG_LEVEL_GAME_PRINTS=0",
+    subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-DF3DEX_GBI_2", "-DCONTROLLERBUTTONS_T=uint32_t",
+                    "-DLOG_LEVEL_GAME_PRINTS=0", "-Wno-incompatible-pointer-types",
                     *includes, str(path), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
     subprocess.run([str(binary), "run-present"], check=True)
@@ -162,4 +235,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="zora-locomotion-") as temp:
         test_mm(Path(temp))
         test_oot(Path(temp))
-    print("PASS MM and OoT Zora locomotion routing and fallbacks")
+    print("PASS Zora locomotion in both games and 2Ship adult Biggoron contact routing and fallbacks")
