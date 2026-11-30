@@ -27,6 +27,7 @@ tables = "\n".join(re.search(r"^(?:u32|u16|u8) " + name + r"\[[^;]*?=\s*\{.*?\};
                              inventory, re.M | re.S)[0]
                    for name in ("gUpgradeMasks", "gUpgradeNegMasks", "gUpgradeShifts", "gUpgradeCapacities"))
 production = "\n".join((tables, block(inventory, "void Inventory_ChangeUpgrade("),
+                        block(randomizer, 'extern "C" int OotWallet_HasInstantCapacity('),
                         block(parameter, "void Rupees_ChangeBy(")))
 
 with tempfile.TemporaryDirectory() as directory:

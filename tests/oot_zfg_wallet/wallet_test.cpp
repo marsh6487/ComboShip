@@ -9,9 +9,15 @@ PlayState *gPlayState{};
 
 static bool tycoon;
 static bool fullWallets;
+static bool includeZfg;
+static u8 zfgMode = ZFG_WALLET_SHUFFLED;
 
 struct WalletSettings {
-  bool GetRandoSettingValue(RandomizerSettingKey setting) const {
+  u8 GetRandoSettingValue(RandomizerSettingKey setting) const {
+    if (setting == RSK_INCLUDE_ZFG_WALLET)
+      return includeZfg;
+    if (setting == RSK_ZFG_WALLET_MODE)
+      return zfgMode;
     return setting == RSK_INCLUDE_TYCOON_WALLET ? tycoon : fullWallets;
   }
 };
@@ -81,6 +87,21 @@ int main() {
       assert(gSaveContext.rupees == afterPurchase);
     }
   }
+  gSaveContext = {};
+  includeZfg = true;
+  zfgMode = ZFG_WALLET_INSTANT;
+  assert(OotWallet_PlayCapacity() == 99);
+  gSaveContext.ship.quest.id = QUEST_RANDOMIZER;
+  assert(OotWallet_PlayCapacity() == 9999);
+  assert(!OotWallet_HasZfg() && CUR_CAPACITY(UPG_WALLET) == 99);
+#ifdef COMBO_BUILD
+  gSaveContext.rupees = 9990;
+  Rupees_ChangeBy(20);
+  assert(gSaveContext.rupees == 9999);
+#endif
+  includeZfg = false;
+  assert(OotWallet_PlayCapacity() == 99);
+
   int16_t digits[RUPEE_COUNTER_MAX_DIGITS];
   assert(RupeeCounter_BuildDigits(9999, 4, digits) == 4);
   for (int digit = 0; digit < 4; ++digit)
