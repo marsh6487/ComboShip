@@ -7,6 +7,7 @@
 #include "SpinAttackStyleDependencies.h"
 #include "SpinAttackNativeMaterial.h"
 #include "SpinAttackAccentsDraw.h"
+#include "SpinAttackIceRelease.h"
 
 typedef struct {
     uint32_t primary, environment;
@@ -168,10 +169,13 @@ static inline Gfx* CwSpinDraw_FireScroll(GraphicsContext* gfx, float phase, floa
 
 static inline int CwSpinDraw_Burst(PlayState* play, CwSpinVisualSelection visual, int great, float alpha,
                                    const char* nativeDisk, const char* nativeCylinder, float scrollPhase) {
+    CwSpinPalette palette = CwSpinDraw_Palette(visual, great, 0);
+    if (visual.style == CW_SPIN_STYLE_ICE &&
+        CwSpinDraw_IceRelease(play, great, scrollPhase, alpha, palette.primary, palette.environment))
+        return 1;
     if (!CwSpinDraw_Available(visual))
         return 0;
     CwSpinResourceRecipe recipe = CwSpinStyle_Resources(visual.style, visual.nativeMaterialElement, great);
-    CwSpinPalette palette = CwSpinDraw_Palette(visual, great, 0);
     Gfx* disk = NULL;
     Gfx* cylinder = NULL;
     if (visual.style == CW_SPIN_STYLE_LIGHT)

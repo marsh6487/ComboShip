@@ -257,6 +257,34 @@ static void ProbeRequestedInventory() {
         "the existing Instant Transform switch is no longer a release change");
 }
 
+static void ProbeNovember30Accents() {
+  using WhatsNew::Kind;
+  for (const char *key :
+       {"gRandoSettings.ZfgWalletMode", "gEnhancements.ZeldaRun.Ages",
+        "gEnhancements.PlayerJigglePhysics",
+        "gEnhancements.Graphics.RemakeDeathFlame",
+        "gEnhancements.Graphics.RagDoll"}) {
+    const auto *entry = WhatsNew::Find(key);
+    Check(entry && entry->kind == Kind::New, key);
+  }
+  for (const char *key :
+       {"gRandoSettings.IncludeZfgWallet",
+        "gRando.Options.RO_SHUFFLE_SONG_SARIA", "gOpenWindows.EntranceTracker",
+        "gWindows.EntranceTracker", "gEnhancements.RideYoungEpona",
+        "gBrokenItems.Enabled", "gEnhancements.Graphics.SpinStyle",
+        "gEnhancements.Graphics.ElementalSpinEffects",
+        "gEnhancements.ZeldaRun"}) {
+    const auto *entry = WhatsNew::Find(key);
+    Check(entry && entry->kind == Kind::Updated, key);
+  }
+  const auto *randomize = WhatsNew::Find(nullptr, WhatsNew::kSpinRandomizeAction);
+  const auto *shuffles = WhatsNew::Find(nullptr, "Shuffles");
+  Check(randomize && randomize->kind == Kind::New, "Spin randomize uses gold");
+  Check(shuffles && shuffles->kind == Kind::Updated, "Shuffles uses cyan");
+  Check(!WhatsNew::Find(nullptr, "Randomize All"),
+        "the general cosmetics randomize button keeps its normal color");
+}
+
 static void ProbeTabs() {
   ImGui::CreateContext();
   auto &io = ImGui::GetIO();
@@ -308,6 +336,7 @@ static void ProbeTabs() {
 int main() {
   try {
     ProbeRequestedInventory();
+    ProbeNovember30Accents();
     ProbeTabs();
     const auto *rememberSave =
         WhatsNew::Find("gEnhancements.Saving.RememberSaveLocation");

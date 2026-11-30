@@ -1225,6 +1225,8 @@ static void DrawItemPoolTab() {
             { ZFG_WALLET_SHUFFLED, "Shuffled" },
             { ZFG_WALLET_INSTANT, "Instant Upgrade" },
         };
+        WhatsNew::Scope releaseHighlight(ZFG_WALLET_MODE_CVAR, "ZFG Wallet Mode",
+                                         CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0);
         UIWidgets::CVarCombobox(
             "ZFG Wallet Mode", ZFG_WALLET_MODE_CVAR, &zfgModes,
             UIWidgets::ComboboxOptions().Tooltip("Instant Upgrade gives 9,999 capacity from the start while logic uses "

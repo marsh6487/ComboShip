@@ -286,8 +286,8 @@ static bool LoadMmO2r() {
             sMmArchive = archive;
 
             // Load the OoT asset archives now so they share the SAME single reorder +
-            // message-table refresh below (avoids a second ResetVirtualFileSystem that
-            // would invalidate the cached message c_str buffers). Skijer's NEI.
+            // message-table refresh below (avoids a second index rebuild and refresh of cached message buffers).
+            // Skijer's NEI.
             LoadOotO2rs();
 
             // Reorder: move the OoT archives + mm.o2r to the FRONT (lowest priority);
@@ -295,13 +295,14 @@ static bool LoadMmO2r() {
             // shared paths, while OoT-unique resources still resolve).
             auto currentArchives = archiveManager->GetArchives();
             if (currentArchives && currentArchives->size() > 1) {
-                auto reordered = std::make_shared<std::vector<std::shared_ptr<Ship::Archive>>>();
+                std::vector<std::shared_ptr<Ship::Archive>> reordered;
+                reordered.reserve(currentArchives->size());
                 // OoT archives first (lowest priority of all)
                 for (auto& oot : sOotArchives) {
-                    reordered->push_back(oot);
+                    reordered.push_back(oot);
                 }
                 // mm.o2r next (low priority)
-                reordered->push_back(archive);
+                reordered.push_back(archive);
                 // All other archives after (higher priority). Skip mm.o2r and the OoT
                 // archives already placed.
                 for (auto& existing : *currentArchives) {
@@ -316,15 +317,13 @@ static bool LoadMmO2r() {
                         }
                     }
                     if (!isOot) {
-                        reordered->push_back(existing);
+                        reordered.push_back(existing);
                     }
                 }
-                archiveManager->SetArchives(reordered);
-                MMASSETS_LOG("[MM Assets] Loaded mm.o2r at lowest priority (pos 0 of %zu archives)", reordered->size());
+                archiveManager->ReorderArchives(reordered);
+                MMASSETS_LOG("[MM Assets] Loaded mm.o2r at lowest priority (pos 0 of %zu archives)", reordered.size());
 
-                // SetArchives → ResetVirtualFileSystem unloads+reloads every archive,
-                // invalidating std::string buffers behind every captured c_str()
-                // (Font_LoadOrderedFont's _message_0xFFFC_nes, every MessageTableEntry.segment).
+                // Refresh cached message data so it follows the new archive priority.
                 // Refresh ONLY the message tables — wider unloads (UnloadResources("*"))
                 // evict scene/collision data that's mid-load and crash WaterBox_GetSurfaceImpl
                 // during Player_Init.

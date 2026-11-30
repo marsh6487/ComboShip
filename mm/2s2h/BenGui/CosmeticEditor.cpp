@@ -675,6 +675,8 @@ static constexpr const char* kSpinAttackColorIds[] = {
 };
 
 static void CosmeticEditorDrawSpinAttackRandomizeButton(const char* label) {
+    WhatsNew::Scope releaseHighlight(nullptr, WhatsNew::kSpinRandomizeAction,
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0);
     if (UIWidgets::Button(label, UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
         for (const char* id : kSpinAttackColorIds) {
             CosmeticEditorRandomizeElement(cosmeticOptions.at(id), false);

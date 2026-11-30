@@ -154,6 +154,61 @@ Color_RGB8 SmallEmblemDefaultValue[10] = {
     { 255, 255, 255 }, // Chest Game
 };
 
+extern "C" Color_RGB8 Randomizer_GetDungeonHudKeyColor(s16 scene, Color_RGB8 fallback) {
+    int slot;
+    switch (scene) {
+        case SCENE_FOREST_TEMPLE:
+            slot = 0;
+            break;
+        case SCENE_FIRE_TEMPLE:
+            slot = 1;
+            break;
+        case SCENE_WATER_TEMPLE:
+            slot = 2;
+            break;
+        case SCENE_SPIRIT_TEMPLE:
+            slot = 3;
+            break;
+        case SCENE_SHADOW_TEMPLE:
+            slot = 4;
+            break;
+        case SCENE_BOTTOM_OF_THE_WELL:
+            slot = 5;
+            break;
+        case SCENE_GERUDO_TRAINING_GROUND:
+            slot = 6;
+            break;
+        case SCENE_THIEVES_HIDEOUT:
+            slot = 7;
+            break;
+        case SCENE_GANONS_TOWER:
+        case SCENE_INSIDE_GANONS_CASTLE:
+        case SCENE_GANONS_TOWER_COLLAPSE_INTERIOR:
+        case SCENE_INSIDE_GANONS_CASTLE_COLLAPSE:
+            slot = 8;
+            break;
+        case SCENE_TREASURE_BOX_SHOP:
+            slot = 9;
+            break;
+        default:
+            return fallback;
+    }
+
+    // Honor edited small-key body colors, including white. Otherwise the
+    // emblem supplies the dungeon hue used by the default cosmetic palette.
+    static const std::array<std::string, 10> bodyChanged = [] {
+        std::array<std::string, 10> keys;
+        for (size_t i = 0; i < keys.size(); ++i) {
+            keys[i] = SmallBodyCvarValue[i];
+            keys[i].replace(keys[i].size() - sizeof("Value") + 1, sizeof("Value") - 1, "Changed");
+        }
+        return keys;
+    }();
+    if (CVarGetInteger(bodyChanged[slot].c_str(), 0))
+        return CVarGetColor24(SmallBodyCvarValue[slot], { 255, 255, 255 });
+    return CVarGetColor24(SmallEmblemCvarValue[slot], SmallEmblemDefaultValue[slot]);
+}
+
 Color_RGB8 MapOrCompassColor[10] = {
     { 4, 100, 46 },    // Deku Tree
     { 140, 30, 30 },   // Dodongo's Cavern

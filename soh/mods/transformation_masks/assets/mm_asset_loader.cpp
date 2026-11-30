@@ -249,22 +249,21 @@ static bool LoadMmO2r() {
             // Reorder: move mm.o2r to FRONT (lowest priority), keep OOT archives after
             auto currentArchives = archiveManager->GetArchives();
             if (currentArchives && currentArchives->size() > 1) {
-                auto reordered = std::make_shared<std::vector<std::shared_ptr<Ship::Archive>>>();
+                std::vector<std::shared_ptr<Ship::Archive>> reordered;
+                reordered.reserve(currentArchives->size());
                 // mm.o2r first (lowest priority)
-                reordered->push_back(archive);
+                reordered.push_back(archive);
                 // All other archives after (higher priority = OOT wins for shared paths)
                 for (auto& existing : *currentArchives) {
                     if (existing != archive) {
-                        reordered->push_back(existing);
+                        reordered.push_back(existing);
                     }
                 }
-                archiveManager->SetArchives(reordered);
+                archiveManager->ReorderArchives(reordered);
                 PreludeNativeMaterialScroll_InvalidateMetadata("MM archive reorder");
-                MMASSETS_LOG("[MM Assets] Loaded mm.o2r at lowest priority (pos 0 of %zu archives)", reordered->size());
+                MMASSETS_LOG("[MM Assets] Loaded mm.o2r at lowest priority (pos 0 of %zu archives)", reordered.size());
 
-                // SetArchives → ResetVirtualFileSystem unloads+reloads every archive,
-                // invalidating std::string buffers behind every captured c_str()
-                // (Font_LoadOrderedFont's _message_0xFFFC_nes, every MessageTableEntry.segment).
+                // Refresh cached message data so it follows the new archive priority.
                 // Refresh ONLY the message tables — wider unloads (UnloadResources("*"))
                 // evict scene/collision data that's mid-load and crash WaterBox_GetSurfaceImpl
                 // during Player_Init.

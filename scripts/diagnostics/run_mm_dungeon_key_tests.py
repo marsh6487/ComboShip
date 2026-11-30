@@ -73,7 +73,7 @@ parts['PRODUCER'] = ('#include "ComboCollectibleShimmer.h"\nenum {' +
                      ','.join(name + '=' + str(1000+i) for i, name in enumerate(collectible_ids)) +
                      '};\n#define COMBO_COLLECTIBLE_SHIMMER_HOST_MM\n' + collectible +
                      '\n#undef COMBO_COLLECTIBLE_SHIMMER_HOST_MM\n' + parts['PRODUCER'])
-native_names = ['GetItem_EmptyBottleShell', 'GetItem_MilkBottleShell', 'GetItem_FairyBottleShell', 'GetItem_GetDungeonItemTint', 'GetItem_GetDungeonKeyEmblemTint',
+native_names = ['GetItem_EmptyBottleShell', 'GetItem_MilkBottleShell', 'GetItem_FairyBottleShell', 'GetItem_GetDungeonItemColor', 'GetItem_GetDungeonItemTint', 'GetItem_GetDungeonKeyEmblemTint',
                 'GetItem_GetDungeonKeyModel', 'GetItem_TryDrawDungeonKey', 'GetItem_DrawDungeonItem', 'GetItem_DrawOpa0',
                 'GetItem_DrawOpa0Xlu1', 'GetItem_DrawCompass']
 fixture = ROOT / 'tests/dungeon_keys'

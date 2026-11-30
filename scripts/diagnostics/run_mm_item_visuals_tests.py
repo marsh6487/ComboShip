@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def main():
     source = (ROOT / "mm/src/code/z_draw.c").read_text()
-    names = ["GetItem_GetDungeonItemTint", "GetItem_GetDungeonKeyEmblemTint", "GetItem_GetDungeonKeyModel",
+    names = ["GetItem_GetDungeonItemColor", "GetItem_GetDungeonItemTint", "GetItem_GetDungeonKeyEmblemTint", "GetItem_GetDungeonKeyModel",
              "GetItem_TryDrawDungeonKey", "GetItem_DrawDungeonItem", "GetItem_BottleShimmerColor",
              "GetItem_DrawBottleShimmer", "GetItem_GetShimmerColor", "GetItem_DrawShimmer", "GetItem_Draw"]
     bodies = [function(source, name) for name in names]

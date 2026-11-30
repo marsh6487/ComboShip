@@ -441,7 +441,7 @@ extern Gfx* ResourceMgr_LoadGfxByName(const char* path);
 
 // Palette resolution is independent of replacement assets. Both hosts use these helpers
 // for the vanilla GI lists as well as the existing TP map/compass replacements.
-s32 GetItem_GetDungeonItemTint(s16 drawId, s32 owner, Color_RGBA8* color, u8* strength) {
+s32 GetItem_GetDungeonItemColor(s32 owner, Color_RGBA8* color) {
     static const Color_RGBA8 defaults[4] = {
         { 236, 120, 186, 255 },
         { 129, 173, 70, 255 },
@@ -449,6 +449,14 @@ s32 GetItem_GetDungeonItemTint(s16 drawId, s32 owner, Color_RGBA8* color, u8* st
         { 177, 165, 83, 255 },
     };
     static const char* ids[4] = { "Items.Woodfall", "Items.Snowhead", "Items.GreatBay", "Items.StoneTower" };
+    if (owner < 0 || owner >= 4 || color == NULL) {
+        return false;
+    }
+    *color = CosmeticEditor_GetChangedColor(defaults[owner].r, defaults[owner].g, defaults[owner].b, 255, ids[owner]);
+    return true;
+}
+
+s32 GetItem_GetDungeonItemTint(s16 drawId, s32 owner, Color_RGBA8* color, u8* strength) {
     if (owner < 0 || owner >= 4 || color == NULL || strength == NULL ||
         !CVarGetInteger("gEnhancements.DungeonItemColors", 0)) {
         return false;
@@ -467,8 +475,7 @@ s32 GetItem_GetDungeonItemTint(s16 drawId, s32 owner, Color_RGBA8* color, u8* st
         default:
             return false;
     }
-    *color = CosmeticEditor_GetChangedColor(defaults[owner].r, defaults[owner].g, defaults[owner].b, 255, ids[owner]);
-    return true;
+    return GetItem_GetDungeonItemColor(owner, color);
 }
 
 // A vanilla boss key has a separate gem layer. An edited emblem row colors that

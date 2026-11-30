@@ -12487,9 +12487,14 @@ void Player_StartMode_TimeTravel(PlayState* play, Player* this) {
             func_80846720(play, this, 0);
         }
     }
-    // Keep the Temple's first-pose hold in both ages and with Story Skip on or
-    // off. The local arrival then runs the same native hop/sword-flourish action.
-    this->av2.actionVar2 = 20;
+    if (isTimePedestalArrival) {
+        // Start moving under the fade so it reveals the exit in motion.
+        this->av1.actionVar1 = 1;
+        this->av2.actionVar2 = 0;
+        this->skelAnime.endFrame = this->skelAnime.animLength - 1.0f;
+    } else {
+        this->av2.actionVar2 = 20;
+    }
 }
 
 void Player_StartMode_Door(PlayState* play, Player* this) {
@@ -14120,6 +14125,11 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         if (this->skelAnime.movementFlags & 8) {
             f32 movementYScale = (this->skelAnime.movementFlags & 4) ? 1.0f : this->ageProperties->unk_08;
             f32 swordPullFloor;
+            // After the transfer, keep the local actor planted while the
+            // remaining limb animation plays. The scene still owns camera and fade.
+            if (BgTokiSwd_HasLocalSwordHandoff(play, this)) {
+                this->skelAnime.movementFlags |= ANIM_FLAG_NOMOVE;
+            }
             if (BgTokiSwd_GetChildSwordPullFloor(play, this, &swordPullFloor)) {
                 // Keep the original reach and frame-87 sword transfer. The
                 // child's later animation root lift is ceremonial. With that

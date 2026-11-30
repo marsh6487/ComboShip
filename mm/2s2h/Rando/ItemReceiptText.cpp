@@ -1165,7 +1165,8 @@ bool Rando::ApplyItemReceiptText(RandoItemId id, CustomMessage::Entry& entry) {
     const auto& item = it->second;
     if (id == RI_WALLET_ZFG) {
         SetReceiptBody(
-            entry, ComboItemReceiptText::FromNeiMarkup("You found %gZFG's Wallet%w!&It holds up to %y9,999 Rupees%w."));
+            entry, ComboItemReceiptText::FromNeiMarkup(
+                       "You found %gZFG's Wallet%w!&It holds up to %y9,999 Rupees%w.&Now you can afford a %rLambo%w!"));
         return true;
     }
     if (id == RI_OOT_NEI_RITO_MASK) {

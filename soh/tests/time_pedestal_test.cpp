@@ -550,6 +550,9 @@ static void CheckLocalScript(CutsceneData* script, bool adult) {
         } else {
             // No destination, misc, or environment command can reach the engine.
             REQUIRE(type == CS_CMD_SCENE_TRANS_FX);
+            REQUIRE(script[word + 1].s[1] == (adult ? 160 : 180));
+            REQUIRE(script[word + 2].s[0] == (adult ? 179 : 199));
+            REQUIRE(script[word + 2].s[1] == script[word + 2].s[0]);
             word += 3;
             fades++;
         }
@@ -613,9 +616,15 @@ static void RunInteraction(bool adult, bool rando, bool skip = false, s16 entran
     } else {
         REQUIRE(!BgTokiSwd_GetChildSwordPullFloor(&play, &play.player, &childSwordFloor));
     }
-    play.csCtx.frames = adult ? 209 : 229;
+    REQUIRE(sword.ageSwapFrame == (adult ? 180 : 200));
+    play.csCtx.frames = sword.ageSwapFrame - 1;
+    play.envCtx.fillScreen = true; // The native flash command has reached full opacity.
+    play.envCtx.screenFillColor[3] = 255;
+    play.state.input[0].press.button = BTN_B;
     BgTokiSwd_Update(&sword.actor, &play);
+    REQUIRE(sword.skipFadeFrame == 0 && play.envCtx.screenFillColor[3] == 255);
     REQUIRE(play.transitionTrigger == TRANS_TRIGGER_OFF);
+    play.state.input[0].press.button = 0;
     if (skip)
         play.csCtx.state = CS_STATE_UNSKIPPABLE_INIT;
     else
@@ -732,6 +741,7 @@ static void CheckChildRootMovement() {
     func_80851A50(&play, &play.player, nullptr);
     Fixture_PlayerAnimationMove(&play, &play.player);
     REQUIRE(rootMovementYScale == 1.0f); // The original reach still moves vertically.
+    REQUIRE(!(play.player.skelAnime.movementFlags & ANIM_FLAG_NOMOVE));
     play.player.skelAnime.curFrame = 87;
     func_80851A50(&play, &play.player, nullptr);
     BgTokiSwd_Update(&sword.actor, &play);
@@ -741,6 +751,8 @@ static void CheckChildRootMovement() {
     for (float expected : { -47.0f, -51.0f, -55.0f, -59.0f, -59.0f }) {
         Fixture_PlayerAnimationMove(&play, &play.player);
         REQUIRE(rootMovementYScale == 0.0f && play.player.actor.world.pos.y == expected);
+        REQUIRE(play.player.skelAnime.movementFlags & ANIM_FLAG_NOMOVE);
+        play.player.skelAnime.movementFlags &= ~ANIM_FLAG_NOMOVE; // Cleared by the animation queue each update.
         REQUIRE(play.player.actor.world.pos.x == before.x && play.player.actor.world.pos.z == before.z);
         REQUIRE(sword.actor.world.pos.y == -65.0f);
     }
@@ -756,6 +768,12 @@ static void CheckChildRootMovement() {
     gSaveContext.linkAge = LINK_AGE_ADULT;
     Fixture_PlayerAnimationMove(&play, &play.player);
     REQUIRE(rootMovementYScale == 0.64f);
+    REQUIRE(!(play.player.skelAnime.movementFlags & ANIM_FLAG_NOMOVE));
+    sword.actor.parent = &play.player.actor;
+    BgTokiSwd_Update(&sword.actor, &play);
+    REQUIRE(sword.actor.draw != nullptr);
+    Fixture_PlayerAnimationMove(&play, &play.player);
+    REQUIRE(play.player.skelAnime.movementFlags & ANIM_FLAG_NOMOVE);
     BgTokiSwd_Destroy(&sword.actor, &play);
     puts("PASS post-handoff child feet ease to the stump without moving the sword anchor or other players");
 }
@@ -808,7 +826,7 @@ static void CheckRepeatedOwnedLoadouts() {
         sword.actor.parent = &play.player.actor;
         BgTokiSwd_Update(&sword.actor, &play);
         play.csCtx.state = CS_STATE_SKIPPABLE_EXEC;
-        play.csCtx.frames = adult ? 210 : 230;
+        play.csCtx.frames = sword.ageSwapFrame;
         BgTokiSwd_Update(&sword.actor, &play);
         Fixture_PlayDestroyAgeHandoff(&play);
         REQUIRE(gSaveContext.equips.buttonItems[0] == (adult ? ITEM_SWORD_KOKIRI : ITEM_SWORD_BGS));
@@ -1329,11 +1347,10 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     REQUIRE(startModeHookCalls == 0); // Never hit the native rando hook that relocates to Temple of Time.
     REQUIRE(normalSwordEquipCalls == 0);
     REQUIRE(arrival.player.skelAnime.animation == age.unk_A0);
-    // Match the Temple's repeat-visit arrival hold before releasing the
-    // native child hop or adult flourish, under either Story Skip setting.
-    REQUIRE(arrival.player.av1.actionVar1 == 0);
-    REQUIRE(arrival.player.av2.actionVar2 == 20);
-    REQUIRE(arrival.player.skelAnime.endFrame == 0.0f);
+    // The local reveal starts in motion. The stock Temple hold is tested separately.
+    REQUIRE(arrival.player.av1.actionVar1 == 1);
+    REQUIRE(arrival.player.av2.actionVar2 == 0);
+    REQUIRE(arrival.player.skelAnime.endFrame == arrival.player.skelAnime.animLength - 1.0f);
     REQUIRE(fabsf(arrival.player.actor.world.pos.x + 716) < 0.01f);
     REQUIRE(fabsf(arrival.player.actor.world.pos.y + 62) < 0.01f);
     REQUIRE(fabsf(arrival.player.actor.world.pos.z + 2395) < 0.01f);
@@ -1448,14 +1465,6 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
         }
     } else {
         animationComplete = true;
-        for (int frame = 0; frame < 20; ++frame) {
-            REQUIRE(arrival.player.av1.actionVar1 == 0);
-            Player_Action_8084E9AC(&arrival.player, &arrival);
-            REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC);
-            REQUIRE(arrival.player.av2.actionVar2 == 19 - frame);
-        }
-        REQUIRE(arrival.player.av1.actionVar1 == 1);
-        REQUIRE(arrival.player.skelAnime.endFrame == arrival.player.skelAnime.animLength - 1.0f);
         Player_Action_8084E9AC(&arrival.player, &arrival);
     }
     REQUIRE(arrival.player.actionFunc == Player_Action_Idle);

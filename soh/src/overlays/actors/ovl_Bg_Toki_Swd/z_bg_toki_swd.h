@@ -36,10 +36,11 @@ extern "C" {
 #endif
 
 void TimePedestalCutscene_TransformPoint(Vec3f* point, const Vec3f* origin, s16 yaw);
-size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const CutsceneData* source,
-                                size_t wordCount, const Vec3f* origin, s16 yaw, s16* ageSwapFrame);
+size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const CutsceneData* source, size_t wordCount,
+                                  const Vec3f* origin, s16 yaw, s16* ageSwapFrame);
 s32 BgTokiSwd_RelocateTimePedestalPlayer(PlayState* play, Player* player);
 s32 BgTokiSwd_GetTimePedestalHandState(PlayState* play, Player* player);
+s32 BgTokiSwd_HasLocalSwordHandoff(PlayState* play, Player* player);
 s32 BgTokiSwd_GetChildSwordPullFloor(PlayState* play, Player* player, f32* floorY);
 s32 BgTokiSwd_BeginTimePedestalArrival(PlayState* play, Player* player);
 s32 BgTokiSwd_IsTimePedestalArrival(PlayState* play, Player* player);

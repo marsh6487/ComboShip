@@ -29,6 +29,7 @@ static Gfx *opa = (Gfx *)allocation;
 static size_t allocated;
 static bool lightReleaseAvailable, fireReleaseAvailable;
 static size_t allocationCursor, submittedVertices;
+static std::vector<Vtx> submittedVertexData;
 static std::vector<uint32_t> particleColors;
 static std::vector<uint8_t> particleAlphas;
 static std::vector<uint32_t> particleEnvironment;
@@ -81,6 +82,8 @@ void *Graph_Alloc(GraphicsContext *context, size_t size) {
 }
 void gSPVertex(Gfx *p, uintptr_t vtx, int n, int v0) {
   submittedVertices += n;
+  const auto *vertices = reinterpret_cast<const Vtx *>(vtx);
+  submittedVertexData.insert(submittedVertexData.end(), vertices, vertices + n);
   __gSPVertex(p, vtx, n, v0);
 }
 void gSPSegment(void *p, int segment, uintptr_t base) {
@@ -229,10 +232,12 @@ static void ResetDraw() {
   gfx.polyXlu.p = xlu;
   gfx.polyXlu.d = xlu + std::size(xlu);
   gfx.overlay.p = debugOverlay;
+  gfx.overlay.d = debugOverlay + std::size(debugOverlay);
   gfx.polyOpa.p = opa;
   gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
   submittedVertices = allocationCursor = xluSetups = hiliteCalls = 0;
   submittedLists.clear();
+  submittedVertexData.clear();
   particleColors.clear();
   particleAlphas.clear();
   particleEnvironment.clear();
@@ -253,13 +258,19 @@ static void CheckShippedThemeBindings() {
     const std::string prefix =
         std::string("objects/combo_spin/") + names[style] + "/";
     for (int great = 0; great <= 1; ++great) {
+      const auto resetFallbackDraw = [&] {
+        ResetDraw();
+        // Leave room for legacy DLs while forcing the Ice geometry fallback.
+        if (style == CW_SPIN_STYLE_ICE)
+          gfx.polyXlu.d = xlu + 64;
+      };
       const auto visual = CwSpinStyle_Resolve(style, 0, 0, 1);
       const std::string disk = prefix + (great ? "disk_great" : "disk_regular");
       const std::string cylinder =
           prefix + (great ? "cylinder_great" : "cylinder_regular");
       const auto beforeDisk = ShippedList(disk.c_str());
       const auto beforeCylinder = ShippedList(cylinder.c_str());
-      ResetDraw();
+      resetFallbackDraw();
       assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
       assert(submittedLists.size() == 2);
       for (int part = 0; part < 2; ++part) {
@@ -290,7 +301,7 @@ static void CheckShippedThemeBindings() {
       for (int failure = 0; failure < 2; ++failure) {
         missing = failure == 0;
         malformed = failure == 1;
-        ResetDraw();
+        resetFallbackDraw();
         assert(
             !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
         assert(submittedLists.empty() && gfx.polyXlu.p == xlu);
@@ -300,13 +311,13 @@ static void CheckShippedThemeBindings() {
           (style == CW_SPIN_STYLE_ICE || style == CW_SPIN_STYLE_LIGHT)) {
 #ifndef HOST_MM
         allocationFailure = true;
-        ResetDraw();
+        resetFallbackDraw();
         assert(
             !CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
         assert(submittedLists.empty() && gfx.polyXlu.p == xlu);
         allocationFailure = false;
 #endif
-        ResetDraw();
+        resetFallbackDraw();
         gfx.polyOpa.p =
             reinterpret_cast<Gfx *>(allocation + sizeof(allocation) / 2);
         gfx.polyOpa.d = gfx.polyOpa.p + 1;
@@ -319,7 +330,7 @@ static void CheckShippedThemeBindings() {
         // OoT removes its temporary OPA marker without restoring the word,
         // so a clone exactly touching the head must never be submitted damaged.
         for (int headroom = 0; headroom <= 1; ++headroom) {
-          ResetDraw();
+          resetFallbackDraw();
           faithfulArena = true;
           size_t bytes =
               2 * (beforeDisk.size() + beforeCylinder.size()) * sizeof(Gfx);
@@ -348,6 +359,41 @@ static void CheckShippedThemeBindings() {
   ResetDraw();
   std::puts("PASS actual shipped themes at both levels, authored shell "
             "preservation and fallback");
+}
+
+static void CheckIceRelease() {
+  const auto ice = CwSpinStyle_Resolve(CW_SPIN_STYLE_ICE, 0, 0, 1);
+  size_t regularVertices = 0;
+  for (int great = 0; great <= 1; ++great) {
+    ResetDraw();
+    missing = true; // The crystal release has no dependency on the legacy cylinder.
+    assert(CwSpinDraw_Burst(&play, ice, great, 1.f, "native0", "native1", 0.f));
+    assert(submittedLists.empty() && xluSetups == 1 && submittedVertices > 400);
+    if (great)
+      assert(submittedVertices > regularVertices);
+    else
+      regularVertices = submittedVertices;
+    const auto first = submittedVertexData;
+    for (size_t vertex : {0u, 30u, 60u, 90u, 120u, 150u}) {
+      const auto& point = first[vertex].v;
+      assert(std::hypot(point.ob[0], point.ob[2]) > 1100 && point.cn[3] == 255);
+    }
+    // The last fragment moves outward and up as the release fades.
+    ResetDraw();
+    assert(CwSpinDraw_Burst(&play, ice, great, .5f, "native0", "native1", 11.f));
+    assert(submittedVertexData.size() == first.size());
+    assert(submittedVertexData[0].v.ob[2] != first[0].v.ob[2]);
+    assert(submittedVertexData[0].v.cn[3] == 127);
+    const auto& full = first.back().v;
+    const auto& faded = submittedVertexData.back().v;
+    assert(std::hypot(faded.ob[0], faded.ob[2]) > std::hypot(full.ob[0], full.ob[2]));
+    assert(faded.cn[3] < full.cn[3]);
+    ResetDraw();
+    assert(CwSpinDraw_Burst(&play, ice, great, 0.f, "native0", "native1", 0.f));
+    assert(submittedVertices == 0 && gfx.polyXlu.p == xlu);
+    missing = false;
+  }
+  std::puts("PASS animated Ice crystal geometry at both levels and texture-independent draw");
 }
 
 static void CheckLightRelease() {
@@ -730,6 +776,7 @@ int main() {
   privateList[4].words.w0 = 0xE7000000;
   privateList[5].words.w0 = 0xDF000000;
   CheckShippedThemeBindings();
+  CheckIceRelease();
   CheckLightRelease();
   CheckFireRelease();
   for (unsigned element = 1; element <= 3; ++element) {
@@ -760,6 +807,7 @@ int main() {
   for (int style = 0; style < CW_SPIN_STYLE_COUNT; ++style) {
     for (int great = 0; great <= 1; ++great) {
       gfx.polyXlu.p = xlu;
+      submittedVertexData.clear();
       gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
       submittedVertices = allocationCursor = 0;
       submittedLists.clear();
@@ -778,9 +826,15 @@ int main() {
       CheckRestoredColors(0x0a141e, 0x46505a, 63);
 #endif
       gfx.polyXlu.p = xlu;
+      submittedVertexData.clear();
       gfx.polyOpa.d = (Gfx *)(allocation + sizeof(allocation));
       allocationCursor = 0;
       assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
+      if (style == CW_SPIN_STYLE_ICE) {
+        const auto &crest = submittedVertexData[5].v;
+        assert(crest.cn[3] == 127 && crest.cn[0] <= 70 && crest.cn[1] <= 80 && crest.cn[2] <= 90);
+        continue;
+      }
       assert((xlu[0].words.w1 >> 8) == 0x0A141E);
 #ifdef HOST_MM
       assert((xlu[1].words.w1 >> 8) == 0x0A141E);

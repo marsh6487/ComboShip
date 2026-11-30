@@ -1,5 +1,6 @@
 #include "../../../combo/actors/ZeldaRun.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
@@ -1068,6 +1069,25 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("PickupCounter"), 0); })
         .Options(FloatSliderOptions().Min(0.65f).Max(1.5f).DefaultValue(1.0f).Format("%.2fx"));
+    AddWidget(path, "Match HUD Key to Dungeon Color", WIDGET_CVAR_CHECKBOX)
+        .CVar(DUNGEON_KEY_HUD_COLOR_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use the current dungeon's key cosmetic color on the HUD icon. The key count stays white."));
+    AddWidget(path, "Dungeon Key Strip", WIDGET_CVAR_CHECKBOX)
+        .CVar(DUNGEON_KEY_HUD_STRIP_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Show the dungeon's key icon and count on a slim strip at the screen edge."));
+    static const std::map<int32_t, const char*> keyStripSides = { { 0, "Left" }, { 1, "Right" } };
+    AddWidget(path, "Key Strip Side", WIDGET_CVAR_COMBOBOX)
+        .CVar(DUNGEON_KEY_HUD_RIGHT_CVAR)
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(DUNGEON_KEY_HUD_STRIP_CVAR, 0); })
+        .Options(ComboboxOptions()
+                     .ComboMap(keyStripSides)
+                     .DefaultIndex(0)
+                     .Tooltip("Anchor the strip to the left or right edge."));
     AddWidget(path, "Minimal UI", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("MinimalUI"))
         .Options(CheckboxOptions().Tooltip("Hides most of the UI when not needed.\n"

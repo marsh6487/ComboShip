@@ -43,6 +43,13 @@ extern void FleetPicto_OnPhotoDiscarded(void);
 #define PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/PickupCounterWallet.h"
 #undef PICKUP_COUNTER_WALLET_MM
+#include "../../../combo/hud/DungeonKeyHud.h"
+#define DUNGEON_KEY_DRAW_IA8 Gfx_DrawTexRectIA8
+#define DUNGEON_KEY_DRAW_I8 Gfx_DrawTexRectI8
+#include "../../../combo/hud/DungeonKeyHudDraw.h"
+#undef DUNGEON_KEY_DRAW_IA8
+#undef DUNGEON_KEY_DRAW_I8
+s32 GetItem_GetDungeonItemColor(s32 owner, Color_RGBA8* color);
 
 // mods/actors/master_cycle.c — the Master Cycle rides on Epona's actor, so every "is he on a horse"
 // test in the HUD answers yes for it too. None of what those tests do is right for a bike: they
@@ -9705,12 +9712,35 @@ void Interface_Draw(PlayState* play) {
             case SCENE_INISIE_R:
             case SCENE_MITURIN:
             case SCENE_HAKUGIN:
-            case SCENE_SEA:
-                if (DUNGEON_KEY_COUNT(gSaveContext.mapIndex) >= 0) {
+            case SCENE_SEA: {
+                const s32 keyCount = DUNGEON_KEY_COUNT(gSaveContext.mapIndex);
+                const bool useStrip = CVarGetInteger(DUNGEON_KEY_HUD_STRIP_CVAR, 0) != 0;
+                if (keyCount >= 0 || useStrip) {
+                    Color_RGBA8 icon = CosmeticEditor_GetChangedColor(200, 230, 255, interfaceCtx->magicAlpha,
+                                                                      COSMETIC_ID("HUD.SmallKey"));
+                    if (CVarGetInteger(DUNGEON_KEY_HUD_COLOR_CVAR, 0)) {
+                        s32 dungeon = gSaveContext.mapIndex;
+                        if (play->sceneId == SCENE_INISIE_N || play->sceneId == SCENE_INISIE_R) {
+                            dungeon = DUNGEON_SCENE_INDEX_STONE_TOWER_TEMPLE;
+                        }
+                        GetItem_GetDungeonItemColor(dungeon, &icon);
+                    }
+                    if (useStrip) {
+                        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_KEY_COUNTER);
+                        bool hidden = HudEditor_IsActiveElementHidden();
+                        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_NONE);
+                        if (!hidden) {
+                            OVERLAY_DISP = DungeonKeyHud_DrawStrip(
+                                OVERLAY_DISP, OTRGetRectDimensionFromLeftEdge(0),
+                                OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH),
+                                CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0), interfaceCtx->magicAlpha,
+                                keyCount < 0 ? 0 : keyCount, (Color_RGB8){ icon.r, icon.g, icon.b }, sCounterTextures);
+                        }
+                        break;
+                    }
                     // Small Key Icon
                     gDPPipeSync(OVERLAY_DISP++);
-                    gDPSetPrimColorOverride(OVERLAY_DISP++, 0, 0, 200, 230, 255, interfaceCtx->magicAlpha,
-                                            COSMETIC_ID("HUD.SmallKey"));
+                    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, icon.r, icon.g, icon.b, interfaceCtx->magicAlpha);
                     gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 20, 255);
 
                     HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_KEY_COUNTER);
@@ -9787,6 +9817,7 @@ void Interface_Draw(PlayState* play) {
                     }
                 }
                 break;
+            }
 
             case SCENE_KINSTA1:
             case SCENE_KINDAN2:

@@ -1562,6 +1562,9 @@ void ComboMenu::DrawSharedPanel() {
             // the ID from the (button-)label alone collides. Visible text stays en.label; the ID
             // comes from the unique group/label key via PushID.
             ImGui::PushID(en.key().c_str());
+            const bool highlightShuffles = en.kind == HubEntry::OOT_RANDO && en.label == "Shuffles" &&
+                                           CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0;
+            WhatsNew::Scope releaseHighlight(nullptr, en.label.c_str(), highlightShuffles);
             if (ComboMenu_StyledSidebarEntry(en.label.c_str(), selected, ImGui::GetContentRegionAvail().x)) {
                 mHubActive = en.key();
             }

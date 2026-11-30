@@ -2311,8 +2311,11 @@ void DrawCosmeticRow(CosmeticOption& cosmeticOption, bool compact) {
 }
 
 void DrawSpinAttackRandomizeButton() {
-    ImGui::BeginDisabled(CVarGetInteger(CVAR_SETTING("DisableChanges"), 0));
-    if (UIWidgets::Button("Randomize All##SpinAttack", UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
+    const bool disabled = CVarGetInteger(CVAR_SETTING("DisableChanges"), 0) != 0;
+    ImGui::BeginDisabled(disabled);
+    WhatsNew::Scope releaseHighlight(nullptr, WhatsNew::kSpinRandomizeAction,
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0, disabled);
+    if (UIWidgets::Button(WhatsNew::kSpinRandomizeAction, UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
         CosmeticsEditor_RandomizeGroup(COSMETICS_GROUP_SPIN_ATTACK);
     }
     ImGui::EndDisabled();
