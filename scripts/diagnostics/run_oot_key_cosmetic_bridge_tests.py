@@ -27,8 +27,13 @@ else:
 helpers='\n'.join(function(owner,n) for n in ('CwSimple','CwLayerEnv','CwLayerPrim'))
 a=owner.index('    bool customKeys =');b=owner.index('    if (ComboDoorKeyGi::Describe(',a)
 fixture=fixture.replace('/* OWNER_KEY_RECIPES */',helpers+'\nint DescribeKeys(RandomizerGet rg,CwItemDrawInfo* out) {\n'+owner[a:b]+' return 0;\n}')
-a=draw.index('const char* SmallBodyCvarValue');b=draw.index('Color_RGB8 MapOrCompassColor',a)
-fixture=fixture.replace('/* KEY_PALETTE_TABLES */',draw[a:b])
+palette_tables = ('SmallBodyCvarValue', 'SmallEmblemCvarValue', 'SmallEmblemDefaultValue')
+tables = []
+for name in palette_tables:
+    start = draw.rindex('\n', 0, draw.index(name + '[10]')) + 1
+    end = draw.index('\n};', start) + len('\n};')
+    tables.append(draw[start:end])
+fixture=fixture.replace('/* KEY_PALETTE_TABLES */','\n'.join(tables))
 a=host.index('struct ComboForeignDrawInfoOOT {');b=host.index('\n};',a)+3
 fixture=fixture.replace('/* HOST_INFO */',host[a:b])
 fixture=fixture.replace('/* HOST_RESOLVER */','inline bool ResourceMgr_IsAltAssetsEnabled(){return true;}\n#include "combo/menu/ComboSwordGiAssetSelection.h"\n/* HOST_RESOLVER */')
