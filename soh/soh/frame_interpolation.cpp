@@ -6,6 +6,7 @@
 #include "frame_interpolation.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "soh/OTRGlobals.h"
+#include "../../combo/gameplay/CrossoverMeshInterpolation.hpp"
 
 /*
 Frame interpolation.
@@ -471,7 +472,21 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     return ctx.mtx_replacements;
 }
 
+static Combo::CrossoverMeshInterpolation sCrossoverMeshes;
+
+void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind, const CrossoverMeshPose* pose, const Vtx* vertices,
+                                            size_t count) {
+    if (is_recording && CVarGetInteger(Combo::kTransformationInterpolationCvar, 0) != 0) {
+        sCrossoverMeshes.Record(kind, *pose, vertices, count);
+    }
+}
+
+std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateCrossoverMeshes(float step) {
+    return sCrossoverMeshes.Interpolate(step);
+}
+
 void FrameInterpolation_StartRecord(void) {
+    sCrossoverMeshes.StartFrame();
     previous_recording = std::move(current_recording);
     current_recording = {};
     current_path.clear();

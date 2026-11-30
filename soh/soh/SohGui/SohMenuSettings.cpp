@@ -415,6 +415,10 @@ void SohMenu::AddMenuSettings() {
         .CVar(CVAR_SETTING("MatchRefreshRate"))
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip("Matches interpolation value to the refresh rate of your display."));
+    AddWidget(path, Combo::kTransformationInterpolationLabel, WIDGET_CVAR_CHECKBOX)
+        .CVar(Combo::kTransformationInterpolationCvar)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(Combo::kTransformationInterpolationTooltip));
     AddWidget(path, "Renderer API (Needs reload)", WIDGET_VIDEO_BACKEND).RaceDisable(false);
     AddWidget(path, "Enable Vsync", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_VSYNC_ENABLED)

@@ -21,6 +21,7 @@
 
 #include "fast/resource/type/Texture.h"
 #include "fast/RenderCostProbe.h"
+#include "fast/VertexInterpolation.h"
 #include "ship/resource/Resource.h"
 
 // TODO figure out why changing these to 640x480 makes the game only render in a quarter of the window
@@ -480,7 +481,8 @@ class Interpreter {
     }
     void StartFrame();
     void RunGuiOnly();
-    void Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_replacements);
+    void Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_replacements,
+             std::span<const VertexInterpolationRange> vertexInterpolation = {});
     void EndFrame();
     void HandleWindowEvents();
     bool IsFrameReady();
@@ -719,6 +721,7 @@ class Interpreter {
     std::unordered_map<uintptr_t, int> mFbTextures; // CPU addr -> GPU FB id
 
     const std::unordered_map<Mtx*, MtxF>* mCurMtxReplacements;
+    std::span<const VertexInterpolationRange> mVertexInterpolation;
     bool mMarkerOn; // This was originally a debug feature. Now it seems to control s2dex?
     std::unordered_map<size_t, std::string> mShaders;
 

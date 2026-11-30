@@ -31,6 +31,7 @@
 
 #include "z64.h"
 #include "functions.h"
+#include "../../../combo/gameplay/CrossoverMeshInterpolation.h"
 
 #define SM64_LIB_FN
 #include "expansions/sm64/libsm64.h"
@@ -157,36 +158,35 @@ static inline void Sm64Render_SampleChrome(const f32* nrm, u8* outR, u8* outG, u
 //   combiner kills the alpha-cutout halo.
 static void emitTrisSingle(PlayState* play, struct SM64MarioGeometryBuffers* buffers, float ox, float oy, float oz,
                            u8 vAlpha, u8 useXlu, u8 metalActive, u8 wingCapActive, u8 fireActive, u8 recolor, u8 tintR,
-                           u8 tintG, u8 tintB) {
+                           u8 tintG, u8 tintB, const CrossoverMeshPose* interpolationPose) {
     u16 numTris = buffers->numTrianglesUsed;
     float* pos = buffers->position;
     float* nrm = buffers->normal;
     float* col = buffers->color;
     float* uv = buffers->uv;
-    Vtx* vtx;
-    u16 vCount = 0;
-    u16 i, v;
+    const size_t vertexCount = numTris * 3u;
+    Vtx* vertices = Graph_Alloc(play->state.gfxCtx, vertexCount * sizeof(Vtx));
+    if (vertices == NULL) {
+        return;
+    }
 
-    OPEN_DISPS(play->state.gfxCtx);
-
-    vtx = (Vtx*)Graph_Alloc(play->state.gfxCtx, MAX_BATCH_VERTS * sizeof(Vtx));
-
-    for (i = 0; i < numTris; i++) {
-        for (v = 0; v < 3; v++) {
+    for (u16 i = 0; i < numTris; i++) {
+        for (u16 v = 0; v < 3; v++) {
+            Vtx* vertex = &vertices[i * 3 + v];
             u32 vIdx = (i * 3 + v) * 3;
             u32 uvIdx = (i * 3 + v) * 2;
             float px = pos[vIdx + 0] * SM64_SCALE + ox;
             float py = pos[vIdx + 1] * SM64_SCALE + oy;
             float pz = pos[vIdx + 2] * SM64_SCALE + oz;
 
-            vtx[vCount].v.ob[0] = (s16)px;
-            vtx[vCount].v.ob[1] = (s16)py;
-            vtx[vCount].v.ob[2] = (s16)pz;
-            vtx[vCount].v.flag = 0;
+            vertex->v.ob[0] = (s16)px;
+            vertex->v.ob[1] = (s16)py;
+            vertex->v.ob[2] = (s16)pz;
+            vertex->v.flag = 0;
 
             // N64 s10.5: normalized_uv × texel_count × 32.
-            vtx[vCount].v.tc[0] = (s16)(uv[uvIdx + 0] * SM64_TEXTURE_WIDTH * 32.0f);
-            vtx[vCount].v.tc[1] = (s16)(uv[uvIdx + 1] * SM64_TEXTURE_HEIGHT * 32.0f);
+            vertex->v.tc[0] = (s16)(uv[uvIdx + 0] * SM64_TEXTURE_WIDTH * 32.0f);
+            vertex->v.tc[1] = (s16)(uv[uvIdx + 1] * SM64_TEXTURE_HEIGHT * 32.0f);
 
             // Vertex color = SHADE.
             //   Default: libsm64's baked directional lighting × brightness.
@@ -194,9 +194,9 @@ static void emitTrisSingle(PlayState* play, struct SM64MarioGeometryBuffers* buf
             if (metalActive && nrm != NULL && sSm64MetalTexBuilt) {
                 u8 cr, cg, cb;
                 Sm64Render_SampleChrome(&nrm[vIdx], &cr, &cg, &cb);
-                vtx[vCount].v.cn[0] = cr;
-                vtx[vCount].v.cn[1] = cg;
-                vtx[vCount].v.cn[2] = cb;
+                vertex->v.cn[0] = cr;
+                vertex->v.cn[1] = cg;
+                vertex->v.cn[2] = cb;
             } else {
                 u32 r = (u32)(col[vIdx + 0] * 255.0f);
                 u32 g = (u32)(col[vIdx + 1] * 255.0f);
@@ -232,48 +232,34 @@ static void emitTrisSingle(PlayState* play, struct SM64MarioGeometryBuffers* buf
                 u32 ar = (r * SM64_BODY_BRIGHTNESS_NUM / SM64_BODY_BRIGHTNESS_DEN);
                 u32 ag = (g * SM64_BODY_BRIGHTNESS_NUM / SM64_BODY_BRIGHTNESS_DEN);
                 u32 ab = (b * SM64_BODY_BRIGHTNESS_NUM / SM64_BODY_BRIGHTNESS_DEN);
-                vtx[vCount].v.cn[0] = (u8)ar;
-                vtx[vCount].v.cn[1] = (u8)ag;
-                vtx[vCount].v.cn[2] = (u8)ab;
+                vertex->v.cn[0] = (u8)ar;
+                vertex->v.cn[1] = (u8)ag;
+                vertex->v.cn[2] = (u8)ab;
             }
 
             // Wing-cap halo fix. Only true wing-texture verts (tile 9 or 10,
             // and NOT the body's UV=(1,1) corner sentinel) get SHADE.A=0.
             if (wingCapActive && Sm64Render_IsWingTile((f32)uv[uvIdx + 0], (f32)uv[uvIdx + 1])) {
-                vtx[vCount].v.cn[3] = 0;
+                vertex->v.cn[3] = 0;
             } else {
-                vtx[vCount].v.cn[3] = vAlpha;
+                vertex->v.cn[3] = vAlpha;
             }
-            vCount++;
-        }
-
-        if (vCount >= MAX_BATCH_VERTS) {
-            if (useXlu) {
-                gSPVertex(POLY_XLU_DISP++, vtx, vCount, 0);
-                for (u16 t = 0; t < vCount / 3; t++)
-                    gSP1Triangle(POLY_XLU_DISP++, t * 3, t * 3 + 1, t * 3 + 2, 0);
-            } else {
-                gSPVertex(POLY_OPA_DISP++, vtx, vCount, 0);
-                for (u16 t = 0; t < vCount / 3; t++)
-                    gSP1Triangle(POLY_OPA_DISP++, t * 3, t * 3 + 1, t * 3 + 2, 0);
-            }
-            vtx = (Vtx*)Graph_Alloc(play->state.gfxCtx, MAX_BATCH_VERTS * sizeof(Vtx));
-            vCount = 0;
         }
     }
 
-    if (vCount > 0) {
-        if (useXlu) {
-            gSPVertex(POLY_XLU_DISP++, vtx, vCount, 0);
-            for (u16 t = 0; t < vCount / 3; t++)
-                gSP1Triangle(POLY_XLU_DISP++, t * 3, t * 3 + 1, t * 3 + 2, 0);
-        } else {
-            gSPVertex(POLY_OPA_DISP++, vtx, vCount, 0);
-            for (u16 t = 0; t < vCount / 3; t++)
-                gSP1Triangle(POLY_OPA_DISP++, t * 3, t * 3 + 1, t * 3 + 2, 0);
-        }
+    if (interpolationPose != NULL) {
+        FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_MARIO, interpolationPose, vertices, vertexCount);
     }
 
+    OPEN_DISPS(play->state.gfxCtx);
+    Gfx** dispList = useXlu ? &POLY_XLU_DISP : &POLY_OPA_DISP;
+    for (size_t first = 0; first < vertexCount; first += MAX_BATCH_VERTS) {
+        const size_t batchCount = MIN(MAX_BATCH_VERTS, vertexCount - first);
+        gSPVertex((*dispList)++, vertices + first, batchCount, 0);
+        for (size_t t = 0; t < batchCount; t += 3) {
+            gSP1Triangle((*dispList)++, t, t + 1, t + 2, 0);
+        }
+    }
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -284,14 +270,15 @@ static void emitTrisSingle(PlayState* play, struct SM64MarioGeometryBuffers* buf
 // puppet posed at the origin).
 void Sm64Render_DrawMarioMesh(PlayState* play, struct SM64MarioGeometryBuffers* buffers, float cx, float cy, float cz,
                               u8 translucent, u8 metalTint, u8 wingCap, u8 fireActive, u8 recolor, u8 tintR, u8 tintG,
-                              u8 tintB, Mtx* modelMtx) {
+                              u8 tintB, Mtx* modelMtx, const CrossoverMeshPose* interpolationPose) {
     // Single-pass for all states. Standard combiner mix(SHADE, TEXEL0, T0_A).
     // emitTrisSingle decides what SHADE encodes per vertex:
     //   Normal: libsm64 baked lighting (red overalls / skin / blue shirt).
     //   Metal:  sphere-mapped real SM64 metal envmap sample (chrome).
     //   Wing:   same as normal, with SHADE.A=0 on wing-tile verts.
     //   Vanish: same as normal, all verts dropped to alpha=100 (ghost).
-    if (buffers->numTrianglesUsed == 0 || sMarioTextureAtlas == NULL)
+    if (buffers->numTrianglesUsed == 0 || buffers->numTrianglesUsed > SM64_GEO_MAX_TRIANGLES ||
+        sMarioTextureAtlas == NULL)
         return;
 
     // Bucket selection:
@@ -364,5 +351,5 @@ void Sm64Render_DrawMarioMesh(PlayState* play, struct SM64MarioGeometryBuffers* 
 
     u8 vAlpha = translucent ? 100 : 255;
     emitTrisSingle(play, buffers, cx, cy, cz, vAlpha, useXluForMario, metalTint, wingCap, fireActive, recolor, tintR,
-                   tintG, tintB);
+                   tintG, tintB, interpolationPose);
 }

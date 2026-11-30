@@ -32,6 +32,7 @@
 
 #include <libultraship/bridge.h>
 #include "../../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../../combo/gameplay/CrossoverMeshInterpolation.h"
 
 // OPEN_DISPS/CLOSE_DISPS declare FrameInterpolation_Record* INSIDE the macro
 // without extern "C"; in a plain C++ (non-extern-"C") function that produces a
@@ -3440,12 +3441,25 @@ extern "C" void PikachuForm_Draw(PlayState* play, Player* player) {
     }
 
     // Normal model draw
+    SSBBSkinMesh* skin = sPika.charInst.def->skinMesh;
+    const u8 previousBuffer = skin ? skin->bufIndex : 0;
     SSBBSkin_Draw(&sPika.charInst, play, &pos, &rot);
+    if (skin && previousBuffer != skin->bufIndex) {
+        const CrossoverMeshPose pose = {
+            player,
+            play->state.frames,
+            play->sceneNum,
+            play->roomCtx.curRoom.num,
+            { pos.x, pos.y, pos.z },
+            static_cast<u64>(CVarGetInteger("gExpansions.SSBB.SkinDebug", 0) == 1),
+        };
+        FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_PIKACHU, &pose, skin->vtxBuf[previousBuffer],
+                                               skin->vertexCount);
+    }
 
     // Gigantamax outline: shadow DL at bigger scale, cull front = purple edges
     if (sPika.gigantamax && sPika.giantScale > 1.5f) {
         extern Gfx pikachu_ssbb_shadow_dl[];
-        SSBBSkinMesh* skin = sPika.charInst.def->skinMesh;
         if (skin && skin->displayList) {
             OPEN_DISPS(play->state.gfxCtx);
             f32 outlineScale = PIKACHU_SCALE * sPika.giantScale * 1.05f;

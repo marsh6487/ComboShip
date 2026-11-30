@@ -263,7 +263,8 @@ static void ProbeNovember30Accents() {
        {"gRandoSettings.ZfgWalletMode", "gEnhancements.ZeldaRun.Ages",
         "gEnhancements.PlayerJigglePhysics",
         "gEnhancements.Graphics.RemakeDeathFlame",
-        "gEnhancements.Graphics.RagDoll"}) {
+        "gEnhancements.Graphics.RagDoll",
+        Combo::kTransformationInterpolationCvar}) {
     const auto *entry = WhatsNew::Find(key);
     Check(entry && entry->kind == Kind::New, key);
   }

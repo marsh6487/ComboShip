@@ -2283,15 +2283,17 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         time += step;
         const auto interpolationTiming = FrameTiming_BeginSpan();
         const uint64_t interpolationStart = collectRenderTimings ? Fast::RenderCostNow() : 0;
+        const float fraction = (float)time / denom;
         std::unordered_map<Mtx*, MtxF> mtx_replacements =
-            (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate((float)time / denom);
+            (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate(fraction);
+        const auto interpolatedVertices = FrameInterpolation_InterpolateCrossoverMeshes(fraction);
         FrameTiming_EndSpan(FRAME_TIMING_INTERPOLATION, interpolationTiming);
         const uint64_t interpolationNs = collectRenderTimings ? Fast::RenderCostNow() - interpolationStart : 0;
-        intp->mInterpolationT = (float)time / denom;
+        intp->mInterpolationT = fraction;
         bool presented;
         {
             FrameTiming::Scope timing(FRAME_TIMING_DRAW_PRESENT);
-            presented = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
+            presented = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements, interpolatedVertices);
         }
         if (collectRenderTimings) {
             try {

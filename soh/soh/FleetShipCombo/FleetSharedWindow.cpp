@@ -13,6 +13,7 @@
 //   (gSettings.Menu.ActiveHeader), y la petición de 2ship (reservedU[6]) también.
 
 #include "FleetShipCombo.h"
+#include "../../../combo/gameplay/CrossoverMeshInterpolation.h"
 #include "FleetOracleClient.h"
 #include "FleetComboRando.h"
 #include "soh/SohGui/SohMenu.h"
@@ -431,6 +432,8 @@ const SharedOpt kGraphicsOpts[] = {
     { "Allow multiple windows", "gEnableMultiViewports", "gEnableMultiViewports", SOpt::Check, 0,0,1, nullptr, nullptr },
     { "Current FPS (interpolation)", "gSettings.InterpolationFPS", "gInterpolationFPS", SOpt::SliderI, 20, 360, 20, nullptr, "Frame interpolation target" },
     { "Match Refresh Rate", "gSettings.MatchRefreshRate", "gMatchRefreshRate", SOpt::Check, 0,0,0, nullptr, nullptr },
+    { Combo::kTransformationInterpolationLabel, Combo::kTransformationInterpolationCvar,
+      Combo::kTransformationInterpolationCvar, SOpt::Check, 0,0,0, nullptr, Combo::kTransformationInterpolationTooltip },
 };
 // Controls — mouse (auto-link) + camera/aiming (Ship gSettings.* <-> MM gEnhancements.Camera.*).
 // Button/stick BINDINGS are ControlDeck per-port config (not simple cvars) -> not shareable here.

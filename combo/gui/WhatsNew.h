@@ -2,6 +2,8 @@
 
 // Release-specific presentation only. Keep the actual widget labels, IDs, CVars,
 // callbacks and gameplay defaults intact. Replace this inventory for the next release.
+#include "../gameplay/CrossoverMeshInterpolation.h"
+
 #include <cstring>
 #include <imgui.h>
 
@@ -21,6 +23,7 @@ struct Entry {
 };
 
 inline constexpr Entry kControls[]{
+    { Combo::kTransformationInterpolationCvar, Kind::New, Combo::kTransformationInterpolationTooltip },
     { "gOpenWindows.SoulTracker", Kind::New, "Open the dedicated Souls Tracker for solo OoT randomizer seeds." },
     { "gRandoEnhancements.SoulTrackerPauseMapMM", Kind::New,
       "Choose whether solo 2Ship shows the Collected Souls control on the pause Map page." },

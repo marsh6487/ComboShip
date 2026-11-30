@@ -9,6 +9,7 @@
 #include "2s2h/BenPort.h"
 #include <sys_matrix.h>
 #include <z64skin_matrix.h>
+#include "../../../../combo/gameplay/CrossoverMeshInterpolation.hpp"
 
 /*
 Frame interpolation.
@@ -450,7 +451,21 @@ void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
     camera_interpolation = shouldInterpolate;
 }
 
+static Combo::CrossoverMeshInterpolation sCrossoverMeshes;
+
+void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind, const CrossoverMeshPose* pose, const Vtx* vertices,
+                                            size_t count) {
+    if (is_recording && CVarGetInteger(Combo::kTransformationInterpolationCvar, 0) != 0) {
+        sCrossoverMeshes.Record(kind, *pose, vertices, count);
+    }
+}
+
+std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateCrossoverMeshes(float step) {
+    return sCrossoverMeshes.Interpolate(step);
+}
+
 void FrameInterpolation_StartRecord(void) {
+    sCrossoverMeshes.StartFrame();
     previous_recording = move(current_recording);
     current_recording = {};
     current_path.clear();
