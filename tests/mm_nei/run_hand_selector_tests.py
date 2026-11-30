@@ -18,7 +18,7 @@ def extract(source,name):
 names=['Player_OverrideLimbDrawGameplayDefault','Player_OverrideLimbDrawGameplayFirstPerson','Player_ApplyNeiHeldHand']
 nf={n:extract(native,n) for n in names}
 af={n:extract(adult.replace('extern "C" ',''),n) for n in [
-    'AdultLink_UsesAdultPresentation', 'AdultLink_SeasonalChildEquipment', 'AdultLink_ApplyNeiHeldHand',
+    'AdultLink_UsesAdultPresentation', 'AdultLink_SeasonalNativeEquipment', 'AdultLink_ApplyNeiHeldHand',
     'AdultLink_ApplyRootTransform', 'AdultLink_OverrideLimb', 'AdultLink_OverrideFirstPerson', 'AdultLink_ShouldHide']}
 native_start=native.index('            u8 handIsSpokenFor =')
 native_end=native.index('            // ⚠️ ESTE OCULTADO',native_start)
@@ -271,7 +271,7 @@ int main(){
  std::cout<<"PASS native/adult held sword fists, isolated frame compounds/colors, form/equipment/Din priority and original final hand selectors\n";
 }
 '''
-parts=[af['AdultLink_UsesAdultPresentation'],nf['Player_ApplyNeiHeldHand'],af['AdultLink_SeasonalChildEquipment'],
+parts=[af['AdultLink_UsesAdultPresentation'],nf['Player_ApplyNeiHeldHand'],af['AdultLink_SeasonalNativeEquipment'],
        af['AdultLink_ApplyNeiHeldHand'],af['AdultLink_ApplyRootTransform'],af['AdultLink_OverrideLimb'],af['AdultLink_OverrideFirstPerson'],
        af['AdultLink_ShouldHide'],
        'static void ApplyNativeSwordStage(PlayState* play,Player* player,Gfx** dList){\n'+native_sword+'\n}']

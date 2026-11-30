@@ -153,7 +153,7 @@ def main():
     production = re.search(r"^#define ALC\(.*$", adult, re.M)[0] + "\n"
     production += re.search(r"static const char\* sLimbNearDL\[.*?\n};", adult, re.S)[0] + "\n"
     production += "\n".join(re.findall(r"^static Gfx\* sDL_\w+;[^\n]*", adult, re.M)) + "\n"
-    for name in ("AdultLink_LoadDL", "AdultLink_LoadModelDL", "AdultLink_SeasonalChildEquipment",
+    for name in ("AdultLink_LoadDL", "AdultLink_LoadModelDL", "AdultLink_SeasonalNativeEquipment",
                  "AdultLink_Setup", "AdultLink_ApplyNeiHeldHand",
                  "AdultLink_ApplyRootTransform", "AdultLink_OverrideLimb"):
         production += function(adult, name) + "\n"

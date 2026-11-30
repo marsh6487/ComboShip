@@ -58,6 +58,11 @@ void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* actor, void** 
                                      SeasonalIdleDraw* idle) {
     assert(actor == NULL && !idle->active);
 }
+bool PlayerFlexSkin_LoadSeasonalRoot(PlayState* play, const void* actor, void** skeleton, const Vec3s* joints,
+                                     Vec3f* anchor) {
+    assert(actor == NULL);
+    return false;
+}
 void* Graph_Alloc(GraphicsContext* context, size_t size) {
     assert(size <= sizeof(storage));
     return storage;

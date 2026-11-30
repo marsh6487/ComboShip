@@ -106,6 +106,10 @@ extern "C" const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount) 
 
 extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void*, void**, Vec3s*, SeasonalIdleDraw*) {}
 
+extern "C" bool PlayerFlexSkin_LoadSeasonalRoot(PlayState*, const void*, void**, const Vec3s*, Vec3f*) {
+    return false;
+}
+
 // Only renderer state is local; the resolver body is extracted unchanged.
 class Interpreter {
 public:

@@ -40,7 +40,7 @@ def main() -> None:
     extended_source = (ROOT / "mm/mods/extended_equipment.c").read_text()
     child_path = next(line for line in adult_source.splitlines() if line.startswith("#define ALC("))
     adult_hand_helper = child_path + "\n" + "\n".join(
-        function(adult_source, name) for name in ("AdultLink_SeasonalChildEquipment", "AdultLink_ApplyRootTransform",
+        function(adult_source, name) for name in ("AdultLink_SeasonalNativeEquipment", "AdultLink_ApplyRootTransform",
                                                   "AdultLink_ApplyNeiHeldHand")
     )
     adult_callback = function(adult_source, "AdultLink_OverrideLimb")
