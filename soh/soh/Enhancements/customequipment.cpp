@@ -355,6 +355,20 @@ const char* bottleContentDLs[] = {
     gCustomBottleFairyDL,       // 12: PLAYER_IA_BOTTLE_FAIRY
 };
 
+// Optional third-person hands supplied by the adult model's ordinary archive.
+static const char* AdultFreeRunHandPath(const PlayState* play, const Player* player, int limb) {
+    if ((limb != PLAYER_LIMB_L_HAND && limb != PLAYER_LIMB_R_HAND) || player != GET_PLAYER(play) ||
+        player->modelGroup != PLAYER_MODELGROUP_DEFAULT || player->heldItemAction != PLAYER_IA_NONE ||
+        player->itemAction != PLAYER_IA_NONE || player->leftHandType != PLAYER_MODELTYPE_LH_OPEN ||
+        player->rightHandType != PLAYER_MODELTYPE_RH_OPEN || player->actor.speedXZ <= 2.0f ||
+        !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        (player->stateFlags1 & (PLAYER_STATE1_IN_WATER | PLAYER_STATE1_SHIELDING | PLAYER_STATE1_CARRYING_ACTOR)) ||
+        player->csAction != PLAYER_CSACTION_NONE || play->csCtx.state != CS_STATE_IDLE)
+        return 0;
+    return limb == PLAYER_LIMB_L_HAND ? "__OTR__custom/link_locomotion/adult/FreeRunLeftHandDL"
+                                      : "__OTR__custom/link_locomotion/adult/FreeRunRightHandDL";
+}
+
 static void RegisterCustomEquipment() {
     // World (gameplay) character
     COND_VB_SHOULD(VB_PLAYER_OVERRIDE_LIMB_DRAW, CVarGetInteger(CVAR_SETTING("AltAssets"), 1), {
@@ -372,6 +386,17 @@ static void RegisterCustomEquipment() {
 
         const bool isAdult = gSaveContext.linkAge == LINK_AGE_ADULT;
         const char* customDL = nullptr;
+
+        if (isAdult && *dList) {
+            const char* runHand = AdultFreeRunHandPath(play, player, limbIndex);
+            if (runHand && !PakLoader_HasActiveModel() && !PakLoader_GetSeasonalSkeletonPath()) {
+                if (Gfx* relaxed = LoadCustomGfx(runHand)) {
+                    *dList = relaxed;
+                    va_end(args);
+                    return;
+                }
+            }
+        }
 
         switch (limbIndex) {
             case PLAYER_LIMB_L_HAND: {
@@ -466,7 +491,21 @@ static void RegisterCustomEquipment() {
                             break;
                     }
 
-                    Gfx* resolvedFpsWeapon = LoadCustomGfx(fpsWeapon);
+                    Gfx* resolvedFpsWeapon = nullptr;
+                    if (isAdult && fpsWeapon && !PakLoader_HasActiveModel() && !PakLoader_GetSeasonalSkeletonPath()) {
+                        const char* scoped = nullptr;
+                        if ((player->rightHandType == PLAYER_MODELTYPE_RH_BOW_SLINGSHOT ||
+                             player->rightHandType == PLAYER_MODELTYPE_RH_BOW_SLINGSHOT_2) &&
+                            Player_HoldsBow(player)) {
+                            scoped = "__OTR__objects/object_link_boy/AdultDinV6/FirstPerson/BowDL";
+                        } else if (player->rightHandType == PLAYER_MODELTYPE_RH_HOOKSHOT) {
+                            scoped = "__OTR__objects/object_link_boy/AdultDinV6/FirstPerson/HookshotDL";
+                        }
+                        resolvedFpsWeapon = LoadCustomGfx(scoped);
+                    }
+                    if (!resolvedFpsWeapon) {
+                        resolvedFpsWeapon = LoadCustomGfx(fpsWeapon);
+                    }
                     Gfx* resolvedFpsHand = LoadCustomGfx(fpsHand);
                     if (resolvedFpsWeapon || resolvedFpsHand) {
                         EmitDLBuffer(play, dList, resolvedFpsWeapon, resolvedFpsHand);

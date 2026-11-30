@@ -2923,7 +2923,19 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
             }
 
             gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(POLY_XLU_DISP++, stringData->dList);
+            Gfx* stringDL = stringData->dList;
+            if (this == GET_PLAYER(play) && this->unk_6AD == 2 && LINK_IS_ADULT && Player_HoldsBow(this) &&
+                CVarGetInteger(CVAR_SETTING("AltAssets"), 1) && !PakLoader_HasActiveModel() &&
+                !PakLoader_GetSeasonalSkeletonPath() && !TransformMasks_IsTransformedAny()) {
+                static const char path[] = "__OTR__objects/object_link_boy/AdultDinV6/FirstPerson/BowStringDL";
+                if (ResourceMgr_FileAltExists(path)) {
+                    Gfx* customString = ResourceMgr_LoadGfxByName(path);
+                    if (customString != NULL) {
+                        stringDL = customString;
+                    }
+                }
+            }
+            gSPDisplayList(POLY_XLU_DISP++, stringDL);
 
             Matrix_Pop();
 
