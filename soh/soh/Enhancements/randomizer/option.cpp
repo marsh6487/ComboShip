@@ -203,7 +203,9 @@ void Option::Unhide() {
 }
 
 bool Option::IsHidden() const {
-    return hidden;
+    // The other game can change this shared toggle while the OoT menu is closed.
+    return hidden ||
+           (GetKey() == RSK_ZFG_WALLET_MODE && !CVarGetInteger(CVAR_RANDOMIZER_SETTING("IncludeZfgWallet"), 0));
 }
 
 void Option::ChangeOptions(std::vector<std::string> opts) {

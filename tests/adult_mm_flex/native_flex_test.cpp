@@ -50,7 +50,10 @@ static unsigned sMissingMeshLoads;
 extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void*, void**, Vec3s*, SeasonalIdleDraw*) {}
 extern "C" const void* PlayerFlexSkin_GetPlan(void**, s32) { return nullptr; }
 extern "C" s32 PlayerFlexSkin_MatrixCount(const void*) { return 0; }
-extern "C" void PlayerFlexSkin_BlendMatrix(const void*, s32, const MtxF*, MtxF*) { CHECK(false); }
+extern "C" bool PlayerFlexSkin_PrepareSprings(const void*, PlayState*, const void*, const Vec3s*, const MtxF*, Vec3f*) {
+    return false;
+}
+extern "C" void PlayerFlexSkin_BlendMatrix(const void*, s32, const MtxF*, MtxF*, const Vec3f*) { CHECK(false); }
 extern "C" Gfx* PlayerFlexSkin_SelectLimb(const void*, s32, Gfx* selected, Gfx*) { return selected; }
 
 static FlexSkeletonHeader* sSkel;

@@ -23,6 +23,8 @@ int main() {
     REQUIRE(option != RO_MAX && StaticData::Options.at(option).defaultValue == 0);
     const auto& zfgOption = StaticData::Options.at(RO_SHUFFLE_ZFG_WALLET);
     REQUIRE(zfgOption.defaultValue == 0 && !strcmp(zfgOption.cvar, "gRandoSettings.IncludeZfgWallet"));
+    const auto& zfgMode = StaticData::Options.at(RO_ZFG_WALLET_MODE);
+    REQUIRE(zfgMode.defaultValue == ZFG_WALLET_SHUFFLED && !strcmp(zfgMode.cvar, ZFG_WALLET_MODE_CVAR));
     auto& region = Logic::Regions[static_cast<RandoRegionId>(0)];
     for (const auto& [id,row] : StaticData::Checks)
         if (id != RC_UNKNOWN) region.checks[id] = {[]{return true;}, "fixture region membership"};
@@ -58,5 +60,14 @@ int main() {
             }
         }
     }
+    auto instant = std::make_unique<RandoSaveInfo>();
+    for (const auto &[id, row] : StaticData::Options)
+        instant->randoSaveOptions[id] = row.defaultValue;
+    instant->randoSaveOptions[RO_SHUFFLE_ZFG_WALLET] = 1;
+    instant->randoSaveOptions[RO_ZFG_WALLET_MODE] = ZFG_WALLET_INSTANT;
+    std::vector<RandoCheckId> checks;
+    std::vector<RandoItemId> items;
+    Logic::GeneratePools(*instant, checks, items);
+    REQUIRE(std::count(items.begin(), items.end(), RI_PROGRESSIVE_WALLET) == 2);
     std::puts("PASS native Child, Tycoon and ZFG wallet supply, default-off options and concrete/progressive starts");
 }

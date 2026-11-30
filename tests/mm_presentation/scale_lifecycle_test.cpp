@@ -283,7 +283,7 @@ int main() {
   assert(ResolveScale() == RG_SILVER_SCALE);
   CollectForeign(0);
   assert(targetScale == 1 && targetDiskScale == 1 && targetGrants == 1);
-  assert(CustomMessage::shown == "You found Silver Scale!");
+  assert(CustomMessage::shown == "You found %gSilver Scale%w!");
   assert(RANDO_SAVE_CHECKS[0].obtained && mmWrites == 1);
   ReloadWithoutManualSave();
   assert(RANDO_SAVE_CHECKS[0].obtained && targetScale == 1 && restoredCrossDungeonCheckpoint == -1);
@@ -291,10 +291,10 @@ int main() {
   assert(targetGrants == 1 && latches == 1 && broadcasts == 1 && mmWrites == 1);
   assert(
       CustomMessage::shown ==
-      "You found Progressive Scale!"); // Existing replay presentation contract.
+      "You found %gProgressive Scale%w!"); // Existing replay presentation contract.
   CollectForeign(1);
   assert(targetScale == 2 && targetGrants == 2 &&
-         CustomMessage::shown == "You found Golden Scale!");
+         CustomMessage::shown == "You found %gGolden Scale%w!");
   ReloadWithoutManualSave();
   CollectForeign(0);
   assert(targetScale == 2 && targetGrants == 2 && broadcasts == 2);

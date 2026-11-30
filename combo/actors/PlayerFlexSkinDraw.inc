@@ -86,17 +86,22 @@ static void PlayerFlexSkin_InitMatrices(Mtx* matrices, s32 count) {
         PLAYER_FLEX_SKIN_STORE(&matrices[i]);
     Matrix_Pop();
 }
-static void PlayerFlexSkin_ApplyMatrices(const void* plan, Mtx* matrices, s32 nativeCount) {
+static void PlayerFlexSkin_ApplyMatrices(const void* plan, Mtx* matrices, s32 nativeCount, PlayState* play,
+                                         const void* actor, const Vec3s* joints) {
     MtxF native[32];
     MtxF blended;
+    Vec3f offsets[PLAYER_SKIN_MAX_SPRINGS] = { 0 };
     s32 i;
-    if (plan == NULL)
+    if (plan == NULL) {
+        PlayerFlexSkin_PrepareSprings(NULL, play, actor, joints, NULL, offsets);
         return;
+    }
     for (i = 0; i < nativeCount; ++i)
         Matrix_MtxToMtxF(&matrices[i], &native[i]);
+    const bool springMotion = PlayerFlexSkin_PrepareSprings(plan, play, actor, joints, native, offsets);
     Matrix_Push();
     for (i = 0; i < PlayerFlexSkin_MatrixCount(plan); ++i) {
-        PlayerFlexSkin_BlendMatrix(plan, i, native, &blended);
+        PlayerFlexSkin_BlendMatrix(plan, i, native, &blended, springMotion ? offsets : NULL);
         if (!PlayerFlexSkin_MatrixFits(&blended)) {
             // GPU commands have not run yet. Keep this frame's ordinary rigid
             // companions instead of referencing an unrepresentable palette.

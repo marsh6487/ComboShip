@@ -1,4 +1,5 @@
 #include "combo/rando/SongEventDisplay.h"
+#include "../../../combo/rando/ZfgWalletMode.h"
 #include "combo/rando/SongEventsMenu.h"
 #include "Rando/Rando.h"
 #include "MMEnvironment.h"
@@ -401,6 +402,7 @@ static RegisterShipInitFunc refreshMetricsInit(RefreshMetrics,
                                                    "gRando.Options.RO_SHUFFLE_DEKU_NUT_BAG",
                                                    "gRando.Options.RO_SHUFFLE_CHILD_WALLET",
                                                    "gRandoSettings.IncludeZfgWallet",
+                                                   ZFG_WALLET_MODE_CVAR,
                                                    "gRando.Options.RO_INFINITE_UPGRADES",
                                                    "gRando.Options.RO_SHUFFLE_LOTTERY_NIGHTS",
                                                    "gRando.Options.RO_SHUFFLE_ICICLE_DROPS",
@@ -1213,10 +1215,21 @@ static void DrawItemPoolTab() {
                      "Adds the Tycoon's Wallet (5,000 rupees) to the item pool\n"
                      "as a third progressive wallet upgrade.",
                      1);
-    ItemPoolCheckbox("Include ZFG Wallet", RO_SHUFFLE_ZFG_WALLET,
-                     "Adds one Progressive Wallet that raises capacity to 9,999 rupees after your other finite "
-                     "wallet upgrades.",
-                     1);
+    const auto zfgMode = CVarGetInteger(ZFG_WALLET_MODE_CVAR, ZFG_WALLET_SHUFFLED);
+    ItemPoolCheckbox("Include ZFG Wallet", RO_SHUFFLE_ZFG_WALLET, "Enable ZFG's 9,999-rupee Wallet.",
+                     zfgMode == ZFG_WALLET_INSTANT ? 0 : 1);
+    const bool includeZfg = !IncompatibleWithLogicSetting(RO_SHUFFLE_ZFG_WALLET) &&
+                            CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_ZFG_WALLET].cvar, 0);
+    if (includeZfg) {
+        static const std::unordered_map<int32_t, const char*> zfgModes = {
+            { ZFG_WALLET_SHUFFLED, "Shuffled" },
+            { ZFG_WALLET_INSTANT, "Instant Upgrade" },
+        };
+        UIWidgets::CVarCombobox(
+            "ZFG Wallet Mode", ZFG_WALLET_MODE_CVAR, &zfgModes,
+            UIWidgets::ComboboxOptions().Tooltip("Instant Upgrade gives 9,999 capacity from the start while logic uses "
+                                                 "earned wallet tiers."));
+    }
     CVarCheckbox("Repeatable Rupee Purchases", Rando::StaticData::Options[RO_PURCHASE_INFINITE_RUPEES].cvar,
                  CheckboxOptions({ { .tooltip = "Shops can end up selling rupees as their randomized stock (e.g. a "
                                                 "Silver Rupee for 1 rupee). When enabled, those rupees can be "
@@ -1941,12 +1954,14 @@ static void DrawStartingItemsTab() {
                         if (item == RI_PROGRESSIVE_WALLET) {
                             const bool sharedWallets =
                                 Combo_IsCombinedGame() && CVarGetInteger("gCombo.Rando.Shared.Wallets", 0);
-                            maxCount = 2 +
-                                       !!CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_TYCOON_WALLET].cvar, 0) +
-                                       (!IncompatibleWithLogicSetting(RO_SHUFFLE_ZFG_WALLET) &&
-                                        CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_ZFG_WALLET].cvar, 0)) +
-                                       (!sharedWallets &&
-                                        !!CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_CHILD_WALLET].cvar, 0));
+                            maxCount =
+                                2 + !!CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_TYCOON_WALLET].cvar, 0) +
+                                ZfgWallet_IsShuffled(
+                                    !IncompatibleWithLogicSetting(RO_SHUFFLE_ZFG_WALLET) &&
+                                        CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_ZFG_WALLET].cvar, 0),
+                                    CVarGetInteger(ZFG_WALLET_MODE_CVAR, ZFG_WALLET_SHUFFLED)) +
+                                (!sharedWallets &&
+                                 !!CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_CHILD_WALLET].cvar, 0));
                         }
                         if (std::count(setStartingItemsList.begin(), setStartingItemsList.end(), item) < maxCount) {
 

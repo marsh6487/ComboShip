@@ -13,6 +13,10 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/audio/SceneRainPolicy.h"
 
+#if defined(COMBO_BUILD) && !defined(__EMSCRIPTEN__)
+#include "soh/unbound/TempleSagesPreload.h"
+#endif
+
 extern "C" {
 #include "functions.h"
 #include "variables.h"
@@ -75,6 +79,12 @@ extern "C" void OTRPlay_SpawnScene(PlayState* play, s32 sceneId, s32 spawn) {
                 gSaveContext.respawnFlag);
 #ifdef COMBO_BUILD
     Ship::OwnRMScope ownerScope("oot");
+#ifndef __EMSCRIPTEN__
+    if (sceneId == SCENE_TEMPLE_OF_TIME) {
+        // Start in the entrance hall, or overlap scene setup when a warp lands in the pedestal room.
+        SOH::Unbound::PreloadTempleSagesDrawResources(*Ship::Context::GetRawInstance()->GetResourceManager());
+    }
+#endif
 #endif
     // A fallback is a new arrival, not a continuation of the failed scene's
     // grotto/Farore/cutscene spawn. Never apply its room or coordinates here.

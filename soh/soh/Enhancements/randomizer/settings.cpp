@@ -13,6 +13,7 @@
 #include "soh/OTRGlobals.h"
 #include "../../../../combo/NeiGracePolicy.h"
 #include "../../../../combo/NeiSeasonsPolicy.h"
+#include "../../../../combo/rando/ZfgWalletMode.h"
 
 #ifdef COMBO_BUILD
 #include "rando/SharedItems.h" // ComboShip: Shared Items family indices (SF_WALLET)
@@ -903,7 +904,9 @@ void Settings::CreateOptions() {
     });
     OPT_BOOL(RSK_INCLUDE_TYCOON_WALLET, CVAR_RANDOMIZER_SETTING("IncludeTycoonWallet"));
     OPT_BOOL(RSK_INCLUDE_ZFG_WALLET, "Include ZFG Wallet", CVAR_RANDOMIZER_SETTING("IncludeZfgWallet"),
-             "Add one Progressive Wallet that raises capacity to 9,999 rupees after the other finite wallets.");
+             "Enable ZFG's 9,999-rupee Wallet.");
+    OPT_U8(RSK_ZFG_WALLET_MODE, "ZFG Wallet Mode", {"Shuffled", "Instant Upgrade"}, OptionCategory::Setting,
+           ZFG_WALLET_MODE_CVAR, "Shuffled adds one Progressive Wallet. Instant Upgrade gives 9,999 capacity from the start while logic uses earned wallet tiers.", WIDGET_CVAR_COMBOBOX);
     OPT_BOOL(RSK_SHUFFLE_OCARINA, CVAR_RANDOMIZER_SETTING("ShuffleOcarinas"));
     OPT_CALLBACK(RSK_SHUFFLE_OCARINA, {
         HandleStartingAgeUI();
@@ -2429,6 +2432,7 @@ void Settings::CreateOptions() {
                                                                                  &mOptions[RSK_SHUFFLE_CHILD_WALLET],
                                                                                  &mOptions[RSK_INCLUDE_TYCOON_WALLET],
                                                                                  &mOptions[RSK_INCLUDE_ZFG_WALLET],
+                                                                                 &mOptions[RSK_ZFG_WALLET_MODE],
                                                                                  &mOptions[RSK_SHUFFLE_FISHING_POLE],
                                                                                  &mOptions[RSK_SHUFFLE_DEKU_STICK_BAG],
                                                                                  &mOptions[RSK_SHUFFLE_DEKU_NUT_BAG],

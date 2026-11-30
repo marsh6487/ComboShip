@@ -2,6 +2,7 @@
 // registered skeletons, native MtxF ABI and PlayerFlexSkin_Load function.
 #include "PlayerFlexSkin.h"
 #include "PlayerFlexSkinPolicy.h"
+#include "PlayerSpringMotion.h"
 #include <cstdio>
 #include <memory>
 #include <map>
@@ -13,8 +14,37 @@ struct PlayerSkinEntry {
     std::shared_ptr<SOH::Skeleton> skeleton;
     PlayerFlexSkin::Plan plan;
     std::array<std::shared_ptr<Fast::DisplayList>, 32> limbs;
+    std::optional<PlayerSpringMotion::Profile> springs;
 };
 std::map<std::tuple<std::string, uintptr_t, uintptr_t, bool>, PlayerSkinEntry> playerSkinCache;
+struct {
+    const PlayerSkinEntry* entry = nullptr;
+    const PlayState* play = nullptr;
+    const void* actor = nullptr;
+    s16 scene = 0;
+    u32 frame = 0;
+    std::array<PlayerSpringMotion::State, PlayerSpringMotion::MaxSprings> states{};
+} playerSprings;
+
+std::optional<PlayerSpringMotion::Profile> PlayerSkinLoadSprings(const std::string& path,
+                                                               const PlayerFlexSkin::Plan& plan,
+                                                               const std::vector<uint16_t>& palette) {
+    auto resource = std::dynamic_pointer_cast<SOH::Array>(PlayerFlexSkin_Load(path));
+    constexpr auto headerLimit = PlayerSpringMotion::HeaderWords +
+                                 PlayerSpringMotion::MaxSprings * PlayerSpringMotion::SpringWords;
+    if (!resource || resource->ArrayType != SOH::ArrayResourceType::Scalar ||
+        resource->ArrayScalarType != SOH::ScalarType::ZSCALAR_U16 || resource->ArrayCount != resource->Scalars.size() ||
+        resource->Scalars.size() > headerLimit + plan.blends.size() * PlayerSpringMotion::BindingWords)
+        return {};
+
+    std::vector<uint16_t> words;
+    words.reserve(resource->Scalars.size());
+    for (const auto& scalar : resource->Scalars)
+        words.push_back(scalar.u16);
+    return PlayerSpringMotion::Decode(words, PlayerSpringMotion::PaletteFingerprint(palette), plan.inverse.size(),
+                                      plan.blends.size());
+}
+
 const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::string& path) {
     auto rig = std::dynamic_pointer_cast<SOH::Skeleton>(PlayerFlexSkin_Load(path));
     if (!rig || rig->type != SOH::SkeletonType::Flex || rig->limbType != SOH::LimbType::LOD ||
@@ -38,7 +68,7 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
     for (const auto& scalar : resource->Scalars) words.push_back(scalar.u16);
     auto plan = PlayerFlexSkin::Decode(words, matrixCount);
     if (!plan) return nullptr;
-    PlayerSkinEntry entry{resource, rig, std::move(*plan), {}};
+    PlayerSkinEntry entry{resource, rig, std::move(*plan), {}, {}};
     bool any = false;
     for (int i = 0; i < rig->limbCount; ++i) {
         char suffix[32];
@@ -50,11 +80,13 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
         }
     }
     if (!any) return nullptr;
+    entry.springs = PlayerSkinLoadSprings(base + "Springs", entry.plan, words);
     return &playerSkinCache.emplace(cacheKey, std::move(entry)).first->second;
 }
 } // namespace
 
 extern "C" void PlayerFlexSkin_ClearCache(void) {
+    playerSprings = {};
     playerSkinCache.clear();
 }
 
@@ -78,17 +110,65 @@ extern "C" const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount) 
 extern "C" s32 PlayerFlexSkin_MatrixCount(const void* opaque) {
     return opaque ? static_cast<const PlayerSkinEntry*>(opaque)->plan.blends.size() : 0;
 }
-extern "C" void PlayerFlexSkin_BlendMatrix(const void* opaque, s32 index, const MtxF* native, MtxF* result) {
+extern "C" bool PlayerFlexSkin_PrepareSprings(const void* opaque, PlayState* play, const void* actor,
+                                              const Vec3s* joints, const MtxF* native, Vec3f* offsets) {
+    if (!play || play != gPlayState || !actor || actor != GET_PLAYER(play) || !joints ||
+        joints != GET_PLAYER(play)->skelAnime.jointTable)
+        return false;
+
+    const auto* entry = static_cast<const PlayerSkinEntry*>(opaque);
+    if (!entry || !entry->springs || !native || !CVarGetInteger(PLAYER_JIGGLE_PHYSICS_CVAR, 0) ||
+        !PlayerFlexSkin_SpringHostEligible(*GET_PLAYER(play))) {
+        if (playerSprings.entry)
+            playerSprings = {};
+        return false;
+    }
+
+    const u32 frame = play->gameplayFrames;
+    const s16 scene = PlayerFlexSkin_SpringScene(*play);
+    if (entry != playerSprings.entry || play != playerSprings.play || actor != playerSprings.actor ||
+        scene != playerSprings.scene || frame - playerSprings.frame > 1)
+        playerSprings = { entry, play, actor, scene, frame - 1, {} };
+
+    const auto& springs = entry->springs->springs;
+    for (size_t i = 0; i < springs.size(); ++i) {
+        auto& state = playerSprings.states[i];
+        if (frame != playerSprings.frame) {
+            const auto& spring = springs[i];
+            const auto& m = native[spring.anchor];
+            const auto& [x, y, z] = spring.point;
+            PlayerSpringMotion::Step(state, spring, {
+                m.xx * x + m.xy * y + m.xz * z + m.xw,
+                m.yx * x + m.yy * y + m.yz * z + m.yw,
+                m.zx * x + m.zy * y + m.zz * z + m.zw,
+            });
+        }
+        offsets[i] = state.offset;
+    }
+    playerSprings.frame = frame;
+    return true;
+}
+
+extern "C" void PlayerFlexSkin_BlendMatrix(const void* opaque, s32 index, const MtxF* native, MtxF* result,
+                                           const Vec3f* offsets) {
     static_assert(sizeof(MtxF) == 16 * sizeof(float));
     *result = {};
     result->xx = result->yy = result->zz = result->ww = 1.f;
     if (!opaque || !native || index < 0 || index >= PlayerFlexSkin_MatrixCount(opaque)) return;
-    const auto& plan = static_cast<const PlayerSkinEntry*>(opaque)->plan;
+    const auto& entry = *static_cast<const PlayerSkinEntry*>(opaque);
+    const auto& plan = entry.plan;
     std::array<PlayerFlexSkin::Matrix, 32> matrices{};
     for (size_t i = 0; i < plan.inverse.size(); ++i)
         std::memcpy(matrices[i].data(), &native[i].xx, sizeof(MtxF));
     const auto blended = PlayerFlexSkin::Blend(plan, index, matrices.data());
     std::memcpy(&result->xx, blended.data(), sizeof(MtxF));
+    if (offsets && entry.springs) {
+        const auto& binding = entry.springs->bindings[index];
+        const Vec3f& offset = offsets[binding.spring];
+        result->xw += offset.x * binding.weight;
+        result->yw += offset.y * binding.weight;
+        result->zw += offset.z * binding.weight;
+    }
 }
 extern "C" Gfx* PlayerFlexSkin_SelectLimb(const void* opaque, s32 index, Gfx* selected, Gfx* original) {
     if (!opaque || !selected || selected != original || index < 1 || index > 32) return selected;

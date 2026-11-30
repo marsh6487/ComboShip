@@ -15,6 +15,7 @@ PlayState* gPlayState = nullptr;
 #ifndef PICKUP_TEST_MM
 static std::set<int> flags;
 static int bombchuSetting = RO_BOMBCHU_BAG_PROGRESSIVE;
+extern "C" int OotWallet_HasInstantCapacity(void) { return false; }
 extern "C" s32 Flags_GetRandomizerInf(RandomizerInf flag) {
     return flags.contains(flag);
 }

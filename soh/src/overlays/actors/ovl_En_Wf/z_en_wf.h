@@ -3,6 +3,7 @@
 
 #include <libultraship/libultra.h>
 #include "global.h"
+#include "../../../../../combo/actors/RagDollPose.h"
 
 struct EnWf;
 
@@ -81,7 +82,8 @@ typedef struct EnWf {
     /* 0x04BC */ Vec3f unk_4BC;
     /* 0x04C8 */ Vec3f unk_4C8;
     /* 0x04D4 */ Vec3s unk_4D4;
-} EnWf; // size = 0x04DC
+    RagDollState ragDoll;
+} EnWf; // native size before enhancements = 0x04DC
 
 typedef enum {
     /* 0 */ WOLFOS_NORMAL,

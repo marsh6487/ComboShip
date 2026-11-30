@@ -1,5 +1,6 @@
 #ifndef RANDO_CAPACITY_H
 #define RANDO_CAPACITY_H
+#include "../../combo/rando/ZfgWalletMode.h"
 
 // Included after SaveContext and the inventory macros in z64save.h. Policy is
 // seed-owned: live CVars and cross-game upgrade tiers cannot grant a base bag.
@@ -43,11 +44,21 @@ static inline int RandoCapacity_HasZfgWallet(void) {
     return RandoCapacity_HasFlag(RANDO_INF_WALLET_ZFG);
 }
 
+static inline int RandoCapacity_HasInstantZfgWallet(void) {
+    const u32* options = gSaveContext.save.shipSaveInfo.rando.randoSaveOptions;
+    return gSaveContext.save.shipSaveInfo.saveType == SAVETYPE_RANDO &&
+           ZfgWallet_IsInstant(options[RO_SHUFFLE_ZFG_WALLET], options[RO_ZFG_WALLET_MODE]);
+}
+
 static inline int RandoCapacity_HasWallet(void) {
     return gSaveContext.save.shipSaveInfo.saveType != SAVETYPE_RANDO ||
            !gSaveContext.save.shipSaveInfo.rando.randoSaveOptions[RO_SHUFFLE_CHILD_WALLET] ||
            CUR_UPG_VALUE(UPG_WALLET) > 0 || RandoCapacity_HasFlag(RANDO_INF_WALLET_CHILD) ||
            RandoCapacity_HasZfgWallet();
+}
+
+static inline int RandoCapacity_HasSpendableWallet(void) {
+    return RandoCapacity_HasInstantZfgWallet() || RandoCapacity_HasWallet();
 }
 
 static inline int RandoCapacity_HasIndependentBombchuBag(void) {
@@ -95,8 +106,8 @@ static inline int RandoCapacity_InfiniteAmmo(int item) {
 }
 
 static inline int RandoCapacity_InfiniteMagic(void) {
-    return RandoCapacity_HasFlag(RANDO_INF_INFINITE_MAGIC) &&
-           gSaveContext.save.saveInfo.playerData.isMagicAcquired && gSaveContext.magicCapacity > 0;
+    return RandoCapacity_HasFlag(RANDO_INF_INFINITE_MAGIC) && gSaveContext.save.saveInfo.playerData.isMagicAcquired &&
+           gSaveContext.magicCapacity > 0;
 }
 
 static inline int RandoCapacity_InfiniteWallet(void) {
@@ -107,15 +118,16 @@ static inline int RandoCapacity_CanSpendMagic(int amount) {
     return RandoCapacity_InfiniteMagic() || gSaveContext.save.saveInfo.playerData.magic >= amount;
 }
 
-static inline int RandoCapacity_Current(int upgrade) {
-    if (upgrade == UPG_WALLET && !RandoCapacity_HasWallet())
+// Seed reachability and native wallet progression use earned capacity.
+static inline int RandoCapacity_LogicWalletCapacity(void) {
+    if (!RandoCapacity_HasWallet())
         return 0;
-    if (upgrade == UPG_WALLET && RandoCapacity_HasZfgWallet())
-        return 9999;
-    if (upgrade == UPG_WALLET && RandoCapacity_InfiniteWallet()) {
-        const int finite = gUpgradeCapacities[upgrade][CUR_UPG_VALUE(upgrade)];
+    if (RandoCapacity_HasZfgWallet())
+        return ZFG_WALLET_MAX_CAPACITY;
+    const int finite = gUpgradeCapacities[UPG_WALLET][CUR_UPG_VALUE(UPG_WALLET)];
+    if (RandoCapacity_InfiniteWallet()) {
         const int tycoon = gSaveContext.save.shipSaveInfo.rando.randoSaveOptions[RO_SHUFFLE_TYCOON_WALLET];
-        int ceiling = gUpgradeCapacities[upgrade][tycoon ? 3 : 2];
+        int ceiling = gUpgradeCapacities[UPG_WALLET][tycoon ? 3 : 2];
         // The oracle does not initialize HUD hooks, and FleetSync may restore
         // native tier 3 to 999. Keep the owned endpoint's configured ceiling
         // deterministic without changing finite tiers or the shared table.
@@ -123,6 +135,12 @@ static inline int RandoCapacity_Current(int upgrade) {
             ceiling = 5000;
         return finite > ceiling ? finite : ceiling;
     }
+    return finite;
+}
+
+static inline int RandoCapacity_Current(int upgrade) {
+    if (upgrade == UPG_WALLET)
+        return RandoCapacity_HasInstantZfgWallet() ? ZFG_WALLET_MAX_CAPACITY : RandoCapacity_LogicWalletCapacity();
     if ((upgrade == UPG_QUIVER && RandoCapacity_InfiniteAmmo(ITEM_BOW)) ||
         (upgrade == UPG_BOMB_BAG &&
          (RandoCapacity_InfiniteAmmo(ITEM_BOMB) ||
@@ -146,7 +164,7 @@ static inline void RandoCapacity_RepairBagAmmo(void) {
 }
 
 static inline void RandoCapacity_RepairWallet(void) {
-    if (!RandoCapacity_HasWallet()) {
+    if (!RandoCapacity_HasSpendableWallet()) {
         gSaveContext.save.saveInfo.playerData.rupees = 0;
         gSaveContext.rupeeAccumulator = 0;
     }

@@ -37,6 +37,7 @@ typedef struct EnMThunder {
     /* 0x1C1 */ u8 scaleTarget;
     /* 0x1C2 */ u8 isCharging;
     CwSpinAttackState spinStyle;
+    CwSpinStyle rodBurstStyle;
 } EnMThunder; // size = 0x1C4
 
 #endif // Z_EN_M_THUNDER_H

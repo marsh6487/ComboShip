@@ -1,5 +1,6 @@
 #pragma once
 #include "Rando/Rando.h"
+#include "../../../combo/rando/ZfgWalletMode.h"
 extern "C" {
 #include "functions.h"
 }
@@ -32,7 +33,9 @@ inline RandoItemId NextProgressiveItem() {
     if (tier < HighestNativeUpgrade()) {
         return RI_WALLET_TYCOON;
     }
-    return RANDO_SAVE_OPTIONS[RO_SHUFFLE_ZFG_WALLET] == RO_GENERIC_YES ? RI_WALLET_ZFG : RI_JUNK;
+    return ZfgWallet_IsShuffled(RANDO_SAVE_OPTIONS[RO_SHUFFLE_ZFG_WALLET], RANDO_SAVE_OPTIONS[RO_ZFG_WALLET_MODE])
+               ? RI_WALLET_ZFG
+               : RI_JUNK;
 }
 
 inline bool Give(RandoItemId item) {

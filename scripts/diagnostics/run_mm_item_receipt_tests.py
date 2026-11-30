@@ -187,12 +187,14 @@ int main(int argc,char** argv) {
  donorAvailable=false;param=RC_UNKNOWN;checks[param]={RI_OOT_EXT_MAGIC_CAPE};
  Apply(&actor,&play);
  assert(CustomMessage::shown.capeVisibilityChoice && CustomMessage::shown.autoFormat);
+ assert(CustomMessage::shown.msg.find("%gthe Magic Cape%w")!=std::string::npos);
  assert(CustomMessage::shown.msg.find('\x1C')==std::string::npos && "native fallback fades before the choice");
  assert(argc==3);
  std::ofstream(argv[1],std::ios::binary)<<CustomMessage::shown.msg;
  param=RC_UNKNOWN;checks[param]={RI_COMBO_FOREIGN};foreign.trap=false;
  Apply(&actor,&play);
  assert(CustomMessage::shown.capeVisibilityChoice && CustomMessage::shown.autoFormat);
+ assert(CustomMessage::shown.msg.find("%gMagic Cape (OOT)%w")!=std::string::npos);
  assert(CustomMessage::shown.msg.find('\x1C')==std::string::npos && "foreign fallback fades before the choice");
  std::ofstream(argv[2],std::ios::binary)<<CustomMessage::shown.msg;
  // An invalidated remains callback cannot grant, and a real award saves after collecting the check.

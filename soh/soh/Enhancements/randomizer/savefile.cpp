@@ -26,7 +26,9 @@ GetItemEntry Randomizer_GetItemFromKnownCheck(RandomizerCheck randomizerCheck, G
 // nothing breaks when calling it without a valid play first.
 void GiveLinkRupees(int numOfRupees) {
     int maxRupeeCount = 0;
-    if (CUR_UPG_VALUE(UPG_WALLET) == 0) {
+    if (OotWallet_HasInstantCapacity()) {
+        maxRupeeCount = OOT_ZFG_WALLET_CAPACITY;
+    } else if (CUR_UPG_VALUE(UPG_WALLET) == 0) {
         maxRupeeCount = 99;
     } else if (CUR_UPG_VALUE(UPG_WALLET) == 1) {
         maxRupeeCount = 200;

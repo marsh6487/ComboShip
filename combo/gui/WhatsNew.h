@@ -23,7 +23,7 @@ inline constexpr Entry kControls[]{
     { "gRandoEnhancements.SoulTrackerPauseMapMM", Kind::New,
       "Choose whether solo 2Ship shows the Collected Souls control on the pause Map page." },
     { "gRandoSettings.IncludeZfgWallet", Kind::New,
-      "Add ZFG's Wallet, an extra Progressive Wallet with an overflowing-rupee animation and a 9,999-rupee capacity." },
+      "Choose a shuffled ZFG Wallet or 9,999-rupee capacity from the start." },
     { "gEnhancements.Cutscenes.SkipGetItemCutscenes", Kind::Updated,
       "2Ship randomizer starting checks arrive overhead on the first safe gameplay updates without stopping Link." },
     { "gEnhancements.Graphics.GibdoRequestIcons", Kind::New,

@@ -1,4 +1,5 @@
 #include "soh/Enhancements/randomizer/RustyDoorKeys.h"
+#include "../../../../../combo/rando/ZfgWalletMode.h"
 #include "../SoulShuffle.h"
 #include <algorithm>
 
@@ -300,7 +301,7 @@ bool GenerateItemPool() {
 
     int extraWallets = (ctx->GetOption(RSK_SHUFFLE_CHILD_WALLET) ? 1 : 0) +
                        (ctx->GetOption(RSK_INCLUDE_TYCOON_WALLET) ? 1 : 0) +
-                       (ctx->GetOption(RSK_INCLUDE_ZFG_WALLET) ? 1 : 0);
+                       ZfgWallet_IsShuffled(ctx->GetOption(RSK_INCLUDE_ZFG_WALLET).Get(), ctx->GetOption(RSK_ZFG_WALLET_MODE).Get());
     int startWallet = ctx->GetOption(RSK_STARTING_WALLET).Get();
     AddItemToPool(RG_PROGRESSIVE_WALLET, std::max(0, 3 + infiniteProgressive + extraWallets - startWallet),
                                          std::max(0, 2 + infiniteProgressive + extraWallets - startWallet),

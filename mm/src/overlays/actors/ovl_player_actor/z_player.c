@@ -1301,6 +1301,7 @@ static const PlayerAgeProperties* Player_GetWaterAgeProperties(const Player* pla
 }
 
 #include "../../../../../combo/actors/ZeldaRun.h"
+#include "../../../../../combo/actors/LinkLocomotion.h"
 #include "../../../../../combo/actors/ZoraLocomotion.h"
 PlayerAnimationHeader* D_8085BE84[PLAYER_ANIMGROUP_MAX][PLAYER_ANIMTYPE_MAX] = {
     // PLAYER_ANIMGROUP_wait
@@ -2931,14 +2932,16 @@ static bool Player_IdleAnimEquals(PlayerAnimationHeader* animation, PlayerAnimat
 }
 
 static PlayerAnimationHeader* Player_GetWalkAnim(Player* this) {
-    return Player_SelectZoraLocomotionAnim(this, ZORA_LOCOMOTION_WALK,
-                                           D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType]);
+    PlayerAnimationHeader* original = D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType];
+    PlayerAnimationHeader* animation = Player_SelectZoraLocomotionAnim(this, ZORA_LOCOMOTION_WALK, original);
+    return animation != original ? animation : LinkLocomotion_SelectPrivate(this, original, false);
 }
 
 static PlayerAnimationHeader* Player_GetRunAnim(Player* this) {
     PlayerAnimationHeader* original = D_8085BE84[PLAYER_ANIMGROUP_run][this->modelAnimType];
     PlayerAnimationHeader* animation = Player_SelectZoraLocomotionAnim(this, ZORA_LOCOMOTION_RUN, original);
-    return animation != original ? animation : ZeldaRun_Select(this, original);
+    return animation != original ? animation
+                                 : ZeldaRun_Select(this, LinkLocomotion_SelectPrivate(this, original, true));
 }
 
 /**
@@ -9733,7 +9736,8 @@ void func_8083AECC(Player* this, s16 yaw, PlayState* play) {
 
 void func_8083AF30(Player* this, PlayState* play) {
     Player_SetAction(play, this, Player_Action_5, 1);
-    Player_Anim_PlayLoopMorph(play, this, D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType]);
+    Player_Anim_PlayLoopMorph(
+        play, this, LinkLocomotion_SelectPrivate(this, D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType], false));
 }
 
 void func_8083AF8C(Player* this, s16 yaw, PlayState* play) {
@@ -14636,6 +14640,10 @@ skipUpdate:
     PikachuForm_Update(play, this);
 }
 
+#define LINK_RAG_DOLL_HOST_MM
+#include "../../../../../combo/actors/LinkRagDollDraw.inc"
+#undef LINK_RAG_DOLL_HOST_MM
+
 void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
                          OverrideLimbDrawFlex overrideLimbDraw) {
     OPEN_DISPS(play->state.gfxCtx);
@@ -14644,8 +14652,14 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     gSPSegment(POLY_XLU_DISP++, 0x0C, cullDList);
     PlayerTunic_BindLocalColor(play);
 
+    OverrideLimbDrawFlex bodyOverride = overrideLimbDraw;
+    if (overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault && this->transformation == PLAYER_FORM_HUMAN &&
+        !TransformMasks_IsTransformedAny() &&
+        LinkRagDoll_Begin(play, this, this->actionFunc == Player_Action_25, sPlayerYDistToFloor)) {
+        bodyOverride = LinkRagDoll_Override;
+    }
     Player_DrawImpl(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount, lod,
-                    this->transformation, 0, this->actor.shape.face, overrideLimbDraw, Player_PostLimbDrawGameplay,
+                    this->transformation, 0, this->actor.shape.face, bodyOverride, Player_PostLimbDrawGameplay,
                     &this->actor);
 
     CLOSE_DISPS(play->state.gfxCtx);

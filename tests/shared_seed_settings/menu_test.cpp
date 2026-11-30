@@ -22,7 +22,7 @@ static std::vector<std::pair<std::string, int>> shuffleGroups;
 static const ComboRando::GameMenu* renderedOwner;
 static int soulsPanelsDrawn;
 static int currentColumn = -1;
-static bool expandShuffleGroups;
+static int collapsedHeaders;
 namespace ImGui {
 ImVec2 GetContentRegionAvail() { return {1000, 700}; }
 ImGuiStyle& GetStyle() { static ImGuiStyle style; return style; }
@@ -39,9 +39,9 @@ void TextWrapped(const char*, ...) {}
 void PushID(const char* id) { currentId = id; }
 void PushID(int id) { currentColumn = id; }
 void PopID() { currentColumn = -1; }
-bool CollapsingHeader(const char* label, ImGuiTreeNodeFlags flags) {
-    shuffleGroups.emplace_back(label, currentColumn);
-    return expandShuffleGroups || (flags & ImGuiTreeNodeFlags_DefaultOpen) != 0;
+bool CollapsingHeader(const char*, ImGuiTreeNodeFlags) {
+    ++collapsedHeaders;
+    return false;
 }
 void SameLine(float, float) {}
 void Dummy(const ImVec2&) {}
@@ -164,18 +164,16 @@ int main() {
     Check(rendered == std::vector<int>({301}) && renderedOwner == &mm,
           "MM native hint sidebar keeps its original ownership");
     Draw(menu, "OOT Randomizer/Shuffles");
-    Check(rendered == std::vector<int>({401, 412, 413}) && renderedColumns == std::vector<int>({0, 2, 2}),
-          "Shuffles defaults to gear alongside a dedicated, always visible Souls column");
+    Check(collapsedHeaders == 0, "Shuffles groups are always visible");
     Check(shuffleGroups == std::vector<std::pair<std::string, int>>({
-              {"Gear & Quest Items", 0}, {"Songs & Time", 0}, {"Abilities", 0}, {"Wallets & Upgrades", 0},
-              {"World Checks", 1}, {"Fishing", 1}, {"Fairy Checks", 1}, {"Shops & Merchants", 1}, {"Souls", 2}}),
-          "Shuffles presents the expected groups in each column");
-    expandShuffleGroups = true;
-    Draw(menu, "OOT Randomizer/Shuffles");
-    Check(rendered == std::vector<int>({401, 402, 403, 416, 415, 404, 417, 405, 406, 407, 409, 410, 412, 413}) &&
-              renderedColumns == std::vector<int>({0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2}) &&
+              {"Songs & Time", 0}, {"Gear & Quest Items", 0}, {"World Checks", 0},
+              {"Fishing", 0}, {"Fairy Checks", 0}, {"Shops & Merchants", 1},
+              {"Souls", 2}, {"Wallets & Upgrades", 2}, {"Abilities", 2}}),
+          "Shuffles keeps shops at the top of the middle column");
+    Check(rendered == std::vector<int>({402, 403, 401, 404, 417, 405, 406, 407, 409, 410, 412, 413, 415, 416}) &&
+              renderedColumns == std::vector<int>({0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2}) &&
               renderedOwner == &oot,
-          "expanding each group exposes all original widgets with dependencies and native ownership intact");
+          "Shuffles renders each original widget once under its native owner");
     oot.loaded = false; oot.menu = nullptr;
     Draw(menu, "Shared Seed Settings/Map & Compass Information");
     Check(!Has("Shared Seed Settings/Map & Compass Information") && rendered == std::vector<int>({301}),

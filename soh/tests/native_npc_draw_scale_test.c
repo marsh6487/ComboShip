@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "global.h"
+#include "actors/PlayerFlexSkin.h"
 #include "actors/SeasonalIdle.h"
 #include "soh/Enhancements/cosmetics/NativeNpcPose.h"
 void SkelAnime_DrawFlexOpaWithXlu(PlayState*, void**, Vec3s*, s32, OverrideLimbDrawOpa, PostLimbDrawOpa, void*);
@@ -36,11 +37,15 @@ const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 count) {
 s32 PlayerFlexSkin_MatrixCount(const void* plan) {
     return 0;
 }
-void PlayerFlexSkin_BlendMatrix(const void* plan, s32 index, const MtxF* native, MtxF* result) {
+void PlayerFlexSkin_BlendMatrix(const void* plan, s32 index, const MtxF* native, MtxF* result, const Vec3f* offsets) {
     assert(0);
 }
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32 index, Gfx* selected, Gfx* original) {
     return selected;
+}
+bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState* play, const void* actor, const Vec3s* joints,
+                                   const MtxF* native, Vec3f* offsets) {
+    return false;
 }
 void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* actor, void** skeleton, Vec3s* joints,
                                      SeasonalIdleDraw* idle) {

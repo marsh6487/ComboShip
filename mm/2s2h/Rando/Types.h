@@ -3852,6 +3852,7 @@ typedef enum {
     RO_MIX_OVERWORLD_ENTRANCES,
     RO_SHUFFLE_RITO_MASK,
     RO_SHUFFLE_ZFG_WALLET,
+    RO_ZFG_WALLET_MODE,
     RO_MAX,
 } RandoOptionId;
 

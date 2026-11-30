@@ -5,6 +5,7 @@
 #include "combo/menu/ComboDungeonKeyReceipt.h"
 #include "combo/menu/ComboBossSoulReceiptText.h"
 #include "combo/menu/ComboSoulReceiptText.h"
+#include "combo/menu/ComboStrayFairyReceiptText.h"
 #include "combo/menu/ComboMagicItemReceiptText.h"
 #include "combo/menu/ComboToolReceiptText.h"
 #include "combo/menu/ComboMaskReceiptText.h"
@@ -1731,9 +1732,32 @@ int main(int argc, char** argv) {
       assert(!std::memcmp(&before, &receiptNeiSave, sizeof(before)));
     }
   }
-  CustomMessage clockTown("Clock Town pickup");
-  assert(!BuildTokenReceiptMessage(RG_MM_STRAY_FAIRY, clockTown));
-  assert(clockTown.english == "Clock Town pickup");
+  receiptPlayer.getItemEntry.getItemId = RG_MM_STRAY_FAIRY;
+  CustomMessage clockTown;
+  BuildCustomItemMessage(&receiptPlayer, clockTown);
+  const auto clockTownBody = flattenFairyReceipt(read("Clock Town Stray Fairy"));
+  assert(clockTownBody.find("\x04" "Clock Town Stray Fairy") != std::string::npos);
+  assert(clockTownBody.find("\x05" "Fairy Fountain") != std::string::npos);
+  assert(clockTownBody.find("collected") == std::string::npos);
+  for (const auto &localized : {clockTown.GetEnglish(MF_RAW),
+                               clockTown.GetGerman(MF_RAW),
+                               clockTown.GetFrench(MF_RAW)}) {
+    std::string translated;
+    assert(ComboItemReceiptText::FromOotMessage(localized, translated));
+    assert(std::count(translated.begin(), translated.end(), '\x04') == 1);
+    assert(std::count(translated.begin(), translated.end(), '\x05') == 2);
+  }
+  foreign.itemName = "Clock Town Stray Fairy";
+  foreign.displayName = foreign.itemName + " (MM)";
+  resolvedForeign = "Clock Town Stray Fairy";
+  CustomMessage importedClockTown;
+  BuildComboForeignMessage(&receiptPlayer, importedClockTown);
+  assert(importedClockTown.english.find(CustomMessage::ITEM_OBTAINED(ITEM_CUSTOM)) ==
+         std::string::npos);
+  std::string importedClockTownBody;
+  assert(ComboItemReceiptText::FromOotMessage(
+      importedClockTown.GetEnglish(MF_RAW), importedClockTownBody));
+  assert(flattenFairyReceipt(importedClockTownBody) == clockTownBody);
   // Exercise the actual grant recorder between receipts. Advancing only the
   // legacy mirror keeps the FC deficit equal to the unmaterialized copies.
   for (int d = 0; d < 4; ++d) {

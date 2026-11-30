@@ -1,4 +1,6 @@
 #include "../../../combo/actors/ZeldaRun.h"
+#include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
 #ifdef COMBO_BUILD
@@ -921,6 +923,7 @@ void SohMenu::AddMenuEnhancements() {
     ComboMenuPopout::EnsureWindow(
         mSohMenu, "Spin Attack##OOT", "gOpenWindows.SpinAttack", path.sectionName.c_str(), path.sidebarName.c_str(),
         { CW_SPIN_STYLE_CVAR, CW_SPIN_ELEMENT_EFFECTS_CVAR }, ImVec2(440, 410), spinForeground, [] {
+            DrawSpinAttackRandomizeButton();
             for (const char* id : { "SpinAttack.Level1Primary", "SpinAttack.Level1Secondary",
                                     "SpinAttack.Level2Primary", "SpinAttack.Level2Secondary" }) {
                 auto& option = cosmeticOptions.at(id);
@@ -1005,6 +1008,18 @@ void SohMenu::AddMenuEnhancements() {
                 .ComboMap({ { ZELDA_RUN_CHILD, "Child" }, { ZELDA_RUN_ADULT, "Adult" }, { ZELDA_RUN_BOTH, "Both" } })
                 .Tooltip("Choose which Link ages use Zelda Run. Transformation forms keep their own "
                          "animations."));
+    AddWidget(path, "Jiggle Physics", WIDGET_CVAR_CHECKBOX)
+        .CVar(PLAYER_JIGGLE_PHYSICS_CVAR)
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Enable spring motion on player models that support it."));
+    AddWidget(path, "Remake Death Flame", WIDGET_CVAR_CHECKBOX)
+        .CVar(DEATH_FLAME_REMAKE_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use layered flames and embers for enemy deaths and burning webs."));
+    AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
+        .CVar(RAG_DOLL_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add physics-driven motion to supported defeated enemies and Link's long falls."));
     AddWidget(path, "Scale Adult Equipment as Child", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ScaleAdultEquipmentAsChild"))
         .RaceDisable(false)

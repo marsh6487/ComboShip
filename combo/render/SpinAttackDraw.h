@@ -21,6 +21,10 @@ static inline CwSpinPalette CwSpinDraw_Palette(CwSpinVisualSelection visual, int
     if (index < 0 || index >= CW_SPIN_STYLE_COUNT)
         index = 0;
     CwSpinPalette palette = colors[index];
+    if (!charge && visual.style == CW_SPIN_STYLE_LIGHT)
+        palette = (CwSpinPalette){ 0xFFFDE6, 0xF6A73D };
+    if (!charge && visual.style == CW_SPIN_STYLE_FIRE)
+        palette.primary = 0xFFCC6A;
 #ifdef CW_SPIN_HOST_MM
     const char* id = charge ? (great ? "Effects.GreatSpinCharge" : "Effects.SpinSlashCharge")
                             : (great ? "Effects.GreatSpinBurst" : "Effects.SpinSlashBurst");
@@ -110,29 +114,95 @@ static inline void CwSpinDraw_SetColors(PlayState* play, CwSpinPalette palette, 
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static inline void CwSpinDraw_LoadLightRelease(int great, Gfx** disk, Gfx** cylinder) {
+    static const char* const textures[] = {
+        "objects/combo_spin/light_release/disk0",
+        "objects/combo_spin/light_release/disk1",
+        "objects/combo_spin/light_release/cylinder0",
+        "objects/combo_spin/light_release/cylinder1",
+    };
+    static const char* const paths[][4] = {
+        { "objects/combo_spin/light_release/disk_regular", "objects/combo_spin/light_release/cylinder_regular",
+          "objects/combo_spin/light_release/disk_regular_vertices",
+          "objects/combo_spin/light_release/cylinder_regular_vertices" },
+        { "objects/combo_spin/light_release/disk_great", "objects/combo_spin/light_release/cylinder_great",
+          "objects/combo_spin/light_release/disk_great_vertices",
+          "objects/combo_spin/light_release/cylinder_great_vertices" },
+    };
+    for (size_t i = 0; i < sizeof(textures) / sizeof(textures[0]); ++i)
+        if (!ResourceGetDataByName(textures[i]))
+            return;
+    const char* const* level = paths[great != 0];
+    if (!ResourceGetDataByName(level[2]) || !ResourceGetDataByName(level[3]))
+        return;
+    *disk = CwSpinDraw_LoadDL(level[0]);
+    *cylinder = CwSpinDraw_LoadDL(level[1]);
+}
+
+static inline Gfx* CwSpinDraw_FireScroll(GraphicsContext* gfx, float phase, float alpha) {
+    uintptr_t head = (uintptr_t)gfx->polyOpa.p;
+    uintptr_t tail = (uintptr_t)gfx->polyOpa.d;
+    size_t bytes = 12 * sizeof(Gfx);
+    if (tail < head || tail - head < ((bytes + 15) & ~(size_t)15) + sizeof(Gfx))
+        return NULL;
+    Gfx* scroll = (Gfx*)CwSpinDraw_Alloc(gfx, bytes);
+    if (!scroll)
+        return NULL;
+
+    // Each Fire layer is 64 by 32 texels. The horizontal tile period is 256
+    // quarter-texels. Translate the preview's combined ring and layer motion
+    // to UV scroll so the actor can keep its native orientation and lifetime.
+    float first = fmodf(243.2f + phase * 3.15f, 256.0f);
+    float second = fmodf(224.768f + phase * 4.37f, 256.0f);
+    float nextFirst = first + 6.3f * alpha;
+    float nextSecond = second + 8.74f * alpha;
+    // Interpolate through a wrap in the forward direction within the frame.
+    // The next frame's wrapped origin samples the same repeating tile.
+    gDPTileSync(&scroll[0]);
+    gDPSetTileSizeLerp(&scroll[1], 0, first, 0, first + 252, 124, nextFirst, 0, nextFirst + 252, 124);
+    gDPTileSync(&scroll[5]);
+    gDPSetTileSizeLerp(&scroll[6], 1, second, 0, second + 252, 124, nextSecond, 0, nextSecond + 252, 124);
+    gSPEndDisplayList(&scroll[11]);
+    return scroll;
+}
+
 static inline int CwSpinDraw_Burst(PlayState* play, CwSpinVisualSelection visual, int great, float alpha,
-                                   const char* nativeDisk, const char* nativeCylinder) {
+                                   const char* nativeDisk, const char* nativeCylinder, float scrollPhase) {
     if (!CwSpinDraw_Available(visual))
         return 0;
     CwSpinResourceRecipe recipe = CwSpinStyle_Resources(visual.style, visual.nativeMaterialElement, great);
     CwSpinPalette palette = CwSpinDraw_Palette(visual, great, 0);
-    // Explicit styles need their authored shell, UV state and texture masks.
-    // Only Native follows the currently selected host/custom shell.
-    int nativeShape = visual.style == CW_SPIN_STYLE_NATIVE;
-    // The imported Ice/Light great shells still embed the Fire donor's second
-    // texture. Rebind their own sigil in a frame-owned copy of the authored
-    // shell, retaining its geometry, UVs, scrolling and level-specific shape.
-    int themedGreat = great && (visual.style == CW_SPIN_STYLE_ICE || visual.style == CW_SPIN_STYLE_LIGHT);
-    Gfx* disk = nativeShape || themedGreat
-                    ? CwSpinDraw_Clone(play, nativeShape ? nativeDisk : recipe.disk, recipe.burstTex, palette)
-                    : CwSpinDraw_LoadDL(recipe.disk);
-    Gfx* cylinder = nativeShape || themedGreat ? CwSpinDraw_Clone(play, nativeShape ? nativeCylinder : recipe.cylinder,
-                                                                  recipe.burstTex, palette)
-                                               : CwSpinDraw_LoadDL(recipe.cylinder);
+    Gfx* disk = NULL;
+    Gfx* cylinder = NULL;
+    if (visual.style == CW_SPIN_STYLE_LIGHT)
+        CwSpinDraw_LoadLightRelease(great, &disk, &cylinder);
+    if (!disk || !cylinder) {
+        // Only Native follows the selected host shell. Older Ice/Light great
+        // shells need their own masks in a frame copy of their donor geometry.
+        int nativeShape = visual.style == CW_SPIN_STYLE_NATIVE;
+        int themedGreat = great && (visual.style == CW_SPIN_STYLE_ICE || visual.style == CW_SPIN_STYLE_LIGHT);
+        disk = nativeShape || themedGreat
+                   ? CwSpinDraw_Clone(play, nativeShape ? nativeDisk : recipe.disk, recipe.burstTex, palette)
+                   : CwSpinDraw_LoadDL(recipe.disk);
+        cylinder = nativeShape || themedGreat ? CwSpinDraw_Clone(play, nativeShape ? nativeCylinder : recipe.cylinder,
+                                                                 recipe.burstTex, palette)
+                                              : CwSpinDraw_LoadDL(recipe.cylinder);
+    }
     if (!disk || !cylinder)
         return 0;
+    if (visual.style == CW_SPIN_STYLE_FIRE && ResourceGetDataByName("objects/combo_spin/fire_release/cylinder0")) {
+        const char* path = great ? "objects/combo_spin/fire_release/cylinder_great"
+                                 : "objects/combo_spin/fire_release/cylinder_regular";
+        Gfx* feathered = CwSpinDraw_LoadDL(path);
+        if (feathered)
+            cylinder = feathered;
+    }
+    Gfx* scroll =
+        visual.style == CW_SPIN_STYLE_FIRE ? CwSpinDraw_FireScroll(play->state.gfxCtx, scrollPhase, alpha) : NULL;
     CwSpinDraw_SetColors(play, palette, alpha);
     OPEN_DISPS(play->state.gfxCtx);
+    if (scroll)
+        gSPSegment(POLY_XLU_DISP++, 0x08, (uintptr_t)scroll);
     gSPDisplayList(POLY_XLU_DISP++, disk);
     gSPDisplayList(POLY_XLU_DISP++, cylinder);
     CLOSE_DISPS(play->state.gfxCtx);
@@ -166,7 +236,7 @@ static inline void CwSpinDraw_Accents(PlayState* play, CwSpinVisualSelection vis
     // motion uses the charge preview's 0.05-per-tick scale, avoiding large
     // matrix turns that collapse shards/sparkles during frame interpolation.
     float motionPhase = phase * 0.025f;
-    size_t budget = great ? 24 : 12;
+    size_t budget = CwSpinAccents_BurstCount(great);
     int drawn = 0;
     if (visual.style == CW_SPIN_STYLE_DARK_ENERGY) {
         size_t sparks = great ? 8 : 4;

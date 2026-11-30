@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "raw_bytes": 8401072,
+  "raw_sha256": "46d072b21da5f0790d7dc067a2de809aa2a56d7b1e335a03153146e77110319c",
+  "packed_bytes": 345897,
+  "packed_sha256": "c4ef4f6af97ea68ef2df9604e747ddb72837b8f31395de29bb64a7309568acfe",
+  "parts": [
+    {
+      "name": "pool.zlib.001.b64",
+      "encoded_bytes": 131072,
+      "sha256": "20c1cf9cc1b68e51184bf71aa66151d52bbc4e938985f3c0ed35f30ec0b4d503"
+    },
+    {
+      "name": "pool.zlib.002.b64",
+      "encoded_bytes": 131072,
+      "sha256": "8fd7947949b17e3e079d9b0c8d7bf45d8a4e1904558c15fe08ca81bb49c9a727"
+    },
+    {
+      "name": "pool.zlib.003.b64",
+      "encoded_bytes": 131072,
+      "sha256": "dec460cf491dd4e5848126689b9660f8b63f70ca57ee153556195a84fb66208a"
+    },
+    {
+      "name": "pool.zlib.004.b64",
+      "encoded_bytes": 67980,
+      "sha256": "b2f94bd6c0ca875884fcd8e4887f0c1ae4e184694202d188061c97549de1928c"
+    }
+  ],
+  "files": [
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/cylinder0",
+      "sha256": "fe36398c91caebe5fee07b05430bd246421ff538056ff808b94ac66d7b3fb7f1",
+      "bytes": 2097244,
+      "offset": 6303828
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/cylinder1",
+      "sha256": "3e398c8e3d38bb8f52832806188dca266181d2adbf70ac706b94d727cf00db64",
+      "bytes": 2097244,
+      "offset": 2105852
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/cylinder_great",
+      "sha256": "97349b707a28bad93d7f3e70b7a1a329eb634a4f958d1d0c8684478b2f07f905",
+      "bytes": 872,
+      "offset": 6302084
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/cylinder_great_vertices",
+      "sha256": "39c7932f2fc72180dcdd3115d1ff2f77f8d426bc5874461c7cc786cadc3c47bc",
+      "bytes": 2152,
+      "offset": 2101548
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/cylinder_regular",
+      "sha256": "8e443e6fefb586e835eb3b49a5dd4c5faf5397f5f9a741e6742bc193df3b3d36",
+      "bytes": 872,
+      "offset": 6301212
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/cylinder_regular_vertices",
+      "sha256": "3bc65720d4399fe436235fa97cd7a308c4f355e75511cafb4c909d6d7ce77a99",
+      "bytes": 2152,
+      "offset": 2103700
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/disk0",
+      "sha256": "56fc734d9c07223c4a8c757837e6117e998246376bcc20e0a1bf1e228414d85e",
+      "bytes": 2097244,
+      "offset": 4203968
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/disk1",
+      "sha256": "27b53eee4233b0735be63bb339ddc94918e0cb6ecf91bf24fe8ec4695044690b",
+      "bytes": 2097244,
+      "offset": 4304
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/disk_great",
+      "sha256": "5075378a8f9733e8ed4edf28428cec2ad53ed357158e2057947e3456578631c6",
+      "bytes": 872,
+      "offset": 4203096
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/disk_great_vertices",
+      "sha256": "11b8aca2c09b876b3be3066f6c20cce71d547c6784190b1adbc92bd86e203d4e",
+      "bytes": 2152,
+      "offset": 0
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/disk_regular",
+      "sha256": "e371616a0beee57c1902e3de4090716f084f4eb8d1da5c1c83884325ac81c64b",
+      "bytes": 872,
+      "offset": 6302956
+    },
+    {
+      "path": "mm/assets/custom/objects/combo_spin/light_release/disk_regular_vertices",
+      "sha256": "20e8e4061180bb8cc5cbc565a999a90a0b7f9869f73f01d51cee22fa4c51000b",
+      "bytes": 2152,
+      "offset": 2152
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/cylinder0",
+      "sha256": "fe36398c91caebe5fee07b05430bd246421ff538056ff808b94ac66d7b3fb7f1",
+      "bytes": 2097244,
+      "offset": 6303828
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/cylinder1",
+      "sha256": "3e398c8e3d38bb8f52832806188dca266181d2adbf70ac706b94d727cf00db64",
+      "bytes": 2097244,
+      "offset": 2105852
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/cylinder_great",
+      "sha256": "97349b707a28bad93d7f3e70b7a1a329eb634a4f958d1d0c8684478b2f07f905",
+      "bytes": 872,
+      "offset": 6302084
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/cylinder_great_vertices",
+      "sha256": "39c7932f2fc72180dcdd3115d1ff2f77f8d426bc5874461c7cc786cadc3c47bc",
+      "bytes": 2152,
+      "offset": 2101548
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/cylinder_regular",
+      "sha256": "8e443e6fefb586e835eb3b49a5dd4c5faf5397f5f9a741e6742bc193df3b3d36",
+      "bytes": 872,
+      "offset": 6301212
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/cylinder_regular_vertices",
+      "sha256": "3bc65720d4399fe436235fa97cd7a308c4f355e75511cafb4c909d6d7ce77a99",
+      "bytes": 2152,
+      "offset": 2103700
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/disk0",
+      "sha256": "56fc734d9c07223c4a8c757837e6117e998246376bcc20e0a1bf1e228414d85e",
+      "bytes": 2097244,
+      "offset": 4203968
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/disk1",
+      "sha256": "27b53eee4233b0735be63bb339ddc94918e0cb6ecf91bf24fe8ec4695044690b",
+      "bytes": 2097244,
+      "offset": 4304
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/disk_great",
+      "sha256": "5075378a8f9733e8ed4edf28428cec2ad53ed357158e2057947e3456578631c6",
+      "bytes": 872,
+      "offset": 4203096
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/disk_great_vertices",
+      "sha256": "11b8aca2c09b876b3be3066f6c20cce71d547c6784190b1adbc92bd86e203d4e",
+      "bytes": 2152,
+      "offset": 0
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/disk_regular",
+      "sha256": "e371616a0beee57c1902e3de4090716f084f4eb8d1da5c1c83884325ac81c64b",
+      "bytes": 872,
+      "offset": 6302956
+    },
+    {
+      "path": "soh/assets/custom/objects/combo_spin/light_release/disk_regular_vertices",
+      "sha256": "20e8e4061180bb8cc5cbc565a999a90a0b7f9869f73f01d51cee22fa4c51000b",
+      "bytes": 2152,
+      "offset": 2152
+    }
+  ]
+}

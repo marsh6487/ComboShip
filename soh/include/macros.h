@@ -2,6 +2,7 @@
 #define MACROS_H
 
 #include <ship/utils/binarytools/endianness.h>
+#include "../../combo/rando/ZfgWalletMode.h"
 
 // Upstream TODO: Document reasoning for change
 // #ifndef __GNUC__
@@ -85,11 +86,17 @@
 #define CUR_UPG_VALUE(upg) ((s32)(gSaveContext.inventory.upgrades & gUpgradeMasks[upg]) >> gUpgradeShifts[upg])
 #define CAPACITY(upg, value) gUpgradeCapacities[upg][value]
 // The 9,999-rupee wallet lives outside the two-bit native upgrade field.
-#define OOT_ZFG_WALLET_CAPACITY 9999
+#define OOT_ZFG_WALLET_CAPACITY ZFG_WALLET_MAX_CAPACITY
 #define OotWallet_HasZfg() \
     ((gSaveContext.ship.randomizerInf[RAND_INF_HAS_ZFG_WALLET >> 4] & (1u << (RAND_INF_HAS_ZFG_WALLET & 0xF))) != 0)
 #define CUR_CAPACITY(upg) \
     (((upg) == UPG_WALLET && OotWallet_HasZfg()) ? OOT_ZFG_WALLET_CAPACITY : CAPACITY(upg, CUR_UPG_VALUE(upg)))
+#ifdef __cplusplus
+extern "C"
+#endif
+    int
+    OotWallet_HasInstantCapacity(void);
+#define OotWallet_PlayCapacity() (OotWallet_HasInstantCapacity() ? OOT_ZFG_WALLET_CAPACITY : CUR_CAPACITY(UPG_WALLET))
 
 #define CHECK_QUEST_ITEM(item) (gBitFlags[item] & gSaveContext.inventory.questItems)
 #define CHECK_DUNGEON_ITEM(item, dungeonIndex) (gSaveContext.inventory.dungeonItems[dungeonIndex] & gBitFlags[item])

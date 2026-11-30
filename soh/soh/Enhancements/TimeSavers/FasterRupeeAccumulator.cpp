@@ -21,11 +21,11 @@ void RegisterFasterRupeeAccumulator() {
         // Gaining rupees
         if (gSaveContext.rupeeAccumulator > 0) {
             // Wallet is full
-            if (gSaveContext.rupees >= CUR_CAPACITY(UPG_WALLET)) {
+            if (gSaveContext.rupees >= OotWallet_PlayCapacity()) {
                 return;
             }
 
-            if (gSaveContext.rupeeAccumulator >= 10 && gSaveContext.rupees + 10 < CUR_CAPACITY(UPG_WALLET)) {
+            if (gSaveContext.rupeeAccumulator >= 10 && gSaveContext.rupees + 10 < OotWallet_PlayCapacity()) {
                 gSaveContext.rupeeAccumulator -= 10;
                 gSaveContext.rupees += 10;
             }

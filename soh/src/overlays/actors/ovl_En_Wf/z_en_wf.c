@@ -1437,8 +1437,18 @@ static void* sWolfosNormalEyeTextures[] = { gWolfosNormalEyeOpenTex, gWolfosNorm
 static void* sWolfosWhiteEyeTextures[] = { gWolfosWhiteEyeOpenTex, gWolfosWhiteEyeHalfTex, gWolfosWhiteEyeNarrowTex,
                                            gWolfosWhiteEyeHalfTex };
 
+#define WOLFOS_JOINT(name) WOLFOS_LIMB_##name
+#include "../../../../../combo/actors/WolfosRagDoll.inc"
+#undef WOLFOS_JOINT
+
 void EnWf_Draw(Actor* thisx, PlayState* play) {
     EnWf* this = (EnWf*)thisx;
+
+    SkelAnime drawPose = this->skelAnime;
+    Vec3s ragDollJoints[ARRAY_COUNT(this->jointTable)];
+    drawPose.jointTable = RagDoll_EnemyPose(play, thisx, &this->ragDoll, this->skelAnime.jointTable, ragDollJoints,
+                                            ARRAY_COUNT(this->jointTable), sWolfosRagDollJoints,
+                                            ARRAY_COUNT(sWolfosRagDollJoints), this->action == WOLFOS_ACTION_DIE);
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -1453,7 +1463,7 @@ void EnWf_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sWolfosWhiteEyeTextures[this->eyeIndex]));
         }
 
-        SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, EnWf_OverrideLimbDraw, EnWf_PostLimbDraw, &this->actor);
+        SkelAnime_DrawSkeletonOpa(play, &drawPose, EnWf_OverrideLimbDraw, EnWf_PostLimbDraw, &this->actor);
 
         if (this->fireTimer != 0) {
             this->actor.colorFilterTimer++;

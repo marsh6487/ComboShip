@@ -1594,8 +1594,17 @@ void EnWf_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, 
     }
 }
 
+#define WOLFOS_JOINT(name) WOLFOS_NORMAL_LIMB_##name
+#include "../../../../../combo/actors/WolfosRagDoll.inc"
+#undef WOLFOS_JOINT
+
 void EnWf_Draw(Actor* thisx, PlayState* play) {
     EnWf* this = (EnWf*)thisx;
+
+    Vec3s ragDollJoints[ARRAY_COUNT(this->jointTable)];
+    Vec3s* drawJoints = RagDoll_EnemyPose(play, thisx, &this->ragDoll, this->skelAnime.jointTable, ragDollJoints,
+                                          ARRAY_COUNT(this->jointTable), sWolfosRagDollJoints,
+                                          ARRAY_COUNT(sWolfosRagDollJoints), this->actionFunc == func_80992E0C);
 
     if (this->actionFunc != func_80990F50) {
         OPEN_DISPS(play->state.gfxCtx);
@@ -1610,7 +1619,7 @@ void EnWf_Draw(Actor* thisx, PlayState* play) {
 
         CLOSE_DISPS(play->state.gfxCtx);
 
-        SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+        SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, drawJoints, this->skelAnime.dListCount,
                               EnWf_OverrideLimbDraw, EnWf_PostLimbDraw, &this->actor);
         Actor_DrawDamageEffects(play, &this->actor, this->bodyPartsPos, WOLFOS_BODYPART_MAX, this->drawDmgEffScale,
                                 this->drawDmgEffFrozenSteamScale, this->drawDmgEffAlpha, this->drawDmgEffType);

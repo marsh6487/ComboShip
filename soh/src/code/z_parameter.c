@@ -3244,8 +3244,8 @@ void Rupees_ChangeBy(s16 rupeeChange) {
         gSaveContext.rupees += rupeeChange;
 #ifdef COMBO_BUILD
         // ComboShip: Clamp rupees value to prevent interface crashing.
-        if (gSaveContext.rupees > CUR_CAPACITY(UPG_WALLET)) {
-            gSaveContext.rupees = CUR_CAPACITY(UPG_WALLET);
+        if (gSaveContext.rupees > OotWallet_PlayCapacity()) {
+            gSaveContext.rupees = OotWallet_PlayCapacity();
         } else if (gSaveContext.rupees < 0) {
             gSaveContext.rupees = 0;
         }
@@ -6274,7 +6274,7 @@ void Interface_Draw(PlayState* play) {
                 // Rupee Counter
                 gDPPipeSync(OVERLAY_DISP++);
 
-                if (gSaveContext.rupees == CUR_CAPACITY(UPG_WALLET)) {
+                if (gSaveContext.rupees == OotWallet_PlayCapacity()) {
                     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 120, 255, 0, interfaceCtx->magicAlpha);
                 } else if (gSaveContext.rupees != 0) {
                     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->magicAlpha);
@@ -6286,7 +6286,7 @@ void Interface_Draw(PlayState* play) {
                                   TEXEL0, 0, PRIMITIVE, 0);
 
                 s16 rupeeDigits[RUPEE_COUNTER_MAX_DIGITS];
-                u8 minimumDigits = CUR_CAPACITY(UPG_WALLET) >= 1000 ? 4 : CUR_UPG_VALUE(UPG_WALLET) == 0 ? 2 : 3;
+                u8 minimumDigits = OotWallet_PlayCapacity() >= 1000 ? 4 : CUR_UPG_VALUE(UPG_WALLET) == 0 ? 2 : 3;
                 s16 digitCount = RupeeCounter_BuildDigits(gSaveContext.rupees, minimumDigits, rupeeDigits);
 
                 if (PickupCounter_ShouldDrawWallet(play)) {
@@ -7685,22 +7685,22 @@ void Interface_Update(PlayState* play) {
 
 #ifdef COMBO_BUILD
     // ComboShip: repair any latent unclamped rupee value.
-    if (gSaveContext.rupees > CUR_CAPACITY(UPG_WALLET)) {
-        gSaveContext.rupees = CUR_CAPACITY(UPG_WALLET);
+    if (gSaveContext.rupees > OotWallet_PlayCapacity()) {
+        gSaveContext.rupees = OotWallet_PlayCapacity();
     }
 #endif
 
     if (gSaveContext.rupeeAccumulator != 0) {
         if (gSaveContext.rupeeAccumulator > 0) {
-            if (gSaveContext.rupees < CUR_CAPACITY(UPG_WALLET)) {
+            if (gSaveContext.rupees < OotWallet_PlayCapacity()) {
                 gSaveContext.rupeeAccumulator--;
                 gSaveContext.rupees++;
                 Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                      &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
             } else {
                 // "Rupee Amount MAX = %d"
-                osSyncPrintf("ルピー数ＭＡＸ = %d\n", CUR_CAPACITY(UPG_WALLET));
-                gSaveContext.rupees = CUR_CAPACITY(UPG_WALLET);
+                osSyncPrintf("ルピー数ＭＡＸ = %d\n", OotWallet_PlayCapacity());
+                gSaveContext.rupees = OotWallet_PlayCapacity();
                 gSaveContext.rupeeAccumulator = 0;
             }
         } else if (gSaveContext.rupees != 0) {

@@ -518,7 +518,7 @@ void AppendSectionEntries(std::vector<HubEntry>& out, const char* groupLabel, Hu
     }
 }
 
-enum class ShuffleGroup { Gear, Songs, Abilities, Upgrades, World, Fishing, Fairies, Shops, Souls, Count };
+enum class ShuffleGroup { Songs, Gear, World, Fishing, Fairies, Shops, Souls, Upgrades, Abilities, Count };
 
 ShuffleGroup OotShuffleGroup(const CwWidget& widget) {
     if (widget.column == 1)
@@ -565,15 +565,15 @@ void DrawOotShuffles(const CwSidebar& sidebar, const ComboRando::GameMenu& game)
         int column;
     };
     constexpr std::array<Group, groupCount> groups{ {
-        { "Gear & Quest Items", 0 },
         { "Songs & Time", 0 },
-        { "Abilities", 0 },
-        { "Wallets & Upgrades", 0 },
-        { "World Checks", 1 },
-        { "Fishing", 1 },
-        { "Fairy Checks", 1 },
+        { "Gear & Quest Items", 0 },
+        { "World Checks", 0 },
+        { "Fishing", 0 },
+        { "Fairy Checks", 0 },
         { "Shops & Merchants", 1 },
         { "Souls", 2 },
+        { "Wallets & Upgrades", 2 },
+        { "Abilities", 2 },
     } };
     std::array<std::vector<const CwWidget*>, groupCount> widgets;
     for (int i = 0; i < sidebar.widgetCount; ++i) {
@@ -596,14 +596,7 @@ void DrawOotShuffles(const CwSidebar& sidebar, const ComboRando::GameMenu& game)
             const auto& group = groups[i];
             if (group.column != column || widgets[i].empty())
                 continue;
-            const auto category = static_cast<ShuffleGroup>(i);
-            if (category == ShuffleGroup::Souls) {
-                ImGui::SeparatorText(group.title);
-            } else if (!ImGui::CollapsingHeader(group.title, category == ShuffleGroup::Gear
-                                                                 ? ImGuiTreeNodeFlags_DefaultOpen
-                                                                 : ImGuiTreeNodeFlags_None)) {
-                continue;
-            }
+            ImGui::SeparatorText(group.title);
             for (const auto* widget : widgets[i])
                 ComboRando::RenderWidget(*widget, game, 90 / columns);
         }

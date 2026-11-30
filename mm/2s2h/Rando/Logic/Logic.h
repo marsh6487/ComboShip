@@ -298,7 +298,7 @@ inline bool CanUseMagicArrowAmount(int amount) {
      Rando::Logic::CanUseMagicArrowAmount(ITEM_ARROW_##arrowType == ITEM_ARROW_LIGHT ? 8 : 4))
 #define CAN_LIGHT_TORCH_NEAR_ANOTHER (HAS_ITEM(ITEM_DEKU_STICK) || CAN_USE_MAGIC_ARROW(FIRE))
 #define KEY_COUNT(dungeon) (gSaveContext.save.shipSaveInfo.rando.foundDungeonKeys[DUNGEON_SCENE_INDEX_##dungeon])
-#define CAN_PAY_FEE(price) ((price) <= CUR_CAPACITY(UPG_WALLET))
+#define CAN_PAY_FEE(price) ((price) <= RandoCapacity_LogicWalletCapacity())
 #define CAN_AFFORD(rc) CAN_PAY_FEE(RANDO_SAVE_CHECKS[rc].price)
 #define HAS_ENOUGH_STRAY_FAIRIES(dungeonIndex) \
     (gSaveContext.save.saveInfo.inventory.strayFairies[dungeonIndex] >= RANDO_SAVE_OPTIONS[RO_STRAY_FAIRIES_REQUIRED])

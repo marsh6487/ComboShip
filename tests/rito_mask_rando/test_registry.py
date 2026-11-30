@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # This immutable prefix fixture records its exact source blob provenance.
 BASELINE = json.loads((Path(__file__).with_name('baseline_ids_r22.json')).read_text())
 assert BASELINE['baseline_commit'] == '191794e8c7534c30a55ee4ab4554e49356c6ca75'
-# The cumulative candidate keeps Solo MM's existing donor ordinals, then Rito and ZFG's Wallet.
+# The cumulative candidate keeps Solo MM's existing donor ordinals, then Rito, the ZFG wallet, and its mode.
 # These literals are a save/seed compatibility contract, not the current source's order.
 MM_OPTION_APPEND_IDS = [
  (100, 'RO_SHUFFLE_DUNGEON_ENTRANCES'),
@@ -27,13 +27,14 @@ MM_OPTION_APPEND_IDS = [
  (115, 'RO_MIX_OVERWORLD_ENTRANCES'),
  (116, 'RO_SHUFFLE_RITO_MASK'),
  (117, 'RO_SHUFFLE_ZFG_WALLET'),
+ (118, 'RO_ZFG_WALLET_MODE'),
 ]
 def read(p): return (ROOT/p).read_text()
 for p, appended, end in [
  ('soh/soh/Enhancements/randomizer/randomizerEnums/RandomizerGet.h',
   ['RG_RITO_MASK', 'RG_ZFG_WALLET'], 'RG_MAX'),
  ('soh/soh/Enhancements/randomizer/randomizerEnums/RandomizerSettingKey.h',
-  ['RSK_SHUFFLE_RITO_MASK', 'RSK_INCLUDE_ZFG_WALLET'], 'RSK_MAX'),
+  ['RSK_SHUFFLE_RITO_MASK', 'RSK_INCLUDE_ZFG_WALLET', 'RSK_ZFG_WALLET_MODE'], 'RSK_MAX'),
  ('mm/2s2h/Rando/Types.h', ['RI_OOT_NEI_RITO_MASK', 'RI_WALLET_ZFG'], 'RI_MAX'),
  ('mm/2s2h/Rando/Types.h', [name for _, name in MM_OPTION_APPEND_IDS], 'RO_MAX')]:
  current=read(p)

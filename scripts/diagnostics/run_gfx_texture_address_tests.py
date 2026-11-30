@@ -47,7 +47,8 @@ def main():
             function(interpreter, name) for name in [
                 "Interpreter::SegAddr", "IsValidResolvedAddress", "gfx_check_image_signature", "ComboLoadTextureResource",
                 "ReportTextureLoadFailure", "gfx_set_timg_handler_rdp", "Interpreter::GetBaseTexturePath",
-                "GetEffectiveLineSize", "Interpreter::ImportTextureIA8",
+                "GetEffectiveLineSize", "Interpreter::ImportTextureIA8", "Interpreter::GfxDpLoadBlock",
+                "gfx_load_block_wide_handler_rdp", "Interpreter::ImportTextureIA16",
             ]))
         # Resource destruction's trace logger is outside the texture address contract.
         (build / "spdlog").mkdir()
@@ -58,6 +59,7 @@ def main():
             flags += ["-fno-pie", "-no-pie", "-rdynamic", "-DTEST_LOW_MODULE"]
         subprocess.run([
             *shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", "-Wall", "-Wextra", "-Werror",
+            "-Wno-unused-parameter",
             *flags, "-I" + str(build), "-I" + str(ROOT / "libultraship/include"),
             str(ROOT / "libultraship/tests/gfx_texture_address_test.cpp"),
             str(ROOT / "libultraship/src/ship/resource/Resource.cpp"),

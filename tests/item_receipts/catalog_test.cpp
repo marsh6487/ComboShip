@@ -1633,10 +1633,36 @@ int main(int argc, char** argv) {
              "receipt granted or changed a fairy");
     }
   }
-  entry.msg = "Clock Town pickup";
-  assert(!Rando::ApplyItemReceiptText(RI_CLOCK_TOWN_STRAY_FAIRY, entry));
-  assert(entry.msg ==
-         "Clock Town pickup"); // Its single-fairy dialogue stays separate.
+  const auto beforeClockTownReceipt = gSaveContext;
+  entry = {};
+  entry.icon = Rando::StaticData::GetIconForZMessage(RI_CLOCK_TOWN_STRAY_FAIRY);
+  const auto clockTownIcon = entry.icon;
+  assert(Rando::ApplyItemReceiptText(RI_CLOCK_TOWN_STRAY_FAIRY, entry));
+  auto clockTownBody = entry.msg;
+  std::replace(clockTownBody.begin(), clockTownBody.end(), '\x11', ' ');
+  assert(clockTownBody.find("\x04" "Clock Town Stray Fairy") != std::string::npos);
+  assert(clockTownBody.find("\x05" "Fairy Fountain") != std::string::npos);
+  assert(clockTownBody.find("\x05" "North Clock Town") != std::string::npos);
+  assert(entry.msg.find("collected") == std::string::npos);
+  assert(!entry.autoFormat && entry.icon == clockTownIcon);
+  Rando::AppendReceiptSource(entry, "");
+  assert(entry.msg.back() == '\xBF');
+  assert(!std::memcmp(&beforeClockTownReceipt, &gSaveContext,
+                      sizeof(gSaveContext)));
+
+  for (const auto &[id, name] :
+       {std::pair{RI_WALLET_ZFG, "ZFG's Wallet"},
+        std::pair{RI_OOT_NEI_RITO_MASK, "Rito Mask"},
+        std::pair{RI_OOT_NEI_MAGIC_MIRROR, "Magic Mirror"},
+        std::pair{RI_SONG_STORMS, "Song of Storms"}}) {
+    entry = {};
+    assert(Rando::ApplyItemReceiptText(id, entry));
+    assert(!entry.autoFormat && entry.msg.find('%') == std::string::npos);
+    const char color = id == RI_SONG_STORMS ? '\x03' : '\x02';
+    auto body = entry.msg;
+    std::replace(body.begin(), body.end(), '\x11', ' ');
+    assert(body.find(std::string(1, color) + name) != std::string::npos);
+  }
   const auto beforeFairyGrants = neiSave;
   for (int d = 0; d < 4; ++d) {
     const int fc = FcCombo_ItemForNative(fairies[d]);

@@ -2,6 +2,7 @@
 #define Z_EN_WF_H
 
 #include "global.h"
+#include "../../../../../combo/actors/RagDollPose.h"
 #include "objects/object_wf/object_wf.h"
 
 struct EnWf;
@@ -49,6 +50,7 @@ typedef struct EnWf {
     /* 0x350 */ ColliderJntSphElement collider1Elements[4];
     /* 0x450 */ ColliderCylinder collider2;
     /* 0x49C */ ColliderCylinder collider3;
-} EnWf; // size = 0x4E8
+    RagDollState ragDoll;
+} EnWf; // native size before enhancements = 0x4E8
 
 #endif // Z_EN_WF_H

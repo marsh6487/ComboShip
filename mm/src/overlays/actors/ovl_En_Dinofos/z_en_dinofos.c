@@ -1543,8 +1543,21 @@ void EnDinofos_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* 
     }
 }
 
+static const RagDollJoint sDinolfosRagDollJoints[] = {
+    { DINOLFOS_LIMB_UPPER_BODY, RAG_DOLL_Z, 43 },      { DINOLFOS_LIMB_NECK, RAG_DOLL_Z, -62 },
+    { DINOLFOS_LIMB_RIGHT_UPPER_ARM, RAG_DOLL_Z, 96 }, { DINOLFOS_LIMB_RIGHT_FOREARM, RAG_DOLL_Z, -78 },
+    { DINOLFOS_LIMB_LEFT_UPPER_ARM, RAG_DOLL_Z, -88 }, { DINOLFOS_LIMB_LEFT_FOREARM, RAG_DOLL_Z, 64 },
+    { DINOLFOS_LIMB_RIGHT_UPPER_LEG, RAG_DOLL_Z, 49 }, { DINOLFOS_LIMB_LEFT_UPPER_LEG, RAG_DOLL_Z, -54 },
+    { DINOLFOS_LIMB_UPPER_TAIL, RAG_DOLL_X, 82 },
+};
+
 void EnDinofos_Draw(Actor* thisx, PlayState* play) {
     EnDinofos* this = (EnDinofos*)thisx;
+
+    Vec3s ragDollJoints[ARRAY_COUNT(this->jointTable)];
+    Vec3s* drawJoints = RagDoll_EnemyPose(play, thisx, &this->ragDoll, this->skelAnime.jointTable, ragDollJoints,
+                                          ARRAY_COUNT(this->jointTable), sDinolfosRagDollJoints,
+                                          ARRAY_COUNT(sDinolfosRagDollJoints), this->actionFunc == EnDinofos_Die);
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -1557,7 +1570,7 @@ void EnDinofos_Draw(Actor* thisx, PlayState* play) {
 
         Scene_SetRenderModeXlu(play, 0, 1);
         POLY_OPA_DISP =
-            SkelAnime_DrawFlex(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+            SkelAnime_DrawFlex(play, this->skelAnime.skeleton, drawJoints, this->skelAnime.dListCount,
                                EnDinofos_OverrideLimbDraw, EnDinofos_PostLimbDraw, &this->actor, POLY_OPA_DISP);
     } else {
         Gfx_SetupDL25_Xlu(play->state.gfxCtx);
@@ -1568,7 +1581,7 @@ void EnDinofos_Draw(Actor* thisx, PlayState* play) {
 
         Scene_SetRenderModeXlu(play, 1, 2);
         POLY_XLU_DISP =
-            SkelAnime_DrawFlex(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+            SkelAnime_DrawFlex(play, this->skelAnime.skeleton, drawJoints, this->skelAnime.dListCount,
                                EnDinofos_OverrideLimbDraw, EnDinofos_PostLimbDraw, &this->actor, POLY_XLU_DISP);
     }
 

@@ -667,6 +667,29 @@ void CosmeticEditorRandomizeElement(CosmeticOption& option, bool save = true) {
     }
 }
 
+static constexpr const char* kSpinAttackColorIds[] = {
+    "Effects.SpinSlashCharge",
+    "Effects.SpinSlashBurst",
+    "Effects.GreatSpinCharge",
+    "Effects.GreatSpinBurst",
+};
+
+static void CosmeticEditorDrawSpinAttackRandomizeButton(const char* label) {
+    if (UIWidgets::Button(label, UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
+        for (const char* id : kSpinAttackColorIds) {
+            CosmeticEditorRandomizeElement(cosmeticOptions.at(id), false);
+        }
+        CosmeticEditorSave();
+    }
+}
+
+void CosmeticEditorDrawSpinAttackRows() {
+    CosmeticEditorDrawSpinAttackRandomizeButton("Randomize All##SpinAttack");
+    for (const char* id : kSpinAttackColorIds) {
+        CosmeticEditorDrawRow(cosmeticOptions.at(id), true);
+    }
+}
+
 void CosmeticEditorRandomizeAllElements() {
     for (auto& [id, option] : cosmeticOptions) {
         CosmeticEditorRandomizeElement(option, false);
@@ -1129,6 +1152,9 @@ void CosmeticEditorDrawGroup(CosmeticGroup group, const char* displayName = null
         if (CosmeticEditorMatchesGroup(option, group) && !CosmeticEditorIsSuppressed(option)) {
             if (separateEffects && effectFamilies.Before(id)) {
                 UIWidgets::Separator(true, true, 2.0f, 2.0f);
+            }
+            if (group == COSMETICS_GROUP_EFFECTS && id == "Effects.GreatSpinBurst") {
+                CosmeticEditorDrawSpinAttackRandomizeButton("Randomize All Spin Colors##SpinAttack");
             }
             CosmeticEditorDrawRow(option);
         }

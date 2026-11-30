@@ -2,6 +2,7 @@
 #define Z_EN_DINOFOS_H
 
 #include "global.h"
+#include "../../../../../combo/actors/RagDollPose.h"
 #include "objects/object_dinofos/object_dinofos.h"
 
 struct EnDinofos;
@@ -97,6 +98,7 @@ typedef struct EnDinofos {
     /* 0x364 */ ColliderJntSph bodyAndFireCollider;
     /* 0x384 */ ColliderJntSphElement bodyAndFireColliderElements[9];
     /* 0x5C4 */ ColliderQuad knifeCollider;
-} EnDinofos; // size = 0x644
+    RagDollState ragDoll;
+} EnDinofos; // native size before enhancements = 0x644
 
 #endif // Z_EN_DINOFOS_H

@@ -1,4 +1,5 @@
 #include "item.h"
+#include "../../../../combo/rando/ZfgWalletMode.h"
 #include "WalletProgression.h"
 #include "item_location.h"
 #include "OptionalNeiIcons.h"
@@ -379,8 +380,10 @@ std::shared_ptr<GetItemEntry> Item::GetGIEntry() const { // NOLINT(*-no-recursio
         case RG_PROGRESSIVE_WALLET:
             actual = OotWallet::NextUpgrade(
                 logic->CurrentUpgrade(UPG_WALLET), logic->CheckRandoInf(RAND_INF_HAS_WALLET), tycoonWallet,
-                randomizer->GetRandoSettingValue(RSK_INCLUDE_ZFG_WALLET), logic->CheckRandoInf(RAND_INF_HAS_ZFG_WALLET),
-                infiniteUpgrades != RO_INF_UPGRADES_OFF, logic->CheckRandoInf(RAND_INF_HAS_INFINITE_MONEY));
+                ZfgWallet_IsShuffled(randomizer->GetRandoSettingValue(RSK_INCLUDE_ZFG_WALLET),
+                                     randomizer->GetRandoSettingValue(RSK_ZFG_WALLET_MODE)),
+                logic->CheckRandoInf(RAND_INF_HAS_ZFG_WALLET), infiniteUpgrades != RO_INF_UPGRADES_OFF,
+                logic->CheckRandoInf(RAND_INF_HAS_INFINITE_MONEY));
             break;
         case RG_PROGRESSIVE_SCALE:
             if (!logic->CheckRandoInf(RAND_INF_CAN_SWIM)) {

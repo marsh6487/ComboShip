@@ -6,6 +6,7 @@
 #include "soh/resource/type/Skeleton.h"
 #include "mods/pak_loader/pak_loader.h"
 #include <fast/resource/type/DisplayList.h>
+#include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 #include <ship/resource/ResourceManager.h>
 #include <ship/resource/archive/ArchiveManager.h>
@@ -20,6 +21,14 @@ static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& p
         return nullptr;
     return manager->LoadResource(path);
 }
+static bool PlayerFlexSkin_SpringHostEligible(const Player& player) {
+    return player.unk_6AD != 1 && player.unk_6AD != 2;
+}
+
+static s16 PlayerFlexSkin_SpringScene(const PlayState& play) {
+    return play.sceneNum;
+}
+
 #include "../../../../combo/actors/PlayerFlexSkinBridge.inc"
 
 static bool PlayerFlexSkin_SeasonalIdleHostEligible(const Player& player) {

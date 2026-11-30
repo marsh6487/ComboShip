@@ -26,15 +26,30 @@ class BundledSpinAssets(unittest.TestCase):
     def test_real_pool_restores_both_hosts_repairs_corruption_and_is_idempotent(self):
         module = loader()
         expected = json.loads((ROOT / 'tools/spin_styles/manifest.json').read_text())['outputs']
+        release = json.loads((module.LIGHT_RELEASE_BUNDLE / 'manifest.json').read_text())['files']
+        for entry in release:
+            host, name = entry['path'].split('/assets/custom/', 1)
+            self.assertNotIn(name, expected[host])
+            expected[host][name] = entry['sha256']
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
             count = sum(len(entries) for entries in expected.values())
-            self.assertEqual(module.prepare(output), count)
+            self.assertEqual(module.prepare(output), count + 6)
             for host, entries in expected.items():
                 for name, digest in entries.items():
                     path = output / host / 'assets/custom' / name
                     self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest, str(path))
             self.assertEqual(module.prepare(output), 0)
+            for host in ('soh', 'mm'):
+                root = output / host / 'assets/custom/objects/combo_spin'
+                donor = (root / 'fire/burst0').read_bytes()
+                result = (root / 'fire_release/cylinder0').read_bytes()
+                row = 1024 * 4
+                self.assertEqual(result[:92], donor[:92])
+                self.assertEqual(result[92:92 + row], bytes(row))
+                self.assertEqual(result[-row:], bytes(row))
+                middle = 92 + row * 256
+                self.assertEqual(result[middle:middle + row], donor[middle:middle + row])
             witness = output / 'soh/assets/custom/objects/combo_spin/fire/burst0'
             witness.write_bytes(b'broken')
             self.assertEqual(module.prepare(output), 1)

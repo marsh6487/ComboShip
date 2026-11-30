@@ -6,6 +6,9 @@
 
 #include "z_eff_ss_dead_db.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#define DEATH_FLAME_HOST_MM
+#include "../../../../../combo/render/DeathFlameDraw.h"
+#undef DEATH_FLAME_HOST_MM
 
 #define rScale regs[0]
 #define rTexIndex regs[1]
@@ -70,9 +73,14 @@ void EffectSsDeadDb_Draw(PlayState* play, u32 index, EffectSs* this) {
     Mtx* mtx;
     f32 scale;
 
-    OPEN_DISPS(gfxCtx);
-
     scale = this->rScale * 0.01f;
+    if (DeathFlame_DrawRemake(
+            play, this->pos, index, this->life, this->rTotalLife, scale,
+            (Color_RGBA8){ this->rPrimColorR, this->rPrimColorG, this->rPrimColorB, this->rPrimColorA },
+            (Color_RGB8){ this->rEnvColorR, this->rEnvColorG, this->rEnvColorB }))
+        return;
+
+    OPEN_DISPS(gfxCtx);
 
     SkinMatrix_SetTranslate(&mfTrans, this->pos.x, this->pos.y, this->pos.z);
     SkinMatrix_SetScale(&mfScale, scale, scale, scale);

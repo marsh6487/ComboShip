@@ -848,7 +848,7 @@ void DrawGeneralTab() {
     if (Button("Max Rupees",
                ButtonOptions().Size(ImVec2(0, 0)).Color(Colors::Green).Tooltip("Set max rupees and wallet"))) {
         Inventory_ChangeUpgrade(UPG_WALLET, walletLevelMax);
-        gSaveContext.rupees = CUR_CAPACITY(UPG_WALLET);
+        gSaveContext.rupees = OotWallet_PlayCapacity();
     }
     ImGui::SameLine();
     if (Button("Reset", ButtonOptions().Size(ImVec2(0, 0)).Color(THEME_COLOR).Tooltip("Reset rupees and wallet"))) {
@@ -863,12 +863,12 @@ void DrawGeneralTab() {
     if (ImGui::SliderScalar("##walletLevelSlider", ImGuiDataType_S8, &walletLevel, &U8_ZERO, &walletLevelLocalMax,
                             WALLET_LEVEL_NAMES[walletLevel])) {
         Inventory_ChangeUpgrade(UPG_WALLET, walletLevel);
-        int16_t maxRupees = CUR_CAPACITY(UPG_WALLET);
+        int16_t maxRupees = OotWallet_PlayCapacity();
         if (gSaveContext.rupees > maxRupees) {
             gSaveContext.rupees = maxRupees;
         }
     }
-    int16_t maxRupees = CUR_CAPACITY(UPG_WALLET);
+    int16_t maxRupees = OotWallet_PlayCapacity();
     int16_t rupees = (int16_t)gSaveContext.rupees;
     ImGui::SliderScalar("##rupeesSlider", ImGuiDataType_S16, &rupees, &S16_ZERO, &maxRupees, "Rupees: %d");
     if (ImGui::IsItemEdited()) {
