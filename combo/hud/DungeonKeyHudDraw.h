@@ -1,15 +1,24 @@
 // Include once after the native HUD and texture helpers have been declared.
 #pragma once
 
-static Gfx* DungeonKeyHud_DrawStrip(Gfx* gfx, s16 leftEdge, s16 rightEdge, bool right, u8 alpha, u8 count,
-                                    Color_RGB8 keyColor, const char* const* digits) {
-    enum { width = 56, height = 16, top = 137, bevel = 6 };
+enum {
+    DUNGEON_KEY_STRIP_WIDTH = 56,
+    DUNGEON_KEY_STRIP_ICON_OFFSET = 12,
+    DUNGEON_KEY_STRIP_DEFAULT_TOP = 137,
+};
+
+static inline s16 DungeonKeyHud_DefaultIconX(s16 leftEdge, s16 rightEdge, bool right) {
+    return (right ? rightEdge - DUNGEON_KEY_STRIP_WIDTH : leftEdge) + DUNGEON_KEY_STRIP_ICON_OFFSET;
+}
+
+static Gfx* DungeonKeyHud_DrawStrip(Gfx* gfx, s16 iconX, s16 top, bool right, u8 alpha, u8 count, Color_RGB8 keyColor,
+                                    const char* const* digits) {
+    enum { width = DUNGEON_KEY_STRIP_WIDTH, height = 16, bevel = 6 };
     if (alpha == 0)
         return gfx;
 
-    const s16 x = right ? rightEdge - width : leftEdge;
+    const s16 x = iconX - DUNGEON_KEY_STRIP_ICON_OFFSET;
     const s16 tip = right ? x : x + width;
-    const s16 iconX = x + 12;
 
     // Use three bands to bevel the inward end; the other end meets the viewport edge.
     gDPPipeSync(gfx++);

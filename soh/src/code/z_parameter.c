@@ -6208,14 +6208,6 @@ void Interface_Draw(PlayState* play) {
                                 CVarGetInteger(DUNGEON_KEY_HUD_COLOR_CVAR, 0)
                                     ? Randomizer_GetDungeonHudKeyColor(play->sceneNum, keyCountColor)
                                     : keyCountColor;
-                            if (useStrip) {
-                                OVERLAY_DISP = DungeonKeyHud_DrawStrip(
-                                    OVERLAY_DISP, OTRGetRectDimensionFromLeftEdge(0),
-                                    OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH),
-                                    CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0), interfaceCtx->magicAlpha,
-                                    keyCount < 0 ? 0 : keyCount, iconColor, digitTextures);
-                                break;
-                            }
                             s16 X_Margins_SKC = 0;
                             s16 Y_Margins_SKC;
                             if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.UseMargins"), 0) != 0) {
@@ -6251,6 +6243,19 @@ void Interface_Draw(PlayState* play) {
                             } else {
                                 PosY_SKC = PosY_SKC_ori;
                                 PosX_SKC = PosX_SKC_ori;
+                            }
+                            if (useStrip) {
+                                const bool right = CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0) != 0;
+                                if (keyPosition == ORIGINAL_LOCATION) {
+                                    PosX_SKC = DungeonKeyHud_DefaultIconX(
+                                        OTRGetRectDimensionFromLeftEdge(0),
+                                        OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), right);
+                                    PosY_SKC = DUNGEON_KEY_STRIP_DEFAULT_TOP;
+                                }
+                                OVERLAY_DISP = DungeonKeyHud_DrawStrip(
+                                    OVERLAY_DISP, PosX_SKC, PosY_SKC, right, interfaceCtx->magicAlpha,
+                                    keyCount < 0 ? 0 : keyCount, iconColor, digitTextures);
+                                break;
                             }
                             // Small Key Icon
                             gDPPipeSync(OVERLAY_DISP++);

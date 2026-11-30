@@ -9726,14 +9726,21 @@ void Interface_Draw(PlayState* play) {
                         GetItem_GetDungeonItemColor(dungeon, &icon);
                     }
                     if (useStrip) {
+                        const bool right = CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0) != 0;
+                        s16 iconX = DungeonKeyHud_DefaultIconX(OTRGetRectDimensionFromLeftEdge(0),
+                                                               OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), right);
+                        s16 iconY = DUNGEON_KEY_STRIP_DEFAULT_TOP;
                         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_KEY_COUNTER);
-                        bool hidden = HudEditor_IsActiveElementHidden();
+                        const bool hidden = HudEditor_IsActiveElementHidden();
+                        if (!hidden && HudEditor_ShouldOverrideDraw()) {
+                            iconX = hudEditorElements[HUD_EDITOR_ELEMENT_KEY_COUNTER].defaultX;
+                            iconY = hudEditorElements[HUD_EDITOR_ELEMENT_KEY_COUNTER].defaultY;
+                            HudEditor_ModifyRectPosValues(&iconX, &iconY);
+                        }
                         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_NONE);
                         if (!hidden) {
                             OVERLAY_DISP = DungeonKeyHud_DrawStrip(
-                                OVERLAY_DISP, OTRGetRectDimensionFromLeftEdge(0),
-                                OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH),
-                                CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0), interfaceCtx->magicAlpha,
+                                OVERLAY_DISP, iconX, iconY, right, interfaceCtx->magicAlpha,
                                 keyCount < 0 ? 0 : keyCount, (Color_RGB8){ icon.r, icon.g, icon.b }, sCounterTextures);
                         }
                         break;
