@@ -39,6 +39,8 @@ static Gfx accentNativeList[3][14];
 static uint8_t textureByte;
 static bool missing, malformed, cosmeticEdited, accentMissing, accentMalformed,
     allocationFailure, faithfulArena;
+// Selectively enable the real level-specific lookup in the ice palette checks.
+static std::string primaryOverride, secondaryOverride;
 static GraphicsContext gfx;
 static PlayState play;
 static MtxF parentMatrix;
@@ -106,9 +108,15 @@ void gSPDisplayList(Gfx *p, Gfx *dl) {
   __gSPDisplayList(p, dl);
 }
 int32_t CVarGetInteger(const char *key, int32_t fallback) {
-  return cosmeticEdited && strstr(key, ".Changed") ? 1 : fallback;
+  bool selected = (!primaryOverride.empty() && strstr(key, primaryOverride.c_str())) ||
+                  (!secondaryOverride.empty() && strstr(key, secondaryOverride.c_str()));
+  return (cosmeticEdited || selected) && strstr(key, ".Changed") ? 1 : fallback;
 }
 Color_RGB8 CVarGetColor24(const char *name, Color_RGB8 fallback) {
+  if (!primaryOverride.empty() && strstr(name, primaryOverride.c_str()))
+    return Color_RGB8{255, 0, 128};
+  if (!secondaryOverride.empty() && strstr(name, secondaryOverride.c_str()))
+    return Color_RGB8{0, 64, 0};
   return cosmeticEdited ? (strstr(name, "Secondary") ? Color_RGB8{70, 80, 90}
                                                      : Color_RGB8{10, 20, 30})
                         : fallback;
@@ -160,7 +168,9 @@ uint64_t ResourceGetCrcByName(const char *name) {
 }
 #ifdef HOST_MM
 Color_RGBA8 CosmeticEditor_GetChangedColor(u8 r, u8 g, u8 b, u8 a,
-                                           const char *) {
+                                           const char *id) {
+  if (!primaryOverride.empty() && primaryOverride == id)
+    return Color_RGBA8{255, 0, 128, a};
   return cosmeticEdited ? Color_RGBA8{10, 20, 30, a} : Color_RGBA8{r, g, b, a};
 }
 #endif
@@ -361,39 +371,114 @@ static void CheckShippedThemeBindings() {
             "preservation and fallback");
 }
 
+static void CheckIcePalette(uint32_t primary, uint32_t secondary, uint8_t alpha) {
+  bool prim = false, env = false;
+  for (const Gfx* p = xlu; p < gfx.polyXlu.p; ++p) {
+    if ((p->words.w0 >> 24) == G_SETPRIMCOLOR) {
+      assert(p->words.w1 == ((primary << 8) | alpha));
+      prim = true;
+    }
+    if ((p->words.w0 >> 24) == G_SETENVCOLOR) {
+      assert(p->words.w1 == ((secondary << 8) | 255));
+      env = true;
+    }
+  }
+  assert(prim && env);
+}
+
 static void CheckIceRelease() {
   const auto ice = CwSpinStyle_Resolve(CW_SPIN_STYLE_ICE, 0, 0, 1);
-  size_t regularVertices = 0;
+  // Fingerprints of the three accepted IA8 masks (intensity in the top
+  // nibble, independent coverage in the bottom nibble).
+  const uint32_t hashes[] = {0xaeaf48e6, 0x3edce6ad, 0xc3f67821};
+  for (int i = 0; i < 3; ++i) {
+    uint32_t hash = 2166136261u;
+    for (uint8_t pixel : sIceTextures[i])
+      hash = (hash ^ pixel) * 16777619u;
+    assert(hash == hashes[i]);
+  }
+  missing = true;
   for (int great = 0; great <= 1; ++great) {
-    ResetDraw();
-    missing = true; // The crystal release has no dependency on the legacy cylinder.
-    assert(CwSpinDraw_Burst(&play, ice, great, 1.f, "native0", "native1", 0.f));
-    assert(submittedLists.empty() && xluSetups == 1 && submittedVertices > 400);
-    if (great)
-      assert(submittedVertices > regularVertices);
-    else
-      regularVertices = submittedVertices;
-    const auto first = submittedVertexData;
-    for (size_t vertex : {0u, 30u, 60u, 90u, 120u, 150u}) {
-      const auto& point = first[vertex].v;
-      assert(std::hypot(point.ob[0], point.ob[2]) > 1100 && point.cn[3] == 255);
+    const CwIceMesh& mesh = great ? sIceGreat : sIceRegular;
+    for (float phase : {0.f, 19.f}) {
+      ResetDraw();
+      float alpha = phase ? .5f : 1.f;
+      assert(CwSpinDraw_Burst(&play, ice, great, alpha, "native0", "native1", phase));
+      CheckIcePalette(0xF7FFFF, 0x1D57B3, static_cast<uint8_t>(255 * alpha));
+      assert(xluSetups == 1 && submittedVertices == static_cast<size_t>(mesh.vertexCount));
+      size_t pairs = 0;
+      for (const Gfx* p = xlu; p < gfx.polyXlu.p; ++p)
+        pairs += (p->words.w0 >> 24) == G_TRI2;
+      assert(2 * pairs == (great ? 1636 : 1312));
+      for (const Vtx& vertex : submittedVertexData)
+        assert(vertex.v.cn[0] == vertex.v.cn[1] && vertex.v.cn[1] == vertex.v.cn[2]);
+
+      std::unordered_set<Gfx*> unique(submittedLists.begin(), submittedLists.end());
+      assert(unique.size() == 4);
+      int usedTiles = 0;
+      for (const Gfx* dl : unique) {
+        assert((dl[2].words.w0 >> 24) == G_SETCOMBINE);
+        bool solid = (dl[3].words.w0 >> 24) == G_ENDDL;
+        Gfx expected{};
+#define TEST_ICE_PALETTE PRIMITIVE, ENVIRONMENT, COMBINED, ENVIRONMENT, COMBINED, 0, PRIMITIVE, 0
+        if (solid)
+          gDPSetCombineMode(&expected, G_CC_SHADE, TEST_ICE_PALETTE);
+        else
+          gDPSetCombineMode(&expected, G_CC_MODULATEIA, TEST_ICE_PALETTE);
+#undef TEST_ICE_PALETTE
+        assert(dl[2].words.w0 == expected.words.w0 && dl[2].words.w1 == expected.words.w1);
+        if (solid)
+          continue;
+        assert((dl[3].words.w0 >> 24) == G_SETTIMG);
+        const int tile = dl[3].words.w1 == (uintptr_t)sIceTextures[0] ? 0 :
+                         dl[3].words.w1 == (uintptr_t)sIceTextures[1] ? 1 : 2;
+        assert(dl[3].words.w1 == (uintptr_t)sIceTextures[tile]);
+        usedTiles |= 1 << tile;
+        assert(((dl[8].words.w0 >> 21) & 7) == G_IM_FMT_IA && ((dl[8].words.w0 >> 19) & 3) == G_IM_SIZ_8b);
+        assert((dl[10].words.w0 >> 24) == G_SETTILESIZE_LERP && (dl[15].words.w0 >> 24) == G_ENDDL);
+        const auto coord = [&](int i) {
+          const uint32_t bits = dl[i].words.w0;
+          float x;
+          std::memcpy(&x, &bits, sizeof(x));
+          return x;
+        };
+        const float rates[] = {.053f, .030f, .010f};
+        assert(std::fabs(coord(13) + std::fmod(phase * (rates[tile] * 512), 512.f)) < .0001f);
+        assert(std::fabs(coord(11) - coord(13) - (phase ? 512 * rates[tile] : 0.f)) < .0001f);
+      }
+      assert(usedTiles == 7);
+      assert(matrixSnapshots.size() == static_cast<size_t>(3 + mesh.fleckCount));
+      const auto& blade = matrixSnapshots[2].second;
+      assert(std::fabs(blade.zx - std::sin(-.106f * phase)) < .0001f);
+      const auto& fleck = matrixSnapshots[3].second;
+      assert(std::fabs(std::hypot(fleck.xw, fleck.zw) / 480.f -
+                       (mesh.flecks[0].radius + .67f * .92f * (1 - alpha))) < .0001f);
     }
-    // The last fragment moves outward and up as the release fades.
+#ifdef HOST_MM
+    primaryOverride = great ? "Effects.GreatSpinBurst" : "Effects.SpinSlashBurst";
+#else
+    primaryOverride = great ? "SpinAttack.Level2Primary" : "SpinAttack.Level1Primary";
+#endif
     ResetDraw();
     assert(CwSpinDraw_Burst(&play, ice, great, .5f, "native0", "native1", 11.f));
-    assert(submittedVertexData.size() == first.size());
-    assert(submittedVertexData[0].v.ob[2] != first[0].v.ob[2]);
-    assert(submittedVertexData[0].v.cn[3] == 127);
-    const auto& full = first.back().v;
-    const auto& faded = submittedVertexData.back().v;
-    assert(std::hypot(faded.ob[0], faded.ob[2]) > std::hypot(full.ob[0], full.ob[2]));
-    assert(faded.cn[3] < full.cn[3]);
+    CheckIcePalette(0xff0080, 0x3f0020, 127);
+    ResetDraw();
+    assert(CwSpinDraw_Burst(&play, ice, !great, .5f, "native0", "native1", 11.f));
+    CheckIcePalette(0xf7ffff, 0x1d57b3, 127);
+#ifndef HOST_MM
+    secondaryOverride = great ? "SpinAttack.Level2Secondary" : "SpinAttack.Level1Secondary";
+    ResetDraw();
+    assert(CwSpinDraw_Burst(&play, ice, great, .5f, "native0", "native1", 11.f));
+    CheckIcePalette(0xff0080, 0x004000, 127);
+    secondaryOverride.clear();
+#endif
+    primaryOverride.clear();
     ResetDraw();
     assert(CwSpinDraw_Burst(&play, ice, great, 0.f, "native0", "native1", 0.f));
     assert(submittedVertices == 0 && gfx.polyXlu.p == xlu);
-    missing = false;
   }
-  std::puts("PASS animated Ice crystal geometry at both levels and texture-independent draw");
+  missing = false;
+  std::puts("PASS tinted grayscale Ice masks, both mesh strengths, fractional scroll, glints and breakaway motion");
 }
 
 static void CheckLightRelease() {
@@ -831,8 +916,11 @@ int main() {
       allocationCursor = 0;
       assert(CwSpinDraw_Burst(&play, visual, great, .5f, "native0", "native1", 0.0f));
       if (style == CW_SPIN_STYLE_ICE) {
-        const auto &crest = submittedVertexData[5].v;
-        assert(crest.cn[3] == 127 && crest.cn[0] <= 70 && crest.cn[1] <= 80 && crest.cn[2] <= 90);
+#ifdef HOST_MM
+        CheckIcePalette(0x0a141e, 0x020507, 127);
+#else
+        CheckIcePalette(0x0a141e, 0x46505a, 127);
+#endif
         continue;
       }
       assert((xlu[0].words.w1 >> 8) == 0x0A141E);
