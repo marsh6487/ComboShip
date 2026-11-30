@@ -73,6 +73,8 @@ void func_80A54954(EnHeishi2* a,PlayState* p){abort();}
 void func_80A53538(EnHeishi2* a,PlayState* p){abort();}
 PlayState* gPlayState;
 int castleSoundCount,castleMessageClosed,castleMessageContinued;
+// The Castle bribe fixture uses vanilla wallet capacity.
+int OotWallet_HasInstantCapacity(void) { return 0; }
 void DynaPolyActor_Init(DynaPolyActor* a,s32 flags){}
 s32 DynaPoly_SetBgActor(PlayState* p,DynaCollisionContext* d,Actor* a,CollisionHeader* h){return 7;}
 void CollisionHeader_GetVirtual(void* source,CollisionHeader** dest){*dest=NULL;}
