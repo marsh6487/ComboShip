@@ -54,6 +54,9 @@ void* PlayerFlexSkin_PrepareSource(const void* plan, PlayState* play, const void
 Gfx* PlayerFlexSkin_SourceLimb(const void* plan, void* frame, Gfx* weighted) {
     return NULL;
 }
+bool PlayerFlexSkin_HasSourceWrist(const void* plan, s32 index) {
+    return false;
+}
 void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* actor, void** skeleton, Vec3s* joints,
                                      SeasonalIdleDraw* idle) {
     assert(actor == NULL && !idle->active);

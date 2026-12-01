@@ -67,6 +67,7 @@ extern "C" Gfx* PlayerFlexSkin_SourceLimb(const void*, void*, Gfx*) {
     CHECK(false);
     return nullptr;
 }
+extern "C" bool PlayerFlexSkin_HasSourceWrist(const void*, s32) { return false; }
 extern "C" Gfx* PlayerFlexSkin_SelectLimb(const void*, s32, Gfx* selected, Gfx*) { return selected; }
 
 static FlexSkeletonHeader* sSkel;
