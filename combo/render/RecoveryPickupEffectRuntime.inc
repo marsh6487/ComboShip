@@ -1,5 +1,7 @@
 #include "RecoveryPickupEffectPolicy.h"
+#include "RecoveryPickupEffectSettings.h"
 #include "../../soh/soh/Enhancements/randomizer/NeiGiRender.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 
 // The enclosing engine supplies the local cosmetic entries and player fit.
 namespace RecoveryPickupEffect {
@@ -18,8 +20,12 @@ static bool InPlay(PlayState* play) {
            play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF;
 }
 
+static bool Enabled() {
+    return CVarGetInteger(kEnabledCvar, kEnabledByDefault) != 0;
+}
+
 static void Start(PlayState* play, Kind kind) {
-    if (!InPlay(play) || !RecoveryPickupHost::IsForeground())
+    if (!InPlay(play) || !RecoveryPickupHost::IsForeground() || !Enabled())
         return;
 
     const uint32_t now = play->gameplayFrames;
@@ -35,7 +41,7 @@ static void Draw(PlayState* play) {
         return;
 
     const uint32_t age = play->gameplayFrames - sPulse.frame;
-    if (!InPlay(play) || age >= kDuration) {
+    if (!InPlay(play) || age >= kDuration || !Enabled()) {
         Reset();
         return;
     }

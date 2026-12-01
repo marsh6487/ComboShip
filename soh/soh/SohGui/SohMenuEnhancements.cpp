@@ -2,6 +2,7 @@
 #include "../../../combo/actors/PlayerFlexSkin.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
+#include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
 #ifdef COMBO_BUILD
@@ -1017,6 +1018,12 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(DEATH_FLAME_REMAKE_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Use layered flames and embers for enemy deaths and burning webs."));
+    AddWidget(path, "Recovery Pickup Effects", WIDGET_CVAR_CHECKBOX)
+        .CVar(RecoveryPickupEffect::kEnabledCvar)
+        .RaceDisable(false)
+        .Options(CheckboxOptions()
+                     .DefaultValue(RecoveryPickupEffect::kEnabledByDefault)
+                     .Tooltip(RecoveryPickupEffect::kTooltip));
     AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
         .CVar(RAG_DOLL_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

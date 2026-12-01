@@ -3,6 +3,7 @@
 // Release-specific presentation only. Keep the actual widget labels, IDs, CVars,
 // callbacks and gameplay defaults intact. Replace this inventory for the next release.
 #include "../gameplay/CrossoverMeshInterpolation.h"
+#include "../render/RecoveryPickupEffectSettings.h"
 
 #include <cstring>
 #include <imgui.h>
@@ -57,6 +58,7 @@ inline constexpr Entry kControls[]{
     { "gEnhancements.PickupCounterScale", Kind::New, "Adjust the size of the floating pickup counters." },
     { "gEnhancements.PickupCounterHideHudRupees", Kind::New,
       "Hide the regular rupee HUD outside shops while keeping the floating pickup counter." },
+    { RecoveryPickupEffect::kEnabledCvar, Kind::New, RecoveryPickupEffect::kTooltip },
     { "gRandoSettings.ShuffleRitoMask", Kind::New,
       "Rito Mask: optional shared reward with authored get-item model and flight in both games. Choose it in the "
       "existing mask wheel in Combo or OoT; solo MM cycles its independently owned Rito and Bremen masks. Defaults "

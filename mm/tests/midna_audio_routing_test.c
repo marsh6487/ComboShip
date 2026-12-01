@@ -246,9 +246,13 @@ int main(void) {
     REQUIRE(nativeCalls == 1 && nativeId == NA_SE_NONE);
     enabled = 1;
     naviEnabled = 1;
-    nativeCalls = customCalls = 0;
-    EnElf_PlayTatlSound(&fairy, MM_MIDNA_AUDIO_APPEAR, NA_SE_EV_BELL_DASH_NORMAL);
-    REQUIRE(customCalls == 1 && nativeCalls == 1 && nativeId == NA_SE_EV_WHITE_FAIRY_DASH);
+    const MMMidnaAudioEvent movement[] = { MM_MIDNA_AUDIO_DASH, MM_MIDNA_AUDIO_APPEAR };
+    for (int i = 0; i < 2; ++i) {
+        nativeCalls = customCalls = 0;
+        EnElf_PlayTatlSound(&fairy, movement[i], NA_SE_EV_BELL_DASH_NORMAL);
+        REQUIRE(customCalls == 1 && customEvent == movement[i]);
+        REQUIRE(nativeCalls == 1 && nativeId == NA_SE_EV_NAVY_FLY_REBIRTH);
+    }
     nativeCalls = customCalls = 0;
     Interface_SetTatlCall(&play, TATL_STATE_2B);
     REQUIRE(customCalls == 1 && customEvent == MM_MIDNA_AUDIO_CALL && nativeCalls == 0);

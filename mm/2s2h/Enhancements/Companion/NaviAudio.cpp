@@ -6,6 +6,8 @@
 #include "audio/OptionalSfxMixer.h"
 #include "audio/TwilightPrincessTargeting.h"
 
+#include <algorithm>
+
 namespace {
 enum Clip {
     CameraCue,
@@ -25,9 +27,16 @@ std::vector<int16_t> ReadNaviCue(const std::shared_ptr<Ship::ArchiveManager>& mm
     // Combo can also use the separately registered OoT manager (including MQ).
     for (const auto& archives : { mmArchives, ootArchives }) {
         if (archives && archives->HasFile(path)) {
-            auto clip = ComboOptionalSfx::ReadClip(archives->LoadFile(path));
+            const auto clip = ComboOptionalSfx::ReadClip(archives->LoadFile(path));
             if (!clip.empty()) {
-                return clip;
+                // OoT soundfont 0 tunes Navi's voices to 0.5 (16 kHz). Convert once for the 32 kHz mixer.
+                std::vector<int16_t> pcm(clip.size() * 2);
+                for (size_t i = 0; i < clip.size(); ++i) {
+                    const int32_t next = clip[std::min(i + 1, clip.size() - 1)];
+                    pcm[2 * i] = clip[i];
+                    pcm[2 * i + 1] = static_cast<int16_t>((clip[i] + next) / 2);
+                }
+                return pcm;
             }
         }
     }

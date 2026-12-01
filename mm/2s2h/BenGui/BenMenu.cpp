@@ -2,6 +2,7 @@
 #include "../../../combo/actors/PlayerFlexSkin.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
+#include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/actors/SeasonalOutfits.h"
 #include "../../../combo/actors/ZeldaRun.h"
 #include "../../../combo/NeiWolfAssetResource.h"
@@ -1769,6 +1770,11 @@ void BenMenu::AddEnhancements() {
         .CVar(DEATH_FLAME_REMAKE_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Use layered flames and embers for enemy deaths and burning webs."));
+    AddWidget(path, "Recovery Pickup Effects", WIDGET_CVAR_CHECKBOX)
+        .CVar(RecoveryPickupEffect::kEnabledCvar)
+        .Options(CheckboxOptions()
+                     .DefaultValue(RecoveryPickupEffect::kEnabledByDefault)
+                     .Tooltip(RecoveryPickupEffect::kTooltip));
     AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
         .CVar(RAG_DOLL_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

@@ -150,6 +150,7 @@ static void ProbeRequestedInventory() {
       "gRando.Options.RO_ROD_OF_SEASONS",
       "gRando.Options.RO_STARTING_ROD_OF_SEASONS",
       "gEnhancements.Graphics.OotLocationTitleCards",
+      "gEnhancements.Graphics.RecoveryPickupEffects",
       "gEnhancements.NaviCompanionMM",
       "gEnhancements.MidnaCompanionMM",
       "gEnhancements.MidnaCompanion",

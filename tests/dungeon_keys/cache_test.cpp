@@ -193,6 +193,7 @@ uint64_t OOT_ForeignMapGen() { return generation; }
 struct {
   int fileNum = 0;
 } gSaveContext;
+static PlayState *gPlayState = nullptr;
 int malformedSeason = 0;
 int32_t DescribeForeign(const char* name, CwItemDrawInfo* out) {
   int32_t result = MM_GetItemDrawInfo(name, out);
