@@ -71,7 +71,14 @@ def native_body_without_trade_hook(game, candidate):
     }[game]
     approved = before + hook + after
     assert candidate.count(approved) == 1, f'{game}: approved native trade hook changed, missing or moved'
-    return candidate.replace(approved, before + after, 1)
+    candidate = candidate.replace(approved, before + after, 1)
+    if game == 'soh':
+        # Jar grants use the same native refill request with a jar-specific sound.
+        for amount in (12, 24):
+            refill = f'            Magic_AddFromJar(play, {amount});\n'
+            assert candidate.count(refill) == 1, 'OoT jar refill boundary changed'
+            candidate = candidate.replace(refill, f'            Magic_RequestChange(play, {amount}, MAGIC_ADD);\n', 1)
+    return candidate
 
 
 with tempfile.TemporaryDirectory(prefix='item_grant_audit_') as td:
@@ -379,7 +386,7 @@ int main(void) {
     subprocess.run([CC, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'combo/menu'),
                     str(path), '-o', str(td / 'stock')], check=True)
     run_cpp('stock_cpp', '#include "ItemGrantAuditBridge.h"\nint main(){ ItemGrantAudit::Scope s("stock"); }')
-    # Preserve the original native bodies, allowing only the exact approved trade hooks.
+    # Preserve the original native bodies, allowing the exact trade and jar hooks above.
     for game in ['soh', 'mm']:
         path = f'{game}/src/code/z_parameter.c'
         candidate = function(read(path), 'static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item) {')

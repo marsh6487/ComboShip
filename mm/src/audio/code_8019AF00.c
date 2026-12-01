@@ -3,6 +3,7 @@
 #include <string.h> // Skijer's NEI: strcmp (NeiAudio_PlayOotSongFanfare custom-music lookup)
 
 #include "GameInteractor/GameInteractor.h"
+#include "2s2h/Enhancements/Audio/AudioCollection.h"
 #include "2s2h/Enhancements/Audio/AudioEditor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/log/luslog.h> // 2S2H [Port] lusprintf (LUS 464 exports it via API_EXPORT)
@@ -6080,7 +6081,11 @@ void Audio_UpdateFanfare(void) {
                 if (AudioSeq_GetActiveSeqId(SEQ_PLAYER_FANFARE) == NA_BGM_DISABLED) {
                     Audio_MuteBgmPlayersForFanfare();
                 }
-                SEQCMD_PLAY_SEQUENCE(SEQ_PLAYER_FANFARE, 0, sFanfareSeqId);
+                if (AudioCollection_IsDaruniasJoySequence(sFanfareSeqId)) {
+                    SEQCMD_PLAY_CUSTOM_SEQUENCE(SEQ_PLAYER_FANFARE, 0, sFanfareSeqId);
+                } else {
+                    SEQCMD_PLAY_SEQUENCE(SEQ_PLAYER_FANFARE, 0, sFanfareSeqId);
+                }
                 SEQCMD_SET_CHANNEL_DISABLE_MASK(SEQ_PLAYER_BGM_MAIN, 0xFFFF);
             }
         }

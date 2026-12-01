@@ -162,6 +162,9 @@ std::map<std::string, CosmeticOption> cosmeticOptions = {
     COSMETIC_OPTION("Menus.PauseCursor",            "Pause Menu Cursor",                COSMETICS_GROUP_MENUS,              ColorRGBA8(255, 255, 255, 255), false, true, false),
     COSMETIC_OPTION("Menus.SceneTitleCard",         "Scene Title Card",                 COSMETICS_GROUP_MENUS,              ColorRGBA8(140,  40, 160, 255), false, true, false),
     COSMETIC_OPTION("Collectibles.RupeeGreen",      "Green Rupee",                      COSMETICS_GROUP_COLLECTIBLES,       ColorRGBA8( 82, 255, 107, 255), false, true, false),
+#ifdef COMBO_BUILD
+    COSMETIC_OPTION(COMBO_YELLOW_RUPEE_MM_COSMETIC, "Yellow Rupee",                     COSMETICS_GROUP_COLLECTIBLES,       ColorRGBA8(COMBO_YELLOW_RUPEE_DEFAULT_RGB, 255), false, true, false),
+#endif
     COSMETIC_OPTION("Collectibles.RupeeBlue",       "Blue Rupee",                       COSMETICS_GROUP_COLLECTIBLES,       ColorRGBA8(132, 181, 239, 255), false, true, false),
     COSMETIC_OPTION("Collectibles.RupeeRed",        "Red Rupee",                        COSMETICS_GROUP_COLLECTIBLES,       ColorRGBA8(239, 107, 107, 255), false, true, false),
     COSMETIC_OPTION("Collectibles.RupeePurple",     "Purple Rupee",                     COSMETICS_GROUP_COLLECTIBLES,       ColorRGBA8(255,  99, 231, 255), false, true, false),
@@ -1191,6 +1194,15 @@ void CosmeticEditorDrawGroup(CosmeticGroup group, const char* displayName = null
             if (group == COSMETICS_GROUP_EFFECTS && id == "Effects.GreatSpinBurst") {
                 CosmeticEditorDrawSpinAttackRandomizeButton("Randomize All Spin Colors##SpinAttack");
             }
+#ifdef COMBO_BUILD
+            if (id == "Collectibles.RupeeGreen" || id == COMBO_YELLOW_RUPEE_MM_COSMETIC) {
+                continue;
+            }
+            if (id == "Collectibles.RupeeBlue") {
+                CosmeticEditorDrawRow(cosmeticOptions.at("Collectibles.RupeeGreen"));
+                CosmeticEditorDrawRow(cosmeticOptions.at(COMBO_YELLOW_RUPEE_MM_COSMETIC));
+            }
+#endif
             CosmeticEditorDrawRow(option);
         }
     }

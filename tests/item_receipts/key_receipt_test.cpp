@@ -78,6 +78,7 @@ extern "C" uint8_t Wand_RandoMode(void) { return 0; }
 extern "C" bool MagicMirror_CommitStumpRewardToken(void) { assert(false); return false; }
 namespace Notification { struct Info { const char* itemIcon; std::string message, suffix; }; void Emit(Info) { assert(false); } }
 namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1; }
+#include "tests/pickup_sfx/receipt_stub.h"
 static int flags = 1, param = RC_UNKNOWN, param2 = 0;
 #define CUSTOM_ITEM_FLAGS flags
 #define CUSTOM_ITEM_PARAM param

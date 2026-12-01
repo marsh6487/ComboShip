@@ -38,6 +38,7 @@
 #include <unordered_set>
 
 #include "ComboItemDrawABI.h"
+#include "ComboMagicJarDraw.h"
 #include "ComboCollectibleShimmerDraw.h"
 #include "ComboRewardGi.h"
 #include "ComboMmNativeImports.h"
@@ -1574,9 +1575,12 @@ inline void MM_DrawComboForeign(RandoCheckId randoCheckId, bool shop = false, in
         case CW_DRAW_KIND_MM_SPIN_ATTACK:
             MM_DrawForeignSpinAttack(info);
             break;
+        case CW_DRAW_KIND_MAGIC_JAR:
+            MM_DrawForeignSimple(info);
+            NeiGi_DrawMagicJarEnergy(gPlayState, "oot", info->dls[0], info->itemShimmerColor);
+            break;
         case CW_DRAW_KIND_MM_MASK:
         case CW_DRAW_KIND_MM_REMAINS:
-        case CW_DRAW_KIND_MAGIC_JAR:
         case CW_DRAW_KIND_SIMPLE:
         default:
             MM_DrawForeignSimple(info);

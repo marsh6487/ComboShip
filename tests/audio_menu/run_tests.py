@@ -45,14 +45,18 @@ def main():
                 start = source.index('    weatherWidgets[0] = { .name =')
                 end = source.index('    lowHpAlarm = { .name =', start)
                 registration = source[start:end]
-            start = source.index("    UIWidgets::PushStyleTabs(THEME_COLOR);", source.index("void AudioEditor::DrawElement()"))
+            start = source.index("    DrawDaruniasJoyOption();", source.index("void AudioEditor::DrawElement()"))
             end = source.index('        if (ImGui::BeginTabItem("Background Music"))', start)
             # Keep the real audio-options/weather branch, closing only the
             # unrelated music-table tab bar omitted from this focused probe.
-            draw = ("void DrawAudioMenu() {\n" + source[start:end] +
+            body = source[start:end].replace(
+                "DrawDaruniasJoyOption();",
+                "DrawDaruniasJoyOption(); packCreditRect = GImGui->LastItemData.Rect;")
+            draw = ("void DrawAudioMenu() {\n" + body +
                     "ImGui::EndTabBar(); } UIWidgets::PopStyleTabs();\n}\n")
             generated = "\n".join((declarations, choices, search, night,
                                      function(source, "DrawWeatherOptions"),
+                                     function(source, "DrawDaruniasJoyOption"),
                                      "void RegisterWeatherWidgets() {\n" + registration + "\n}", draw))
             (build / "production_audio.inc").write_text(generated)
             binary = build / (host + "_menu")

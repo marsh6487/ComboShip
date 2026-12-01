@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <set>
+#include <tuple>
 #include <cstdint>
 #include <vector>
 
@@ -56,6 +57,7 @@ struct SequenceInfo {
     std::shared_ptr<std::vector<int>> seqIdReplacements;
     bool canBeReplaced;
     bool canBeUsedAsReplacement;
+    bool daruniasJoy = false;
 };
 
 struct SequenceReplacement {
@@ -67,11 +69,13 @@ class AudioCollection {
   private:
     // All Loaded Audio
     std::map<uint16_t, SequenceInfo> mSequenceMap;
+    std::map<uint16_t, SequenceInfo> sequencesWithoutDaruniasJoy;
+    bool hasDaruniasJoy = false;
 
     // Sequences/SFX to include in/exclude from shuffle pool
     struct compareSequenceLabel {
         bool operator()(SequenceInfo* a, SequenceInfo* b) const {
-            return a->label < b->label;
+            return std::tie(a->label, a->daruniasJoy) < std::tie(b->label, b->daruniasJoy);
         };
     };
     std::set<SequenceInfo*, compareSequenceLabel> includedSequences;
@@ -83,15 +87,13 @@ class AudioCollection {
   public:
     static AudioCollection* Instance;
     AudioCollection();
-    const std::map<uint16_t, SequenceInfo>& GetAllSequences() const {
-        return mSequenceMap;
+    const std::map<uint16_t, SequenceInfo>& GetAllSequences() const;
+    std::set<SequenceInfo*, compareSequenceLabel> GetIncludedSequences() const;
+    std::set<SequenceInfo*, compareSequenceLabel> GetExcludedSequences() const;
+    bool HasDaruniasJoy() const {
+        return hasDaruniasJoy;
     }
-    std::set<SequenceInfo*, compareSequenceLabel> GetIncludedSequences() const {
-        return includedSequences;
-    };
-    std::set<SequenceInfo*, compareSequenceLabel> GetExcludedSequences() const {
-        return excludedSequences;
-    };
+    bool IsDaruniasJoySequence(uint16_t seqId) const;
     void AddToShufflePool(SequenceInfo*);
     void RemoveFromShufflePool(SequenceInfo*);
     void AddToCollection(char* otrPath, uint16_t seqNum);
@@ -111,5 +113,6 @@ class AudioCollection {
 void AudioCollection_AddToCollection(char* otrPath, uint16_t seqNum);
 const char* AudioCollection_GetSequenceName(uint16_t seqId);
 bool AudioCollection_HasSequenceNum(uint16_t seqId);
+bool AudioCollection_IsDaruniasJoySequence(uint16_t seqId);
 size_t AudioCollection_SequenceMapSize();
 #endif

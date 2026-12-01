@@ -14,7 +14,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from run_mm_scene_randomization_tests import function
-from foreign_gi_fixture_dependencies import startup_foreign_receipt_boundary
+from foreign_gi_fixture_dependencies import MAGIC_JAR_DRAW_BOUNDARY, startup_foreign_receipt_boundary
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -87,7 +87,7 @@ def main():
     subprocess.run([sys.executable, '-B', str(ROOT / 'tests/fairy_bottle/run_glass_asset_tests.py')], check=True)
     subprocess.run([sys.executable, '-B', str(ROOT / 'tests/fairy_bottle/run_glow_pose_tests.py')], check=True)
     subprocess.run([sys.executable, '-B', str(ROOT / 'tests/fairy_bottle/run_receipt_tests.py')], check=True)
-    bodies = native('oot', 'soh/src/code/z_draw.c', ['GetItem_DrawFairy'], 'dlists', 'Gfx*',
+    bodies = MAGIC_JAR_DRAW_BOUNDARY + native('oot', 'soh/src/code/z_draw.c', ['GetItem_DrawFairy'], 'dlists', 'Gfx*',
                     ['{GetItem_DrawFairy,{(Gfx*)opaque,(Gfx*)glass,(Gfx*)fairy}}',
                      '{GetItem_DrawOpa0Xlu1,{(Gfx*)genericOpaque,(Gfx*)genericGlass}}',
                      '{GetItem_DrawOpa0Xlu1,{(Gfx*)genericOpaque,(Gfx*)genericGlass}}'],

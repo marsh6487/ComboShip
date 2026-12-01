@@ -1,5 +1,6 @@
 #include <nlohmann/json_fwd.hpp>
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
@@ -48,6 +49,9 @@ f32 Math_SinS(s16 x) {return std::sin(x*3.141592653589793/32768);}
 f32 Math_CosS(s16 x) {return std::cos(x*3.141592653589793/32768);}
 f32 Rand_ZeroOne() {return 0.5f;}
 void Audio_PlaySfx(u16) {}
+#ifdef COMBO_BUILD
+bool PickupSfx_TryPlayReceivedItem(const PlayState*, int, bool) { return false; }
+#endif
 void Actor_ProcessInitChain(Actor*,InitChainEntry*) {}
 s32 Collider_InitAndSetCylinder(PlayState*,ColliderCylinder*,Actor*,ColliderCylinderInit*) {return 1;}
 void Collider_UpdateCylinder(Actor*,ColliderCylinder*) {}

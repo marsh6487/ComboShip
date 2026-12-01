@@ -2,6 +2,7 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h/ShipInit.hpp"
+#include "ComboYellowRupee.h"
 
 extern "C" {
 #include "variables.h"
@@ -45,7 +46,14 @@ void EnItem00_3DItemsDraw(Actor* actor, PlayState* play) {
                 break;
             case ITEM00_RUPEE_BLUE:
                 Matrix_Scale(25.0f, 25.0f, 25.0f, MTXMODE_APPLY);
-                GetItem_Draw(play, GID_RUPEE_BLUE);
+#ifdef COMBO_BUILD
+                if (enItem00->isYellowRupee) {
+                    MM_ComboYellowRupee_DrawDrop3D(play);
+                } else
+#endif
+                {
+                    GetItem_Draw(play, GID_RUPEE_BLUE);
+                }
                 break;
             case ITEM00_RUPEE_RED:
                 Matrix_Scale(25.0f, 25.0f, 25.0f, MTXMODE_APPLY);

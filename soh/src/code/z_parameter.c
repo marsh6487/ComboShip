@@ -3,6 +3,7 @@
 #include "ui_visibility.h"
 #include "../../../combo/menu/ItemGrantAuditBridge.h"
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "gameplay/ComboFaroresWind.h"
 #include "vt.h"
 #include "textures/parameter_static/parameter_static.h"
@@ -2014,6 +2015,7 @@ u8 Return_Item(u8 itemID, ModIndex modId, ItemID returnItem) {
  * @return u8
  */
 static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item);
+static void Magic_AddFromJar(PlayState* play, s16 amount);
 u8 Item_Give(PlayState* play, u8 item) {
     ItemGrantAudit_Begin("OOT Item_Give", item, -1, 0);
     u8 result = ItemGrantAudit_ItemGive(play, item);
@@ -2494,7 +2496,7 @@ static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item) {
         }
 
         if (play != NULL) {
-            Magic_RequestChange(play, 12, MAGIC_ADD);
+            Magic_AddFromJar(play, 12);
         }
 
         if (!Flags_GetInfTable(INFTABLE_198)) {
@@ -2510,7 +2512,7 @@ static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item) {
             }
         }
         if (play != NULL) {
-            Magic_RequestChange(play, 24, MAGIC_ADD);
+            Magic_AddFromJar(play, 24);
         }
 
         if (!Flags_GetInfTable(INFTABLE_198)) {
@@ -3162,6 +3164,20 @@ extern void Breastplate_OnHealthChangeBefore(PlayState* play, int16_t* amount);
 // expansions/sm64/sm64_mario.c, #included into z_player.c). No-op when Mario off.
 extern void Sm64Mario_QueueOotHeal(s16 healthChangeQuarters);
 
+#ifdef COMBO_BUILD
+// The native grant runs synchronously on the gameplay thread.
+static PlayState* sCustomHeartPickup;
+
+bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
+    const bool played = PickupSfx_TryPlay(PICKUP_SFX_HEART);
+    PlayState* previous = sCustomHeartPickup;
+    sCustomHeartPickup = played ? play : NULL;
+    Item_Give(play, ITEM_HEART);
+    sCustomHeartPickup = previous;
+    return played;
+}
+#endif
+
 s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
     u16 heartCount;
     u16 healthLevel;
@@ -3196,14 +3212,20 @@ s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
         return 0;
     }
 
-    // clang-format off
-    if (healthChange > 0) { Audio_PlaySfxGeneral(NA_SE_SY_HP_RECOVER, &gSfxDefaultPos, 4,
-                                                   &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    if (healthChange > 0) {
+#ifdef COMBO_BUILD
+        if (sCustomHeartPickup != NULL && sCustomHeartPickup == play && healthChange == FULL_HEART_HEALTH) {
+            sCustomHeartPickup = NULL;
+        } else
+#endif
+        {
+            Audio_PlaySfxGeneral(NA_SE_SY_HP_RECOVER, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        }
     } else if ((gSaveContext.isDoubleDefenseAcquired != 0) && (healthChange < 0)) {
         healthChange >>= 1;
         osSyncPrintf("ハート減少半分！！＝%d\n", healthChange); // "Heart decrease halved!!＝%d"
     }
-    // clang-format on
 
     int32_t giDefenseModifier = GameInteractor_DefenseModifier();
     if (giDefenseModifier != 0 && healthChange < 0) {
@@ -3384,6 +3406,49 @@ void Magic_Reset(PlayState* play) {
     }
 }
 
+#ifdef COMBO_BUILD
+static const PlayState* sCustomJarRefill;
+
+bool PickupSfx_UsingMagicRefill(const PlayState* play) {
+    return play != NULL && sCustomJarRefill == play;
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    switch (item) {
+        case ITEM_RUPEE_PURPLE:
+        case ITEM_RUPEE_GOLD:
+            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        case ITEM_STICK:
+        case ITEM_STICKS_5:
+        case ITEM_STICKS_10:
+        case ITEM_NUT:
+        case ITEM_NUTS_5:
+        case ITEM_NUTS_10:
+        case ITEM_ARROWS_SMALL:
+        case ITEM_ARROWS_MEDIUM:
+        case ITEM_ARROWS_LARGE:
+            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case ITEM_MAGIC_SMALL:
+        case ITEM_MAGIC_LARGE:
+            return PickupSfx_UsingMagicRefill(play);
+        default:
+            return false;
+    }
+}
+#endif
+
+static void Magic_AddFromJar(PlayState* play, s16 amount) {
+    const bool accepted = Magic_RequestChange(play, amount, MAGIC_ADD);
+#ifdef COMBO_BUILD
+    if (accepted && play != NULL && gSaveContext.magicTarget > gSaveContext.magic &&
+        PickupSfx_TryPlay(PICKUP_SFX_MAGIC_REFILL)) {
+        sCustomJarRefill = play;
+    }
+#else
+    (void)accepted;
+#endif
+}
+
 s32 Magic_RequestChange(PlayState* play, s16 amount, s16 type) {
     // NOTE (Skijer 2026-07-15): the Magic Cape's half-cost is applied at the individual CALL SITES
     // (MAGIC_REQ on spells + magic arrows in z_player.c, ItemMagic_* for custom items, the Lens timer
@@ -3469,6 +3534,9 @@ s32 Magic_RequestChange(PlayState* play, s16 amount, s16 type) {
             }
         case MAGIC_ADD:
             if (gSaveContext.magicCapacity >= gSaveContext.magic) {
+#ifdef COMBO_BUILD
+                sCustomJarRefill = NULL;
+#endif
                 gSaveContext.magicTarget = gSaveContext.magic + amount;
 
                 if (gSaveContext.magicTarget >= gSaveContext.magicCapacity) {
@@ -3724,12 +3792,17 @@ void Interface_UpdateMagicBar(PlayState* play) {
 
         case MAGIC_STATE_ADD:
             gSaveContext.magic += 4;
-            Audio_PlaySfxGeneral(NA_SE_SY_GAUGE_UP - SFX_FLAG, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            if (!PickupSfx_UsingMagicRefill(play)) {
+                Audio_PlaySfxGeneral(NA_SE_SY_GAUGE_UP - SFX_FLAG, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            }
             if (gSaveContext.magic >= gSaveContext.magicTarget) {
                 gSaveContext.magic = gSaveContext.magicTarget;
                 gSaveContext.magicState = gSaveContext.prevMagicState;
                 gSaveContext.prevMagicState = 0;
+#ifdef COMBO_BUILD
+                sCustomJarRefill = NULL;
+#endif
             }
             break;
 

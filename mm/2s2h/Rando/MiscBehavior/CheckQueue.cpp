@@ -1,3 +1,4 @@
+#include "audio/PickupSfx.h"
 #include "MiscBehavior.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "2s2h/GameInteractor/GameInteractor.h"
@@ -441,6 +442,12 @@ void Rando::MiscBehavior::CheckQueue() {
                         bool wasObtained = randoSaveCheck.obtained;
 #endif
                         Rando::GiveItem(randoItemId, (RandoCheckId)CUSTOM_ITEM_PARAM);
+#ifdef COMBO_BUILD
+                        if (!startingReward &&
+                            PickupSfx_TryPlayReceivedItem(play, Rando::StaticData::Items[randoItemId].itemId, true)) {
+                            CUSTOM_ITEM_FLAGS |= CustomItem::CUSTOM_PICKUP_SFX;
+                        }
+#endif
                         // Overhead receipts opened above precede the grant. Their
                         // same native buffer can now receive the tutorial page.
                         if (overheadReceiptOpened)

@@ -7,6 +7,7 @@ void NeiGi_ReportBlackMarketModel(const char* owner, const char* opaque, const c
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/randomizer/NeiGiPresentation.h"
 #include "ComboFairyBottle.h"
+#include "ComboMagicJarDraw.h"
 #include "ComboBottleGi.h"
 #include "ComboElementalArrowGi.h"
 #include "ComboRewardGi.h"
@@ -528,6 +529,10 @@ void GetItem_Draw(PlayState* play, s16 drawId) {
     sDrawItemTable[drawId].drawFunc(play, drawId);
     if (itemShimmer) {
         Matrix_Pop();
+#ifdef COMBO_BUILD
+        if (drawId == GID_MAGIC_SMALL || drawId == GID_MAGIC_LARGE)
+            NeiGi_DrawMagicJarEnergy(play, "oot", (const char*)sDrawItemTable[drawId].dlists[0], maskColor);
+#endif
         if (itemShimmer == CW_ITEM_SHIMMER_TINTED)
             NeiGi_DrawTintedShimmerOverlay(play, maskColor, NULL);
         else
@@ -1474,7 +1479,7 @@ void GetItem_DrawOpa10Xlu32(PlayState* play, s16 drawId) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-void GetItem_DrawSmallRupee(PlayState* play, s16 drawId) {
+static void GetItem_DrawSmallRupeeWithColor(PlayState* play, s16 drawId, const uint8_t* color) {
     s32 pad;
 
     OPEN_DISPS(play->state.gfxCtx);
@@ -1484,15 +1489,43 @@ void GetItem_DrawSmallRupee(PlayState* play, s16 drawId) {
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPDisplayList(POLY_OPA_DISP++, sDrawItemTable[drawId].dlists[1]);
+    if (color != NULL) {
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 128, color[0], color[1], color[2], 255);
+        gDPSetEnvColor(POLY_OPA_DISP++, color[0] / 5, color[1] / 5, color[2] / 5, 255);
+    }
     gSPDisplayList(POLY_OPA_DISP++, sDrawItemTable[drawId].dlists[0]);
 
     Gfx_SetupDL_25Xlu(play->state.gfxCtx);
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPDisplayList(POLY_XLU_DISP++, sDrawItemTable[drawId].dlists[3]);
+    if (color != NULL) {
+        gDPSetPrimColor(POLY_XLU_DISP++, 0, 128, MIN(color[0] + 100, 255), MIN(color[1] + 100, 255),
+                        MIN(color[2] + 100, 255), 255);
+        gDPSetEnvColor(POLY_XLU_DISP++, color[0] * 3 / 4, color[1] * 3 / 4, color[2] * 3 / 4, 255);
+    }
     gSPDisplayList(POLY_XLU_DISP++, sDrawItemTable[drawId].dlists[2]);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
+
+void GetItem_DrawSmallRupee(PlayState* play, s16 drawId) {
+    GetItem_DrawSmallRupeeWithColor(play, drawId, NULL);
+}
+
+#ifdef COMBO_BUILD
+void ComboYellowRupee_DrawDrop3D(PlayState* play) {
+    uint8_t color[4];
+    OOT_SampleCollectibleShimmerColor(CW_COLLECTIBLE_YELLOW, color);
+
+    Matrix_Push();
+    GetItem_DrawSmallRupeeWithColor(play, GID_RUPEE_BLUE, color);
+    Matrix_Pop();
+
+    if (CVarGetInteger("gEnhancements.CollectibleShimmer", 0)) {
+        NeiGi_DrawTintedShimmerOverlay(play, color, NULL);
+    }
+}
+#endif
 
 void GetItem_DrawScale(PlayState* play, s16 drawId) {
     s32 pad;

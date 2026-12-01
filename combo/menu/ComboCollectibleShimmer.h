@@ -2,6 +2,7 @@
 #define COMBO_COLLECTIBLE_SHIMMER_H
 
 #include <stdint.h>
+#include "ComboYellowRupee.h"
 
 // itemShimmer is already an int32 in the cross-game ABI. Retain its palette
 // mode through caches: legacy overlays keep their authored neutral sentinel;
@@ -15,6 +16,7 @@ typedef enum {
     CW_COLLECTIBLE_LARGE,
     CW_COLLECTIBLE_SILVER,
     CW_COLLECTIBLE_HEART,
+    CW_COLLECTIBLE_YELLOW,
     CW_COLLECTIBLE_COUNT
 } ComboCollectibleShimmerProfile;
 
@@ -55,6 +57,10 @@ static inline const ComboCollectibleShimmerPalette* ComboCollectibleShimmer_Pale
           "gCosmetics.Consumable.Hearts.Changed",
           "gCosmetics.Consumable.Hearts.Value",
           { 255, 70, 50 } },
+        { COMBO_YELLOW_RUPEE_OOT_COSMETIC,
+          "gCosmetics." COMBO_YELLOW_RUPEE_OOT_COSMETIC ".Changed",
+          "gCosmetics." COMBO_YELLOW_RUPEE_OOT_COSMETIC ".Value",
+          { COMBO_YELLOW_RUPEE_DEFAULT_RGB } },
     };
     static const ComboCollectibleShimmerPalette majora[CW_COLLECTIBLE_COUNT] = {
         { "Collectibles.RupeeGreen",
@@ -82,6 +88,10 @@ static inline const ComboCollectibleShimmerPalette* ComboCollectibleShimmer_Pale
           "gCosmetic.Collectibles.RupeeSilver.Color",
           { 189, 189, 198 } },
         { "HUD.Hearts", "gCosmetic.HUD.Hearts.Changed", "gCosmetic.HUD.Hearts.Color", { 255, 70, 50 } },
+        { COMBO_YELLOW_RUPEE_MM_COSMETIC,
+          "gCosmetic." COMBO_YELLOW_RUPEE_MM_COSMETIC ".Changed",
+          "gCosmetic." COMBO_YELLOW_RUPEE_MM_COSMETIC ".Color",
+          { COMBO_YELLOW_RUPEE_DEFAULT_RGB } },
     };
     return profile >= 0 && profile < CW_COLLECTIBLE_COUNT ? (mm ? &majora[profile] : &oot[profile]) : 0;
 }

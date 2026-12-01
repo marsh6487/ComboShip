@@ -269,6 +269,9 @@ std::map<std::string, CosmeticOption> cosmeticOptions = {
     COSMETIC_OPTION("Consumable.MagicBorder",       "Magic Border",             COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8(255, 255, 255, 255), false, true, true),
     COSMETIC_OPTION("Consumable.MagicBorderActive", "Magic Border Active",      COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8(255, 255, 255, 255), false, true, true),
     COSMETIC_OPTION("Consumable.GreenRupee",        "Green Rupee",              COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8( 50, 255,  50, 255), false, true, true),
+#ifdef COMBO_BUILD
+    COSMETIC_OPTION(COMBO_YELLOW_RUPEE_OOT_COSMETIC, "Yellow Rupee",             COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8(COMBO_YELLOW_RUPEE_DEFAULT_RGB, 255), false, true, true),
+#endif
     COSMETIC_OPTION("Consumable.BlueRupee",         "Blue Rupee",               COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8( 50,  50, 255, 255), false, true, true),
     COSMETIC_OPTION("Consumable.RedRupee",          "Red Rupee",                COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8(255,  50,  50, 255), false, true, true),
     COSMETIC_OPTION("Consumable.PurpleRupee",       "Purple Rupee",             COSMETICS_GROUP_CONSUMABLE,   ColorRGBA8(150,  50, 255, 255), false, true, true),
@@ -2398,6 +2401,15 @@ void DrawCosmeticGroup(CosmeticGroup cosmeticGroup) {
             if (separateEffects && effectFamilies.Before(id)) {
                 UIWidgets::Separator(true, true, 2.0f, 2.0f);
             }
+#ifdef COMBO_BUILD
+            if (id == "Consumable.GreenRupee" || id == COMBO_YELLOW_RUPEE_OOT_COSMETIC) {
+                continue;
+            }
+            if (id == "Consumable.BlueRupee") {
+                DrawCosmeticRow(cosmeticOptions.at("Consumable.GreenRupee"));
+                DrawCosmeticRow(cosmeticOptions.at(COMBO_YELLOW_RUPEE_OOT_COSMETIC));
+            }
+#endif
             DrawCosmeticRow(cosmeticOption);
         }
     }

@@ -35,6 +35,7 @@
 #include "ComboSongDrawMM.h"
 #include "ComboBottleContents.h"
 #include "ComboOotBottleShimmerMM.h"
+#include "2s2h/BenGui/CosmeticEditor.h"
 #include "2s2h/Rando/NeiGiPresentation.h"
 #include "2s2h/Rando/NeiResourceRouting.h"
 #include "2s2h/Enhancements/ItemVisuals.h"
@@ -1451,6 +1452,15 @@ static int32_t MM_FillItemDrawInfo(RandoItemId id, CwItemDrawInfo* out) {
         const int32_t nativeShimmer = GetItem_GetShimmerColor((s16)it->second.drawId, out->itemShimmerColor);
         if (nativeShimmer)
             out->itemShimmer = nativeShimmer;
+    }
+    if (it->second.drawId == GID_MAGIC_JAR_SMALL || it->second.drawId == GID_MAGIC_JAR_BIG) {
+        out->drawKind = CW_DRAW_KIND_MAGIC_JAR;
+        out->stateDependent = 2;
+        const Color_RGBA8 tint = CosmeticEditor_GetChangedColor(0, 200, 0, 255, "HUD.Magic");
+        out->itemShimmerColor[0] = tint.r;
+        out->itemShimmerColor[1] = tint.g;
+        out->itemShimmerColor[2] = tint.b;
+        out->itemShimmerColor[3] = 255;
     }
     if (ComboCollectibleShimmer_ProfileForDrawId((s16)it->second.drawId) >= 0)
         out->stateDependent = 2; // Keep opt-in and owning-game color/rainbow live, including while disabled.

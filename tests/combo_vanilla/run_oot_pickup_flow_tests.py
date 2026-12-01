@@ -232,6 +232,7 @@ void func_80837C0C(PlayState*, Player*, s32, f32, f32, s16, s32);
 void func_808332F4(Player*, PlayState*);
 void func_8084DF6C(PlayState*, Player*);
 void func_8084DFAC(PlayState*, Player*);
+#include "tests/pickup_sfx/receipt_stub.h"
 static AnimSfxEntry D_808549E0[] = {{ 0, 0 }};
 '''
 # Player_SetupAction now owns Din interruption cleanup. Preserve its real
