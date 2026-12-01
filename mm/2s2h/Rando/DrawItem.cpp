@@ -16,6 +16,7 @@
 #include "2s2h/CustomItem/CustomItem.h"
 #include "ComboSongDrawMM.h"
 #include "ComboCollectibleShimmerDraw.h"
+#include "ComboDoubleDefenseShimmer.h"
 #include "ComboRewardGi.h"
 #include "../../../combo/NeiClockGI.h"
 #include "ComboItemIconOwnership.h"
@@ -300,6 +301,10 @@ void DrawDoubleDefense() {
     gSPGrayscale(POLY_XLU_DISP++, false);
 
     CLOSE_DISPS(gPlayState->state.gfxCtx);
+
+    uint8_t color[4];
+    if (MM_DoubleDefenseShimmerColor(color, false))
+        NeiGi_DrawTintedShimmerOverlay(gPlayState, color, NULL);
 }
 
 void DrawMilkRefill() {

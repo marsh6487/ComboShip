@@ -257,6 +257,16 @@ int main(void) {
   hudEditorElements[HUD_EDITOR_ELEMENT_KEY_COUNTER].defaultX = 26;
   hudEditorElements[HUD_EDITOR_ELEMENT_KEY_COUNTER].defaultY = 190;
   keyStrip = 1;
+  const u8 *leftPlacard = DungeonKeyHud_PlacardMask(false);
+  const u8 *rightPlacard = DungeonKeyHud_PlacardMask(true);
+  const int width = DUNGEON_KEY_PLACARD_MASK_WIDTH;
+  const int middle = DUNGEON_KEY_PLACARD_MASK_HEIGHT / 2 * width;
+  assert(rightPlacard[0] == 0 && rightPlacard[middle] > 0);
+  assert(rightPlacard[middle + 24] == 255 && rightPlacard[middle + 95] < 110);
+  assert(rightPlacard[middle + width - 1] == 0);
+  for (int y = 0; y < DUNGEON_KEY_PLACARD_MASK_HEIGHT; ++y)
+    for (int x = 0; x < width; ++x)
+      assert(leftPlacard[y * width + x] == rightPlacard[(y + 1) * width - 1 - x]);
   keyMode = HUD_EDITOR_ELEMENT_MODE_VANILLA;
   Interface_Draw(&play);
   assert(keyIconDraws == 1 && keyIconX == 12 && keyIconY == 137);

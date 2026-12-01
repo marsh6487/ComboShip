@@ -127,6 +127,15 @@ inline ComboForeignResolve ComboFillForeignDrawInfo(RandomizerCheck rc, int slot
     const char* drawName = frozenName          ? frozenName
                            : fi->HasDisguise() ? fi->fakeItemName.c_str()
                                                : fi->itemName.c_str();
+    if (gPlayState && (strcmp(drawName, "Double Defense") == 0 || strcmp(drawName, "RI_DOUBLE_DEFENSE") == 0)) {
+        // Sample the MM picker on the active frame while MM's cosmetic tick is paused.
+        static Fn_SetGiCosmeticFrame setMmCosmeticFrame = nullptr;
+        if (!setMmCosmeticFrame)
+            setMmCosmeticFrame =
+                reinterpret_cast<Fn_SetGiCosmeticFrame>(Combo_ResolveSym("2ship", "MM_SetGiCosmeticFrame"));
+        if (setMmCosmeticFrame)
+            setMmCosmeticFrame(static_cast<uint32_t>(gPlayState->gameplayFrames));
+    }
     CwItemDrawInfo raw{};
     int32_t rcStatic = sGetItemDrawInfo(drawName, &raw);
     const int32_t baseChoice = ComboSwordGi_SelectBaseAssets(raw, ResourceMgr_IsAltAssetsEnabled());

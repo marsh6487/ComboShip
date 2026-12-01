@@ -112,6 +112,7 @@ extern SaveContext gSaveContext;
 #include "ComboMaskShimmer.h"
 #include "../../../../combo/actors/ComboOwlEffects.h"
 #include "ComboCollectibleShimmerHost.h"
+#include "ComboDoubleDefenseShimmer.h"
 #include "ComboMorphaGi.h"
 #include "ComboItemEffectColors.h"
 #include "ComboSwordGiEffectFit.h"
@@ -429,6 +430,10 @@ extern "C" void Randomizer_DrawDoubleDefense(PlayState* play, GetItemEntry* getI
     POLY_XLU_DISP = GetItem_DrawDListWithCosmetics(POLY_XLU_DISP, gGiHeartContainerDL, GID_HEART_CONTAINER);
 
     CLOSE_DISPS(play->state.gfxCtx);
+
+    uint8_t color[4];
+    if (OOT_DoubleDefenseShimmerColor(color, false))
+        NeiGi_DrawTintedShimmerOverlay(play, color, NULL);
 }
 
 extern "C" void Randomizer_DrawMasterSword(PlayState* play, GetItemEntry* getItemEntry) {

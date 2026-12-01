@@ -1,4 +1,5 @@
 #include "global.h"
+#include "ComboDoubleDefenseShimmer.h"
 #include "assets/objects/object_gi_hearts/object_gi_hearts.h"
 #include "assets/objects/object_gi_magicpot/object_gi_magicpot.h"
 #include "assets/objects/object_gi_bomb_1/object_gi_bomb_1.h"
@@ -23,6 +24,8 @@ static struct {
     [GID_BOMB] = { { gGiBombDL } },
 };
 static int sCollectibleShimmer, sShimmerDraws, sSampledProfile, sMatrixDepth;
+static int sDoubleDefenseShimmer;
+static const uint8_t sDoubleDefenseColor[4] = { 18, 52, 86, 255 };
 static float sDropScale = 1.0f, sSavedScale, sShimmerScale;
 static int sCustom, sHeartsChanged, sMagicChanged, sFailures, sCases;
 static const char* sFirstAltDL;
@@ -134,11 +137,21 @@ void MM_SampleCollectibleShimmerColor(int32_t profile, uint8_t color[4]) {
     color[2] = sHeartsColor.b;
     color[3] = 255;
 }
+int MM_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+    sFailures += foreign;
+    if (!sDoubleDefenseShimmer)
+        return CW_ITEM_SHIMMER_NONE;
+    memcpy(color, sDoubleDefenseColor, sizeof(sDoubleDefenseColor));
+    return CW_ITEM_SHIMMER_TINTED;
+}
 void NeiGi_DrawTintedShimmerOverlay(PlayState* play, const uint8_t color[4], const char* owner) {
     ++sShimmerDraws;
     sShimmerScale = sDropScale;
-    if (play != &sPlay || owner != NULL || sMatrixDepth != 1 || color[0] != sHeartsColor.r ||
-        color[1] != sHeartsColor.g || color[2] != sHeartsColor.b || color[3] != 255)
+    const uint8_t heartColor[4] = { sHeartsColor.r, sHeartsColor.g, sHeartsColor.b, 255 };
+    const int doubleDefense = sSampledProfile == -1;
+    const uint8_t* expected = doubleDefense ? sDoubleDefenseColor : heartColor;
+    if (play != &sPlay || owner != NULL || sMatrixDepth != (doubleDefense ? 0 : 1) ||
+        memcmp(color, expected, sizeof(heartColor)) != 0)
         ++sFailures;
 }
 
@@ -196,12 +209,15 @@ static void CheckStream(const char* label, Gfx* begin, Gfx* end, const char* bod
     CheckStreamWithBorder(label, begin, end, body, tint, color, 0);
 }
 static void DrawCases(int tintHearts, int tintMagic) {
+    sDoubleDefenseShimmer = 1;
     Reset();
     GetItem_DrawXlu01(&sPlay, GID_HEART_PIECE);
     CheckStream("held/3D heart piece", sXlu, sGfx.polyXlu.p, gGiHeartPieceDL, tintHearts, sHeartsColor);
+    sFailures += sShimmerDraws != 0;
     Reset();
     GetItem_DrawXlu01(&sPlay, GID_HEART_CONTAINER);
     CheckStream("held heart container", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, tintHearts, sHeartsColor);
+    sFailures += sShimmerDraws != 0;
     Reset();
     GetItem_DrawRecoveryHeart(&sPlay, GID_RECOVERY_HEART);
     CheckStream("3D recovery heart", sXlu, sGfx.polyXlu.p, gGiRecoveryHeartDL, tintHearts, sHeartsColor);
@@ -232,6 +248,11 @@ static void DrawCases(int tintHearts, int tintMagic) {
     DrawDoubleDefense();
     CheckStreamWithBorder("Double Defense white border and body", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, 1,
                           tintHearts ? sHeartsColor : (Color_RGB8){ 255, 0, 0 }, 1);
+    sFailures += sShimmerDraws != 1 || sSampledProfile != -1 || sShimmerScale != 1.0f;
+    sDoubleDefenseShimmer = 0;
+    Reset();
+    DrawDoubleDefense();
+    sFailures += sShimmerDraws != 0;
 
     Reset();
     sPickup.actor.params = ITEM00_RECOVERY_HEART;

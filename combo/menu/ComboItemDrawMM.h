@@ -28,6 +28,7 @@
 #define COMBO_COLLECTIBLE_SHIMMER_HOST_MM
 #include "ComboCollectibleShimmerHost.h"
 #undef COMBO_COLLECTIBLE_SHIMMER_HOST_MM
+#include "ComboDoubleDefenseShimmer.h"
 
 #include <ship/resource/CrossRMRegistry.h>
 #include <ship/resource/ResourceManagerScope.h>
@@ -360,6 +361,8 @@ static int32_t MM_FillOpsDrawInfo(RandoItemId id, CwItemDrawInfo* out) {
             break;
 
         case RI_DOUBLE_DEFENSE: // DrawDoubleDefense: white-grayscale border, then red-grayscale container
+            out->stateDependent = 2;
+            out->itemShimmer = MM_DoubleDefenseShimmerColor(out->itemShimmerColor, true);
             MM_Op(out, CW_OP_SETUP_XLU);
             MM_Op(out, CW_OP_LOAD_MATRIX);
             MM_OpColor(out, CW_OP_GRAYSCALE_COLOR, 255, 255, 255, 255, 0.0f);

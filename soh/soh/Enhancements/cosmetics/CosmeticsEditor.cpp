@@ -1,4 +1,5 @@
 #include "ComboCollectibleShimmer.h"
+#include "ComboDoubleDefenseShimmer.h"
 #include "CosmeticsEditor.h"
 #include "../../../../combo/gui/CosmeticGrouping.h"
 #include "../../../../combo/gui/WhatsNew.h"
@@ -639,6 +640,27 @@ extern "C" void OOT_SampleCollectibleShimmerColor(int32_t profile, uint8_t color
     if (changed)
         OOT_SampleGiCosmeticColor(palette->value, palette->rgb[0], palette->rgb[1], palette->rgb[2], color);
 #endif
+}
+
+extern "C" int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+    if (!CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0))
+        return CW_ITEM_SHIMMER_NONE;
+
+    static const auto& option = cosmeticOptions.at("Consumable.DDHearts");
+    const auto& fallback = option.defaultColor;
+    const bool changed = CVarGetInteger(option.changedCvar, 0) != 0;
+    const auto rgb = changed ? CVarGetColor(option.valuesCvar, fallback) : fallback;
+    color[0] = rgb.r;
+    color[1] = rgb.g;
+    color[2] = rgb.b;
+    color[3] = 255;
+#ifdef COMBO_BUILD
+    if (foreign && changed && CVarGetInteger(option.rainbowCvar, 0))
+        OOT_SampleGiCosmeticColor(option.valuesCvar, fallback.r, fallback.g, fallback.b, color);
+#else
+    (void)foreign;
+#endif
+    return CW_ITEM_SHIMMER_TINTED;
 }
 
 // Runs every frame to update rainbow hue, a potential future optimization is to only run this once or twice a second
