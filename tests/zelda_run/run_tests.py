@@ -21,7 +21,7 @@ for host in ['soh','mm']:
     source=bridge.read_text()
     with tempfile.TemporaryDirectory(prefix='zelda-run-') as tmp:
         work=Path(tmp)
-        (work/'native_eligibility.inc').write_text(block(source,'ZeldaRun_Adult')+'\n'+block(source,'ZeldaRun_Eligible'))
+        (work/'native_eligibility.inc').write_text('\n'.join(block(source,name) for name in ('ZeldaRun_Adult','ZeldaRun_Eligible','ZeldaRun_UsesDinGrip','ZeldaRun_IsLocomotionBlendTable')))
         private=(ROOT/'combo/actors/LinkLocomotionBridge.inc').read_text()
         (work/'private_locomotion.inc').write_text(private[private.index('namespace {'):])
         flags=['-std=c++20','-DF3DEX_GBI_2','-DCOMBO_BUILD','-DLOG_LEVEL_GAME_PRINTS=0','-fno-pie','-no-pie',

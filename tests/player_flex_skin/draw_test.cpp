@@ -70,6 +70,9 @@ bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState*, const void*, co
 }
 void* PlayerFlexSkin_PrepareSource(const void*, PlayState*, const void*, const Vec3s*, const MtxF*, const Vec3f*) { return nullptr; }
 Gfx* PlayerFlexSkin_SourceLimb(const void*, void*, Gfx*) { return nullptr; }
+bool PlayerFlexSkin_HasSourceWrist(const void*, s32) { return false; }
+f32 PlayerFlexSkin_SeasonalGroundOffset(struct PlayState* play, void** skeleton, const Vec3s* joints,
+                                        const Vec3f* position) { return 0.0f; }
 void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF* out, const Vec3f* offsets) {
     assert(index == 0);
     PlayerFlexSkin::Plan plan;

@@ -168,6 +168,32 @@ int main() {
     hostEligible = false;
     assert(!resolve().active);
     hostEligible = true;
+    anim.animation = const_cast<char*>("__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_run_free");
+#ifdef PLAYER_SKIN_MM
+    local.actor.speed = 6.0f;
+#else
+    local.actor.speedXZ = 6.0f;
+#endif
+    local.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    anim.morphWeight = 0.5f;
+    assert(resolve().keepAuthoredRunHands);
+    assert(!resolve().active);
+    local.actor.bgCheckFlags = 0;
+    assert(!resolve().keepAuthoredRunHands);
+    local.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    active = routed = young;
+    assert(!resolve().keepAuthoredRunHands);
+    active = routed = adult;
+    local.heldItemAction = -1;
+    assert(!resolve().keepAuthoredRunHands);
+    local.heldItemAction = PLAYER_IA_NONE;
+    local.actor.bgCheckFlags = 0;
+#ifdef PLAYER_SKIN_MM
+    local.actor.speed = 0.f;
+#else
+    local.actor.speedXZ = 0.f;
+#endif
+    anim.morphWeight = 0.f;
     anim.animation = const_cast<char*>("__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_walk_free");
     assert(!resolve().active);
     anim.animation = const_cast<char*>(freeIdle);

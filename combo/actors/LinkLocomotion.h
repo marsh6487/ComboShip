@@ -5,6 +5,7 @@ extern "C" {
 #endif
 struct Player;
 struct PlayState;
+int LinkLocomotion_UsesFittedHeldCycles(struct PlayState* play, struct Player* player);
 void* LinkLocomotion_SelectPrivate(struct Player* player, void* original, int run);
 void* LinkLocomotion_SelectSeasonalFrame(struct PlayState* play, void* original, int frame, int limbCount,
                                          const void* frameTable);

@@ -10346,7 +10346,10 @@ void func_8083C8E8(Player* this, PlayState* play) {
         s16 temp1;
         s16 temp2;
 
-        temp1 = this->speedXZ * 200.0f;
+        // Keep the fitted weapon grip stable through the procedural run pitch.
+        const bool fittedHeldCycles = (this->actionFunc == Player_Action_13 || this->actionFunc == Player_Action_14) &&
+                                      LinkLocomotion_UsesFittedHeldCycles(play, this);
+        temp1 = fittedHeldCycles ? 0 : this->speedXZ * 200.0f;
         temp2 = BINANG_SUB(this->yaw, this->actor.shape.rot.y) * this->speedXZ * 0.1f;
 
         temp1 = CLAMP(temp1, -0xFA0, 0xFA0);

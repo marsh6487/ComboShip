@@ -2287,7 +2287,7 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         const float fraction = (float)time / denom;
         std::unordered_map<Mtx*, MtxF> mtx_replacements =
             (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate(fraction);
-        const auto interpolatedVertices = FrameInterpolation_InterpolateCrossoverMeshes(fraction);
+        const auto interpolatedVertices = FrameInterpolation_InterpolateVertices(fraction);
         FrameTiming_EndSpan(FRAME_TIMING_INTERPOLATION, interpolationTiming);
         const uint64_t interpolationNs = collectRenderTimings ? Fast::RenderCostNow() - interpolationStart : 0;
         intp->mInterpolationT = fraction;

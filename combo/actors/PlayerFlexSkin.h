@@ -25,6 +25,7 @@ u32 PlayerFlexSkin_SourceSkinVersion(void);
 void* PlayerFlexSkin_PrepareSource(const void* plan, struct PlayState* play, const void* actor, const Vec3s* joints,
                                    const MtxF* nativeMatrices, const Vec3f* springOffsets);
 Gfx* PlayerFlexSkin_SourceLimb(const void* plan, void* frame, Gfx* weighted);
+bool PlayerFlexSkin_HasSourceWrist(const void* plan, s32 limbIndex);
 /* Weighted companions never replace equipment/hidden/first-person overrides. */
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32 index, Gfx* selected, Gfx* original);
 #ifdef __cplusplus

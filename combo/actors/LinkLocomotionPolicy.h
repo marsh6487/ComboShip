@@ -45,7 +45,7 @@ inline std::string SeasonalClipPath(std::string_view outfit, bool adult, std::st
     if (!outfit.starts_with(root) || !outfit.ends_with(skeleton) || outfit.size() < root.size() + skeleton.size())
         return {};
     const auto season = outfit.substr(root.size(), outfit.size() - root.size() - skeleton.size());
-    if (season != "summer" && season != "winter")
+    if (season != "spring" && season != "summer" && season != "autumn" && season != "winter")
         return {};
     return std::string(outfit.substr(0, outfit.size() - skeleton.size())) + "/Animations/" + std::string(clip);
 }

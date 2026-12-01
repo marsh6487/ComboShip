@@ -4,6 +4,7 @@
 #include "PlayerFlexSkinPolicy.h"
 #include "PlayerSkinVolume.h"
 #include "PlayerSkinSource.h"
+#include "PlayerSkinFrameInterpolation.hpp"
 #include <fast/resource/type/Vertex.h>
 #include <ship/resource/type/Blob.h>
 #include <ship/utils/StrHash64.h>
@@ -360,6 +361,7 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
 
 extern "C" void PlayerFlexSkin_ClearCache(void) {
     playerSprings = {};
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().ClearHistory();
     playerSkinCache.clear();
 }
 
@@ -573,7 +575,21 @@ extern "C" void* PlayerFlexSkin_PrepareSource(const void* opaque, PlayState* pla
         for (const auto [instruction, index, offset] : limb.references)
             commands[instruction].words.w1 = reinterpret_cast<uintptr_t>(frame.meshes[index].data());
     }
+    const Vec3f& origin = GET_PLAYER(play)->actor.world.pos;
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().Record(
+        { play, actor, entry.source.get(), graphics, play->gameplayFrames, generation,
+          PlayerFlexSkin_SpringScene(*play), play->roomCtx.curRoom.num, { origin.x, origin.y, origin.z } },
+        frame.vertices);
     return &frame;
+}
+
+extern "C" bool PlayerFlexSkin_HasSourceWrist(const void* opaque, s32 limbIndex) {
+    if (!opaque || (limbIndex != 16 && limbIndex != 19))
+        return false;
+    const auto& source = static_cast<const PlayerSkinEntry*>(opaque)->source;
+    // Neighboring native forearm and hand slots must share the source path.
+    return source && !source->limbs[limbIndex - 2].instructions.empty() &&
+           !source->limbs[limbIndex - 1].instructions.empty();
 }
 
 extern "C" Gfx* PlayerFlexSkin_SelectLimb(const void* opaque, s32 index, Gfx* selected, Gfx* original) {

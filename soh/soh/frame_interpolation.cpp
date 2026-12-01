@@ -8,6 +8,7 @@
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "soh/OTRGlobals.h"
 #include "../../combo/gameplay/CrossoverMeshInterpolation.hpp"
+#include "../../combo/actors/PlayerSkinFrameInterpolation.hpp"
 
 /*
 Frame interpolation.
@@ -482,8 +483,12 @@ void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind, const Crosso
     }
 }
 
-std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateCrossoverMeshes(float step) {
-    return sCrossoverMeshes.Interpolate(step);
+std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateVertices(float step) {
+    const auto crossover = sCrossoverMeshes.Interpolate(step);
+    static std::vector<Fast::VertexInterpolationRange> ranges;
+    ranges.assign(crossover.begin(), crossover.end());
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().AppendRanges(step, ranges);
+    return ranges;
 }
 
 void FrameInterpolation_StartRecord(void) {
@@ -495,6 +500,7 @@ void FrameInterpolation_StartRecord(void) {
     if (OTRGlobals::Instance->GetInterpolationFPS() != 20) {
         is_recording = true;
     }
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().StartFrame(is_recording);
 }
 
 void FrameInterpolation_StopRecord(void) {
@@ -525,6 +531,7 @@ void FrameInterpolation_RecordCloseChild(void) {
 
 void FrameInterpolation_DontInterpolateCamera(void) {
     camera_epoch = previous_camera_epoch + 1;
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().ClearHistory();
 }
 
 int FrameInterpolation_GetCameraEpoch(void) {

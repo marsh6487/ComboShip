@@ -8806,7 +8806,10 @@ void func_8083DDC8(Player* this, PlayState* play) {
         s16 targetPitch;
         s16 targetRoll;
 
-        targetPitch = this->linearVelocity * 200.0f;
+        // Keep the fitted weapon grip stable through the procedural run pitch.
+        const bool fittedHeldCycles = (this->actionFunc == Player_Action_80842180 || this->actionFunc == Player_Action_8084227C) &&
+                                      LinkLocomotion_UsesFittedHeldCycles(play, this);
+        targetPitch = fittedHeldCycles ? 0 : this->linearVelocity * 200.0f;
         targetRoll = (s16)(this->yaw - this->actor.shape.rot.y) * this->linearVelocity * 0.1f;
 
         targetPitch = CLAMP(targetPitch, -4000, 4000);

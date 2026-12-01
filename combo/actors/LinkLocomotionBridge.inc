@@ -9,9 +9,34 @@
 #include <map>
 
 namespace {
-enum class LinkCycle { Walk, Run, Idle, StopLeft, StopRight };
+enum class LinkCycle { Walk, Run, Idle, StopLeft, StopRight, HeldIdle, HeldWalk, HeldRun,
+                       HeldStopLeft, HeldStopRight, Count };
 
-PrivateLinkAnimationHeader* LinkLocomotion_LoadPrivate(LinkCycle cycle, bool adult, const char* outfit) {
+struct SeasonalClip {
+    LinkCycle cycle;
+    std::string_view native;
+    std::string_view asset;
+    int frames;
+};
+
+constexpr SeasonalClip kHeldWalk = { LinkCycle::HeldWalk, "fighter_walk_long", "HeldWalk",
+                                      LinkLocomotion::Frames(false) };
+constexpr SeasonalClip kHeldRun = { LinkCycle::HeldRun, "fighter_run_long", "HeldRun",
+                                     LinkLocomotion::Frames(true) };
+
+constexpr SeasonalClip kSeasonalClips[] = {
+    { LinkCycle::Idle, "normal_wait_free", "FreeIdle3DS", LinkLocomotion::FreeIdleFrames },
+    { LinkCycle::StopLeft, "normal_walk_endL_free", "FreeStopL3DS", LinkLocomotion::FreeStopFrames },
+    { LinkCycle::StopRight, "normal_walk_endR_free", "FreeStopR3DS", LinkLocomotion::FreeStopFrames },
+    { LinkCycle::HeldIdle, "fighter_wait_long", "HeldIdle", 89 },
+    kHeldWalk,
+    kHeldRun,
+    { LinkCycle::HeldStopLeft, "fighter_walk_endL_long", "HeldStopL", LinkLocomotion::FreeStopFrames },
+    { LinkCycle::HeldStopRight, "fighter_walk_endR_long", "HeldStopR", LinkLocomotion::FreeStopFrames },
+};
+
+PrivateLinkAnimationHeader* LinkLocomotion_LoadPrivate(LinkCycle cycle, bool adult, const char* outfit,
+                                                         const SeasonalClip* seasonal = nullptr) {
     auto context = Ship::Context::GetRawInstance();
     auto manager = context ? context->GetResourceManager() : nullptr;
     auto archives = manager ? manager->GetArchiveManager() : nullptr;
@@ -26,12 +51,9 @@ PrivateLinkAnimationHeader* LinkLocomotion_LoadPrivate(LinkCycle cycle, bool adu
         std::string outfit;
         PrivateLinkAnimationHeader* header;
     };
-    static std::array<Selection, 10> selections{};
+    static std::array<Selection, 2 * static_cast<size_t>(LinkCycle::Count)> selections{};
     const bool alt = manager->IsAltAssetsEnabled();
     const auto revision = archives->GetMountRevision();
-    const bool idle = cycle == LinkCycle::Idle;
-    const bool leftStop = cycle == LinkCycle::StopLeft;
-    const bool stop = leftStop || cycle == LinkCycle::StopRight;
     const bool run = cycle == LinkCycle::Run;
     const std::string_view route = outfit ? outfit : "";
     auto& selected = selections[2 * static_cast<size_t>(cycle) + (adult ? 1 : 0)];
@@ -40,18 +62,15 @@ PrivateLinkAnimationHeader* LinkLocomotion_LoadPrivate(LinkCycle cycle, bool adu
         return selected.header;
 
     selected = { archives, revision, alt, std::string(route), nullptr };
-    const auto path = idle || stop
-                          ? LinkLocomotion::SeasonalClipPath(route, adult, idle ? "FreeIdle3DS"
-                                                                     : leftStop ? "FreeStopL3DS" : "FreeStopR3DS")
-                          : LinkLocomotion::ClipPath(adult, run, outfit);
+    const auto path = seasonal ? LinkLocomotion::SeasonalClipPath(route, adult, seasonal->asset)
+                               : LinkLocomotion::ClipPath(adult, run, outfit);
     const auto contains = [&archives](const std::string& name) {
         return archives->HasFile(name) || archives->HasFile(name + ".meta");
     };
     if (path.empty() || (!contains(path) && !(alt && contains("alt/" + path))))
         return nullptr;
 
-    const auto frameCount = static_cast<s16>(idle ? LinkLocomotion::FreeIdleFrames
-                                                   : stop ? LinkLocomotion::FreeStopFrames : LinkLocomotion::Frames(run));
+    const auto frameCount = static_cast<s16>(seasonal ? seasonal->frames : LinkLocomotion::Frames(run));
     auto clip = std::dynamic_pointer_cast<SOH::PlayerAnimation>(manager->LoadResource(path));
     constexpr size_t wordsPerFrame = PLAYER_LIMB_MAX * 3 + 1;
     if (!clip || clip->GetPointerSize() != frameCount * wordsPerFrame * sizeof(int16_t) || !clip->GetPointer())
@@ -69,7 +88,26 @@ PrivateLinkAnimationHeader* LinkLocomotion_LoadPrivate(LinkCycle cycle, bool adu
     selected.header = &clips.try_emplace(identity, HeldClip{ std::move(clip), header }).first->second.header;
     return selected.header;
 }
+
+bool LinkLocomotion_CanUseSeasonalPose(PlayState* play, Player* player) {
+    return ZeldaRun_Eligible(player) && player->csAction == PLAYER_CSACTION_NONE &&
+           play->csCtx.state == CS_STATE_IDLE && player->getItemId == GI_NONE && !player->heldActor &&
+           !(player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR);
+}
 } // namespace
+
+extern "C" int LinkLocomotion_UsesFittedHeldCycles(PlayState* play, Player* player) {
+    if (!play || play != gPlayState || !LinkLocomotion_CanUseSeasonalPose(play, player) ||
+        player->skelAnime.limbCount != PLAYER_LIMB_MAX || player->modelAnimType != PLAYER_ANIMTYPE_3 ||
+        !ZeldaRun_UsesDinGrip(player)) {
+        return 0;
+    }
+
+    const char* outfit = PakLoader_GetSeasonalSkeletonPath();
+    const bool adult = ZeldaRun_Adult();
+    return outfit && LinkLocomotion_LoadPrivate(kHeldWalk.cycle, adult, outfit, &kHeldWalk) &&
+           LinkLocomotion_LoadPrivate(kHeldRun.cycle, adult, outfit, &kHeldRun);
+}
 
 extern "C" void* LinkLocomotion_SelectPrivate(Player* player, void* original, int run) {
     if (!original || !ZeldaRun_Eligible(player) || player->skelAnime.limbCount != PLAYER_LIMB_MAX ||
@@ -92,30 +130,38 @@ extern "C" void* LinkLocomotion_SelectSeasonalFrame(PlayState* play, void* origi
     }
 
     const auto path = LinkLocomotion::CanonicalPath(static_cast<const char*>(original));
-    LinkCycle cycle;
-    if (path == "objects/gameplay_keep/gPlayerAnim_link_normal_wait_free")
-        cycle = LinkCycle::Idle;
-    else if (path == "objects/gameplay_keep/gPlayerAnim_link_normal_walk_endL_free")
-        cycle = LinkCycle::StopLeft;
-    else if (path == "objects/gameplay_keep/gPlayerAnim_link_normal_walk_endR_free")
-        cycle = LinkCycle::StopRight;
-    else
+    constexpr std::string_view prefix = "objects/gameplay_keep/gPlayerAnim_link_";
+    if (!path.starts_with(prefix))
         return original;
-    if (frame >= (cycle == LinkCycle::Idle ? LinkLocomotion::FreeIdleFrames : LinkLocomotion::FreeStopFrames))
+    const auto name = path.substr(prefix.size());
+    const SeasonalClip* seasonal = nullptr;
+    for (const auto& clip : kSeasonalClips) {
+        if (clip.native == name) {
+            seasonal = &clip;
+            break;
+        }
+    }
+    if (!seasonal || frame >= seasonal->frames)
         return original;
 
     Player* player = GET_PLAYER(play);
-    if (!ZeldaRun_Eligible(player) || player->csAction != PLAYER_CSACTION_NONE ||
-        play->csCtx.state != CS_STATE_IDLE || player->getItemId != GI_NONE || player->heldActor ||
-        (player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) ||
-        player->heldItemAction != PLAYER_IA_NONE || player->itemAction != PLAYER_IA_NONE ||
-        (frameTable != player->skelAnime.jointTable && frameTable != player->skelAnime.morphTable)) {
+    if (!LinkLocomotion_CanUseSeasonalPose(play, player)) {
+        return original;
+    }
+    const bool ordinaryDestination = frameTable == player->skelAnime.jointTable ||
+                                     frameTable == player->skelAnime.morphTable;
+    if (seasonal->cycle >= LinkCycle::HeldIdle) {
+        if (!ZeldaRun_UsesDinGrip(player) ||
+            (!ordinaryDestination && !ZeldaRun_IsLocomotionBlendTable(player, frameTable))) {
+            return original;
+        }
+    } else if (!ordinaryDestination || player->heldItemAction != PLAYER_IA_NONE || player->itemAction != PLAYER_IA_NONE) {
         return original;
     }
 
     const char* outfit = PakLoader_GetSeasonalSkeletonPath();
     if (!outfit)
         return original;
-    auto* selected = LinkLocomotion_LoadPrivate(cycle, ZeldaRun_Adult(), outfit);
+    auto* selected = LinkLocomotion_LoadPrivate(seasonal->cycle, ZeldaRun_Adult(), outfit, seasonal);
     return selected ? selected : original;
 }

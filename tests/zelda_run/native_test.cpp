@@ -158,7 +158,14 @@ int main() {
   const auto winterIdle = LinkLocomotion::SeasonalClipPath(winter, true, "FreeIdle3DS");
   assert(summerIdle == "objects/seasonal_outfits/din/adult/summer/Animations/FreeIdle3DS");
   assert(winterIdle == "objects/seasonal_outfits/din/adult/winter/Animations/FreeIdle3DS");
-  assert(LinkLocomotion::SeasonalClipPath(outfit, true, "FreeIdle3DS").empty());
+  assert(LinkLocomotion::SeasonalClipPath(outfit, true, "FreeIdle3DS") ==
+         "objects/seasonal_outfits/din/adult/autumn/Animations/FreeIdle3DS");
+  const char childSpring[] = "__OTR__objects/seasonal_outfits/din/child/spring/gLinkChildSkel";
+  const auto springIdle = LinkLocomotion::SeasonalClipPath(childSpring, false, "FreeIdle3DS");
+  assert(springIdle == "objects/seasonal_outfits/din/child/spring/Animations/FreeIdle3DS");
+  assert(LinkLocomotion::SeasonalClipPath(childSpring, true, "FreeIdle3DS").empty());
+  assert(LinkLocomotion::SeasonalClipPath(
+             "__OTR__objects/seasonal_outfits/din/adult/off/gLinkAdultSkel", true, "FreeIdle3DS").empty());
   assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints) == idle);
   activeOutfit = summer;
   assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints) == idle);
@@ -193,6 +200,50 @@ int main() {
   ++archives->revision;
   auto* fittedChildIdle = LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints);
   assert(fittedChildIdle != idle && fittedChildIdle != fittedIdle);
+  activeOutfit = childSpring;
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints) == idle);
+  archives->files[springIdle] = std::make_shared<SOH::PlayerAnimation>(89 * words, 10);
+  ++archives->revision;
+  auto* fittedSpringIdle = LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints);
+  assert(fittedSpringIdle != idle && fittedSpringIdle != fittedChildIdle);
+  char heldRun[] = "__OTR__objects/gameplay_keep/gPlayerAnim_link_fighter_run_long";
+  char heldAttack[] = "__OTR__objects/gameplay_keep/gPlayerAnim_link_fighter_Lpower_long";
+  const auto springHeld = LinkLocomotion::SeasonalClipPath(childSpring, false, "HeldRun");
+  const auto springHeldWalk = LinkLocomotion::SeasonalClipPath(childSpring, false, "HeldWalk");
+  archives->files[springHeld] = std::make_shared<SOH::PlayerAnimation>(20 * words, 11);
+  ++archives->revision;
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 1, PLAYER_LIMB_MAX, joints) == heldRun);
+  player.itemAction = PLAYER_IA_DEKU_STICK;
+  player.heldItemAction = PLAYER_IA_DEKU_STICK;
+  player.modelAnimType = PLAYER_ANIMTYPE_3;
+  assert(!LinkLocomotion_UsesFittedHeldCycles(&play, &player));
+  archives->files[springHeldWalk] = std::make_shared<SOH::PlayerAnimation>(29 * words, 12);
+  ++archives->revision;
+  assert(LinkLocomotion_UsesFittedHeldCycles(&play, &player));
+  assert(!LinkLocomotion_UsesFittedHeldCycles(&play, &other));
+  assert(!LinkLocomotion_UsesFittedHeldCycles(nullptr, &player));
+  auto* fittedHeld = LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 19, PLAYER_LIMB_MAX, joints);
+  assert(fittedHeld != heldRun);
+#ifdef ZELDA_TEST_MM
+  const void* locomotionBlend = reinterpret_cast<const void*>(ALIGN16(reinterpret_cast<uintptr_t>(player.blendTableBuffer)));
+#else
+  const void* locomotionBlend = reinterpret_cast<const void*>(ALIGN16(reinterpret_cast<uintptr_t>(player.blendTable)));
+#endif
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 1, PLAYER_LIMB_MAX, locomotionBlend) == fittedHeld);
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 20, PLAYER_LIMB_MAX, locomotionBlend) == heldRun);
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 1, PLAYER_LIMB_MAX, unrelated) == heldRun);
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 1, PLAYER_LIMB_MAX, joints) == idle);
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldAttack, 1, PLAYER_LIMB_MAX, joints) == heldAttack);
+  player.meleeWeaponState = 1;
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 1, PLAYER_LIMB_MAX, joints) == heldRun);
+  assert(!LinkLocomotion_UsesFittedHeldCycles(&play, &player));
+  player.meleeWeaponState = 0;
+  activeOutfit = nullptr;
+  assert(LinkLocomotion_SelectSeasonalFrame(&play, heldRun, 1, PLAYER_LIMB_MAX, joints) == heldRun);
+  assert(!LinkLocomotion_UsesFittedHeldCycles(&play, &player));
+  player.modelAnimType = 0;
+  player.itemAction = PLAYER_IA_NONE;
+  player.heldItemAction = PLAYER_IA_NONE;
   Age(true);
   assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints) == idle);
   activeOutfit = winter;
