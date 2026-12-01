@@ -980,13 +980,21 @@ extern "C" f32 AdultLink_GetItemPresentationYOffset(void) {
     return CVarGetFloat("gAdultLink.YOffset", 0.0f);
 }
 
-extern "C" void AdultLink_Toggle(void) {
+extern "C" void AdultLink_SetAdultMode(s32 adult) {
     NeiSaveData* n = Nei_Save();
-    n->timeGateAdultMode = n->timeGateAdultMode ? 0 : 1;
-    SPDLOG_INFO("[AdultLink] toggle -> adult mode = {}", (int)n->timeGateAdultMode);
-    // The age flip also switches an active form between its child and adult mirrors.
+    const u8 mode = adult != 0;
+    if (n->timeGateAdultMode == mode) {
+        return;
+    }
+    n->timeGateAdultMode = mode;
     AdultLink_OnFormChanged();
-    if (n->timeGateAdultMode || CustomForms_ActiveForm() != CUSTOM_FORM_NONE) {
+}
+
+extern "C" void AdultLink_Toggle(void) {
+    const s32 adult = Nei_Save()->timeGateAdultMode == 0;
+    AdultLink_SetAdultMode(adult);
+    SPDLOG_INFO("[AdultLink] toggle -> adult mode = {}", adult);
+    if (adult || CustomForms_ActiveForm() != CUSTOM_FORM_NONE) {
         AdultLink_Setup();
     }
 }

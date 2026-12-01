@@ -2250,6 +2250,10 @@ extern "C" COMBO_EXPORT const char* SOH_ExtractSharedState(void) {
     static std::string cached;
     nlohmann::json sh;
     ExtractShared(sh);
+    // In-process arrivals carry the live age of the Link who just crossed.
+    if (auto adult = sh.find("adult"); adult != sh.end()) {
+        *adult = gSaveContext.linkAge == LINK_AGE_ADULT;
+    }
     cached = sh.dump();
     return cached.c_str();
 }

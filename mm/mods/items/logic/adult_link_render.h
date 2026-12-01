@@ -28,6 +28,9 @@ extern "C" {
 // Flip the persistent adult-mode flag (called from the Time Gate "Yes" branch). Persists in save.
 void AdultLink_Toggle(void);
 
+// Set the persistent age and invalidate the cached model when it changes.
+void AdultLink_SetAdultMode(s32 adult);
+
 // 1 if adult mode is currently ON (reads Nei_Save()->timeGateAdultMode).
 s32 AdultLink_IsActive(void);
 
