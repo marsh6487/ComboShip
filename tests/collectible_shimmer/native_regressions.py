@@ -110,6 +110,28 @@ int ComboMmRemainsShimmerColor(int,uint8_t c[4]) { ComboMaskShimmerColor(0,c); r
         harness += f'flags["{key}.Changed"]=0; flags["{value}.rainbowFixture"]=0;\n'
         r,g,b=defaults[idx]
         harness += f'assert(GetItem_GetShimmerColor({gid},c)==2); assert(c[0]=={r} && c[1]=={g} && c[2]=={b});\n'
+    yellow_key = prefix + ('Collectibles.RupeeYellow' if mm else 'Consumable.YellowRupee')
+    yellow_value = yellow_key + ('.Color' if mm else '.Value')
+    blue_key = prefix + keys[1]
+    blue_value = blue_key + ('.Color' if mm else '.Value')
+    harness += f'{sampler}(CW_COLLECTIBLE_YELLOW,c); assert(c[0]==255 && c[1]==224 && c[2]==50 && c[3]==255);\n'
+    harness += f'flags["{blue_key}.Changed"]=1; colors["{blue_value}"]={{0,0,0}};\n'
+    harness += f'flags["{yellow_key}.Changed"]=1; colors["{yellow_value}"]={{241,197,39}};\n'
+    harness += f'{sampler}(CW_COLLECTIBLE_YELLOW,c); assert(c[0]==241 && c[1]==197 && c[2]==39);\n'
+    harness += 'assert(GetItem_GetShimmerColor(GID_RUPEE_BLUE,c)==2 && c[0]==0 && c[1]==0 && c[2]==0);\n'
+    harness += f'flags["{yellow_key}.Changed"]=0; {sampler}(CW_COLLECTIBLE_YELLOW,c);\n'
+    harness += 'assert(c[0]==255 && c[1]==224 && c[2]==50);\n'
+    harness += '''
+int yellowDrops=0;
+for(int i=0;i<4096;++i) {
+    const float x=(i-2048)*1.25f, y=(i%19)*8.f, z=(i%23-11)*40.f;
+    const int chosen=ComboYellowRupee_IsVariant(1, i%83, x,y,z);
+    assert(chosen==ComboYellowRupee_IsVariant(1, i%83, x,y,z));
+    assert(!ComboYellowRupee_IsVariant(0, i%83, x,y,z));
+    yellowDrops+=chosen;
+}
+assert(yellowDrops>900 && yellowDrops<1150);
+'''
     harness += 'flags["gEnhancements.CollectibleShimmer"]=0; assert(GetItem_GetShimmerColor(GID_RUPEE_RED,c)==0);\n'
     harness += 'assert(GetItem_GetShimmerColor(-1,c)==0);\n'
     if mm:

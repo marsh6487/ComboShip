@@ -1,4 +1,6 @@
 #include "global.h"
+#include "audio/PickupSfx.h"
+#include "ComboYellowRupee.h"
 #include "overlays/actors/ovl_En_Elf/z_en_elf.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/effects/ovl_Effect_Ss_Dead_Sound/z_eff_ss_dead_sound.h"
@@ -342,6 +344,31 @@ void EnItem00_SetObjectDependency(EnItem00* this, PlayState* play, s16 objectInd
     }
 }
 
+static bool EnItem00_TryPlayRupeeSfx(s16 params) {
+    switch (params) {
+        case ITEM00_RUPEE_GREEN:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_GREEN);
+        case ITEM00_RUPEE_BLUE:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_BLUE);
+        case ITEM00_RUPEE_RED:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_RED);
+        case ITEM00_RUPEE_PURPLE:
+        case ITEM00_RUPEE_ORANGE:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        default:
+            return false;
+    }
+}
+
+static bool EnItem00_GiveRecoveryHeart(PlayState* play) {
+#ifdef COMBO_BUILD
+    return PickupSfx_GiveRecoveryHeart(play);
+#else
+    Item_Give(play, ITEM_HEART);
+    return false;
+#endif
+}
+
 void EnItem00_Init(Actor* thisx, PlayState* play) {
     EnItem00* this = (EnItem00*)thisx;
     s32 pad;
@@ -358,6 +385,9 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
     this->collectibleFlag = (this->actor.params & 0x3F00) >> 8;
 
     this->actor.params &= 0xFF;
+    this->isYellowRupee = !spawnParam8000 && ComboYellowRupee_IsVariant(this->actor.params == ITEM00_RUPEE_BLUE,
+                                                                        play->sceneNum, this->actor.home.pos.x,
+                                                                        this->actor.home.pos.y, this->actor.home.pos.z);
 
     if (GameInteractor_Should(VB_ITEM00_DESPAWN, Flags_GetCollectible(play, this->collectibleFlag), this)) {
         Actor_Kill(&this->actor);
@@ -525,7 +555,7 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
             Item_Give(play, ITEM_RUPEE_GOLD);
             break;
         case ITEM00_HEART:
-            Item_Give(play, ITEM_HEART);
+            EnItem00_GiveRecoveryHeart(play);
             break;
         case ITEM00_FLEXIBLE:
             Health_ChangeBy(play, 0x70);
@@ -581,6 +611,7 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
         Actor_OfferGetItemNearby(&this->actor, play, getItemId);
     }
 
+    EnItem00_TryPlayRupeeSfx(this->actor.params);
     EnItem00_SetupAction(this, func_8001E5C8);
     this->actionFunc(this, play);
 }
@@ -873,11 +904,16 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         return;
     }
 
+    bool customPickupSfx = false;
     switch (this->actor.params) {
         case ITEM00_RUPEE_GREEN:
             Item_Give(play, ITEM_RUPEE_GREEN);
             break;
         case ITEM00_RUPEE_BLUE:
+            if (this->isYellowRupee) {
+                // Keep the standard blue receipt and its pickup counter hook.
+                Rupees_ChangeBy(5);
+            }
             Item_Give(play, ITEM_RUPEE_BLUE);
             break;
         case ITEM00_RUPEE_RED:
@@ -896,7 +932,7 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
             getItemId = GI_NUTS_5;
             break;
         case ITEM00_HEART:
-            Item_Give(play, ITEM_HEART);
+            customPickupSfx = EnItem00_GiveRecoveryHeart(play);
             break;
         case ITEM00_FLEXIBLE:
             Health_ChangeBy(play, 0x70);
@@ -907,15 +943,19 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
             break;
         case ITEM00_ARROWS_SINGLE:
             Item_Give(play, ITEM_BOW);
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
         case ITEM00_ARROWS_SMALL:
             Item_Give(play, ITEM_ARROWS_SMALL);
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
         case ITEM00_ARROWS_MEDIUM:
             Item_Give(play, ITEM_ARROWS_MEDIUM);
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
         case ITEM00_ARROWS_LARGE:
             Item_Give(play, ITEM_ARROWS_LARGE);
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
         case ITEM00_SEEDS:
             getItemId = GI_SEEDS_5;
@@ -975,18 +1015,22 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
             return;
     }
 
-    if ((*params <= ITEM00_RUPEE_RED) || (*params == ITEM00_RUPEE_ORANGE)) {
-        Audio_PlaySfxGeneral(NA_SE_SY_GET_RUPY, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-    } else if (getItemId != GI_NONE) {
+    if (getItemId != GI_NONE) {
         if (Actor_HasParent(&this->actor, play)) {
             Flags_SetCollectible(play, this->collectibleFlag);
             Actor_Kill(&this->actor);
         }
         return;
-    } else {
-        Audio_PlaySfxGeneral(NA_SE_SY_GET_ITEM, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    }
+
+    if (!customPickupSfx && !EnItem00_TryPlayRupeeSfx(*params)) {
+        if ((*params <= ITEM00_RUPEE_RED) || (*params == ITEM00_RUPEE_ORANGE)) {
+            Audio_PlaySfxGeneral(NA_SE_SY_GET_RUPY, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        } else {
+            Audio_PlaySfxGeneral(NA_SE_SY_GET_ITEM, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        }
     }
 
     Flags_SetCollectible(play, this->collectibleFlag);
@@ -1027,7 +1071,14 @@ void EnItem00_Draw(Actor* thisx, PlayState* play) {
                 if (CVarGetInteger(CVAR_ENHANCEMENT("NewDrops"), 0)) {
                     mtxScale = 25.0f;
                     Matrix_Scale(mtxScale, mtxScale, mtxScale, MTXMODE_APPLY);
-                    GetItem_Draw(play, GID_RUPEE_BLUE);
+#ifdef COMBO_BUILD
+                    if (this->isYellowRupee) {
+                        ComboYellowRupee_DrawDrop3D(play);
+                    } else
+#endif
+                    {
+                        GetItem_Draw(play, GID_RUPEE_BLUE);
+                    }
                     break;
                 }
             case ITEM00_RUPEE_RED:
@@ -1353,6 +1404,7 @@ void EnItem00_CustomItemsParticles(Actor* Parent, PlayState* play, GetItemEntry 
  * Draw Function used for Rupee types of En_Item00.
  */
 void EnItem00_DrawRupee(EnItem00* this, PlayState* play) {
+    const bool yellow = this->isYellowRupee;
     s32 pad;
     s32 texIndex;
 
@@ -1377,8 +1429,17 @@ void EnItem00_DrawRupee(EnItem00* this, PlayState* play) {
             shouldColor = CVarGetInteger(CVAR_COSMETIC("Consumable.GreenRupee.Changed"), 0);
             break;
         case 1:
-            rupeeColor = CVarGetColor24(CVAR_COSMETIC("Consumable.BlueRupee.Value"), (Color_RGB8){ 255, 255, 255 });
-            shouldColor = CVarGetInteger(CVAR_COSMETIC("Consumable.BlueRupee.Changed"), 0);
+            if (yellow) {
+                uint8_t color[4];
+                OOT_SampleCollectibleShimmerColor(CW_COLLECTIBLE_YELLOW, color);
+                rupeeColor.r = color[0];
+                rupeeColor.g = color[1];
+                rupeeColor.b = color[2];
+                shouldColor = true;
+            } else {
+                rupeeColor = CVarGetColor24(CVAR_COSMETIC("Consumable.BlueRupee.Value"), (Color_RGB8){ 255, 255, 255 });
+                shouldColor = CVarGetInteger(CVAR_COSMETIC("Consumable.BlueRupee.Changed"), 0);
+            }
             break;
         case 2:
             rupeeColor = CVarGetColor24(CVAR_COSMETIC("Consumable.RedRupee.Value"), (Color_RGB8){ 255, 255, 255 });
@@ -1413,7 +1474,7 @@ void EnItem00_DrawRupee(EnItem00* this, PlayState* play) {
             profile = CW_COLLECTIBLE_GREEN;
             break;
         case ITEM00_RUPEE_BLUE:
-            profile = CW_COLLECTIBLE_BLUE;
+            profile = yellow ? CW_COLLECTIBLE_YELLOW : CW_COLLECTIBLE_BLUE;
             break;
         case ITEM00_RUPEE_RED:
             profile = CW_COLLECTIBLE_RED;
@@ -1425,7 +1486,7 @@ void EnItem00_DrawRupee(EnItem00* this, PlayState* play) {
             profile = CW_COLLECTIBLE_LARGE;
             break;
     }
-    ComboCollectibleShimmer_DrawDrop(play, profile, profile <= CW_COLLECTIBLE_RED ? 25.0f : 17.5f);
+    ComboCollectibleShimmer_DrawDrop(play, profile, (yellow || profile <= CW_COLLECTIBLE_RED) ? 25.0f : 17.5f);
 }
 
 static const Vtx customDropVtx[] = {

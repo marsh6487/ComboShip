@@ -266,6 +266,7 @@ typedef struct EnItem00 {
     /* 0x154 */ f32 unk154;
     /* 0x158 */ ColliderCylinder collider;
     /* 0x1A4 */ s8 unk1A4;
+    /* 0x1A5 */ u8 isYellowRupee;
 } EnItem00; // size = 0x1A8
 
 struct EnAObj;

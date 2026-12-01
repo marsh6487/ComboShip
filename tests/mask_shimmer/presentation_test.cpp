@@ -18,6 +18,7 @@ int ResourceMgr_GetGiModelBoundsForGame(const char*,const char* const*,int,float
 #include "soh_assets.h"
 #endif
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "objects/object_gi_magicpot/object_gi_magicpot.h"
 #define CVAR_COSMETIC(x) "gCosmetics." x
 }
 extern "C" s32 GetItem_GetShimmerColor(s16,uint8_t*);
@@ -148,8 +149,9 @@ int ResourceMgr_GetRewardSurfaceForGame(const char*, const char*, NeiGi::Mesh*) 
     assert(false && "mask shimmer fixture must not query reward geometry"); return 0;
 }
 #ifdef HOST_MM
-Color_RGBA8 CosmeticEditor_GetChangedColor(u8, u8, u8, u8, const char*) {
-    assert(false && "mask fixture unexpectedly selected a Din layer"); return {};
+Color_RGBA8 CosmeticEditor_GetChangedColor(u8 r, u8 g, u8 b, u8 a, const char* id) {
+    assert(!strcmp(id, "HUD.Magic") && "mask fixture unexpectedly selected a Din layer");
+    return { r, g, b, a };
 }
 s16 Play_GetOriginalSceneId(s16 id) { return id; }
 s32 GetItem_DrawDungeonItem(PlayState*, s16, s32) { return false; }
@@ -270,7 +272,14 @@ static void ModelDraw(PlayState*, s16 id) {
     }
 #endif
 }
-static struct { void (*drawFunc)(PlayState*, s16); void* drawResources[1]; } sDrawItemTable[256];
+static struct {
+    void (*drawFunc)(PlayState*, s16);
+#ifdef HOST_MM
+    void* drawResources[1];
+#else
+    Gfx* dlists[1];
+#endif
+} sDrawItemTable[256];
 /* PRODUCTION_NATIVE */
 
 static void Reset(int frame) {
@@ -311,10 +320,13 @@ static bool EqualVertexFields(const Vtx& a, const Vtx& b) {
            !memcmp(a.v.tc, b.v.tc, sizeof(a.v.tc)) && !memcmp(a.v.cn, b.v.cn, sizeof(a.v.cn));
 }
 extern "C" void Fixture_DrawCShimmer(PlayState*, const uint8_t color[4]);
-static std::vector<Vtx> Check(const uint8_t color[4], bool foreign, const char* owner = "mm", Kind palette = Kind::Neutral) {
+static std::vector<Vtx> Check(const uint8_t color[4], bool foreign, const char* owner = "mm",
+                              Kind palette = Kind::Neutral, size_t jarVertices = 0) {
     assert(depth == 0 && stack.empty() && transform.scale == 1 && transform.x == 0 && transform.y == 0 && transform.z == 0);
     assert(sparkleTransforms.empty());
-    const auto actual = ExpandedVertices(foreign, owner);
+    auto actual = ExpandedVertices(foreign, owner);
+    assert(jarVertices <= actual.size());
+    actual.erase(actual.begin(), actual.begin() + jarVertices);
     const auto expected = NeiGi::SampleShimmer(play.gameplayFrames, true, NeiGi_CameraBasis(&play), palette);
     assert(actual.size() == expected.count && actual.size() == 360);
     const bool ordinary = color[0] == 220 && color[1] == 225 && color[2] == 240;
@@ -472,7 +484,35 @@ int main() {
     Randomizer_DrawNeiRodOfSeasons(&play, nullptr);
 #endif
     assert(paths.size() == 1 && paths[0].find("rod_of_seasons") != std::string::npos);
-    for (auto& row : sDrawItemTable) { row.drawFunc = ModelDraw; row.drawResources[0] = (void*)"__OTR__fixture/mask"; }
+    for (auto& row : sDrawItemTable) {
+        row.drawFunc = ModelDraw;
+#ifdef HOST_MM
+        row.drawResources[0] = (void*)"__OTR__fixture/mask";
+#else
+        row.dlists[0] = (Gfx*)"__OTR__fixture/mask";
+#endif
+    }
+#ifdef HOST_MM
+    constexpr s16 smallJar = GID_MAGIC_JAR_SMALL, largeJar = GID_MAGIC_JAR_BIG;
+    sDrawItemTable[smallJar].drawResources[0] = (void*)gGiMagicJarSmallDL;
+    sDrawItemTable[largeJar].drawResources[0] = (void*)gGiMagicJarLargeDL;
+#else
+    constexpr s16 smallJar = GID_MAGIC_SMALL, largeJar = GID_MAGIC_LARGE;
+    sDrawItemTable[smallJar].dlists[0] = (Gfx*)gGiMagicJarSmallDL;
+    sDrawItemTable[largeJar].dlists[0] = (Gfx*)gGiMagicJarLargeDL;
+#endif
+    constexpr uint8_t magicColor[4] = { 0, 200, 0, 255 };
+    for (s16 id : { smallJar, largeJar }) {
+        Reset(47);
+        GetItem_Draw(&play, id);
+        auto actual = ExpandedVertices(false);
+        const auto expected = NeiGi::SampleMagicJarEnergy(47, NeiGi_CameraBasis(&play), 31.f, id == largeJar, magicColor);
+        assert(actual.size() >= expected.count && depth == 0 && stack.empty());
+        for (size_t i = 0; i < expected.count; ++i) {
+            assert(actual[i].v.ob[1] == std::lround(expected.vertices[i].p.y * 16));
+            assert(actual[i].v.cn[3] == expected.vertices[i].alpha);
+        }
+    }
     int eligible = 0;
     for (int id = 0; id < 256; ++id) {
         uint8_t color[4]{};
@@ -483,13 +523,16 @@ int main() {
 #endif
             Kind::Neutral;
         ++eligible;
-        Reset(47); GetItem_Draw(&play, id); auto first = Check(color, false, "mm", palette); assert(paths.size() == 1);
+        const size_t jarVertices = (id == smallJar || id == largeJar) ? 108 : 0;
         Reset(47); GetItem_Draw(&play, id);
-        auto second = Check(color, false, "mm", palette);
+        auto first = Check(color, false, "mm", palette, jarVertices);
+        assert(paths.size() == 1);
+        Reset(47); GetItem_Draw(&play, id);
+        auto second = Check(color, false, "mm", palette, jarVertices);
         assert(first.size() == second.size());
         for (size_t i = 0; i < first.size(); ++i) assert(EqualVertexFields(first[i], second[i]));
         missingSparkle = true; Reset(47); GetItem_Draw(&play, id);
-        Check(color, false, "mm", palette); assert(resourceLoads == 0);
+        Check(color, false, "mm", palette, jarVertices); assert(resourceLoads == 0);
         missingSparkle = false;
         allocationFailure = true; Reset(47); GetItem_Draw(&play, id);
         assert(paths.size() == 1 && vertexLoads.empty() && depth == 0 && stack.empty());

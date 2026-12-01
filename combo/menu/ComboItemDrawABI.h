@@ -69,7 +69,7 @@ typedef enum {
     CW_DRAW_KIND_MM_REMAINS,                /* imported boss remains: native MM OPA resource, scale 0.02 */
     CW_DRAW_KIND_MM_SPIN_ATTACK,            /* MM Great Spin: native disk/cylinder, seg8 scroll, live burst color */
     CW_DRAW_KIND_OOT_MORPHA_SOUL = 32,      /* native MM flame dl0 + OoT Morpha membrane/nucleus dl1/2 */
-    CW_DRAW_KIND_MAGIC_JAR = 33,            /* OoT magic jar: custom Alt grayscale tint carried in primColorOpa */
+    CW_DRAW_KIND_MAGIC_JAR = 33,            /* magic jar: aura hue, plus OoT Alt body tint in primColorOpa */
     CW_DRAW_KIND_CUSTOM_GI = 31,            /* OoT custom: spin, ops transforms, scale, OPA/XLU; primColorOpa grayscale,
                                          primColorXlu weapon flame; alpha zero disables each independent tint/effect. */
     CW_DRAW_KIND_SEASON_GI = 36,            /* 1..4: seasons; 5: rod + cycling weather; 6: song rain */

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute donor magic cosmetic policy and MM grayscale command submission."""
+"""Check magic jar cosmetics and the geometry of the shared energy pass."""
 from pathlib import Path
 import os, subprocess, sys, tempfile
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,10 +14,12 @@ host = (ROOT/'combo/menu/ComboForeignDrawMM.h').read_text()
 assert 'OOT_DescribeMagicJar(' in owner, 'missing donor magic cosmetic export'
 assert 'MM_DrawForeignMagicJarDList(' in host, 'missing MM magic cosmetic submission'
 fixture = r'''
+#include "combo/menu/ComboMagicJarDraw.h"
 #include <cassert>
 #include <cstdint>
 #include <vector>
 #include "combo/menu/ComboItemDrawABI.h"
+#include "combo/menu/ComboMagicJarEnergy.h"
 using s16=int16_t;
 struct Color_RGB8 {uint8_t r,g,b;};
 struct Gfx {int op=0; uint8_t r=0,g=0,b=0;};
@@ -56,6 +58,29 @@ int main() {
  liveColor={12,210,250}; OOT_DescribeMagicJar(GID_MAGIC_LARGE,&animated);
  assert(animated.itemShimmerColor[0]==12 && animated.itemShimmerColor[1]==210 && animated.itemShimmerColor[2]==250);
  assert(animated.primColorOpa[0]==animated.itemShimmerColor[0]);
+ // The mesh follows the selected native or TP model's rim and has a clean period.
+ constexpr uint8_t green[4]={0,200,0,255};
+ constexpr uint8_t violet[4]={230,93,171,255};
+ const NeiGi::Basis camera{};
+ for (unsigned frame=0; frame<160; ++frame) {
+  const auto native=NeiGi::SampleMagicJarEnergy(frame,camera,31,true,green);
+  const auto altLarge=NeiGi::SampleMagicJarEnergy(frame,camera,53,true,green);
+  const auto repeated=NeiGi::SampleMagicJarEnergy(frame+160,camera,31,true,green);
+  const auto altSmall=NeiGi::SampleMagicJarEnergy(frame,camera,19,false,violet);
+  assert(native.count==108&&altLarge.count==native.count&&altSmall.count==native.count);
+  bool hasRibbon=false, hasEmbers=false;
+  for (size_t i=0; i<native.count; ++i) {
+   const auto v=native.vertices[i], alt=altLarge.vertices[i], repeat=repeated.vertices[i];
+   const auto small=altSmall.vertices[i];
+   assert(std::abs(alt.p.y-v.p.y-22.f)<.001f&&alt.p.x==v.p.x&&alt.p.z==v.p.z);
+   assert(v.p.x==repeat.p.x&&v.p.y==repeat.p.y&&v.p.z==repeat.p.z&&v.alpha==repeat.alpha);
+   assert(v.p.y>=29.5f&&v.p.y<61.f&&v.alpha<=145);
+   assert(small.p.y>=17.5f&&small.p.y<45.f&&small.rgb!=v.rgb);
+   hasRibbon |= i<72&&v.alpha>64;
+   hasEmbers |= i>=72&&v.alpha>80;
+  }
+  assert(hasRibbon&&hasEmbers);
+ }
 }
 '''
 with tempfile.TemporaryDirectory(prefix='foreign-magic-') as td:
@@ -63,4 +88,4 @@ with tempfile.TemporaryDirectory(prefix='foreign-magic-') as td:
     flags=['-std=c++20','-Wall','-Wextra','-I'+str(ROOT)]
     if '--sanitize' in sys.argv:flags += ['-fsanitize=address,undefined','-fno-omit-frame-pointer','-g']
     binary=Path(td)/'test';subprocess.run([os.environ.get('CXX','c++'),*flags,str(source),'-o',str(binary)],check=True);subprocess.run([str(binary)],check=True)
-print('PASS donor live magic cosmetic/Alt selection and MM grayscale tint scope')
+print('PASS magic jar tint scope and rim-local energy geometry')

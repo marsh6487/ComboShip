@@ -1,5 +1,6 @@
 #include "../../../combo/menu/ItemGrantAuditBridge.h"
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "gui/UiVisibility.h"
 #include "ui_visibility.h"
 #include "mods/combo_rpg.h"
@@ -4312,6 +4313,8 @@ s16 sRupeeRefillCounts[] = { 1, 5, 10, 20, 50, 100, 200 };
 extern uint8_t Bottle_GiveBottle(uint16_t contentItem); // Skijer's NEI — 8-slot bottle wheel
 
 // 2S2H [Enhancements] This was originally Item_Give, we wrapped it for hooking purposes
+static void Magic_AddFromJar(PlayState* play, s16 amount);
+
 u8 Item_GiveImpl(PlayState* play, u8 item) {
     u8 i;
     u8 temp;
@@ -4623,7 +4626,7 @@ u8 Item_GiveImpl(PlayState* play, u8 item) {
         return item;
 
     } else if (item == ITEM_MAGIC_JAR_SMALL) {
-        Magic_Add(play, MAGIC_NORMAL_METER / 2);
+        Magic_AddFromJar(play, MAGIC_NORMAL_METER / 2);
         if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_12_80)) {
             SET_WEEKEVENTREG(WEEKEVENTREG_12_80);
             return ITEM_NONE;
@@ -4631,7 +4634,7 @@ u8 Item_GiveImpl(PlayState* play, u8 item) {
         return item;
 
     } else if (item == ITEM_MAGIC_JAR_BIG) {
-        Magic_Add(play, MAGIC_NORMAL_METER);
+        Magic_AddFromJar(play, MAGIC_NORMAL_METER);
         if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_12_80)) {
             SET_WEEKEVENTREG(WEEKEVENTREG_12_80);
             return ITEM_NONE;
@@ -5373,6 +5376,20 @@ void Interface_SetBButtonInterfaceDoAction(PlayState* play, s16 bButtonDoAction)
 extern void Breastplate_OnHealthChangeBefore(PlayState* play, int16_t* amount);
 extern u8 ExtEquip_SpiritHasMoney(void);
 
+#ifdef COMBO_BUILD
+// The native grant runs synchronously on the gameplay thread.
+static PlayState* sCustomHeartPickup;
+
+bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
+    const bool played = PickupSfx_TryPlay(PICKUP_SFX_HEART);
+    PlayState* previous = sCustomHeartPickup;
+    sCustomHeartPickup = played ? play : NULL;
+    Item_Give(play, ITEM_RECOVERY_HEART);
+    sCustomHeartPickup = previous;
+    return played;
+}
+#endif
+
 /**
  * @return false if player is out of health
  */
@@ -5387,7 +5404,14 @@ s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
     }
 
     if (healthChange > 0) {
-        Audio_PlaySfx(NA_SE_SY_HP_RECOVER);
+#ifdef COMBO_BUILD
+        if (sCustomHeartPickup != NULL && sCustomHeartPickup == play && healthChange == 0x10) {
+            sCustomHeartPickup = NULL;
+        } else
+#endif
+        {
+            Audio_PlaySfx(NA_SE_SY_HP_RECOVER);
+        }
     } else if (gSaveContext.save.saveInfo.playerData.doubleDefense && (healthChange < 0)) {
         healthChange >>= 1;
     }
@@ -5451,8 +5475,56 @@ void Inventory_ChangeAmmo(s16 item, s16 ammoChange) {
     }
 }
 
+#ifdef COMBO_BUILD
+static const PlayState* sCustomJarRefill;
+
+bool PickupSfx_UsingMagicRefill(const PlayState* play) {
+    return play != NULL && sCustomJarRefill == play;
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    switch (item) {
+        case ITEM_RUPEE_PURPLE:
+        case ITEM_RUPEE_SILVER:
+        case ITEM_RUPEE_HUGE:
+            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        case ITEM_DEKU_STICK:
+        case ITEM_DEKU_STICKS_5:
+        case ITEM_DEKU_STICKS_10:
+        case ITEM_DEKU_NUT:
+        case ITEM_DEKU_NUTS_5:
+        case ITEM_DEKU_NUTS_10:
+        case ITEM_ARROWS_10:
+        case ITEM_ARROWS_30:
+        case ITEM_ARROWS_40:
+        case ITEM_ARROWS_50:
+            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case ITEM_MAGIC_JAR_SMALL:
+        case ITEM_MAGIC_JAR_BIG:
+            return PickupSfx_UsingMagicRefill(play);
+        default:
+            return false;
+    }
+}
+#endif
+
+static void Magic_AddFromJar(PlayState* play, s16 amount) {
+#ifdef COMBO_BUILD
+    const s16 pending = gSaveContext.magicToAdd;
+#endif
+    Magic_Add(play, amount);
+#ifdef COMBO_BUILD
+    if (play != NULL && gSaveContext.magicToAdd > pending && PickupSfx_TryPlay(PICKUP_SFX_MAGIC_REFILL)) {
+        sCustomJarRefill = play;
+    }
+#endif
+}
+
 void Magic_Add(PlayState* play, s16 magicToAdd) {
     if (((void)0, gSaveContext.save.saveInfo.playerData.magic) < ((void)0, gSaveContext.magicCapacity)) {
+#ifdef COMBO_BUILD
+        sCustomJarRefill = NULL;
+#endif
         gSaveContext.magicToAdd += magicToAdd;
         gSaveContext.isMagicRequested = true;
     }
@@ -5605,7 +5677,9 @@ s32 Magic_Consume(PlayState* play, s16 magicToConsume, s16 type) {
 void Magic_UpdateAddRequest(void) {
     if (GameInteractor_Should(VB_GRANT_MAGIC_UPON_REQUEST, gSaveContext.isMagicRequested)) {
         gSaveContext.save.saveInfo.playerData.magic += 4;
-        Audio_PlaySfx(NA_SE_SY_GAUGE_UP - SFX_FLAG);
+        if (!PickupSfx_UsingMagicRefill(gPlayState)) {
+            Audio_PlaySfx(NA_SE_SY_GAUGE_UP - SFX_FLAG);
+        }
 
         if (((void)0, gSaveContext.save.saveInfo.playerData.magic) >= ((void)0, gSaveContext.magicCapacity)) {
             gSaveContext.save.saveInfo.playerData.magic = gSaveContext.magicCapacity;
@@ -5619,6 +5693,11 @@ void Magic_UpdateAddRequest(void) {
             }
         }
     }
+#ifdef COMBO_BUILD
+    if (!gSaveContext.isMagicRequested) {
+        sCustomJarRefill = NULL;
+    }
+#endif
 }
 
 s16 sMagicBorderColors[][3] = {

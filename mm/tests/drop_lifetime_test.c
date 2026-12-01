@@ -1,4 +1,5 @@
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "overlays/actors/ovl_En_Tanron5/z_en_tanron5.h"
 #include "overlays/actors/ovl_Boss_02/z_boss_02.h"
@@ -39,6 +40,18 @@ u8 Item_Give(PlayState* play, u8 item) {
     ++given;
     lastItem = item;
     return item;
+}
+bool PickupSfx_TryPlay(PickupSfxCue cue) {
+    (void)cue;
+    return false;
+}
+bool PickupSfx_UsingMagicRefill(const PlayState* play) {
+    (void)play;
+    return false;
+}
+bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
+    Item_Give(play, ITEM_RECOVERY_HEART);
+    return false;
 }
 s32 Health_ChangeBy(PlayState* play, s16 amount) {
     return true;
@@ -151,6 +164,15 @@ static void TestRegularDrops(void) {
     item.actor.floorHeight = BGCHECK_Y_MIN - 1.0f;
     EnItem00_Update(&item.actor, &play);
     REQUIRE(killed == 1); // out-of-world cleanup still applies
+    for (int yellow = 0; yellow <= 1; ++yellow) {
+        item = drop(ITEM00_RUPEE_BLUE, 220);
+        item.isYellowRupee = yellow;
+        item.actor.xzDistToPlayer = 0;
+        EnItem00_Update(&item.actor, &play);
+        REQUIRE(given == 1 && lastItem == (yellow ? ITEM_RUPEE_10 : ITEM_RUPEE_BLUE));
+        EnItem00_Update(&item.actor, &play);
+        REQUIRE(given == 1);
+    }
     puts("PASS: 2D/3D drop timeout, live toggles, blink recovery, collection cleanup and placed hearts");
 }
 

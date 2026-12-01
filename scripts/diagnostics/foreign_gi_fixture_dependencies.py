@@ -12,6 +12,13 @@ MM_ZFG_WALLET_BOUNDARY = r'''
 static void MM_DrawZfgWalletModel(PlayState*) { assert(false && "unexpected MM wallet dispatch"); }
 '''
 
+MAGIC_JAR_DRAW_BOUNDARY = r'''
+#include "combo/menu/ComboMagicJarDraw.h"
+extern "C" void NeiGi_DrawMagicJarEnergy(PlayState*, const char*, const char*, const uint8_t[4]) {
+    assert(false && "unrelated fixture selected the magic jar energy pass");
+}
+'''
+
 
 def startup_receipt_classifier(root: Path) -> str:
     """Retain the actual receipt-family predicate and public adapter."""

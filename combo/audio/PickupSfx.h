@@ -1,0 +1,67 @@
+#ifndef COMBO_AUDIO_PICKUP_SFX_H
+#define COMBO_AUDIO_PICKUP_SFX_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef enum {
+    PICKUP_SFX_HEART,
+    PICKUP_SFX_RUPEE_GREEN,
+    PICKUP_SFX_RUPEE_BLUE,
+    PICKUP_SFX_RUPEE_RED,
+    PICKUP_SFX_RUPEE_SILVER,
+    PICKUP_SFX_AMMO,
+    PICKUP_SFX_MAGIC_REFILL,
+    PICKUP_SFX_COUNT,
+} PickupSfxCue;
+
+struct PlayState;
+
+#ifdef COMBO_BUILD
+#ifdef MM_BUILD_DLL
+#define PickupSfx_TryPlay MM_PickupSfx_TryPlay
+#define PickupSfx_GiveRecoveryHeart MM_PickupSfx_GiveRecoveryHeart
+#define PickupSfx_UsingMagicRefill MM_PickupSfx_UsingMagicRefill
+#define PickupSfx_TryPlayReceivedItem MM_PickupSfx_TryPlayReceivedItem
+#define PickupSfx_Init MM_PickupSfx_Init
+#define PickupSfx_Mix MM_PickupSfx_Mix
+#define PickupSfx_Reset MM_PickupSfx_Reset
+#else
+#define PickupSfx_TryPlay OOT_PickupSfx_TryPlay
+#define PickupSfx_GiveRecoveryHeart OOT_PickupSfx_GiveRecoveryHeart
+#define PickupSfx_UsingMagicRefill OOT_PickupSfx_UsingMagicRefill
+#define PickupSfx_TryPlayReceivedItem OOT_PickupSfx_TryPlayReceivedItem
+#define PickupSfx_Init OOT_PickupSfx_Init
+#define PickupSfx_Mix OOT_PickupSfx_Mix
+#define PickupSfx_Reset OOT_PickupSfx_Reset
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool PickupSfx_TryPlay(PickupSfxCue cue);
+bool PickupSfx_GiveRecoveryHeart(struct PlayState* play);
+bool PickupSfx_UsingMagicRefill(const struct PlayState* play);
+bool PickupSfx_TryPlayReceivedItem(const struct PlayState* play, int item, bool allowHighRupee);
+
+#ifdef __cplusplus
+}
+
+void PickupSfx_Init();
+void PickupSfx_Mix(int16_t* output, size_t frames);
+void PickupSfx_Reset();
+#endif
+#else
+static inline bool PickupSfx_TryPlay(PickupSfxCue cue) {
+    (void)cue;
+    return false;
+}
+static inline bool PickupSfx_UsingMagicRefill(const struct PlayState* play) {
+    (void)play;
+    return false;
+}
+#endif
+
+#endif

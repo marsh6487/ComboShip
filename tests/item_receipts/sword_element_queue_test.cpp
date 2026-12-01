@@ -40,6 +40,7 @@ extern CustomMessage::Entry activeCustomMessage;
 #define CUSTOM_ITEM_PARAM param
 #define CUSTOM_ITEM_PARAM2 param2
 namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1; }
+#include "tests/pickup_sfx/receipt_stub.h"
 
 extern "C" int32_t CVarGetInteger(const char* key, int32_t fallback) {
     if (!strcmp(key, "gEnhancements.DinFireSwordDamage")) return options[1];

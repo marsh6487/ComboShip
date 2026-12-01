@@ -404,6 +404,7 @@ typedef struct EnItem00 {
     RandomizerCheck randoCheck;
     RandomizerInf randoInf;
     /*       */ s16 ogParams;
+    /*       */ u8 isYellowRupee;
     /*       */ GetItemEntry itemEntry;
     // #endregion
 } EnItem00; // size = 0x1AC

@@ -73,6 +73,7 @@ extern "C" void Horse_ResetMountState(void);
 #endif
 #include <ship/audio/AudioPlayer.h>
 #include "2s2h/Enhancements/Companion/NaviAudio.h"
+#include "audio/PickupSfx.h"
 #include "variables.h"
 #include "z64.h"
 #include "z64save.h"
@@ -1501,6 +1502,9 @@ void OTRAudio_Thread() {
             MMWeatherAudio_Mix(audio_buffer, totalFrames);
             MMMidnaAudio_Mix(audio_buffer, totalFrames);
             MMOptionalSfx_Mix(audio_buffer, totalFrames);
+#ifdef COMBO_BUILD
+            PickupSfx_Mix(audio_buffer, totalFrames);
+#endif
             ComboEmotes_MixAudio(audio_buffer, totalFrames);
 
             // Preserve final-output ownership: every native and private voice is muted
@@ -1508,6 +1512,9 @@ void OTRAudio_Thread() {
             if (gFscAudioMuted.load(std::memory_order_relaxed)) {
                 MMMidnaAudio_Reset();
                 MMOptionalSfx_Reset();
+#ifdef COMBO_BUILD
+                PickupSfx_Reset();
+#endif
                 memset(audio_buffer, 0, totalFrames * kChannels * sizeof(int16_t));
             }
 #ifdef COMBO_BUILD
@@ -1536,6 +1543,9 @@ extern "C" void OTRAudio_Init() {
         MMWeather_Reset();
         MMMidnaAudio_Init();
         MMOptionalSfx_Init();
+#ifdef COMBO_BUILD
+        PickupSfx_Init();
+#endif
         audio.processing = false;
         audio.framesPerUpdate = 1;
         audio.running = true;
@@ -1571,6 +1581,9 @@ extern "C" void OTRAudio_Exit() {
 #endif
     MMMidnaAudio_Reset();
     MMOptionalSfx_Reset();
+#ifdef COMBO_BUILD
+    PickupSfx_Reset();
+#endif
     MMWeather_Reset();
     MMWeatherAudio_Shutdown();
 #ifndef COMBO_BUILD
