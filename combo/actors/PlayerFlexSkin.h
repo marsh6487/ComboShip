@@ -12,6 +12,8 @@ const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount);
 void PlayerFlexSkin_ClearCache(void);
 bool PlayerFlexSkin_LoadSeasonalRoot(struct PlayState* play, const void* actor, void** skeleton, const Vec3s* joints,
                                      Vec3f* anchor);
+f32 PlayerFlexSkin_SeasonalGroundOffset(struct PlayState* play, void** skeleton, const Vec3s* joints,
+                                        const Vec3f* position);
 void PlayerFlexSkin_ApplySeasonalRoot(Vec3f* position, const Vec3s* base, f32 scaleXZ, f32 scaleY);
 s32 PlayerFlexSkin_MatrixCount(const void* plan);
 bool PlayerFlexSkin_PrepareSprings(const void* plan, struct PlayState* play, const void* actor, const Vec3s* joints,

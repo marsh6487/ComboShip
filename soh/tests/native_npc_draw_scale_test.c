@@ -63,6 +63,10 @@ bool PlayerFlexSkin_LoadSeasonalRoot(PlayState* play, const void* actor, void** 
     assert(actor == NULL);
     return false;
 }
+f32 PlayerFlexSkin_SeasonalGroundOffset(PlayState* play, void** skeleton, const Vec3s* joints, const Vec3f* position) {
+    assert(0);
+    return 0.f;
+}
 void* Graph_Alloc(GraphicsContext* context, size_t size) {
     assert(size <= sizeof(storage));
     return storage;

@@ -1636,9 +1636,8 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
                 pos->y *= scaleY;
             }
         }
-        PlayerFlexSkin_ApplySeasonalRoot(pos, &this->skelAnime.baseTransl, scaleXZ, scaleY);
-
         pos->y -= this->unk_6C4;
+        PlayerFlexSkin_ApplySeasonalRoot(pos, &this->skelAnime.baseTransl, scaleXZ, scaleY);
 
         if (this->unk_6C2 != 0) {
             Matrix_Translate(pos->x, ((Math_CosS(this->unk_6C2) - 1.0f) * 200.0f) + pos->y, pos->z, MTXMODE_APPLY);

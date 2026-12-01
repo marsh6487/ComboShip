@@ -4,12 +4,19 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+typedef enum {
+    COMBO_EMOTE_NO_POSE,
+    COMBO_EMOTE_FLOOR_POSE,
+    COMBO_EMOTE_AIR_POSE,
+} ComboEmotePoseGrounding;
+
 #ifdef COMBO_BUILD
 void ComboEmotes_BeginUpdate(void* play);
 void ComboEmotes_ApplyPose(void* play);
 int ComboEmotes_CopyPose(void* destination, size_t size);
 int ComboEmotes_CopyRawBuffer(void* destination, size_t size, size_t jointOffset);
 int ComboEmotes_IsActive(void);
+ComboEmotePoseGrounding ComboEmotes_GroundPose(void);
 void ComboEmotes_Reset(void);
 void ComboEmotes_MixAudio(int16_t* stereo, size_t frames);
 #else
@@ -32,6 +39,9 @@ static inline int ComboEmotes_CopyRawBuffer(void* d, size_t s, size_t o) {
 }
 static inline int ComboEmotes_IsActive(void) {
     return 0;
+}
+static inline ComboEmotePoseGrounding ComboEmotes_GroundPose(void) {
+    return COMBO_EMOTE_NO_POSE;
 }
 static inline void ComboEmotes_Reset(void) {
 }

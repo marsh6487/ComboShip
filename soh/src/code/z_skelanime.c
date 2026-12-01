@@ -255,6 +255,9 @@ static void SkelAnime_DrawFlexLodImpl(PlayState* play, void** skeleton, Vec3s* j
     sPlayerFlexSkinPlan = playerSkin;
     sPlayerFlexSkinFrame = &skinFrame;
     if (bindXlu && skin == NULL) {
+        skinFrame.play = play;
+        skinFrame.skeleton = skeleton;
+        skinFrame.joints = jointTable;
         PlayerFlexSkin_LoadSeasonalIdle(play, arg, skeleton, jointTable, &skinFrame.idle);
         skinFrame.seasonalRootActive =
             PlayerFlexSkin_LoadSeasonalRoot(play, arg, skeleton, jointTable, &skinFrame.seasonalRoot);

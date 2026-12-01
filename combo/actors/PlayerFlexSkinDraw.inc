@@ -11,6 +11,9 @@ typedef struct {
     SeasonalIdleDraw idle;
     bool seasonalRootActive;
     Vec3f seasonalRoot;
+    PlayState* play;
+    void** skeleton;
+    const Vec3s* joints;
 } PlayerFlexSkinFrame;
 static PlayerFlexSkinFrame* sPlayerFlexSkinFrame;
 
@@ -22,6 +25,8 @@ void PlayerFlexSkin_ApplySeasonalRoot(Vec3f* position, const Vec3s* base, f32 sc
     position->x += anchor->x - base->x * scaleXZ;
     position->y += anchor->y - base->y * scaleY;
     position->z += anchor->z - base->z * scaleXZ;
+    position->y += PlayerFlexSkin_SeasonalGroundOffset(sPlayerFlexSkinFrame->play, sPlayerFlexSkinFrame->skeleton,
+                                                      sPlayerFlexSkinFrame->joints, position);
 }
 
 static void PlayerFlexSkin_AddIdleArmRotation(s32 limbIndex, Vec3s* rotation) {

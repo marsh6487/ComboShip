@@ -2717,9 +2717,8 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
                 pos->y *= scaleY;
             }
         }
-        PlayerFlexSkin_ApplySeasonalRoot(pos, &player->skelAnime.baseTransl, scaleXZ, scaleY);
-
         pos->y -= player->unk_AB8;
+        PlayerFlexSkin_ApplySeasonalRoot(pos, &player->skelAnime.baseTransl, scaleXZ, scaleY);
         if ((player->transformation == PLAYER_FORM_ZORA) && (player->stateFlags3 & PLAYER_STATE3_8000)) {
             Matrix_Translate(pos->x, ((Math_CosS(player->unk_AAA) - 1.0f) * 200.0f) + pos->y, pos->z, MTXMODE_APPLY);
             Matrix_RotateXS(player->unk_AAA, MTXMODE_APPLY);

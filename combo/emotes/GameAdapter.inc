@@ -212,6 +212,13 @@ extern "C" int ComboEmotes_IsActive() {
     Pose pose;
     return CurrentPose(pose);
 }
+extern "C" ComboEmotePoseGrounding ComboEmotes_GroundPose() {
+    if (!sNative.saved || !sEmote.Active())
+        return COMBO_EMOTE_NO_POSE;
+    // Backflip's feet leave the floor after frame 31 and land at frame 44.
+    const auto frame = sEmote.Frame();
+    return sEmote.Id() == 3 && frame >= 32 && frame < 44 ? COMBO_EMOTE_AIR_POSE : COMBO_EMOTE_FLOOR_POSE;
+}
 extern "C" void ComboEmotes_ApplyPose(void* state) {
     if (state != sPlay) return;
     Pose pose;
