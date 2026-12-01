@@ -22,8 +22,7 @@ struct PlayerSkinFrameKey {
     std::array<float, 3> origin;
 };
 
-template <typename Vertex>
-class PlayerSkinFrameInterpolation {
+template <typename Vertex> class PlayerSkinFrameInterpolation {
   public:
     using Buffers = std::vector<std::vector<Vertex>>;
 
@@ -105,7 +104,8 @@ template <typename Vertex>
 #if defined(__GNUC__) && !defined(_WIN32)
 __attribute__((visibility("hidden")))
 #endif
-inline PlayerSkinFrameInterpolation<Vertex>& GetPlayerSkinFrameInterpolation() {
+inline PlayerSkinFrameInterpolation<Vertex>&
+GetPlayerSkinFrameInterpolation() {
     // OoT and MM have separate render histories even in the combined process.
     static PlayerSkinFrameInterpolation<Vertex> interpolation;
     return interpolation;
