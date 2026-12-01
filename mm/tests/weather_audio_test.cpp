@@ -1,4 +1,5 @@
 #include "2s2h/Enhancements/Audio/MMWeatherAudio.h"
+#include "audio/PickupSfx.h"
 #include "audio/soundfont.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <atomic>
@@ -73,6 +74,21 @@ static void MMOptionalSfx_Mix(int16_t* buffer, size_t frames) {
 static void MMOptionalSfx_Reset() {
     optionalCuePending = false;
 }
+#ifdef COMBO_BUILD
+static bool pickupCuePending = true;
+static int pickupMixCalls;
+void PickupSfx_Mix(int16_t* buffer, size_t frames) {
+    ++pickupMixCalls;
+    if (pickupCuePending) {
+        for (size_t i = 0; i < frames * 2; ++i) {
+            buffer[i] += 400;
+        }
+    }
+}
+void PickupSfx_Reset() {
+    pickupCuePending = false;
+}
+#endif
 static void ComboEmotes_MixAudio(int16_t* buffer, size_t frames) {
     ++emoteMixCalls;
     for (size_t i = 0; i < frames * 2; ++i) {
@@ -125,6 +141,7 @@ int main() {
 #ifdef COMBO_BUILD
     const auto& captured = MMAudioTrace::WorkerTrace().capture;
     assert(captured.size() == 2 && captured[0] == 0 && captured[1] == 0);
+    assert(pickupMixCalls == 1 && !pickupCuePending);
 #endif
     assert(midnaMixCalls == 1 && midnaResetCalls == 1 && !midnaVoicePending);
     assert(emoteMixCalls == 1 && !optionalCuePending);
@@ -142,6 +159,9 @@ int main() {
     int16_t active[] = { 21, -21 };
     SubmitWeatherAudio(active, 1);
     assert(played[0] == 221 && played[1] == 179 && emoteMixCalls == 2);
+#ifdef COMBO_BUILD
+    assert(pickupMixCalls == 2);
+#endif
     MMWeatherAudio_Thunder(1);
     thunderVolume = 0; // A live slider change must also mute an already playing shot.
     int16_t quietThunder[] = { 19, -19 };
