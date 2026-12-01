@@ -4,6 +4,7 @@
 #include "soh/Enhancements/audio/GlobalOutdoorRain.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRainBridge.h"
 #include "soh/Enhancements/audio/SeasonWeather.h"
+#include "soh/Enhancements/audio/WeatherSamplePlayer.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "overlays/actors/ovl_En_Weather_Tag/z_en_weather_tag.h"
 #include "overlays/actors/ovl_Door_Ana/z_door_ana.h"
@@ -113,6 +114,7 @@ void Seasons_UpdateGates(void) {
 }
 static std::map<std::string, int32_t> sSettings;
 static float sLoopGain;
+static bool sCicadasActive;
 static int sNatureWrites;
 static int sNativeRandomCalls;
 static std::vector<std::string> sDiagnosticLogs;
@@ -148,6 +150,9 @@ void Audio_SetNatureAmbienceChannelIO(u8, u8, u8) {
 }
 void WeatherSamplePlayer_SetLoop(const char* path, float gain) {
     sLoopGain = path ? gain : 0.0f;
+}
+void WeatherSamplePlayer_SetCicadas(bool active) {
+    sCicadasActive = active;
 }
 void GlobalOutdoorRain_Log(const char* message) {
     sDiagnosticLogs.emplace_back(message);
@@ -656,6 +661,38 @@ static void ManualPresentationDoesNotChangeSavedRodState() {
     REQUIRE(SeasonWeather_SeasonForPlay(&f.play) == -1);
 }
 
+static void SummerCicadasFollowSeasonAndWeather() {
+    Fixture f;
+    f.Select(SEASON_SUMMER);
+    f.Frame();
+    REQUIRE(!sCicadasActive);
+
+    sSettings["gAudioEditor.SummerCicadas"] = 1;
+    f.Frame();
+    REQUIRE(sCicadasActive);
+    gSaveContext.nightFlag = 1;
+    f.Frame();
+    REQUIRE(!sCicadasActive);
+    gSaveContext.nightFlag = 0;
+    f.play.envCtx.unk_EE[1] = 4;
+    f.Frame();
+    REQUIRE(!sCicadasActive);
+    f.play.envCtx.unk_EE[1] = 0;
+
+    f.play.envCtx.indoors = 1;
+    f.Frame();
+    REQUIRE(!sCicadasActive);
+    f.play.envCtx.indoors = 0;
+    f.Select(SEASON_AUTUMN);
+    f.Frame();
+    REQUIRE(!sCicadasActive);
+    f.Select(SEASON_SUMMER);
+    f.Frame();
+    REQUIRE(sCicadasActive);
+    SeasonWeather_Reset();
+    REQUIRE(!sCicadasActive);
+}
+
 static void ParticleSwitchesAreIndependentAndPreserveNativeSlots() {
     Fixture f;
     REQUIRE(SeasonWeather_ParticlesEnabled(SEASON_SPRING));
@@ -1133,6 +1170,7 @@ int main() {
     AllSeasonsPreserveNativeWeatherLighting();
     ManualPresentationDoesNotChangeSavedRodState();
     ParticleSwitchesAreIndependentAndPreserveNativeSlots();
+    SummerCicadasFollowSeasonAndWeather();
     DefaultSpringIsDryAndDefaultAutumnIsThirtyDrops();
     NativeAndScriptedRainRemainAuthoritative();
     GlobalRainComposesAboveSeasonalRain();

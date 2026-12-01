@@ -1,6 +1,7 @@
 #include "MMWeather.h"
 #include "MMWeatherAudio.h"
 #include "MMWeatherState.h"
+#include "../../../../combo/audio/SummerCicadas.h"
 #include "2s2h/Enhancements/Graphics/AutumnSceneFoliage.h"
 #include "2s2h/Enhancements/Graphics/MMSummerAtmosphere.h"
 #include "2s2h/Enhancements/Graphics/MMWinterAtmosphere.h"
@@ -180,6 +181,9 @@ extern "C" void MMWeather_Update(PlayState* play) {
         MMWeatherAudio_Reset();
         return;
     }
+    const bool dry = sState.Intensity() == 0.0f;
+    MMWeatherAudio_SetCicadas(season == SEASON_SUMMER && !gSaveContext.save.isNight && dry &&
+                              CVarGetInteger(SummerCicadas::kEnabledCvar, 0) != 0);
     const float seasonRain = SeasonRainIntensity();
     MMWeatherAudio_SetRain(std::max(sState.Intensity(), seasonRain) *
                            std::clamp(CVarGetInteger(MM_WEATHER_CVAR("RainVolume"), 100), 0, 100) / 100.0f);

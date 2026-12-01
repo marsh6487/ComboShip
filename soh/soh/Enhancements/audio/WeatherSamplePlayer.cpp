@@ -1,4 +1,6 @@
 #include "WeatherSamplePlayer.h"
+#include "AudioSettings.h"
+#include "../../../../combo/audio/SummerCicadas.h"
 
 #include <array>
 #include <cstdio>
@@ -32,6 +34,7 @@ std::mutex sMutex;
 std::unordered_map<std::string, DecodedSample> sDecodedSamples;
 std::array<Voice, kMaximumVoices> sVoices;
 Voice sLoopVoice;
+SummerCicadas::Mixer sCicadas;
 
 bool DiagnosticsEnabled() {
     return CVarGetInteger(CVAR_AUDIO("WeatherAudioDiagnostics"), 0) != 0;
@@ -136,6 +139,7 @@ extern "C" void WeatherSamplePlayer_Init(void) {
     }
     sVoices = {};
     sLoopVoice = {};
+    sCicadas = {};
 }
 
 extern "C" void WeatherSamplePlayer_SetLoop(const char* resourcePath, float gain) {
@@ -189,6 +193,11 @@ extern "C" bool WeatherSamplePlayer_Play(const char* resourcePath, float gain) {
     return false;
 }
 
+extern "C" void WeatherSamplePlayer_SetCicadas(bool active) {
+    std::lock_guard<std::mutex> lock(sMutex);
+    sCicadas.SetActive(active);
+}
+
 extern "C" void WeatherSamplePlayer_Mix(int16_t* interleavedStereo, size_t frameCount) {
     if (interleavedStereo == nullptr || frameCount == 0) {
         return;
@@ -237,10 +246,13 @@ extern "C" void WeatherSamplePlayer_Mix(int16_t* interleavedStereo, size_t frame
             reportCountdown = 0;
         }
     }
+    const float masterVolume = std::clamp(AudioSettings_GetMasterVolume(), 0.0f, 1.0f);
+    sCicadas.Mix(interleavedStereo, frameCount, sfxVolume * masterVolume);
 }
 
 extern "C" void WeatherSamplePlayer_Reset(void) {
     std::lock_guard<std::mutex> lock(sMutex);
     sVoices = {};
     sLoopVoice = {};
+    sCicadas = {};
 }

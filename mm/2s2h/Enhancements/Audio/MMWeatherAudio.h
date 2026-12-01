@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -7,6 +8,7 @@
 extern "C" {
 #endif
 void MMWeatherAudio_SetRain(float gain);
+void MMWeatherAudio_SetCicadas(bool active);
 void MMWeatherAudio_Thunder(float gain);
 void MMWeatherAudio_Reset(void);
 void MMWeatherAudio_Mix(int16_t* interleavedStereo, size_t frameCount);

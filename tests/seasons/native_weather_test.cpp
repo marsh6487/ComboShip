@@ -112,6 +112,7 @@ Color_RGBA8 CVarGetColor(const char *, Color_RGBA8 fallback) {
 }
 void MMWeatherAudio_Reset() { rainGain = 0; }
 void MMWeatherAudio_SetRain(float gain) { rainGain = gain; }
+void MMWeatherAudio_SetCicadas(bool) {}
 void MMWeatherAudio_Thunder(float) {}
 void MMWeather_ClearBolts() {}
 void MMWeather_StartBolt() {}

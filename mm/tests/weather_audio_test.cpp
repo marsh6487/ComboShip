@@ -2,6 +2,8 @@
 #include "audio/PickupSfx.h"
 #include "audio/soundfont.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -104,6 +106,35 @@ static void AudioPlayer_Play(uint8_t* buffer, size_t size) {
 #define NUM_AUDIO_CHANNELS 2
 #include "weather_output.inc"
 
+static void SummerCicadaMixerRegression() {
+    const auto hasSignal = []() {
+        std::array<int16_t, 4096> output{};
+        MMWeatherAudio_Mix(output.data(), output.size() / 2);
+        return std::any_of(output.begin(), output.end(), [](int16_t sample) { return sample != 0; });
+    };
+
+    const int initialLoads = loads;
+    MMWeatherAudio_Reset();
+    assert(!hasSignal());
+    MMWeatherAudio_SetCicadas(true);
+    assert(hasSignal());
+    master = 0.0f;
+    assert(!hasSignal());
+    master = 1.0f;
+    sfx = 0.0f;
+    assert(!hasSignal());
+    sfx = 1.0f;
+    assert(hasSignal());
+    MMWeatherAudio_SetCicadas(false);
+    hasSignal();
+    assert(!hasSignal());
+    MMWeatherAudio_SetCicadas(true);
+    assert(hasSignal());
+    MMWeatherAudio_Reset();
+    assert(!hasSignal());
+    assert(loads == initialLoads);
+}
+
 int main() {
     int16_t coefficients[16] = {};
     AdpcmBook book{ 2, 1, coefficients };
@@ -185,6 +216,7 @@ int main() {
         MMWeatherAudio_SetRain(1);
     }
     assert(loads == 3);
+    SummerCicadaMixerRegression();
     std::puts(
         "PASS MM weather audio adapter: native instruments, lazy load, master/SFX mute, reset, reload, missing sample");
 }
