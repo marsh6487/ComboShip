@@ -1,4 +1,5 @@
 #include "ComboGameMode.h"
+#include "combo/actors/LinkLocomotion.h"
 #include "functions.h"
 #include "variables.h"
 #include "macros.h"
@@ -113,6 +114,10 @@ static int ResourceMgr_OTRSigCheck(void* resource) {
 static void* ResourceMgr_LoadAnimByName(void*) { std::abort(); }
 extern "C" s32 osRecvMesg(OSMesgQueue*, OSMesg*, s32) { return 0; }
 extern "C" void AnimationContext_MoveActor(PlayState*, AnimationEntryData*) { std::abort(); }
+// The instrument fixture has no seasonal model animation pack.
+extern "C" void* LinkLocomotion_SelectSeasonalFrame(PlayState*, void* original, int, int, const void*) {
+    return original;
+}
 extern "C" void SkelAnime_CopyFrameTable(SkelAnime*, Vec3s*, Vec3s*);
 extern "C" s32 LinkAnimation_Loop(PlayState*, SkelAnime*);
 extern "C" s32 LinkAnimation_Once(PlayState*, SkelAnime*);

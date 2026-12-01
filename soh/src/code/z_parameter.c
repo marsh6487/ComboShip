@@ -52,8 +52,10 @@ u8 MasterCycle_IsRiding(void);
 #define PLAYER_ON_REAL_HORSE(player) (((player)->stateFlags1 & PLAYER_STATE1_ON_HORSE) && !MasterCycle_IsRiding())
 #include "soh/Enhancements/speedrun/Speedrun.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/PickupCounterWallet.h"
 #include "../../../combo/hud/RupeeCounterDigits.h"
+Color_RGB8 Randomizer_GetDungeonHudKeyColor(s16 scene, Color_RGB8 fallback);
 extern MessageTableEntry* sNesMessageEntryTablePtr;
 extern MessageTableEntry* sGerMessageEntryTablePtr;
 extern MessageTableEntry* sFraMessageEntryTablePtr;
@@ -1502,6 +1504,12 @@ Gfx* Gfx_TextureI8(Gfx* displayListHead, void* texture, s16 textureWidth, s16 te
 
     return displayListHead;
 }
+
+#define DUNGEON_KEY_DRAW_IA8 Gfx_TextureIA8
+#define DUNGEON_KEY_DRAW_I8 Gfx_TextureI8
+#include "../../../combo/hud/DungeonKeyHudDraw.h"
+#undef DUNGEON_KEY_DRAW_IA8
+#undef DUNGEON_KEY_DRAW_I8
 
 void Rando_Inventory_SwapAgeEquipment(void) {
     s16 i;
@@ -6188,12 +6196,22 @@ void Interface_Draw(PlayState* play) {
                     case SCENE_INSIDE_GANONS_CASTLE:
                     case SCENE_GANONS_TOWER_COLLAPSE_INTERIOR:
                     case SCENE_INSIDE_GANONS_CASTLE_COLLAPSE:
-                    case SCENE_TREASURE_BOX_SHOP:
-                        if (gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex] >= 0) {
-                            s16 X_Margins_SKC;
+                    case SCENE_TREASURE_BOX_SHOP: {
+                        const s32 keyCount = gSaveContext.inventory.dungeonKeys[gSaveContext.mapIndex];
+                        const bool useStrip = CVarGetInteger(DUNGEON_KEY_HUD_STRIP_CVAR, 0) != 0;
+                        if (keyCount >= 0 || (useStrip && play->sceneNum != SCENE_ICE_CAVERN)) {
+                            const s32 keyPosition = CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0);
+                            if (keyPosition == HIDDEN) {
+                                break;
+                            }
+                            const Color_RGB8 iconColor =
+                                CVarGetInteger(DUNGEON_KEY_HUD_COLOR_CVAR, 0)
+                                    ? Randomizer_GetDungeonHudKeyColor(play->sceneNum, keyCountColor)
+                                    : keyCountColor;
+                            s16 X_Margins_SKC = 0;
                             s16 Y_Margins_SKC;
                             if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.UseMargins"), 0) != 0) {
-                                if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0) == ORIGINAL_LOCATION) {
+                                if (keyPosition == ORIGINAL_LOCATION) {
                                     X_Margins_SKC = Left_HUD_Margin;
                                 };
                                 Y_Margins_SKC = Bottom_HUD_Margin;
@@ -6203,35 +6221,46 @@ void Interface_Draw(PlayState* play) {
                             }
                             s16 PosX_SKC_ori = OTRGetRectDimensionFromLeftEdge(26 + X_Margins_SKC);
                             s16 PosY_SKC_ori = 190 + Y_Margins_SKC;
-                            s16 PosX_SKC;
+                            s16 PosX_SKC = PosX_SKC_ori;
                             s16 PosY_SKC;
-                            if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0) != ORIGINAL_LOCATION) {
+                            if (keyPosition != ORIGINAL_LOCATION) {
                                 PosY_SKC = CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosY"), 0) + Y_Margins_SKC;
-                                if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0) == ANCHOR_LEFT) {
+                                if (keyPosition == ANCHOR_LEFT) {
                                     if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.UseMargins"), 0) != 0) {
                                         X_Margins_SKC = Left_HUD_Margin;
                                     };
                                     PosX_SKC = OTRGetDimensionFromLeftEdge(
                                         CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosX"), 0) + X_Margins_SKC);
-                                } else if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0) == ANCHOR_RIGHT) {
+                                } else if (keyPosition == ANCHOR_RIGHT) {
                                     if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.UseMargins"), 0) != 0) {
                                         X_Margins_SKC = Right_HUD_Margin;
                                     };
                                     PosX_SKC = OTRGetDimensionFromRightEdge(
                                         CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosX"), 0) + X_Margins_SKC);
-                                } else if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0) == ANCHOR_NONE) {
+                                } else if (keyPosition == ANCHOR_NONE) {
                                     PosX_SKC = CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosX"), 0);
-                                } else if (CVarGetInteger(CVAR_COSMETIC("HUD.SmallKey.PosType"), 0) == HIDDEN) {
-                                    PosX_SKC = -9999;
                                 }
                             } else {
                                 PosY_SKC = PosY_SKC_ori;
                                 PosX_SKC = PosX_SKC_ori;
                             }
+                            if (useStrip) {
+                                const bool right = CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0) != 0;
+                                if (keyPosition == ORIGINAL_LOCATION) {
+                                    PosX_SKC = DungeonKeyHud_DefaultIconX(
+                                        OTRGetRectDimensionFromLeftEdge(0),
+                                        OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), right);
+                                    PosY_SKC = DUNGEON_KEY_STRIP_DEFAULT_TOP;
+                                }
+                                OVERLAY_DISP = DungeonKeyHud_DrawStrip(
+                                    OVERLAY_DISP, PosX_SKC, PosY_SKC, right, interfaceCtx->magicAlpha,
+                                    keyCount < 0 ? 0 : keyCount, iconColor, digitTextures);
+                                break;
+                            }
                             // Small Key Icon
                             gDPPipeSync(OVERLAY_DISP++);
 
-                            gDPSetPrimColor(OVERLAY_DISP++, 0, 0, keyCountColor.r, keyCountColor.g, keyCountColor.b,
+                            gDPSetPrimColor(OVERLAY_DISP++, 0, 0, iconColor.r, iconColor.g, iconColor.b,
                                             interfaceCtx->magicAlpha);
                             gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 20,
                                            255); // We reset this here so it match user color :)
@@ -6265,6 +6294,7 @@ void Interface_Draw(PlayState* play) {
                                               PosX_SKC + svar3, PosY_SKC, 8, 16, 1 << 10, 1 << 10);
                         }
                         break;
+                    }
                     default:
                         break;
                 }

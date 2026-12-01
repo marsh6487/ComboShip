@@ -468,10 +468,12 @@ void BuildCustomItemMessage(Player* player, CustomMessage& msg) {
         rgid = player->getItemId;
     }
     if (rgid == RG_ZFG_WALLET) {
-        msg = CustomMessage("You found %gZFG's Wallet%w!&It holds up to %y9,999 rupees%w.",
-                            "Du hast %gZFGs Geldbörse%w gefunden!&Sie fasst %y9.999 Rubine%w.",
-                            "Tu as trouvé %gla bourse de ZFG%w!&Elle contient %y9 999 rubis%w au maximum.",
-                            TEXTBOX_TYPE_BLUE);
+        msg = CustomMessage(
+            "You found %gZFG's Wallet%w!&It holds up to %y9,999 rupees%w.&Now you can afford a %rLambo%w!",
+            "Du hast %gZFGs Geldbörse%w gefunden!&Sie fasst %y9.999 Rubine%w.&Jetzt reicht's für einen %rLambo%w!",
+            "Tu as trouvé %gla bourse de ZFG%w!&Elle contient %y9 999 rubis%w au maximum.&Tu peux t'offrir une "
+            "%rLambo%w !",
+            TEXTBOX_TYPE_BLUE);
         msg.AutoFormat(ITEM_CUSTOM);
         return;
     }

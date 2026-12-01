@@ -1,5 +1,6 @@
 #include "BenGui.hpp"
 #include "../../../combo/ComboGameMode.h"
+#include "../../../combo/gameplay/CrossoverMeshInterpolation.h"
 
 #include <spdlog/spdlog.h>
 #include <imgui.h>
@@ -96,6 +97,14 @@ UIWidgets::Colors GetMenuThemeColor() {
 std::shared_ptr<BenMenu> GetBenMenu() {
     return mBenMenu;
 } // ComboShip
+
+static RegisterMenuInitFunc sRegisterTransformationInterpolation([] {
+    WidgetPath path = { "Settings", "Graphics", SECTION_COLUMN_1 };
+    GetBenMenu()
+        ->AddWidget(path, Combo::kTransformationInterpolationLabel, WIDGET_CVAR_CHECKBOX)
+        .CVar(Combo::kTransformationInterpolationCvar)
+        .Options(UIWidgets::CheckboxOptions().DefaultValue(false).Tooltip(Combo::kTransformationInterpolationTooltip));
+});
 
 void SetupMenu() {
     auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();

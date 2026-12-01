@@ -11,8 +11,10 @@
 #include <utility>
 #include <vector>
 #include <imgui.h>
+#include <libultraship/bridge/consolevariablebridge.h>
 #include "gui/ComboMenuModel.h"
 #include "gui/ComboSoulTracker.h"
+#include "gui/WhatsNew.h"
 
 static std::string currentId;
 static std::vector<std::string> navigation;
@@ -23,7 +25,10 @@ static const ComboRando::GameMenu* renderedOwner;
 static int soulsPanelsDrawn;
 static int currentColumn = -1;
 static int collapsedHeaders;
+extern "C" int32_t CVarGetInteger(const char*, int32_t fallback) { return fallback; }
 namespace ImGui {
+void PushStyleColor(ImGuiCol, const ImVec4&) {}
+void PopStyleColor(int) {}
 ImVec2 GetContentRegionAvail() { return {1000, 700}; }
 ImGuiStyle& GetStyle() { static ImGuiStyle style; return style; }
 ImVec2 CalcTextSize(const char*, const char*, bool, float) { return {100, 20}; }

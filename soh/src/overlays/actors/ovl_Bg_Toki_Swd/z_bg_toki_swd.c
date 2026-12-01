@@ -480,24 +480,41 @@ s32 BgTokiSwd_GetTimePedestalHandState(PlayState* play, Player* player) {
                                                                             : BG_TOKI_SWD_HAND_UNCHANGED;
 }
 
-s32 BgTokiSwd_GetChildSwordPullFloor(PlayState* play, Player* player, f32* floorY) {
-    if (play == NULL || player == NULL || floorY == NULL || player != GET_PLAYER(play) || LINK_IS_ADULT ||
-        play->csCtx.state == CS_STATE_IDLE) {
-        return false;
+static BgTokiSwd* BgTokiSwd_GetLocalSwordHandoff(PlayState* play, Player* player) {
+    if (play == NULL || player == NULL || player != GET_PLAYER(play) || play->csCtx.state == CS_STATE_IDLE) {
+        return NULL;
     }
     Actor* actor = player->interactRangeActor;
     if (actor == NULL || actor->id != ACTOR_BG_TOKI_SWD || actor->params != BG_TOKI_SWD_TIME_PEDESTAL) {
-        return false;
+        return NULL;
     }
     BgTokiSwd* pedestal = (BgTokiSwd*)actor;
-    // The planted sword must remain aligned with the reaching hand. Once the
-    // frame-87 handoff hides that sword, the held blade follows Link's limb.
     if (pedestal->localCutscene == NULL || play->csCtx.segment != pedestal->localCutscene ||
-        pedestal->localCutsceneFinished || actor->draw != NULL || actor->floorPoly == NULL ||
-        player->leftHandDLists != &gPlayerLeftHandBgsDLs[LINK_AGE_CHILD]) {
+        pedestal->localCutsceneFinished) {
+        return NULL;
+    }
+    // The actor changes visibility when it receives the sword transfer. The
+    // child's hand selection also has to agree that the sword was pulled.
+    if (LINK_IS_ADULT ? actor->draw != NULL
+                      : actor->draw == NULL && player->leftHandDLists == &gPlayerLeftHandBgsDLs[LINK_AGE_CHILD]) {
+        return pedestal;
+    }
+    return NULL;
+}
+
+s32 BgTokiSwd_HasLocalSwordHandoff(PlayState* play, Player* player) {
+    return BgTokiSwd_GetLocalSwordHandoff(play, player) != NULL;
+}
+
+s32 BgTokiSwd_GetChildSwordPullFloor(PlayState* play, Player* player, f32* floorY) {
+    if (LINK_IS_ADULT || floorY == NULL) {
         return false;
     }
-    *floorY = actor->floorHeight;
+    BgTokiSwd* pedestal = BgTokiSwd_GetLocalSwordHandoff(play, player);
+    if (pedestal == NULL || pedestal->actor.floorPoly == NULL) {
+        return false;
+    }
+    *floorY = pedestal->actor.floorHeight;
     return true;
 }
 
@@ -604,7 +621,8 @@ void BgTokiSwd_TimePedestalCutscene(BgTokiSwd* this, PlayState* play) {
 
     // The separately requested local B shortcut retains its existing fade.
     if (this->localCutsceneStarted && play->csCtx.frames > 20 && play->csCtx.frames < this->ageSwapFrame &&
-        (this->skipFadeFrame != 0 || CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B))) {
+        (this->skipFadeFrame != 0 ||
+         (!play->envCtx.fillScreen && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)))) {
         if (this->skipFadeFrame < TIME_PEDESTAL_SKIP_FADE_FRAMES) {
             this->skipFadeFrame++;
             BgTokiSwd_SetSkipFill(play, 255 * this->skipFadeFrame / TIME_PEDESTAL_SKIP_FADE_FRAMES);

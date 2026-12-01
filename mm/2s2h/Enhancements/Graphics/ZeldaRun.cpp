@@ -15,6 +15,14 @@ static bool ZeldaRun_Eligible(Player* player) {
     return player && gPlayState && player == GET_PLAYER(gPlayState) && player->transformation == PLAYER_FORM_HUMAN &&
            CustomForms_ActiveForm() == CUSTOM_FORM_NONE && !WolfLinkForm_IsSelected() && !Sm64Mario_ShouldHideLink();
 }
+static bool ZeldaRun_UsesDinGrip(const Player* player) {
+    if (player->itemAction != player->heldItemAction || player->meleeWeaponState != 0)
+        return false;
+    return player->itemAction == (ZeldaRun_Adult() ? PLAYER_IA_SWORD_TWO_HANDED : PLAYER_IA_DEKU_STICK);
+}
+static bool ZeldaRun_IsLocomotionBlendTable(const Player* player, const void* destination) {
+    return destination == reinterpret_cast<const void*>(ALIGN16(reinterpret_cast<uintptr_t>(player->blendTableBuffer)));
+}
 #include "../../../../combo/actors/ZeldaRunBridge.inc"
 using PrivateLinkAnimationHeader = PlayerAnimationHeader;
 #include "../../../../combo/actors/LinkLocomotionBridge.inc"

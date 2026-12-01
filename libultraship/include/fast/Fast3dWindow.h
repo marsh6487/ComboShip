@@ -104,7 +104,15 @@ class Fast3dWindow : public Ship::Window {
     void SetTextureFilter(FilteringMode filteringMode);
     void SetRendererUCode(UcodeHandlers ucode);
     void EnableSRGBMode();
+    // Windows may share the renderer across ports. A caller-supplied span
+    // always takes precedence over the window's provider, even when empty.
+    using VertexInterpolationProvider = std::span<const VertexInterpolationRange> (*)(float);
+    void SetVertexInterpolationProvider(VertexInterpolationProvider provider) {
+        mVertexInterpolationProvider = provider;
+    }
     bool DrawAndRunGraphicsCommands(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);
+    bool DrawAndRunGraphicsCommands(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements,
+                                    std::span<const VertexInterpolationRange> vertexInterpolation);
 
     std::weak_ptr<Interpreter> GetInterpreterWeak() const;
 
@@ -123,6 +131,7 @@ class Fast3dWindow : public Ship::Window {
     GfxRenderingAPI* mRenderingApi;
     GfxWindowBackend* mWindowManagerApi;
     std::shared_ptr<Interpreter> mInterpreter = nullptr;
+    VertexInterpolationProvider mVertexInterpolationProvider = nullptr;
     std::shared_ptr<GfxDebugger> mGfxDebugger;
     bool mCollectFrameTimings = false;
     FrameTimings mLastFrameTimings;

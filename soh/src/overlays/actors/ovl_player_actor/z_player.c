@@ -2445,6 +2445,25 @@ void func_808332F4(Player* this, PlayState* play) {
  * For fidget idle animations (which can for example, change based on environment)
  * see `sFidgetAnimations`.
  */
+static LinkAnimationHeader* Player_SelectAdultSwordContact(Player* player, LinkAnimationHeader* original) {
+    const char* path;
+    if (original == &gPlayerAnim_link_fighter_wait_long) {
+        path = "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/wait_long";
+    } else if (original == &gPlayerAnim_link_fighter_walk_long) {
+        path = "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/walk_long";
+    } else if (original == &gPlayerAnim_link_fighter_run_long) {
+        path = "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/run_long";
+    } else {
+        return original;
+    }
+    if (!LINK_IS_ADULT || !gPlayState || player != GET_PLAYER(gPlayState) ||
+        !CVarGetInteger(CVAR_SETTING("AltAssets"), 1) || TransformMasks_IsTransformedAny() ||
+        PakLoader_HasActiveModel() || PakLoader_GetSeasonalSkeletonPath() || !ResourceMgr_FileAltExists(path)) {
+        return original;
+    }
+    return (LinkAnimationHeader*)path;
+}
+
 LinkAnimationHeader* Player_GetIdleAnim(Player* this) {
     // Boss Remains (Odolwa): while his remains are worn, the idle stance is Odolwa's "ready" pose.
     // Human (non-transformed) Link only. Mirrors the MM 2ship hook in Player_GetIdleAnim.
@@ -2454,7 +2473,7 @@ LinkAnimationHeader* Player_GetIdleAnim(Player* this) {
             return odolwaIdle;
         }
     }
-    return GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType);
+    return Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType));
 }
 
 /**
@@ -2495,7 +2514,8 @@ void Player_ProcessFidgetAnimSfxList(Player* this, s32 fidgetAnimIndex) {
 }
 
 static LinkAnimationHeader* Player_GetWalkAnim(Player* this) {
-    return LinkLocomotion_SelectPrivate(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType), false);
+    return LinkLocomotion_SelectPrivate(
+        this, Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_walk, this->modelAnimType)), false);
 }
 
 LinkAnimationHeader* func_80833438(Player* this) {
@@ -2506,7 +2526,10 @@ LinkAnimationHeader* func_80833438(Player* this) {
         return GET_PLAYER_ANIM(PLAYER_ANIMGROUP_heavy_run, this->modelAnimType);
     } else {
         return ZeldaRun_Select(
-            this, LinkLocomotion_SelectPrivate(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType), true));
+            this,
+            LinkLocomotion_SelectPrivate(
+                this, Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType)),
+                true));
     }
 }
 
@@ -3432,8 +3455,9 @@ s32 func_80834C74(Player* this, PlayState* play) {
 
     if (sUseHeldItem || LinkAnimation_Update(play, &this->upperSkelAnime)) {
         Player_SetUpperActionFunc(this, ExtPlayer_GetItemActionUpdateFunc(this->heldItemAction));
-        LinkAnimation_PlayLoop(play, &this->upperSkelAnime,
-                               GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType));
+        LinkAnimation_PlayLoop(
+            play, &this->upperSkelAnime,
+            Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType)));
         this->idleType = PLAYER_IDLE_DEFAULT;
         this->upperActionFunc(this, play);
 
@@ -3477,7 +3501,9 @@ s32 func_80834D2C(Player* this, PlayState* play) {
     if (this->stateFlags1 & PLAYER_STATE1_ON_HORSE) {
         Player_AnimPlayLoop(play, this, &gPlayerAnim_link_uma_anim_walk);
     } else if ((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && !Player_UpdateHostileLockOn(this)) {
-        Player_AnimPlayLoop(play, this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType));
+        Player_AnimPlayLoop(
+            play, this,
+            Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType)));
     }
 
     return 1;
@@ -8252,8 +8278,11 @@ void func_8083C858(Player* this, PlayState* play) {
     Player_SetupAction(play, this, actionFunc, 1);
     Player_AnimChangeLoopMorph(
         play, this,
-        ZeldaRun_Select(this, LinkLocomotion_SelectPrivate(
-                                  this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType), true)));
+        ZeldaRun_Select(
+            this,
+            LinkLocomotion_SelectPrivate(
+                this, Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_run, this->modelAnimType)),
+                true)));
 
     this->unk_89C = 0;
     this->unk_864 = this->unk_868 = 0.0f;
@@ -8777,7 +8806,11 @@ void func_8083DDC8(Player* this, PlayState* play) {
         s16 targetPitch;
         s16 targetRoll;
 
-        targetPitch = this->linearVelocity * 200.0f;
+        // Keep the fitted weapon grip stable through the procedural run pitch.
+        const bool fittedHeldCycles =
+            (this->actionFunc == Player_Action_80842180 || this->actionFunc == Player_Action_8084227C) &&
+            LinkLocomotion_UsesFittedHeldCycles(play, this);
+        targetPitch = fittedHeldCycles ? 0 : this->linearVelocity * 200.0f;
         targetRoll = (s16)(this->yaw - this->actor.shape.rot.y) * this->linearVelocity * 0.1f;
 
         targetPitch = CLAMP(targetPitch, -4000, 4000);
@@ -12487,9 +12520,14 @@ void Player_StartMode_TimeTravel(PlayState* play, Player* this) {
             func_80846720(play, this, 0);
         }
     }
-    // Keep the Temple's first-pose hold in both ages and with Story Skip on or
-    // off. The local arrival then runs the same native hop/sword-flourish action.
-    this->av2.actionVar2 = 20;
+    if (isTimePedestalArrival) {
+        // Start moving under the fade so it reveals the exit in motion.
+        this->av1.actionVar1 = 1;
+        this->av2.actionVar2 = 0;
+        this->skelAnime.endFrame = this->skelAnime.animLength - 1.0f;
+    } else {
+        this->av2.actionVar2 = 20;
+    }
 }
 
 void Player_StartMode_Door(PlayState* play, Player* this) {
@@ -12571,8 +12609,10 @@ void Player_InitCommon(Player* this, PlayState* play, FlexSkeletonHeader* skelHe
     this->yaw = this->actor.world.rot.y;
     func_80834644(play, this);
 
-    SkelAnime_InitLink(play, &this->skelAnime, skelHeader, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType),
-                       9, this->jointTable, this->morphTable, PLAYER_LIMB_MAX);
+    SkelAnime_InitLink(
+        play, &this->skelAnime, skelHeader,
+        Player_SelectAdultSwordContact(this, GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, this->modelAnimType)), 9,
+        this->jointTable, this->morphTable, PLAYER_LIMB_MAX);
     this->skelAnime.baseTransl = sSkeletonBaseTransl;
     SkelAnime_InitLink(play, &this->upperSkelAnime, skelHeader, Player_GetIdleAnim(this), 9, this->upperJointTable,
                        this->upperMorphTable, PLAYER_LIMB_MAX);
@@ -14120,6 +14160,11 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         if (this->skelAnime.movementFlags & 8) {
             f32 movementYScale = (this->skelAnime.movementFlags & 4) ? 1.0f : this->ageProperties->unk_08;
             f32 swordPullFloor;
+            // After the transfer, keep the local actor planted while the
+            // remaining limb animation plays. The scene still owns camera and fade.
+            if (BgTokiSwd_HasLocalSwordHandoff(play, this)) {
+                this->skelAnime.movementFlags |= ANIM_FLAG_NOMOVE;
+            }
             if (BgTokiSwd_GetChildSwordPullFloor(play, this, &swordPullFloor)) {
                 // Keep the original reach and frame-87 sword transfer. The
                 // child's later animation root lift is ceremonial. With that

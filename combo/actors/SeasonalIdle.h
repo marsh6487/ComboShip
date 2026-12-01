@@ -9,6 +9,7 @@ enum {
 
 typedef struct SeasonalIdleDraw {
     s32 active;
+    s32 keepAuthoredRunHands;
     Vec3s rotations[SEASONAL_IDLE_ARM_COUNT];
     Gfx* rigid[2];
     Gfx* weighted[2];

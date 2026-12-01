@@ -79,6 +79,9 @@ class ArchiveManager {
      */
     void SetArchives(std::shared_ptr<std::vector<std::shared_ptr<Archive>>> archives);
 
+    /** Applies a new order to the same mounted archives using their existing indexes. */
+    bool ReorderArchives(const std::vector<std::shared_ptr<Archive>>& archives);
+
     /**
      * @brief Removes a specific archive from the managed collection.
      * @param archive Archive to remove.
@@ -239,6 +242,8 @@ class ArchiveManager {
     void ResetVirtualFileSystem();
 
   private:
+    void RebuildVirtualFileSystem(bool reloadArchives);
+
     std::vector<std::shared_ptr<Archive>> mArchives;
     uint64_t mMountRevision = 0;
     std::vector<uint32_t> mGameVersions;

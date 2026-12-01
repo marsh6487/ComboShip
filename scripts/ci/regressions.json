@@ -17,8 +17,8 @@
     "suite": "equipment",
     "origin": "gate",
     "native_abi": "explicit",
-    "name": "MM adult model first-person visibility, authored grips and exact sword selection",
-    "run": "python3 -B tests/okayu_presentation/test_mm_adult_renderer.py --sanitize"
+    "name": "MM adult model first-person visibility, authored grips, sword contact and locomotion",
+    "run": "python3 -B tests/okayu_presentation/test_mm_adult_renderer.py --sanitize\npython3 -B tests/oot_zora/run_locomotion_tests.py"
   },
   {
     "suite": "equipment",
@@ -267,6 +267,13 @@
     "origin": "gate",
     "name": "Complete spin style native rendering and combat, normal and sanitized",
     "run": "python3 -B scripts/diagnostics/run_spin_style_tests.py\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_spin_style_tests.py --sanitize"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Pikachu, Mario and Wolf Link mesh interpolation and native vertex layouts",
+    "run": "python3 -B tests/crossover_mesh_interpolation/run_tests.py"
   },
   {
     "suite": "render",

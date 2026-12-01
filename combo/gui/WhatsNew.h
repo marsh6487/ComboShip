@@ -2,6 +2,9 @@
 
 // Release-specific presentation only. Keep the actual widget labels, IDs, CVars,
 // callbacks and gameplay defaults intact. Replace this inventory for the next release.
+#include "../gameplay/CrossoverMeshInterpolation.h"
+#include "../render/RecoveryPickupEffectSettings.h"
+
 #include <cstring>
 #include <imgui.h>
 
@@ -11,6 +14,8 @@ inline constexpr char kToggleTooltip[] =
     "Highlight this cumulative release's new controls in gold and updated controls in cyan. "
     "Color only: controls keep their normal labels and layout. Turn off to restore normal menu styling.";
 
+inline constexpr char kSpinRandomizeAction[] = "Randomize All##SpinAttack";
+
 enum class Kind { New, Updated };
 struct Entry {
     const char* key;
@@ -19,11 +24,19 @@ struct Entry {
 };
 
 inline constexpr Entry kControls[]{
+    { Combo::kTransformationInterpolationCvar, Kind::New, Combo::kTransformationInterpolationTooltip },
     { "gOpenWindows.SoulTracker", Kind::New, "Open the dedicated Souls Tracker for solo OoT randomizer seeds." },
     { "gRandoEnhancements.SoulTrackerPauseMapMM", Kind::New,
       "Choose whether solo 2Ship shows the Collected Souls control on the pause Map page." },
-    { "gRandoSettings.IncludeZfgWallet", Kind::New,
-      "Choose a shuffled ZFG Wallet or 9,999-rupee capacity from the start." },
+    { "gRandoSettings.IncludeZfgWallet", Kind::Updated, "Enable the ZFG Wallet and choose how it is granted." },
+    { "gRandoSettings.ZfgWalletMode", Kind::New,
+      "Instant Upgrade gives 9,999 capacity at the start. Seed logic still checks earned wallet tiers." },
+    { "gRando.Options.RO_SHUFFLE_SONG_SARIA", Kind::Updated,
+      "Saria checks the file's saved Priority Items list for a reachable, uncollected reward." },
+    { "gOpenWindows.EntranceTracker", Kind::Updated,
+      "The 2Ship tracker displays the actual destinations of visited shuffled entrances." },
+    { "gWindows.EntranceTracker", Kind::Updated,
+      "The 2Ship tracker displays the actual destinations of visited shuffled entrances." },
     { "gEnhancements.Cutscenes.SkipGetItemCutscenes", Kind::Updated,
       "2Ship randomizer starting checks arrive overhead on the first safe gameplay updates without stopping Link." },
     { "gEnhancements.Graphics.GibdoRequestIcons", Kind::New,
@@ -34,12 +47,18 @@ inline constexpr Entry kControls[]{
       "Save and continue, return to the current scene's entrance, or return to Clock Town in the same cycle." },
     { "gEnhancements.Kaleido.GameOver", Kind::New, "Choose whether 2Ship displays the Game Over screen." },
     { "gEnhancements.SeasonalOutfitSetIndex", Kind::New, "Choose a seasonal outfit set independently in each game." },
+    { "gEnhancements.Graphics.DungeonKeyHudColor", Kind::New,
+      "Use the current dungeon's cosmetic color on the HUD key icon while keeping its count white." },
+    { "gEnhancements.Graphics.DungeonKeyHudStrip", Kind::New,
+      "Display the dungeon key count on a strip along the edge of the screen." },
+    { "gEnhancements.Graphics.DungeonKeyHudRight", Kind::New, "Choose which edge holds the dungeon key strip." },
     { "gEnhancements.PickupCounter", Kind::New,
       "Animated rupee and ammo counters follow Link after pickups, with item icons, current/capacity, "
       "a small pickup gain and icon glint. Available in both games; off by default." },
     { "gEnhancements.PickupCounterScale", Kind::New, "Adjust the size of the floating pickup counters." },
     { "gEnhancements.PickupCounterHideHudRupees", Kind::New,
       "Hide the regular rupee HUD outside shops while keeping the floating pickup counter." },
+    { RecoveryPickupEffect::kEnabledCvar, Kind::New, RecoveryPickupEffect::kTooltip },
     { "gRandoSettings.ShuffleRitoMask", Kind::New,
       "Rito Mask: optional shared reward with authored get-item model and flight in both games. Choose it in the "
       "existing mask wheel in Combo or OoT; solo MM cycles its independently owned Rito and Bremen masks. Defaults "
@@ -127,8 +146,9 @@ inline constexpr Entry kControls[]{
     { "gEnhancements.Partners.CommandMelody", Kind::New,
       "Control a nearby companion with Command Melody: learned by default in vanilla, shuffled in randomizer, and "
       "eligible as a Black Market wildcard." },
-    { "gEnhancements.RideYoungEpona", Kind::New,
-      "Ride Young Epona as Child Link after learning Epona's Song with the Young Epona asset archive installed." },
+    { "gEnhancements.RideYoungEpona", Kind::Updated,
+      "Ride Young Epona as Child Link after learning Epona's Song with the model archive installed. "
+      "Mounted ranch entry now preserves the ride." },
     { "gEnhancements.TempleSagesTravel", Kind::New,
       "Choose Sages Chamber portal travel: Off, Dungeon rewards, Free, or Warp songs." },
     { "gEnhancements.Graphics.OotLocationTitleCards", Kind::New,
@@ -152,6 +172,8 @@ inline constexpr Entry kControls[]{
     { "gRandoSettings.NeiWeaponUpgrades", Kind::Updated, "Include integrated weapon upgrades in OoT's item pool." },
     { "gRandoSettings.ShuffleBombArrows", Kind::Updated, "Choose how Bomb Arrows are obtained in the seed." },
     { "gRandoSettings.ElementalWandShuffle", Kind::Updated, "Choose how the Elemental Wand's six rods unlock." },
+    { "gBrokenItems.Enabled", Kind::Updated,
+      "Pikachu uses the shared animation file when available. Mario recognizes Super Mario 64 (USA).z64." },
     { "gRandoSettings.CrossoverPokeball", Kind::Updated, "Include the Pikachu Pokeball crossover unlock in the seed." },
     { "gRandoSettings.CrossoverMarioMask", Kind::Updated, "Include the Mario Mask crossover unlock in the seed." },
     { "gRando.Options.RO_SHUFFLE_NEI_ITEMS", Kind::Updated,
@@ -464,10 +486,10 @@ inline constexpr Entry kControls[]{
     { "gCombo.Rando.BlackMarketDungeonUnlocks", Kind::New,
       "Choose whether dungeon clears unlock the Black Market's higher purchase tiers." },
     { "gCheats.UnrestrictedItems", Kind::New, "Use the integrated unrestricted-items cheat in Majora's Mask." },
-    { "gEnhancements.Graphics.SpinStyle", Kind::New,
-      "Select Native, Fire, Ice, Light, Lightning, Arcane, Astral or Dark Energy sword-spin appearance." },
-    { "gEnhancements.Graphics.ElementalSpinEffects", Kind::New,
-      "Independently enable Fire, Ice and Light effects on powered sword spins." },
+    { "gEnhancements.Graphics.SpinStyle", Kind::Updated,
+      "Fire has scrolling flames, Ice has a crystal ring, and Light has a new release effect." },
+    { "gEnhancements.Graphics.ElementalSpinEffects", Kind::Updated,
+      "Fire, Ice and Light imbue particles are more visible during powered spin releases." },
     { "gEnhancements.DinsFireRemake", Kind::New,
       "Revised Din's Fire cast with the normal gameplay camera, earlier control and lingering luminous fire that "
       "lights held Deku Sticks and ordinary arrows. Applies to the next cast; off by default." },
@@ -480,8 +502,14 @@ inline constexpr Entry kControls[]{
       "Apply each owning dungeon's cosmetic color to its keys, maps and compass bodies." },
     { "gEnhancements.SkijerNEI.UseVanillaHeldSwords", Kind::New,
       "Switch held swords to their original appearance while preserving selected custom models." },
-    { "gEnhancements.ZeldaRun", Kind::New,
-      "Use the built-in Zelda-style empty-handed run under Graphics, with Child, Adult or Both age selection." },
+    { "gEnhancements.ZeldaRun", Kind::Updated,
+      "Use the Zelda-style empty-handed run. Supported model packs can supply their own walk and run clips." },
+    { "gEnhancements.ZeldaRun.Ages", Kind::New, "Choose Child, Adult or Both for Zelda Run." },
+    { "gEnhancements.PlayerJigglePhysics", Kind::New, "Enable spring motion on supported player models." },
+    { "gEnhancements.Graphics.RemakeDeathFlame", Kind::New,
+      "Use layered flames and embers for defeated enemies and burning webs." },
+    { "gEnhancements.Graphics.RagDoll", Kind::New,
+      "Enable physics-driven motion for supported defeated enemies and for long falls and void-outs." },
     { "gEnhancements.SeasonalOutfits", Kind::New,
       "Automatically use an installed outfit set for the current season. Off or a missing outfit keeps your normal "
       "player model." },
@@ -596,9 +624,11 @@ inline constexpr Entry kControls[]{
       "Tune the integrated outdoor rain, overcast, thunder and weather audio in Weather & Seasons." },
 };
 
-// These custom sections have no backing CVar. Never use substring/prefix matching:
+// These custom sections and actions have no backing CVar. Never use substring/prefix matching:
 // an older unrelated control must not inherit a release marker by accident.
 inline constexpr Entry kSections[]{
+    { kSpinRandomizeAction, Kind::New, "Randomize the unlocked Spin Attack colors together." },
+    { "Shuffles", Kind::Updated, "OoT shuffle settings are grouped with a dedicated Souls column in Combo." },
     { "Midna Sound Effects", Kind::New, "Assign the installed Midna companion sounds to individual events." },
     { "Weather & Seasons", Kind::New, "Seasonal presentation and outdoor weather controls are grouped here." },
     { "Spring", Kind::New, "Spring rain and falling-petal presentation controls." },

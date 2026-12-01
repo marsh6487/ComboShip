@@ -17,6 +17,7 @@ typedef struct PlayState {
     void *gfxCtx;
   } state;
   int billboardMtxF;
+  uint32_t gameplayFrames;
 } PlayState;
 enum {
   GID_KEY_SMALL,

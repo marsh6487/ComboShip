@@ -1302,6 +1302,7 @@ static const PlayerAgeProperties* Player_GetWaterAgeProperties(const Player* pla
 
 #include "../../../../../combo/actors/ZeldaRun.h"
 #include "../../../../../combo/actors/LinkLocomotion.h"
+#include "mods/items/logic/adult_link_render.h"
 #include "../../../../../combo/actors/ZoraLocomotion.h"
 PlayerAnimationHeader* D_8085BE84[PLAYER_ANIMGROUP_MAX][PLAYER_ANIMTYPE_MAX] = {
     // PLAYER_ANIMGROUP_wait
@@ -2931,14 +2932,36 @@ static bool Player_IdleAnimEquals(PlayerAnimationHeader* animation, PlayerAnimat
                                  strcmp((const char*)animation, (const char*)idle) == 0);
 }
 
+static PlayerAnimationHeader* Player_SelectAdultSwordContact(Player* this, PlayerAnimationHeader* original) {
+    const char* path;
+    if (original == (const void*)gPlayerAnim_link_fighter_wait_long) {
+        path = "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/wait_long";
+    } else if (original == (const void*)gPlayerAnim_link_fighter_walk_long) {
+        path = "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/walk_long";
+    } else if (original == (const void*)gPlayerAnim_link_fighter_run_long) {
+        path = "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/run_long";
+    } else {
+        return original;
+    }
+    if (!gPlayState || this != GET_PLAYER(gPlayState) || this->transformation != PLAYER_FORM_HUMAN ||
+        !AdultLink_IsActive() || CustomForms_ActiveForm() != CUSTOM_FORM_NONE || PakLoader_HasActiveModel() ||
+        PakLoader_GetSeasonalSkeletonPath() || this->heldItemId != ITEM_SWORD_BGS ||
+        !ResourceMgr_IsAltAssetsEnabled() || !ResourceMgr_FileAltExists(path)) {
+        return original;
+    }
+    return (PlayerAnimationHeader*)path;
+}
+
 static PlayerAnimationHeader* Player_GetWalkAnim(Player* this) {
-    PlayerAnimationHeader* original = D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType];
+    PlayerAnimationHeader* original =
+        Player_SelectAdultSwordContact(this, D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType]);
     PlayerAnimationHeader* animation = Player_SelectZoraLocomotionAnim(this, ZORA_LOCOMOTION_WALK, original);
     return animation != original ? animation : LinkLocomotion_SelectPrivate(this, original, false);
 }
 
 static PlayerAnimationHeader* Player_GetRunAnim(Player* this) {
-    PlayerAnimationHeader* original = D_8085BE84[PLAYER_ANIMGROUP_run][this->modelAnimType];
+    PlayerAnimationHeader* original =
+        Player_SelectAdultSwordContact(this, D_8085BE84[PLAYER_ANIMGROUP_run][this->modelAnimType]);
     PlayerAnimationHeader* animation = Player_SelectZoraLocomotionAnim(this, ZORA_LOCOMOTION_RUN, original);
     return animation != original ? animation
                                  : ZeldaRun_Select(this, LinkLocomotion_SelectPrivate(this, original, true));
@@ -2969,7 +2992,7 @@ PlayerAnimationHeader* Player_GetIdleAnim(Player* this) {
     if (this->currentMask == PLAYER_MASK_SCENTS) {
         return &gPlayerAnim_cl_msbowait;
     }
-    return D_8085BE84[PLAYER_ANIMGROUP_wait][this->modelAnimType];
+    return Player_SelectAdultSwordContact(this, D_8085BE84[PLAYER_ANIMGROUP_wait][this->modelAnimType]);
 }
 
 /**
@@ -9736,8 +9759,9 @@ void func_8083AECC(Player* this, s16 yaw, PlayState* play) {
 
 void func_8083AF30(Player* this, PlayState* play) {
     Player_SetAction(play, this, Player_Action_5, 1);
-    Player_Anim_PlayLoopMorph(
-        play, this, LinkLocomotion_SelectPrivate(this, D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType], false));
+    PlayerAnimationHeader* walkAnim =
+        Player_SelectAdultSwordContact(this, D_8085BE84[PLAYER_ANIMGROUP_walk][this->modelAnimType]);
+    Player_Anim_PlayLoopMorph(play, this, LinkLocomotion_SelectPrivate(this, walkAnim, false));
 }
 
 void func_8083AF8C(Player* this, s16 yaw, PlayState* play) {
@@ -10322,7 +10346,10 @@ void func_8083C8E8(Player* this, PlayState* play) {
         s16 temp1;
         s16 temp2;
 
-        temp1 = this->speedXZ * 200.0f;
+        // Keep the fitted weapon grip stable through the procedural run pitch.
+        const bool fittedHeldCycles = (this->actionFunc == Player_Action_13 || this->actionFunc == Player_Action_14) &&
+                                      LinkLocomotion_UsesFittedHeldCycles(play, this);
+        temp1 = fittedHeldCycles ? 0 : this->speedXZ * 200.0f;
         temp2 = BINANG_SUB(this->yaw, this->actor.shape.rot.y) * this->speedXZ * 0.1f;
 
         temp1 = CLAMP(temp1, -0xFA0, 0xFA0);

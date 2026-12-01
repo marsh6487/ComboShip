@@ -7,6 +7,7 @@
 #include "din_fire_shield.h"
 #include "../../../combo/render/sword_element_aura_identity.h"
 #include "../../../combo/render/ItemGetLightShaftBridge.h"
+#include "../../../combo/actors/PlayerFlexSkin.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "mods/items/logic/weapon_upgrades.h"
 #include "mods/forms/custom_forms.h"
@@ -2702,18 +2703,22 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
         //       an out-of-bounds write to `bodyPartsPos` would occur.
         sPlayerCurBodyPartPos = &player->bodyPartsPos[0] - 1;
 
+        f32 scaleXZ = 1.0f;
+        f32 scaleY = 1.0f;
         if (player->transformation != PLAYER_FORM_FIERCE_DEITY) {
             if (!(player->skelAnime.movementFlags & ANIM_FLAG_4) || (player->skelAnime.movementFlags & ANIM_FLAG_1)) {
-                pos->x *= player->ageProperties->unk_08;
-                pos->z *= player->ageProperties->unk_08;
+                scaleXZ = player->ageProperties->unk_08;
+                pos->x *= scaleXZ;
+                pos->z *= scaleXZ;
             }
             if (!(player->skelAnime.movementFlags & ANIM_FLAG_4) ||
                 (player->skelAnime.movementFlags & ANIM_FLAG_UPDATE_Y)) {
-                pos->y *= player->ageProperties->unk_08;
+                scaleY = player->ageProperties->unk_08;
+                pos->y *= scaleY;
             }
         }
-
         pos->y -= player->unk_AB8;
+        PlayerFlexSkin_ApplySeasonalRoot(pos, &player->skelAnime.baseTransl, scaleXZ, scaleY);
         if ((player->transformation == PLAYER_FORM_ZORA) && (player->stateFlags3 & PLAYER_STATE3_8000)) {
             Matrix_Translate(pos->x, ((Math_CosS(player->unk_AAA) - 1.0f) * 200.0f) + pos->y, pos->z, MTXMODE_APPLY);
             Matrix_RotateXS(player->unk_AAA, MTXMODE_APPLY);
@@ -4784,6 +4789,14 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList1, G
                 Gfx* stringDL = D_801C0D94;
                 Vec3f stringPos = D_801C0D98;
                 s32 holdsSlingshot = (player->heldItemAction == PLAYER_IA_SLINGSHOT);
+
+                if (!holdsSlingshot) {
+                    Gfx* seasonalString = AdultLink_GetSeasonalBowString(play, player);
+                    if (seasonalString != NULL) {
+                        stringDL = seasonalString;
+                        stringPos = (Vec3f){ 0.0f, -360.4f, 0.0f };
+                    }
+                }
 
                 if (holdsSlingshot && !sSlingshotStringTried) {
                     extern u8 ResourceMgr_FileExists(const char* resName);

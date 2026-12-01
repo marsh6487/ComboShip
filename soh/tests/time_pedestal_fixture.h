@@ -349,6 +349,7 @@ enum {
 #define ANIMSFX_TYPE_LANDING 3
 #define ANIMSFX_DATA(type, frame) (frame)
 #define ANIMMODE_ONCE 0
+#define ANIM_FLAG_NOMOVE (1 << 4)
 #define DECR(value) ((value) ? --(value) : 0)
 #define PLAYER_STATE1_IN_CUTSCENE (1U << 29)
 #define PLAYER_STATE1_IN_ITEM_CS (1U << 28)

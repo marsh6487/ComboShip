@@ -21,9 +21,9 @@ for host in ['soh','mm']:
     source=bridge.read_text()
     with tempfile.TemporaryDirectory(prefix='zelda-run-') as tmp:
         work=Path(tmp)
-        (work/'native_eligibility.inc').write_text(block(source,'ZeldaRun_Adult')+'\n'+block(source,'ZeldaRun_Eligible'))
+        (work/'native_eligibility.inc').write_text('\n'.join(block(source,name) for name in ('ZeldaRun_Adult','ZeldaRun_Eligible','ZeldaRun_UsesDinGrip','ZeldaRun_IsLocomotionBlendTable')))
         private=(ROOT/'combo/actors/LinkLocomotionBridge.inc').read_text()
-        (work/'private_locomotion.inc').write_text(private[private.index('extern "C" void* LinkLocomotion_SelectPrivate'):])
+        (work/'private_locomotion.inc').write_text(private[private.index('namespace {'):])
         flags=['-std=c++20','-DF3DEX_GBI_2','-DCOMBO_BUILD','-DLOG_LEVEL_GAME_PRINTS=0','-fno-pie','-no-pie',
                '-fsanitize=address,undefined','-fno-sanitize-recover=all']
         if host=='mm':flags+=['-DZELDA_TEST_MM','-DCONTROLLERBUTTONS_T=uint32_t']
@@ -32,6 +32,8 @@ for host in ['soh','mm']:
             flags+=['-I'+str(ROOT/p)]
         subprocess.run(['g++-14',*flags,'-I'+str(work),str(ROOT/'tests/zelda_run/native_test.cpp'),'-o',str(work/'test')],check=True)
         subprocess.run([str(work/'test')],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+        skel = (ROOT/host/'src/code/z_skelanime.c').read_text()
+        assert skel.count('LinkLocomotion_SelectSeasonalFrame(play, animation, frame, limbCount, frameTable)') == 1
         # Native paths choose private clips before changing the pose or calculating its frame range.
         player=re.sub(r'\s+', ' ', (ROOT/host/'src/overlays/actors/ovl_player_actor/z_player.c').read_text())
         run_sites=re.findall(r'ZeldaRun_Select\(\s*this,\s*LinkLocomotion_SelectPrivate\(', player)

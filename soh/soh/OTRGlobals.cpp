@@ -1120,6 +1120,9 @@ static void MountOotSupplementalArchives(const std::shared_ptr<Ship::ResourceMan
 #else
     assetFolders.push_back("mods");
 #endif
+    const auto start = std::chrono::steady_clock::now();
+    size_t mountedCount = 0;
+    auto archiveManager = resources->GetArchiveManager();
     for (const std::string& assetFolder : assetFolders) {
         std::string folderPath = Ship::Context::LocateFileAcrossAppDirs(assetFolder, appShortName);
         if (folderPath.empty() || !std::filesystem::exists(folderPath)) {
@@ -1139,11 +1142,15 @@ static void MountOotSupplementalArchives(const std::shared_ptr<Ship::ResourceMan
             if (StringHelper::IEquals(name, "oot.o2r") || StringHelper::IEquals(name, "oot-mq.o2r")) {
                 continue;
             }
-            if (StringHelper::IEquals(ext, ".o2r") || StringHelper::IEquals(ext, ".zip")) {
-                resources->GetArchiveManager()->AddArchive(entry.path().generic_string());
+            if ((StringHelper::IEquals(ext, ".o2r") || StringHelper::IEquals(ext, ".zip")) &&
+                archiveManager->AddArchive(entry.path().generic_string()) != nullptr) {
+                ++mountedCount;
             }
         }
     }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    SPDLOG_INFO("[Startup] Mounted {} OoT supplemental archives in {} ms", mountedCount,
+                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
 }
 
 static void AbortUnboundStartup(const std::string& problem) {

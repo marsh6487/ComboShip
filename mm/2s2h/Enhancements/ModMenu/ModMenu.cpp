@@ -5,6 +5,7 @@
 #include <ship/utils/StringHelper.h>
 
 #include "ModMenu.h"
+#include "combo/actors/SeasonalOutfits.h"
 #include "2s2h/BenPort.h"
 #include "2s2h/resource/type/Skeleton.h"
 #include "2s2h/BenGui/MenuTypes.h"
@@ -146,7 +147,7 @@ void UpdateModFiles(bool init = false, bool reset = false) {
         if (std::filesystem::is_directory(modsPath)) {
             for (const std::filesystem::directory_entry& p : std::filesystem::recursive_directory_iterator(
                      modsPath, std::filesystem::directory_options::follow_directory_symlink)) {
-                if (p.is_directory()) {
+                if (p.is_directory() || SeasonalOutfits::PrivateArchive(p.path().filename().generic_string())) {
                     continue;
                 }
                 std::string filename =

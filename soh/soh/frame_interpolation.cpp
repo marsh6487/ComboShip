@@ -2,10 +2,13 @@
 #include <map>
 #include <unordered_map>
 #include <math.h>
+#include <libultraship/bridge/consolevariablebridge.h>
 
 #include "frame_interpolation.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "soh/OTRGlobals.h"
+#include "../../combo/gameplay/CrossoverMeshInterpolation.hpp"
+#include "../../combo/actors/PlayerSkinFrameInterpolation.hpp"
 
 /*
 Frame interpolation.
@@ -471,7 +474,25 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     return ctx.mtx_replacements;
 }
 
+static Combo::CrossoverMeshInterpolation sCrossoverMeshes;
+
+void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind, const CrossoverMeshPose* pose, const Vtx* vertices,
+                                            size_t count) {
+    if (is_recording && CVarGetInteger(Combo::kTransformationInterpolationCvar, 0) != 0) {
+        sCrossoverMeshes.Record(kind, *pose, vertices, count);
+    }
+}
+
+std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateVertices(float step) {
+    const auto crossover = sCrossoverMeshes.Interpolate(step);
+    static std::vector<Fast::VertexInterpolationRange> ranges;
+    ranges.assign(crossover.begin(), crossover.end());
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().AppendRanges(step, ranges);
+    return ranges;
+}
+
 void FrameInterpolation_StartRecord(void) {
+    sCrossoverMeshes.StartFrame();
     previous_recording = std::move(current_recording);
     current_recording = {};
     current_path.clear();
@@ -479,6 +500,7 @@ void FrameInterpolation_StartRecord(void) {
     if (OTRGlobals::Instance->GetInterpolationFPS() != 20) {
         is_recording = true;
     }
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().StartFrame(is_recording);
 }
 
 void FrameInterpolation_StopRecord(void) {
@@ -509,6 +531,7 @@ void FrameInterpolation_RecordCloseChild(void) {
 
 void FrameInterpolation_DontInterpolateCamera(void) {
     camera_epoch = previous_camera_epoch + 1;
+    Combo::GetPlayerSkinFrameInterpolation<Vtx>().ClearHistory();
 }
 
 int FrameInterpolation_GetCameraEpoch(void) {

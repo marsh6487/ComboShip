@@ -1,6 +1,8 @@
 #include "mods/pak_loader/pak_loader.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
+#include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/actors/SeasonalOutfits.h"
 #include "../../../combo/actors/ZeldaRun.h"
 #include "../../../combo/NeiWolfAssetResource.h"
@@ -1610,6 +1612,22 @@ void BenMenu::AddEnhancements() {
         .CVar("gEnhancements.PickupCounterScale")
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger("gEnhancements.PickupCounter", 0); })
         .Options(FloatSliderOptions().Min(0.65f).Max(1.5f).DefaultValue(1.0f).Format("%.2fx"));
+    AddWidget(path, "Match HUD Key to Dungeon Color", WIDGET_CVAR_CHECKBOX)
+        .CVar(DUNGEON_KEY_HUD_COLOR_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use the current dungeon's key cosmetic color on the HUD icon. The key count stays white."));
+    AddWidget(path, "Dungeon Key Strip", WIDGET_CVAR_CHECKBOX)
+        .CVar(DUNGEON_KEY_HUD_STRIP_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Show the dungeon's key icon and count on a slim strip at the screen edge."));
+    static const std::unordered_map<int32_t, const char*> keyStripSides = { { 0, "Left" }, { 1, "Right" } };
+    AddWidget(path, "Key Strip Side", WIDGET_CVAR_COMBOBOX)
+        .CVar(DUNGEON_KEY_HUD_RIGHT_CVAR)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(DUNGEON_KEY_HUD_STRIP_CVAR, 0); })
+        .Options(ComboboxOptions()
+                     .ComboMap(&keyStripSides)
+                     .DefaultIndex(0)
+                     .Tooltip("Anchor the strip to the left or right edge."));
     AddWidget(path, "Gibdo Request Icons", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.GibdoRequestIcons")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -1752,6 +1770,11 @@ void BenMenu::AddEnhancements() {
         .CVar(DEATH_FLAME_REMAKE_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Use layered flames and embers for enemy deaths and burning webs."));
+    AddWidget(path, "Recovery Pickup Effects", WIDGET_CVAR_CHECKBOX)
+        .CVar(RecoveryPickupEffect::kEnabledCvar)
+        .Options(CheckboxOptions()
+                     .DefaultValue(RecoveryPickupEffect::kEnabledByDefault)
+                     .Tooltip(RecoveryPickupEffect::kTooltip));
     AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
         .CVar(RAG_DOLL_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

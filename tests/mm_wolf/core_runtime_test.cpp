@@ -40,6 +40,12 @@ std::string Context::LocateFileAcrossAppDirs(const std::string& p, const std::st
 }
 } // namespace Ship
 extern "C" {
+void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind,
+                                            const CrossoverMeshPose *pose,
+                                            const Vtx *vertices, size_t count) {
+  assert(kind == CROSSOVER_MESH_WOLF_LINK && pose->player && vertices &&
+         count == sSkin.vertexCount);
+}
 int MM_CopyWolfLinkResource(uint8_t* destination, size_t capacity, size_t* size, const char** owner) {
     if (resourceBlob.empty())
         return 0;

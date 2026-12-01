@@ -1,7 +1,9 @@
 #include "ComboCollectibleShimmer.h"
+#include "ComboDoubleDefenseShimmer.h"
 #include "2s2h/BenGui/UIWidgets.hpp"
 #include "../../../combo/gui/CosmeticGrouping.h"
 #include "../../../combo/gui/WhatsNew.h"
+#include "../../../combo/gui/SpinAttackCosmetics.h"
 #include "2s2h/BenGui/BenGui.hpp"
 #include "CosmeticEditor.h"
 #include <cmath>
@@ -610,6 +612,27 @@ extern "C" void MM_SampleCollectibleShimmerColor(int32_t profile, uint8_t color[
 #endif
 }
 
+extern "C" int MM_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+    if (!CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0))
+        return CW_ITEM_SHIMMER_NONE;
+
+    static const auto& option = cosmeticOptions.at("HUD.DDHearts");
+    const auto& fallback = option.defaultColor;
+    const bool changed = !CosmeticEditorIsSuppressed(option) && CVarGetInteger(option.changedCvar, 0) != 0;
+    const auto rgb = changed ? CVarGetColor(option.valuesCvar, fallback) : fallback;
+    color[0] = rgb.r;
+    color[1] = rgb.g;
+    color[2] = rgb.b;
+    color[3] = 255;
+#ifdef COMBO_BUILD
+    if (foreign && changed && CVarGetInteger(option.rainbowCvar, 0))
+        MM_SampleGiCosmeticColor(option.valuesCvar, fallback.r, fallback.g, fallback.b, color);
+#else
+    (void)foreign;
+#endif
+    return CW_ITEM_SHIMMER_TINTED;
+}
+
 void CosmeticEditorSetRainbowEnabled(const CosmeticOption& option, bool enabled, bool save = true) {
     CVarSetInteger(option.rainbowCvar, enabled);
     if (enabled) {
@@ -675,6 +698,8 @@ static constexpr const char* kSpinAttackColorIds[] = {
 };
 
 static void CosmeticEditorDrawSpinAttackRandomizeButton(const char* label) {
+    WhatsNew::Scope releaseHighlight(nullptr, WhatsNew::kSpinRandomizeAction,
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0);
     if (UIWidgets::Button(label, UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
         for (const char* id : kSpinAttackColorIds) {
             CosmeticEditorRandomizeElement(cosmeticOptions.at(id), false);
@@ -684,7 +709,17 @@ static void CosmeticEditorDrawSpinAttackRandomizeButton(const char* label) {
 }
 
 void CosmeticEditorDrawSpinAttackRows() {
-    CosmeticEditorDrawSpinAttackRandomizeButton("Randomize All##SpinAttack");
+    using namespace Combo::SpinAttackCosmetics;
+    CosmeticEditorDrawSpinAttackRandomizeButton(WhatsNew::kSpinRandomizeAction);
+    ImGui::SameLine();
+    if (UIWidgets::Button(kResetLabel, UIWidgets::ButtonOptions().Color(THEME_COLOR).Tooltip(kResetTooltip))) {
+        ResetSettings();
+        for (const char* id : kSpinAttackColorIds) {
+            CosmeticEditorResetElement(cosmeticOptions.at(id), false);
+        }
+        CosmeticEditorSave();
+    }
+    UIWidgets::CVarCheckbox(kReloadLabel, kReloadCvar, UIWidgets::CheckboxOptions().Tooltip(kReloadTooltip));
     for (const char* id : kSpinAttackColorIds) {
         CosmeticEditorDrawRow(cosmeticOptions.at(id), true);
     }
@@ -1362,8 +1397,11 @@ void CosmeticEditorWindow::InitElement() {
     ApplyDynamicCosmetics();
 
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s8 sceneId, s8 spawnNum) {
-        if (gSaveContext.gameMode == GAMEMODE_NORMAL && CVarGetInteger(kCosmeticRandomizeOnSceneLoadCvar, 0)) {
-            CosmeticEditorRandomizeAllElements();
+        if (gSaveContext.gameMode == GAMEMODE_NORMAL) {
+            Combo::SpinAttackCosmetics::RandomizeOnSceneReload();
+            if (CVarGetInteger(kCosmeticRandomizeOnSceneLoadCvar, 0)) {
+                CosmeticEditorRandomizeAllElements();
+            }
         }
     });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnRandoSeedGeneration>([]() {

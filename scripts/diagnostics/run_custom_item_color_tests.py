@@ -63,6 +63,7 @@ def main():
                              '#include "functions.h"\n#include "variables.h"\n'
                              '#include "objects/object_gi_hearts/object_gi_hearts.h"\n'
                              'void NeiGi_ReportBlackMarketModel(const char*, const char*, const char*);\n}\n'
+                             '#include "ComboDoubleDefenseShimmer.h"\n#include "ComboCollectibleShimmerDraw.h"\n'
                              'extern "C" ' + cpp_body + '\n')
         cpp_cmd = ["c++", "-std=gnu++20"] + cmd[2:cmd.index("-Wno-incompatible-pointer-types")]
         subprocess.run(cpp_cmd + ["-fsyntax-only", str(cpp_check)], cwd=ROOT, check=True)

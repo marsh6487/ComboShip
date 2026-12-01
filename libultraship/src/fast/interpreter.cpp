@@ -1918,6 +1918,9 @@ void Interpreter::AdjustWidthHeightForScale(uint32_t& width, uint32_t& height, u
 }
 
 void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx* vertices) {
+    if (!mVertexInterpolation.empty()) {
+        vertices = static_cast<const F3DVtx*>(ResolveInterpolatedVertices(vertices, mVertexInterpolation));
+    }
     if (mRenderCost.Active()) {
         mRenderCost.MutableReport().vertices += n_vertices;
     }
@@ -6945,7 +6948,8 @@ void Interpreter::RunGuiOnly() {
     }
 }
 
-void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_replacements) {
+void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_replacements,
+                      std::span<const VertexInterpolationRange> vertexInterpolation) {
     SetIndexedTrianglesEnabled(Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger(
         "gEnhancements.IndexedTriangles", 0) != 0);
     mPreludeMaterialBindingReuseEnabled = Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger(
@@ -6987,6 +6991,7 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
         mRenderingState.scissor = {};
     }
 
+    mVertexInterpolation = vertexInterpolation;
     auto dbg = mGfxDebugger;
     g_exec_stack.start((F3DGfx*)commands);
     while (!g_exec_stack.cmd_stack.empty()) {
@@ -7079,6 +7084,7 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
         report.cacheDeletesTotal = mDiagnosticCacheDeletes;
         mRenderCost.EndFrame(RenderCostNow());
     }
+    mVertexInterpolation = {};
 }
 
 void Interpreter::EndFrame() {

@@ -1613,8 +1613,17 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
             sLastCapState = nowState;
         }
     }
-    Sm64Render_DrawMarioMesh(play, &sSm64OutBuffers, dx, dy, dz, translucent, metalTint, wingCap,
-                             Sm64MarioCaps_IsFireActive(), 0, 255, 255, 255, NULL);
+    u8 fireActive = Sm64MarioCaps_IsFireActive();
+    // libsm64 can swap the triangle stream when an action, animation or cap changes.
+    const u32 material = translucent | (metalTint << 1) | (wingCap << 2) | (fireActive << 3);
+    const u64 geometryKey = ((u64)sSm64OutState.action << 32) | ((u32)sSm64OutState.animID << 4) | material;
+    const Vec3f* origin = &player->actor.world.pos;
+    const CrossoverMeshPose pose = {
+        player,      play->state.frames, play->sceneId, play->roomCtx.curRoom.num, { origin->x, origin->y, origin->z },
+        geometryKey,
+    };
+    Sm64Render_DrawMarioMesh(play, &sSm64OutBuffers, dx, dy, dz, translucent, metalTint, wingCap, fireActive, 0, 255,
+                             255, 255, NULL, &pose);
 
     // If the player is holding a deku stick C-button, render the lit stick
     // model floating at Mario's hand. State + render impl live in
@@ -1869,7 +1878,7 @@ u8 Sm64Remote_DrawPuppet(PlayState* play, f32 x, f32 y, f32 z, s16 faceYaw, s32 
     // Mesh verts come out at libsm64 world coords; ×SM64_SCALE (in the renderer)
     // lands them back at the OOT world pos we set, so no extra offset is needed.
     Sm64Render_DrawMarioMesh(play, &sSm64PuppetBuffers, 0.0f, 0.0f, 0.0f, translucent, metalTint, wingCap, fireActive,
-                             /*recolor*/ 1, tintR, tintG, tintB, /*modelMtx*/ NULL);
+                             /*recolor*/ 1, tintR, tintG, tintB, /*modelMtx*/ NULL, NULL);
     return 1;
 }
 
@@ -2057,7 +2066,7 @@ u8 Sm64Kaleido_DrawForm(PlayState* play) {
         u8 recolor = 0, tintR = 255, tintG = 255, tintB = 255; /* default Mario tint in MM */
         Sm64Render_DrawMarioMesh(play, &sSm64PuppetBuffers, 0.0f, 0.0f, 0.0f,
                                  /*translucent*/ 0, /*metalTint*/ 0, /*wingCap*/ 0, /*fireActive*/ 0, recolor, tintR,
-                                 tintG, tintB, /*modelMtx*/ NULL);
+                                 tintG, tintB, /*modelMtx*/ NULL, NULL);
     }
 
     // --- Block 2: cap the POLY_OPA sub-list, branch the normal frame-end flow past

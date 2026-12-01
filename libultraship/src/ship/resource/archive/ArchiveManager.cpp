@@ -1,5 +1,7 @@
 #include "ship/resource/archive/ArchiveManager.h"
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include "spdlog/spdlog.h"
 
@@ -166,19 +168,41 @@ std::shared_ptr<std::vector<std::shared_ptr<Archive>>> ArchiveManager::GetArchiv
 }
 
 void ArchiveManager::ResetVirtualFileSystem() {
+    RebuildVirtualFileSystem(true);
+}
+
+void ArchiveManager::RebuildVirtualFileSystem(bool reloadArchives) {
     ++mMountRevision;
-    // Store the original list of archives because we will clear it and re-add them.
-    // The re-add will trigger the file virtual file system to get populated.
-    auto archives = mArchives;
+    auto archives = std::move(mArchives);
     mArchives.clear();
     mGameVersions.clear();
     mHashes.clear();
     mFileToArchive.clear();
+    mDirectories.clear();
     for (const auto& archive : archives) {
-        archive->Unload();
-        archive->Load();
+        if (reloadArchives) {
+            archive->Unload();
+            archive->Load();
+        }
         AddArchive(archive);
     }
+}
+
+bool ArchiveManager::ReorderArchives(const std::vector<std::shared_ptr<Archive>>& archives) {
+    if (archives == mArchives) {
+        return true;
+    }
+    if (!std::is_permutation(archives.begin(), archives.end(), mArchives.begin(), mArchives.end())) {
+        return false;
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    mArchives = archives;
+    RebuildVirtualFileSystem(false);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    SPDLOG_INFO("Reordered {} mounted archives in {} ms", mArchives.size(),
+                std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+    return true;
 }
 
 bool ArchiveManager::WriteFile(std::shared_ptr<Archive> archive, const std::string& filePath,

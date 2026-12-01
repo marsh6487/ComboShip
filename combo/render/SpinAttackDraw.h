@@ -7,6 +7,7 @@
 #include "SpinAttackStyleDependencies.h"
 #include "SpinAttackNativeMaterial.h"
 #include "SpinAttackAccentsDraw.h"
+#include "SpinAttackIceRelease.h"
 
 typedef struct {
     uint32_t primary, environment;
@@ -21,6 +22,9 @@ static inline CwSpinPalette CwSpinDraw_Palette(CwSpinVisualSelection visual, int
     if (index < 0 || index >= CW_SPIN_STYLE_COUNT)
         index = 0;
     CwSpinPalette palette = colors[index];
+    int iceRelease = !charge && visual.style == CW_SPIN_STYLE_ICE;
+    if (iceRelease)
+        palette = (CwSpinPalette){ 0xF7FFFF, 0x1D57B3 };
     if (!charge && visual.style == CW_SPIN_STYLE_LIGHT)
         palette = (CwSpinPalette){ 0xFFFDE6, 0xF6A73D };
     if (!charge && visual.style == CW_SPIN_STYLE_FIRE)
@@ -34,6 +38,10 @@ static inline CwSpinPalette CwSpinDraw_Palette(CwSpinVisualSelection visual, int
     color = CosmeticEditor_GetChangedColor((uint8_t)(palette.environment >> 16), (uint8_t)(palette.environment >> 8),
                                            (uint8_t)palette.environment, 255, id);
     palette.environment = (uint32_t)color.r << 16 | (uint32_t)color.g << 8 | color.b;
+    // The default Ice endpoints differ. MM returns the same burst hex for both
+    // lookups when the editor overrides this level, so derive its shadow from that hue.
+    if (iceRelease && palette.primary == palette.environment)
+        palette.environment = (palette.primary >> 2) & 0x3F3F3F;
 #else
     const char* changed =
         great ? CVAR_COSMETIC("SpinAttack.Level2Primary.Changed") : CVAR_COSMETIC("SpinAttack.Level1Primary.Changed");
@@ -42,6 +50,9 @@ static inline CwSpinPalette CwSpinDraw_Palette(CwSpinVisualSelection visual, int
     if (CVarGetInteger(changed, 0)) {
         Color_RGB8 c = CVarGetColor24(value, (Color_RGB8){ 255, 255, 255 });
         palette.primary = (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b;
+        // In OoT an explicit secondary below takes precedence over this same-hue shadow.
+        if (iceRelease)
+            palette.environment = (palette.primary >> 2) & 0x3F3F3F;
     }
     changed = great ? CVAR_COSMETIC("SpinAttack.Level2Secondary.Changed")
                     : CVAR_COSMETIC("SpinAttack.Level1Secondary.Changed");
@@ -168,10 +179,13 @@ static inline Gfx* CwSpinDraw_FireScroll(GraphicsContext* gfx, float phase, floa
 
 static inline int CwSpinDraw_Burst(PlayState* play, CwSpinVisualSelection visual, int great, float alpha,
                                    const char* nativeDisk, const char* nativeCylinder, float scrollPhase) {
+    CwSpinPalette palette = CwSpinDraw_Palette(visual, great, 0);
+    if (visual.style == CW_SPIN_STYLE_ICE &&
+        CwSpinDraw_IceRelease(play, great, scrollPhase, alpha, palette.primary, palette.environment))
+        return 1;
     if (!CwSpinDraw_Available(visual))
         return 0;
     CwSpinResourceRecipe recipe = CwSpinStyle_Resources(visual.style, visual.nativeMaterialElement, great);
-    CwSpinPalette palette = CwSpinDraw_Palette(visual, great, 0);
     Gfx* disk = NULL;
     Gfx* cylinder = NULL;
     if (visual.style == CW_SPIN_STYLE_LIGHT)

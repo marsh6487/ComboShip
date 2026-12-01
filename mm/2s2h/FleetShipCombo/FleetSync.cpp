@@ -29,6 +29,7 @@
 #include "2s2h/BenJsonConversions.hpp"
 #include "2s2h/Rando/Types.h"
 #include "2s2h/Rando/Rando.h" // Rando::GiveItem
+#include "mods/items/logic/adult_link_render.h"
 
 #include <libultraship/bridge/consolevariablebridge.h> // CVar: persist last-saved slot for auto-resume
 #include <algorithm>
@@ -953,6 +954,10 @@ void ApplyShared(const nlohmann::json& sh) {
     }
     ItemGrantAudit::Scope itemGrantAuditScope("MM ApplyShared", -1, -1, true);
     NeiSaveData* nei = Nei_Save();
+    // Apply the age before importing equipment or resolving the arrival model.
+    if (const auto adult = sh.find("adult"); adult != sh.end() && adult->is_boolean()) {
+        AdultLink_SetAdultMode(adult->get<bool>());
+    }
     HealLeakedOwnedItems();
     // This dependency must precede inventory import; the generic registry
     // merge later in this function is too late for Bombchu ammo capacity.
@@ -1430,12 +1435,6 @@ void ApplyShared(const nlohmann::json& sh) {
                     break;
             }
         }
-    }
-
-    // Time Gate "adult mode" — mirror OoT's linkAge into our persistent flag (last-writer-wins). The
-    // next Player_Draw calls AdultLink_ShouldHide (lazy setup), so no explicit re-init is needed here.
-    if (sh.contains("adult")) {
-        Nei_Save()->timeGateAdultMode = sh["adult"].get<bool>() ? 1 : 0;
     }
 
     // [FleetSyncAudit] one line per full-state apply: what the peer SAID and what we HAVE now for

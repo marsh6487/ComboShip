@@ -1,14 +1,21 @@
 // Shared draw resolver, included by each host after its form and camera gates.
 #include "SeasonalIdle.h"
+#include "LinkLocomotionPolicy.h"
+#include "SeasonalOutfits.h"
 #include <bit>
 #include <string_view>
 
 namespace {
-constexpr std::string_view kAdultFall = "objects/seasonal_outfits/din/adult/autumn";
-constexpr std::string_view kYoungFall = "objects/seasonal_outfits/din/child/autumn";
-
 bool SeasonalIdle_IsFinite(float value) {
     return (std::bit_cast<uint32_t>(value) & 0x7f800000u) != 0x7f800000u;
+}
+
+template <typename ActorType>
+float SeasonalIdle_Speed(const ActorType& actor) {
+    if constexpr (requires { actor.speedXZ; })
+        return actor.speedXZ;
+    else
+        return actor.speed;
 }
 
 Gfx* SeasonalIdle_LoadDisplayList(const std::string& path) {
@@ -29,18 +36,18 @@ extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* act
         player->heldItemAction != PLAYER_IA_NONE || player->itemAction != PLAYER_IA_NONE || player->heldActor ||
         player->leftHandType != PLAYER_MODELTYPE_LH_OPEN || player->rightHandType != PLAYER_MODELTYPE_RH_OPEN ||
         (player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) || !PlayerFlexSkin_SeasonalIdleHostEligible(*player) ||
-        animation.limbCount != PLAYER_LIMB_MAX || animation.morphWeight != 0.f || !animation.animation ||
+        animation.limbCount != PLAYER_LIMB_MAX || !animation.animation ||
         !ResourceMgr_OTRSigCheck(static_cast<char*>(animation.animation)))
         return;
 
     constexpr std::string_view kFreeIdle = "objects/gameplay_keep/gPlayerAnim_link_normal_wait_free";
-    std::string_view clip(static_cast<const char*>(animation.animation));
-    clip.remove_prefix(7); // The native OTR signature has already been checked.
-    if (clip.starts_with("alt/"))
-        clip.remove_prefix(4);
-    if (clip != kFreeIdle || !SeasonalIdle_IsFinite(animation.animLength) || !SeasonalIdle_IsFinite(animation.curFrame) ||
-        !(animation.animLength > 0.f && animation.animLength <= 32767.f) ||
-        !(animation.curFrame >= 0.f && animation.curFrame < animation.animLength))
+    const auto clip = LinkLocomotion::CanonicalPath(static_cast<const char*>(animation.animation));
+    const bool running = LinkLocomotion::IsFreeCycle(clip, true) && SeasonalIdle_Speed(player->actor) > 2.f &&
+                         (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND);
+    if (!running && (clip != kFreeIdle || animation.morphWeight != 0.f ||
+                     !SeasonalIdle_IsFinite(animation.animLength) || !SeasonalIdle_IsFinite(animation.curFrame) ||
+                     !(animation.animLength > 0.f && animation.animLength <= 32767.f) ||
+                     !(animation.curFrame >= 0.f && animation.curFrame < animation.animLength)))
         return;
 
     const char* active = PakLoader_GetSeasonalSkeletonPath();
@@ -48,10 +55,14 @@ extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* act
     if (!active || !routed || std::string_view(active) != routed)
         return;
     const std::string_view route(active);
-    const bool adult = route == "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel";
-    if (!adult && route != "__OTR__objects/seasonal_outfits/din/child/autumn/gLinkChildSkel")
+    const bool adult = SeasonalOutfits::Season(active, true) >= 0;
+    if (!adult && SeasonalOutfits::Season(active, false) < 0)
         return;
-    const std::string root(adult ? kAdultFall : kYoungFall);
+    if (running) {
+        idle->keepAuthoredRunHands = adult;
+        return;
+    }
+    const std::string root(route.substr(7, route.rfind('/') - 7));
 
     constexpr size_t kFrames = 89;
     constexpr size_t kWordsPerFrame = 67;

@@ -198,6 +198,15 @@ bool Fast3dWindow::IsFrameReady() {
 }
 
 bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements) {
+    const float step = mInterpreter->mInterpolationT;
+    if (mVertexInterpolationProvider && step < 1.0f) {
+        return DrawAndRunGraphicsCommands(commands, mtxReplacements, mVertexInterpolationProvider(step));
+    }
+    return DrawAndRunGraphicsCommands(commands, mtxReplacements, {});
+}
+
+bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements,
+                                              std::span<const VertexInterpolationRange> vertexInterpolation) {
     using Clock = std::chrono::steady_clock;
     auto boundary = mCollectFrameTimings ? Clock::now() : Clock::time_point{};
     mLastFrameTimings = {};
@@ -238,7 +247,7 @@ bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordere
     // Execute the games gfx commands
     mRenderingApi->BeginGpuTiming(mLastFrameTimings.attemptId, mCollectFrameTimings);
     mInterpreter->mDiagnosticFrameId = mLastFrameTimings.attemptId;
-    mInterpreter->Run(commands, mtxReplacements);
+    mInterpreter->Run(commands, mtxReplacements, vertexInterpolation);
     finishStage(mLastFrameTimings.commands);
     // Renders the game frame buffer to the final window and finishes the GUI
     gui->EndDraw();

@@ -17,6 +17,7 @@ extern "C" void Horse_ResetMountState(void);
 #include "../../combo/NeiWolfAssetResource.h"
 #include "../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../combo/actors/SeasonalOutfits.h"
 #include "BenPort.h"
 #ifdef COMBO_BUILD
 #include "ComboExport.h"
@@ -1271,17 +1272,18 @@ void OTRGlobals::Initialize() {
             auto ootArchive = archiveManager->AddArchive(ootPath);
             if (ootArchive != nullptr) {
                 // Reorder: OoT companion FIRST (lowest priority), all MM archives after (they win
-                // shared paths). SetArchives → ResetVirtualFileSystem rebuilds the index in order.
+                // shared paths). ReorderArchives rebuilds the lookup index from the mounted archives.
                 auto currentArchives = archiveManager->GetArchives();
                 if (currentArchives && currentArchives->size() > 1) {
-                    auto reordered = std::make_shared<std::vector<std::shared_ptr<Ship::Archive>>>();
-                    reordered->push_back(ootArchive);
+                    std::vector<std::shared_ptr<Ship::Archive>> reordered;
+                    reordered.reserve(currentArchives->size());
+                    reordered.push_back(ootArchive);
                     for (auto& existing : *currentArchives) {
                         if (existing != ootArchive) {
-                            reordered->push_back(existing);
+                            reordered.push_back(existing);
                         }
                     }
-                    archiveManager->SetArchives(reordered);
+                    archiveManager->ReorderArchives(reordered);
                 }
                 SPDLOG_INFO("Skijer's NEI: mounted OoT companion {} at lowest priority (MM wins shared paths)",
                             ootPath);
@@ -1301,6 +1303,9 @@ void OTRGlobals::Initialize() {
 #else
         assetFolders.push_back("mods");
 #endif
+        const auto start = std::chrono::steady_clock::now();
+        size_t mountedCount = 0;
+        auto archiveManager = context->GetResourceManager()->GetArchiveManager();
         for (const std::string& assetFolder : assetFolders) {
             std::string folderPath = Ship::Context::LocateFileAcrossAppDirs(assetFolder, appShortName);
             if (folderPath.empty() || !std::filesystem::exists(folderPath)) {
@@ -1318,9 +1323,8 @@ void OTRGlobals::Initialize() {
                 }
                 return s;
             };
-            auto archiveManager = context->GetResourceManager()->GetArchiveManager();
             for (const auto& entry : std::filesystem::directory_iterator(folderPath)) {
-                if (!entry.is_regular_file()) {
+                if (!entry.is_regular_file() || SeasonalOutfits::PrivateArchive(entry.path().filename().string())) {
                     continue;
                 }
                 // The ROM archives are mounted above with their own priority order; re-adding one
@@ -1330,12 +1334,16 @@ void OTRGlobals::Initialize() {
                     continue;
                 }
                 const std::string ext = lower(entry.path().extension().string());
-                if (ext == ".o2r" || ext == ".zip") {
-                    archiveManager->AddArchive(entry.path().generic_string());
+                if ((ext == ".o2r" || ext == ".zip") &&
+                    archiveManager->AddArchive(entry.path().generic_string()) != nullptr) {
+                    ++mountedCount;
                     SPDLOG_INFO("Skijer's NEI: mounted {} from {}/", entry.path().filename().string(), assetFolder);
                 }
             }
         }
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        SPDLOG_INFO("[Startup] Mounted {} 2Ship supplemental archives in {} ms", mountedCount,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
     }
 }
 
@@ -2276,15 +2284,17 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         time += step;
         const auto interpolationTiming = FrameTiming_BeginSpan();
         const uint64_t interpolationStart = collectRenderTimings ? Fast::RenderCostNow() : 0;
+        const float fraction = (float)time / denom;
         std::unordered_map<Mtx*, MtxF> mtx_replacements =
-            (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate((float)time / denom);
+            (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate(fraction);
+        const auto interpolatedVertices = FrameInterpolation_InterpolateVertices(fraction);
         FrameTiming_EndSpan(FRAME_TIMING_INTERPOLATION, interpolationTiming);
         const uint64_t interpolationNs = collectRenderTimings ? Fast::RenderCostNow() - interpolationStart : 0;
-        intp->mInterpolationT = (float)time / denom;
+        intp->mInterpolationT = fraction;
         bool presented;
         {
             FrameTiming::Scope timing(FRAME_TIMING_DRAW_PRESENT);
-            presented = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
+            presented = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements, interpolatedVertices);
         }
         if (collectRenderTimings) {
             try {

@@ -13,6 +13,7 @@ void NeiGi_ReportBlackMarketModel(const char*, const char*, const char*) {}
 #include <unordered_map>
 #include "combo/menu/ComboItemDrawABI.h"
 #include "combo/menu/ComboCollectibleShimmer.h"
+#include "combo/menu/ComboDoubleDefenseShimmer.h"
 #include "z64item.h"
 #include "combo/menu/ComboIkanaShieldResources.h"
 extern "C" int ResourceMgr_IsIkanaShieldGiAvailable() {
@@ -35,6 +36,15 @@ int CVarGetInteger(const char* name,int value) {return !strcmp(name,"Consumable.
 Color_RGB8 CVarGetColor24(const char*,Color_RGB8 c) {return c;}
 Color_RGB8 liveMagic{12,210,250};
 Color_RGB8 CwLiveCosmeticColor(const char*,Color_RGB8) {return liveMagic;}
+bool doubleDefenseShimmer = false;
+const uint8_t doubleDefenseColor[4] = { 18, 52, 86, 255 };
+extern "C" int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+    assert(foreign);
+    if (!doubleDefenseShimmer)
+        return CW_ITEM_SHIMMER_NONE;
+    std::memcpy(color, doubleDefenseColor, sizeof(doubleDefenseColor));
+    return CW_ITEM_SHIMMER_TINTED;
+}
 #define PATH(name) const char* name="__OTR__" #name;
 PATH(object_toki_objects_DL_001BD0) PATH(gGiHeartBorderDL) PATH(gGiHeartContainerDL)
 PATH(gGiScaleDL) PATH(gGiScaleWaterDL) PATH(gSkeletonKeyDL) PATH(gTriforcePiece1DL)
@@ -304,6 +314,17 @@ int main() {
  }
  rocSlot=ITEM_NONE;
  resources.clear();
+ selected = RG_DOUBLE_DEFENSE;
+ ComboForeignDrawInfoOOT defense{};
+ assert(ComboFillForeignDrawInfoOOT(1, defense) == ComboForeignResolveOOT::Ok);
+ assert(defense.drawKind == CW_DRAW_KIND_DOUBLE_DEFENSE && defense.count == 2);
+ assert(defense.appearanceDependent && defense.itemShimmer == CW_ITEM_SHIMMER_NONE);
+ doubleDefenseShimmer = true;
+ defense = {};
+ assert(ComboFillForeignDrawInfoOOT(1, defense) == ComboForeignResolveOOT::Ok);
+ assert(defense.itemShimmer == CW_ITEM_SHIMMER_TINTED &&
+        std::memcmp(defense.itemShimmerColor, doubleDefenseColor, sizeof(doubleDefenseColor)) == 0);
+ doubleDefenseShimmer = false;
  CwItemDrawInfo dependency{};
  for(auto sword:{RG_KOKIRI_SWORD,RG_RAZOR_SWORD,RG_GILDED_SWORD,RG_MASTER_SWORD,
                  RG_TRUE_MASTER_SWORD,RG_BIGGORON_SWORD,RG_GREAT_FAIRY_SWORD}) {

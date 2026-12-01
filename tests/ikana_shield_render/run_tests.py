@@ -64,7 +64,9 @@ def main():
                            "soh/soh/gu_pc.c" if host == "oot" else "mm/2s2h/gu_pc.c",
                            resource_dir + "Array.cpp", resource_dir + "Skeleton.cpp",
                            "libultraship/src/fast/resource/type/DisplayList.cpp",
-                           "libultraship/src/ship/resource/Resource.cpp"]
+                           "libultraship/src/ship/resource/Resource.cpp",
+                           "libultraship/src/ship/resource/type/Blob.cpp",
+                           "libultraship/src/ship/utils/StrHash64.cpp"]
                 if host == "oot":
                     sources += ["soh/src/code/z_skin_matrix.c"]
                 for source in sources:

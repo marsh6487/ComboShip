@@ -28,6 +28,9 @@ extern "C" {
 // Flip the persistent adult-mode flag (called from the Time Gate "Yes" branch). Persists in save.
 void AdultLink_Toggle(void);
 
+// Set the persistent age and invalidate the cached model when it changes.
+void AdultLink_SetAdultMode(s32 adult);
+
 // 1 if adult mode is currently ON (reads Nei_Save()->timeGateAdultMode).
 s32 AdultLink_IsActive(void);
 
@@ -47,6 +50,9 @@ s32 AdultLink_ShouldHide(void);
 
 // Submit the OoT adult Link skeleton into POLY_OPA. Call from the top of Player_Draw.
 void AdultLink_Draw(PlayState* play, Player* player);
+
+// Returns the optional hand-local string for the current adult seasonal bow.
+Gfx* AdultLink_GetSeasonalBowString(PlayState* play, Player* player);
 
 // Per-frame: force the body collider to adult height while active (the physics skeleton stays
 // child, so the auto-computed height would stay child otherwise). Call from CustomItems_Update.

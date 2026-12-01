@@ -16,8 +16,6 @@ static constexpr MirroredWorldModeOptions CVAR_MODE_DEFAULT = MIRRORED_WORLD_OFF
 #define CVAR_INISIE_R CVarGetInteger(CVAR_INISIE_R_NAME, 0)
 #define CVAR_STATE_NAME "gModes.MirroredWorld.State"
 
-static bool prevMirroredWorld = false;
-
 static bool MirroredWorld_IsInTemple(int32_t sceneId) {
     switch (sceneId) {
         case SCENE_MITURIN:    // Woodfall Temple
@@ -76,10 +74,9 @@ static void UpdateMirrorModeState(int32_t sceneId, uint8_t spawnNum) {
         nextMirroredWorld = !nextMirroredWorld;
     }
 
-    if (prevMirroredWorld == nextMirroredWorld) {
+    if ((CVarGetInteger(CVAR_STATE_NAME, 0) != 0) == nextMirroredWorld) {
         return;
     }
-    prevMirroredWorld = nextMirroredWorld;
 
     if (nextMirroredWorld) {
         CVarSetInteger(CVAR_STATE_NAME, 1);
@@ -89,11 +86,14 @@ static void UpdateMirrorModeState(int32_t sceneId, uint8_t spawnNum) {
 }
 
 static void RegisterMirroredWorld() {
-    if (gPlayState != NULL) {
+    if (gPlayState != nullptr) {
         UpdateMirrorModeState(gPlayState->sceneId, gPlayState->curSpawn);
+    } else {
+        // The config can contain the last scene's mirror state from a previous session.
+        CVarClear(CVAR_STATE_NAME);
     }
 
-    COND_HOOK(OnSceneInit, CVAR_MODE || CVAR_INISIE_R, UpdateMirrorModeState);
+    COND_HOOK(OnSceneInit, true, UpdateMirrorModeState);
 }
 
 static RegisterShipInitFunc initFunc(RegisterMirroredWorld, { CVAR_MODE_NAME, CVAR_INISIE_R_NAME });

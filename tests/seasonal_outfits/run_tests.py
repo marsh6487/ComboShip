@@ -95,6 +95,17 @@ int main(){
     assert 'if (!privateBodyFile && archiveManager)' in source
 print('PASS source private discovery and weather-independent gameplay-season contract')
 
+for path, loader in (
+    ('mm/2s2h/BenPort.cpp', 'OTRGlobals::Initialize'),
+    ('mm/2s2h/Enhancements/ModMenu/ModMenu.cpp', 'UpdateModFiles'),
+    ('soh/soh/Enhancements/mod_menu.cpp', 'ScanModsFolder'),
+):
+    source = (ROOT / path).read_text()
+    archive_scan = function(source, loader)
+    assert 'SeasonalOutfits::PrivateArchive(' in archive_scan, path
+print('PASS private outfits stay out of generic archive mounting')
+
+
 with tempfile.TemporaryDirectory(prefix='seasonal-equipment-oot-') as directory:
     path = Path(directory)
     loader = (ROOT / 'soh/mods/pak_loader/pak_loader.cpp').read_text()

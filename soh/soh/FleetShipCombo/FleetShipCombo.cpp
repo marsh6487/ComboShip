@@ -372,9 +372,8 @@ int ReadO2rMajor(const std::filesystem::path& archivePath) {
     }
     try {
         auto archive = std::make_shared<Ship::O2rArchive>(archivePath.string());
-        if (!archive->Open()) {
-            return kO2rMajorUnknown;
-        }
+        // A path lookup can open a read-only ZIP handle directly. This probe only needs one
+        // entry, so skip Open(), which indexes every filename for a full mount.
         auto t = archive->LoadFile("portVersion");
         if (t == nullptr || !t->IsLoaded || t->Buffer == nullptr || t->Buffer->size() < 7) {
             return kO2rMajorUnknown;

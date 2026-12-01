@@ -47,9 +47,28 @@ bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState* play, const void
                                    const MtxF* native, Vec3f* offsets) {
     return false;
 }
+void* PlayerFlexSkin_PrepareSource(const void* plan, PlayState* play, const void* actor, const Vec3s* joints,
+                                   const MtxF* native, const Vec3f* offsets) {
+    return NULL;
+}
+Gfx* PlayerFlexSkin_SourceLimb(const void* plan, void* frame, Gfx* weighted) {
+    return NULL;
+}
+bool PlayerFlexSkin_HasSourceWrist(const void* plan, s32 index) {
+    return false;
+}
 void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* actor, void** skeleton, Vec3s* joints,
                                      SeasonalIdleDraw* idle) {
     assert(actor == NULL && !idle->active);
+}
+bool PlayerFlexSkin_LoadSeasonalRoot(PlayState* play, const void* actor, void** skeleton, const Vec3s* joints,
+                                     Vec3f* anchor) {
+    assert(actor == NULL);
+    return false;
+}
+f32 PlayerFlexSkin_SeasonalGroundOffset(PlayState* play, void** skeleton, const Vec3s* joints, const Vec3f* position) {
+    assert(0);
+    return 0.f;
 }
 void* Graph_Alloc(GraphicsContext* context, size_t size) {
     assert(size <= sizeof(storage));

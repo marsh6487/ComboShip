@@ -1,4 +1,5 @@
 #include "expansions/ssbb/ssbb_spawn.h"
+#include "../../../combo/gameplay/CrossoverMeshInterpolation.h"
 #include "expansions/ssbb/ssbb_anim.h"
 #include "expansions/ssbb/characters/pikachu_ssbb_all_anims.h"
 #include "expansions/ssbb/characters/pikachu_ssbb_register.h"
@@ -113,7 +114,21 @@ s32 PikachuForm_Draw(PlayState* play, Player* player) {
         return false;
     }
     Vec3f pos = player->actor.world.pos;
-    return PikachuForm_DrawMesh(play, &pos, player->actor.shape.rot.y);
+    if (!PikachuForm_DrawMesh(play, &pos, player->actor.shape.rot.y)) {
+        return false;
+    }
+    const SSBBSkinMesh* skin = sPikachu.def->skinMesh;
+    const CrossoverMeshPose pose = {
+        player,
+        play->state.frames,
+        play->sceneId,
+        play->roomCtx.curRoom.num,
+        { pos.x, pos.y, pos.z },
+        CVarGetInteger("gExpansions.SSBB.SkinDebug", 0) == 1,
+    };
+    FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_PIKACHU, &pose, skin->vtxBuf[skin->bufIndex ^ 1],
+                                           skin->vertexCount);
+    return true;
 }
 
 s32 PikachuForm_DrawPause(PlayState* play) {

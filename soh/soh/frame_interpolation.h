@@ -5,8 +5,10 @@
 #ifdef __cplusplus
 
 #include <unordered_map>
+#include "fast/VertexInterpolation.h"
 
 std::unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step);
+std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateVertices(float step);
 
 extern "C" {
 

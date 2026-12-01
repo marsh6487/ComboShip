@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "../../../combo/NeiWolfAsset.h"
+#include "../../../combo/gameplay/CrossoverMeshInterpolation.h"
 
 #include "z64.h"
 #include "macros.h"
@@ -1903,5 +1904,19 @@ extern "C" s32 WolfLinkForm_Draw(PlayState* play, Player* player) {
     }
     Vec3f pos = player->actor.world.pos;
     Vec3s rot = player->actor.shape.rot;
-    return SSBBSkin_DrawWithReserve(&sWolf.character, play, &pos, &rot, &reserve);
+    if (!SSBBSkin_DrawWithReserve(&sWolf.character, play, &pos, &rot, &reserve)) {
+        return 0;
+    }
+    const SSBBSkinMesh* skin = sWolf.character.def->skinMesh;
+    const CrossoverMeshPose pose = {
+        player,
+        play->state.frames,
+        play->sceneId,
+        play->roomCtx.curRoom.num,
+        { pos.x, pos.y, pos.z },
+        static_cast<u64>(CVarGetInteger("gExpansions.SSBB.SkinDebug", 0) == 1),
+    };
+    FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_WOLF_LINK, &pose, skin->vtxBuf[skin->bufIndex ^ 1],
+                                           skin->vertexCount);
+    return 1;
 }

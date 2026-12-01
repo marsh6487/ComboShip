@@ -28,7 +28,11 @@ class TestRamArchive final : public Ship::Archive {
         : Ship::Archive(path), mTestFiles(files), mManifestJson(manifest) {
     }
 
+    size_t OpenCount = 0;
+    size_t CloseCount = 0;
+
     bool Open() override {
+        ++OpenCount;
         for (const auto& [path, _] : mTestFiles) {
             IndexFile(path);
         }
@@ -36,6 +40,7 @@ class TestRamArchive final : public Ship::Archive {
     }
 
     bool Close() override {
+        ++CloseCount;
         return true;
     }
 
@@ -313,6 +318,39 @@ TEST(ArchiveManager, GetArchiveFromFileReturnsCorrectArchive) {
     auto result = am.GetArchiveFromFile("heroes/link.bin");
     ASSERT_NE(result, nullptr);
     EXPECT_EQ(result->GetPath(), "ram://test");
+}
+
+TEST(ArchiveManager, ReorderUsesMountedIndexesAndPreservesLayerSemantics) {
+    auto base = LoadedArchive("ram://base", { { "shared/asset", "base" }, { "base/only", "a" } });
+    auto companion = LoadedArchive("ram://companion", { { "shared/asset", "companion" }, { "companion/only", "b" } });
+    Ship::ArchiveManager am;
+    ASSERT_NE(am.AddArchive(base), nullptr);
+    ASSERT_NE(am.AddArchive(companion), nullptr);
+    EXPECT_EQ(am.GetArchiveFromFile("shared/asset"), companion);
+    const auto initialRevision = am.GetMountRevision();
+
+    EXPECT_FALSE(am.ReorderArchives({ base, base }));
+    EXPECT_FALSE(am.ReorderArchives({ companion }));
+    EXPECT_TRUE(am.ReorderArchives({ base, companion }));
+    EXPECT_EQ(am.GetMountRevision(), initialRevision);
+
+    ASSERT_TRUE(am.ReorderArchives({ companion, base }));
+    EXPECT_GT(am.GetMountRevision(), initialRevision);
+    EXPECT_EQ(am.GetArchiveFromFile("shared/asset"), base);
+    EXPECT_EQ(am.GetFilePriority("shared/asset"), 1);
+    EXPECT_EQ(am.GetFilePriority("companion/only"), 0);
+    EXPECT_TRUE(am.HasFile("base/only"));
+    EXPECT_TRUE(am.HasFile("companion/only"));
+    EXPECT_EQ(am.ListDirectories("*")->size(), 3u);
+
+    const auto layers = am.LoadFileFromAllLayers("shared/asset");
+    ASSERT_EQ(layers.size(), 2u);
+    EXPECT_EQ(std::string(layers[0]->Buffer->begin(), layers[0]->Buffer->end()), "companion");
+    EXPECT_EQ(std::string(layers[1]->Buffer->begin(), layers[1]->Buffer->end()), "base");
+    EXPECT_EQ(base->OpenCount, 1u);
+    EXPECT_EQ(companion->OpenCount, 1u);
+    EXPECT_EQ(base->CloseCount, 0u);
+    EXPECT_EQ(companion->CloseCount, 0u);
 }
 
 // ============================================================

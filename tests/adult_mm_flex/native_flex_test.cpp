@@ -44,16 +44,30 @@ static Gfx* sFinalLeftHand;
 static Gfx* sFinalRightHand;
 static unsigned sMissingMeshLoads;
 
+#include "combo/actors/PlayerFlexSkin.h"
 #include "combo/actors/SeasonalIdle.h"
 
 // The adult matrix-layout fixture uses ordinary rigid model companions.
 extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void*, void**, Vec3s*, SeasonalIdleDraw*) {}
+extern "C" bool PlayerFlexSkin_LoadSeasonalRoot(PlayState*, const void*, void**, const Vec3s*, Vec3f*) {
+    return false;
+}
 extern "C" const void* PlayerFlexSkin_GetPlan(void**, s32) { return nullptr; }
 extern "C" s32 PlayerFlexSkin_MatrixCount(const void*) { return 0; }
 extern "C" bool PlayerFlexSkin_PrepareSprings(const void*, PlayState*, const void*, const Vec3s*, const MtxF*, Vec3f*) {
     return false;
 }
 extern "C" void PlayerFlexSkin_BlendMatrix(const void*, s32, const MtxF*, MtxF*, const Vec3f*) { CHECK(false); }
+extern "C" void* PlayerFlexSkin_PrepareSource(const void*, PlayState*, const void*, const Vec3s*, const MtxF*,
+                                              const Vec3f*) {
+    CHECK(false);
+    return nullptr;
+}
+extern "C" Gfx* PlayerFlexSkin_SourceLimb(const void*, void*, Gfx*) {
+    CHECK(false);
+    return nullptr;
+}
+extern "C" bool PlayerFlexSkin_HasSourceWrist(const void*, s32) { return false; }
 extern "C" Gfx* PlayerFlexSkin_SelectLimb(const void*, s32, Gfx* selected, Gfx*) { return selected; }
 
 static FlexSkeletonHeader* sSkel;

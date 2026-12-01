@@ -52,7 +52,8 @@ def main():
         "std::vector<uint32_t> ArchiveManager::GetGameVersions(",
         "bool ArchiveManager::IsGameVersionValid(",
         "const std::string* ArchiveManager::HashToString(",
-        "void ArchiveManager::SetArchives(", "void ArchiveManager::ResetVirtualFileSystem("]
+        "void ArchiveManager::SetArchives(", "void ArchiveManager::ResetVirtualFileSystem(",
+        "void ArchiveManager::RebuildVirtualFileSystem("]
     body = "namespace Ship {\n" + "\n".join(function(archive, s) for s in archive_methods)
     body += "\n" + "\n".join(function(manager, s) for s in manager_methods) + "\n}\n"
     body += "namespace SOH::Unbound {\nusing Json = nlohmann::json;\n"

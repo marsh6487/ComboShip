@@ -16,11 +16,16 @@
 #define PICKUP_COUNTER_WALLET_MM
 #include "hud/PickupCounterWallet.h"
 #undef PICKUP_COUNTER_WALLET_MM
+#include "hud/DungeonKeyHud.h"
 
 static int minimal, enabled, hidden, minimapDisabled;
 static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
     minigames, timers;
 static int photoStarts, compressed, hooks;
+static int keyStrip, keyStripRight, keyIconDraws, keyDigitDraws;
+static HudEditorElementMode keyMode;
+static s16 keyIconX, keyIconY, keyDigitX, keyDigitY;
+static const char keyDigitTexture[] = "key digit fixture";
 SaveContext gSaveContext;
 u32 gUpgradeMasks[8];
 u8 gUpgradeShifts[8];
@@ -52,6 +57,10 @@ HudEditorElementID hudEditorActiveElement;
 int UiVisibility_IsEnabled(void) { return enabled; }
 int UiVisibility_IsHidden(void) { return enabled && hidden; }
 s32 CVarGetInteger(const char *key, s32 fallback) {
+  if (!strcmp(key, DUNGEON_KEY_HUD_STRIP_CVAR))
+    return keyStrip;
+  if (!strcmp(key, DUNGEON_KEY_HUD_RIGHT_CVAR))
+    return keyStripRight;
   if (!strcmp(key, "gEnhancements.MinimalUI"))
     return minimal;
   if (!strcmp(key, "gEnhancements.Dpad.DpadEquips"))
@@ -117,23 +126,58 @@ void Prerender_DrawBackground2D(Gfx **p, void *image, void *tlut, u16 width,
                                 u32 flags) {}
 uint32_t SysUcode_GetUCode(void) { return 0; }
 s16 Inventory_GetSkullTokenCount(s16 scene) { return 0; }
-void HudEditor_SetActiveElement(HudEditorElementID id) {}
-bool HudEditor_ShouldOverrideDraw(void) { return false; }
+void HudEditor_SetActiveElement(HudEditorElementID id) {
+  hudEditorActiveElement = id;
+}
+bool HudEditor_IsActiveElementHidden(void) {
+  return hudEditorActiveElement == HUD_EDITOR_ELEMENT_KEY_COUNTER &&
+         keyMode == HUD_EDITOR_ELEMENT_MODE_HIDDEN;
+}
+bool HudEditor_ShouldOverrideDraw(void) {
+  return hudEditorActiveElement == HUD_EDITOR_ELEMENT_KEY_COUNTER &&
+         keyMode != HUD_EDITOR_ELEMENT_MODE_VANILLA;
+}
+void HudEditor_ModifyRectPosValues(s16 *x, s16 *y) {
+  assert(HudEditor_ShouldOverrideDraw());
+  assert(*x == 26 && *y == 190);
+  *x = 68;
+  *y = 112;
+}
 void HudEditor_ModifyDrawValues(s16 *x, s16 *y, s16 *w, s16 *h, s16 *dx,
                                 s16 *dy) {}
 f32 OTRGetRectDimensionFromLeftEdge(f32 value) { return value; }
 f32 OTRGetRectDimensionFromRightEdge(f32 value) { return value; }
 Gfx *Gfx_DrawTexRectIA8(Gfx *p, TexturePtr tex, s16 w, s16 h, s16 x, s16 y,
                         s16 rw, s16 rh, u16 dx, u16 dy) {
+  if (tex == gSmallKeyCounterIconTex) {
+    ++keyIconDraws;
+    keyIconX = x;
+    keyIconY = y;
+  }
   return p + 1;
 }
 Gfx *Gfx_DrawTexRectI8(Gfx *p, TexturePtr tex, s16 w, s16 h, s16 x, s16 y,
                        s16 rw, s16 rh, u16 dx, u16 dy) {
+  if (tex == keyDigitTexture) {
+    ++keyDigitDraws;
+    keyDigitX = x;
+    keyDigitY = y;
+  }
   return p + 1;
 }
 Gfx *Gfx_DrawTexQuadIA8(Gfx *p, TexturePtr tex, s16 w, s16 h, u16 point) {
   return p + 1;
 }
+#define DUNGEON_KEY_DRAW_IA8 Gfx_DrawTexRectIA8
+#define DUNGEON_KEY_DRAW_I8 Gfx_DrawTexRectI8
+#include "hud/DungeonKeyHudDraw.h"
+#undef DUNGEON_KEY_DRAW_IA8
+#undef DUNGEON_KEY_DRAW_I8
+Color_RGBA8 CosmeticEditor_GetChangedColor(u8 r, u8 g, u8 b, u8 a,
+                                           const char *id) {
+  return (Color_RGBA8){r, g, b, a};
+}
+s32 GetItem_GetDungeonItemColor(s32 owner, Color_RGBA8 *color) { return false; }
 /* PRODUCTION */
 
 int main(void) {
@@ -204,6 +248,41 @@ int main(void) {
     play.interfaceCtx.screenFillAlpha = 0;
   }
   assert(hooks > 0 && timers > 0 && minigames > 0);
+  minimal = 0;
+  enabled = 0;
+  play.sceneId = SCENE_MITURIN;
+  play.interfaceCtx.magicAlpha = 255;
+  DUNGEON_KEY_COUNT(gSaveContext.mapIndex) = 3;
+  sCounterTextures[3] = (TexturePtr)keyDigitTexture;
+  hudEditorElements[HUD_EDITOR_ELEMENT_KEY_COUNTER].defaultX = 26;
+  hudEditorElements[HUD_EDITOR_ELEMENT_KEY_COUNTER].defaultY = 190;
+  keyStrip = 1;
+  const u8 *leftPlacard = DungeonKeyHud_PlacardMask(false);
+  const u8 *rightPlacard = DungeonKeyHud_PlacardMask(true);
+  const int width = DUNGEON_KEY_PLACARD_MASK_WIDTH;
+  const int middle = DUNGEON_KEY_PLACARD_MASK_HEIGHT / 2 * width;
+  assert(rightPlacard[0] == 0 && rightPlacard[middle] > 0);
+  assert(rightPlacard[middle + 24] == 255 && rightPlacard[middle + 95] < 110);
+  assert(rightPlacard[middle + width - 1] == 0);
+  for (int y = 0; y < DUNGEON_KEY_PLACARD_MASK_HEIGHT; ++y)
+    for (int x = 0; x < width; ++x)
+      assert(leftPlacard[y * width + x] == rightPlacard[(y + 1) * width - 1 - x]);
+  keyMode = HUD_EDITOR_ELEMENT_MODE_VANILLA;
+  Interface_Draw(&play);
+  assert(keyIconDraws == 1 && keyIconX == 12 && keyIconY == 137);
+  assert(keyDigitDraws == 1 && keyDigitX == 28 && keyDigitY == 137);
+  keyStripRight = 1;
+  Interface_Draw(&play);
+  assert(keyIconDraws == 2 && keyIconX == SCREEN_WIDTH - 44 && keyIconY == 137);
+  keyMode = HUD_EDITOR_ELEMENT_MODE_MOVABLE_LEFT;
+  Interface_Draw(&play);
+  assert(keyIconDraws == 3 && keyIconX == 68 && keyIconY == 112);
+  assert(keyDigitDraws == 3 && keyDigitX == 84 && keyDigitY == 112);
+  keyMode = HUD_EDITOR_ELEMENT_MODE_HIDDEN;
+  Interface_Draw(&play);
+  assert(keyIconDraws == 3 && keyDigitDraws == 3);
+
+  puts("PASS dungeon key strip uses the Keys editor position and visibility");
   puts("PASS complete MM Interface_Draw: Minimal conditions, True priority, "
        "photo/clock progress, fade and restore");
 }

@@ -16,7 +16,7 @@ static Mtx storage[256];
 static size_t used, lastAllocation;
 static int planFlag, failure, postCount;
 static void** target;
-static bool nested, idleMode;
+static bool nested, idleMode, rootMode;
 static bool springMode;
 static int idleArmCount;
 static PlayState* activePlay;
@@ -47,6 +47,12 @@ void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void* actor, void** skele
     out->rigid[0] = idleRigid;
     out->weighted[0] = idleWeighted;
 }
+bool PlayerFlexSkin_LoadSeasonalRoot(PlayState*, const void* actor, void** skeleton, const Vec3s*, Vec3f* anchor) {
+    if (!rootMode || !actor || skeleton != target)
+        return false;
+    *anchor = {0, 2490, 0};
+    return true;
+}
 const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 count) {
     return planFlag && skeleton == target && count == (idleMode ? 4 : 2) ? &planFlag : nullptr;
 }
@@ -62,6 +68,11 @@ bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState*, const void*, co
     offsets[0] = {0, 2, 0};
     return true;
 }
+void* PlayerFlexSkin_PrepareSource(const void*, PlayState*, const void*, const Vec3s*, const MtxF*, const Vec3f*) { return nullptr; }
+Gfx* PlayerFlexSkin_SourceLimb(const void*, void*, Gfx*) { return nullptr; }
+bool PlayerFlexSkin_HasSourceWrist(const void*, s32) { return false; }
+f32 PlayerFlexSkin_SeasonalGroundOffset(struct PlayState* play, void** skeleton, const Vec3s* joints,
+                                        const Vec3f* position) { return 0.0f; }
 void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF* out, const Vec3f* offsets) {
     assert(index == 0);
     PlayerFlexSkin::Plan plan;
@@ -137,10 +148,16 @@ f32 Math_CosS(s16) { assert(false); return 0; }
 }
 
 #ifdef PLAYER_SKIN_MM
-static s32 Override(PlayState*, s32 index, Gfx** dl, Vec3f*, Vec3s*, Actor*) {
+static s32 Override(PlayState*, s32 index, Gfx** dl, Vec3f* position, Vec3s*, Actor* actor) {
 #else
-static s32 Override(PlayState*, s32 index, Gfx** dl, Vec3f*, Vec3s*, void*) {
+static s32 Override(PlayState*, s32 index, Gfx** dl, Vec3f* position, Vec3s*, void* actor) {
 #endif
+    if (index == 1 && rootMode) {
+        const Vec3s base{-57, 3377, 0};
+        position->x *= .64f; position->y *= .64f; position->z *= .64f;
+        PlayerFlexSkin_ApplySeasonalRoot(position, &base, .64f, .64f);
+        assert(std::abs(position->y - (actor ? 2506.f : 2177.28f)) < .001f);
+    }
     if (idleMode && index == 16)
         *dl = failure == 3 ? equipment : openAlias;
     if (index == 2 && (failure == 3 || failure == 5)) *dl = equipment;
@@ -220,10 +237,11 @@ int main() {
     LodLimb right{{10, 0, 0}, LIMB_DONE, LIMB_DONE, {rigid, rigid}};
     root.child = 13;
     void* fall[21]{}; fall[0] = &root; fall[13] = &shoulder; fall[15] = &left; fall[18] = &right;
-    Vec3s fallJoints[22]{};
+    Vec3s fallJoints[22]{{-57, 3402, 10}};
     Actor player{};
     target = fall; idleMode = true; nested = false;
     for (int test=0; test<5; ++test) {
+        rootMode = test == 0 || test == 4;
         idleArmCount = 0;
         commands.clear(); values.clear(); segments.clear(); used = 0;
         gfx.polyOpa.p = opa; gfx.polyOpa.d = opa + 4096;

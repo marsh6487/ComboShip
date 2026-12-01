@@ -369,8 +369,8 @@ static void EnElf_PlayTatlSound(EnElf* this, MMMidnaAudioEvent event, u16 native
             return;
         }
         if (MMCompanion_UseNavi() && (event == MM_MIDNA_AUDIO_DASH || event == MM_MIDNA_AUDIO_APPEAR)) {
-            // MM's white fairy dash is OoT's two-note NA_SE_EV_FAIRY_DASH.
-            nativeSfx = NA_SE_EV_WHITE_FAIRY_DASH;
+            // This MM cue uses the Fairy Magic sample and pitch sweep from OoT's NA_SE_EV_FAIRY_DASH.
+            nativeSfx = NA_SE_EV_NAVY_FLY_REBIRTH;
         }
     }
     Actor_PlaySfx(&this->actor, nativeSfx);

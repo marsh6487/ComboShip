@@ -4,6 +4,7 @@
 #include "din_fire_sword.h"
 #include "../../../combo/render/sword_element_aura_identity.h"
 #include "../../../combo/render/ItemGetLightShaftBridge.h"
+#include "../../../combo/actors/PlayerFlexSkin.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
 #include "objects/object_link_boy/object_link_boy.h"
@@ -1621,18 +1622,22 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
         sRightHandType = this->rightHandType;
         D_80160000 = &this->meleeWeaponInfo[2].base;
 
+        f32 scaleXZ = 1.0f;
+        f32 scaleY = 1.0f;
         if (!LINK_IS_ADULT) {
             if (!(this->skelAnime.movementFlags & 4) || (this->skelAnime.movementFlags & 1)) {
-                pos->x *= 0.64f;
-                pos->z *= 0.64f;
+                scaleXZ = 0.64f;
+                pos->x *= scaleXZ;
+                pos->z *= scaleXZ;
             }
 
             if (!(this->skelAnime.movementFlags & 4) || (this->skelAnime.movementFlags & 2)) {
-                pos->y *= 0.64f;
+                scaleY = 0.64f;
+                pos->y *= scaleY;
             }
         }
-
         pos->y -= this->unk_6C4;
+        PlayerFlexSkin_ApplySeasonalRoot(pos, &this->skelAnime.baseTransl, scaleXZ, scaleY);
 
         if (this->unk_6C2 != 0) {
             Matrix_Translate(pos->x, ((Math_CosS(this->unk_6C2) - 1.0f) * 200.0f) + pos->y, pos->z, MTXMODE_APPLY);
@@ -2135,6 +2140,13 @@ s32 Player_OverrideLimbDrawGameplayFirstPerson(PlayState* play, s32 limbIndex, G
             *dList = sFirstPersonRightShoulderDLs[gSaveContext.linkAge];
         } else if (limbIndex == PLAYER_LIMB_R_FOREARM) {
             *dList = sFirstPersonForearmDLs[gSaveContext.linkAge];
+            if (this == GET_PLAYER(play) && !LINK_IS_ADULT && Player_HoldsSlingshot(this)) {
+                Gfx* forearm =
+                    PakLoader_GetSeasonalDLOverride("__OTR__objects/object_link_child/gLinkChildRightForearmOutNearDL");
+                if (forearm != NULL) {
+                    *dList = forearm;
+                }
+            }
         } else if (limbIndex == PLAYER_LIMB_R_HAND) {
             s32 firstPersonWeaponIndex = gSaveContext.linkAge;
             if (CVarGetInteger(CVAR_ENHANCEMENT("BowSlingshotAmmoFix"), 0) ||
@@ -2923,7 +2935,24 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
             }
 
             gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(POLY_XLU_DISP++, stringData->dList);
+            Gfx* stringDL = stringData->dList;
+            if (this == GET_PLAYER(play) && this->unk_6AD == 2 && LINK_IS_ADULT && Player_HoldsBow(this) &&
+                !TransformMasks_IsTransformedAny()) {
+                Gfx* seasonalString = PakLoader_GetSeasonalDLOverride(dgLinkAdultBowStringDL);
+                if (seasonalString != NULL) {
+                    stringDL = seasonalString;
+                } else if (CVarGetInteger(CVAR_SETTING("AltAssets"), 1) && !PakLoader_HasActiveModel() &&
+                           !PakLoader_GetSeasonalSkeletonPath()) {
+                    static const char path[] = "__OTR__objects/object_link_boy/AdultDinV6/FirstPerson/BowStringDL";
+                    if (ResourceMgr_FileAltExists(path)) {
+                        Gfx* customString = ResourceMgr_LoadGfxByName(path);
+                        if (customString != NULL) {
+                            stringDL = customString;
+                        }
+                    }
+                }
+            }
+            gSPDisplayList(POLY_XLU_DISP++, stringDL);
 
             Matrix_Pop();
 

@@ -1,7 +1,9 @@
 #include "ComboCollectibleShimmer.h"
+#include "ComboDoubleDefenseShimmer.h"
 #include "CosmeticsEditor.h"
 #include "../../../../combo/gui/CosmeticGrouping.h"
 #include "../../../../combo/gui/WhatsNew.h"
+#include "../../../../combo/gui/SpinAttackCosmetics.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "cosmeticsTypes.h"
 #include "authenticGfxPatches.h"
@@ -638,6 +640,27 @@ extern "C" void OOT_SampleCollectibleShimmerColor(int32_t profile, uint8_t color
     if (changed)
         OOT_SampleGiCosmeticColor(palette->value, palette->rgb[0], palette->rgb[1], palette->rgb[2], color);
 #endif
+}
+
+extern "C" int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+    if (!CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0))
+        return CW_ITEM_SHIMMER_NONE;
+
+    static const auto& option = cosmeticOptions.at("Consumable.DDHearts");
+    const auto& fallback = option.defaultColor;
+    const bool changed = CVarGetInteger(option.changedCvar, 0) != 0;
+    const auto rgb = changed ? CVarGetColor(option.valuesCvar, fallback) : fallback;
+    color[0] = rgb.r;
+    color[1] = rgb.g;
+    color[2] = rgb.b;
+    color[3] = 255;
+#ifdef COMBO_BUILD
+    if (foreign && changed && CVarGetInteger(option.rainbowCvar, 0))
+        OOT_SampleGiCosmeticColor(option.valuesCvar, fallback.r, fallback.g, fallback.b, color);
+#else
+    (void)foreign;
+#endif
+    return CW_ITEM_SHIMMER_TINTED;
 }
 
 // Runs every frame to update rainbow hue, a potential future optimization is to only run this once or twice a second
@@ -2311,10 +2334,27 @@ void DrawCosmeticRow(CosmeticOption& cosmeticOption, bool compact) {
 }
 
 void DrawSpinAttackRandomizeButton() {
-    ImGui::BeginDisabled(CVarGetInteger(CVAR_SETTING("DisableChanges"), 0));
-    if (UIWidgets::Button("Randomize All##SpinAttack", UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
+    const bool disabled = CVarGetInteger(CVAR_SETTING("DisableChanges"), 0) != 0;
+    ImGui::BeginDisabled(disabled);
+    WhatsNew::Scope releaseHighlight(nullptr, WhatsNew::kSpinRandomizeAction,
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0, disabled);
+    if (UIWidgets::Button(WhatsNew::kSpinRandomizeAction, UIWidgets::ButtonOptions().Color(THEME_COLOR))) {
         CosmeticsEditor_RandomizeGroup(COSMETICS_GROUP_SPIN_ATTACK);
     }
+    ImGui::EndDisabled();
+}
+
+void DrawSpinAttackPopoutControls() {
+    using namespace Combo::SpinAttackCosmetics;
+    DrawSpinAttackRandomizeButton();
+    ImGui::SameLine();
+    const bool disabled = CVarGetInteger(CVAR_SETTING("DisableChanges"), 0) != 0;
+    ImGui::BeginDisabled(disabled);
+    if (UIWidgets::Button(kResetLabel, UIWidgets::ButtonOptions().Color(THEME_COLOR).Tooltip(kResetTooltip))) {
+        ResetSettings();
+        CosmeticsEditor_ResetGroup(COSMETICS_GROUP_SPIN_ATTACK);
+    }
+    UIWidgets::CVarCheckbox(kReloadLabel, kReloadCvar, UIWidgets::CheckboxOptions().Tooltip(kReloadTooltip));
     ImGui::EndDisabled();
 }
 
@@ -2839,6 +2879,10 @@ void RegisterCosmeticHooks() {
     COND_HOOK(OnSceneInit,
               CVarGetInteger(CVAR_COSMETIC("RandomizeCosmeticsGenModes"), RANDOMIZE_OFF) == RANDOMIZE_ON_NEW_SCENE,
               [](s16 sceneNum) { CosmeticsEditor_AutoRandomizeAll(); });
+
+    COND_HOOK(OnSceneInit,
+              gSaveContext.gameMode == GAMEMODE_NORMAL && !CVarGetInteger(CVAR_SETTING("DisableChanges"), 0),
+              [](s16 sceneNum) { Combo::SpinAttackCosmetics::RandomizeOnSceneReload(); });
 
     COND_HOOK(OnGameFrameUpdate, true, CosmeticsUpdateTick);
     COND_HOOK(OnAssetAltChange, true, []() {

@@ -33,8 +33,8 @@ def oot_flags():
             result.append(f'-D{key}="{value}"')
     return result
 
-def function(source, name):
-    start = source.index('extern "C" const char* ' + name + '(')
+def function(source, signature):
+    start = source.index(signature + '(')
     brace = source.index('{', start)
     depth, end = 1, brace + 1
     while depth:
@@ -49,7 +49,8 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
         cpp = 'soh/soh/Enhancements/cosmetics/PlayerFlexSkin.cpp' if host == 'oot' else 'mm/2s2h/Enhancements/Graphics/PlayerFlexSkin.cpp'
         run([os.environ.get('CXX', 'c++'), '-std=c++20', *flags, '-fsyntax-only', cpp])
         game = 'soh' if host == 'oot' else 'mm'
-        (temporary / 'pak_query.inc').write_text(function((ROOT / game / 'mods/pak_loader/pak_loader.cpp').read_text(), 'PakLoader_GetSkinSkeletonPath'))
+        (temporary / 'pak_query.inc').write_text(function((ROOT / game / 'mods/pak_loader/pak_loader.cpp').read_text(), 'extern "C" const char* PakLoader_GetSkinSkeletonPath'))
+        (temporary / 'skin_lookup.inc').write_text(function((ROOT / cpp).read_text(), 'extern "C" const void* PlayerFlexSkin_GetPlan'))
         query = temporary / f'pak-query-{host}'
         run([os.environ.get('CXX', 'c++'), '-std=c++20', *flags, '-I' + str(temporary),
              'tests/player_flex_skin/pak_query_test.cpp', '-o', str(query)])
@@ -68,7 +69,8 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
             run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, 'tests/player_flex_skin/draw_test.cpp', str(obj), '-Wl,--gc-sections', '-lm', '-o', str(binary)])
             run([str(binary)])
             bridge = temporary / f'bridge-{host}-{mode}'
-            run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, 'tests/player_flex_skin/bridge_test.cpp', '-Wl,--gc-sections', '-o', str(bridge)])
+            run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, '-I' + str(temporary),
+                 'tests/player_flex_skin/bridge_test.cpp', 'libultraship/src/ship/utils/StrHash64.cpp', '-Wl,--gc-sections', '-o', str(bridge)])
             run([str(bridge)])
             idle = temporary / f'idle-{host}-{mode}'
             run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, 'tests/player_flex_skin/seasonal_idle_test.cpp',

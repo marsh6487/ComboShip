@@ -26,6 +26,7 @@
 #include "soh/Enhancements/randomizer/SoulShuffle.h"
 #include "objects/object_gi_sutaru/object_gi_sutaru.h"
 #include "ComboCollectibleShimmerHost.h"
+#include "ComboDoubleDefenseShimmer.h"
 
 #include <ship/resource/CrossRMRegistry.h>
 #include <ship/resource/ResourceManagerScope.h>
@@ -860,6 +861,8 @@ static int32_t OOT_DescribeCustomDraw(RandomizerGet rg, CwItemDrawInfo* out) {
             return 1;
         case RG_DOUBLE_DEFENSE: // grayscale-white border + heart container (Randomizer_DrawDoubleDefense)
             out->drawKind = CW_DRAW_KIND_DOUBLE_DEFENSE;
+            out->stateDependent = 2;
+            out->itemShimmer = OOT_DoubleDefenseShimmerColor(out->itemShimmerColor, true);
             out->dlistCount = 2;
             out->xluStartIndex = 0;
             out->dlists[0] = gGiHeartBorderDL;

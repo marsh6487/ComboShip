@@ -35,8 +35,22 @@ static s16 PlayerFlexSkin_SpringScene(const PlayState& play) {
 
 #include "../../../../combo/actors/PlayerFlexSkinBridge.inc"
 
+extern "C" const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount) {
+    if (const void* plan = PlayerSkinFindPlan(skeleton, matrixCount)) {
+        return plan;
+    }
+    if (!ResourceMgr_IsAltAssetsEnabled()) {
+        return nullptr;
+    }
+    // Adult Link draws its own archive model over the Human animation and does
+    // not register that skeleton with SkeletonPatcher. Require the exact
+    // alternate rig and companions before substituting any weighted limbs.
+    return PlayerSkinResolve(skeleton, matrixCount, "alt/objects/object_link_boy/gLinkAdultSkel");
+}
+
 static bool PlayerFlexSkin_SeasonalIdleHostEligible(const Player& player) {
     return player.transformation == PLAYER_FORM_HUMAN && !(player.stateFlags1 & PLAYER_STATE1_100000) &&
            CustomForms_ActiveForm() == CUSTOM_FORM_NONE;
 }
 #include "../../../../combo/actors/SeasonalIdleBridge.inc"
+#include "../../../../combo/actors/SeasonalRootBridge.inc"

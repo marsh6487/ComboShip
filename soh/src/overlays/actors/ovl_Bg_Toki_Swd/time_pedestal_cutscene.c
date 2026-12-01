@@ -25,6 +25,8 @@ size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const C
     size_t write = 2;
     s32 entries = 0;
     s16 swapFrame = -1;
+    s16 flashEnd = -1;
+    const s16 flashLead = 30;
 
     if (output == NULL || source == NULL || origin == NULL || ageSwapFrame == NULL || wordCount < 4 ||
         capacity < wordCount || source[0].i < 1) {
@@ -67,10 +69,11 @@ size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const C
         // and the randomizer check. Keep only its timing; it never reaches the
         // cutscene interpreter. Temple lighting/room effects are not portable.
         if (type == CS_CMD_TERMINATOR) {
-            if (source[start + 2].s[0] != TEMPLE_OF_TIME_AFTER_USE_MS || swapFrame >= 0) {
+            if (source[start + 2].s[0] != TEMPLE_OF_TIME_AFTER_USE_MS || swapFrame >= 0 ||
+                source[start + 2].s[1] < flashLead) {
                 return 0;
             }
-            swapFrame = source[start + 2].s[1];
+            swapFrame = source[start + 2].s[1] - flashLead;
             continue;
         }
         if (type == CS_CMD_MISC || type == CS_CMD_SET_LIGHTING) {
@@ -91,6 +94,18 @@ size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const C
                 output[point + 2].s[1] = (s16)roundf(pos.y);
                 output[point + 3].s[0] = (s16)roundf(pos.z);
             }
+        } else if (type == CS_CMD_SCENE_TRANS_FX && output[write + 2].s[0] == 1) {
+            // Move the local white-out and its reload together so the outgoing
+            // pose is covered before animation ownership changes.
+            const s16 startFrame = output[write + 2].s[1];
+            const s16 endFrame = output[write + 3].s[0];
+            if (flashEnd >= 0 || startFrame < flashLead || endFrame <= startFrame + 1) {
+                return 0;
+            }
+            output[write + 2].s[1] = startFrame - flashLead;
+            // Reach full opacity one update before the terminal handoff.
+            flashEnd = endFrame - flashLead - 1;
+            output[write + 3].s[0] = output[write + 3].s[1] = flashEnd;
         } else if (type == CS_CMD_SET_PLAYER_ACTION) {
             for (size_t cue = write + 2; cue < write + length; cue += 12) {
                 for (size_t position = cue + 3; position <= cue + 6; position += 3) {
@@ -111,7 +126,7 @@ size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const C
         entries++;
     }
 
-    if (read + 2 > wordCount || source[read].i != -1 || swapFrame < 0) {
+    if (read + 2 > wordCount || source[read].i != -1 || swapFrame <= 0 || flashEnd != swapFrame - 1) {
         return 0;
     }
     output[0].i = entries;

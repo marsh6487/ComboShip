@@ -14,10 +14,14 @@
 #include "soh/resource/type/Skeleton.h"
 #endif
 #include <fast/resource/type/DisplayList.h>
+#include <ship/resource/type/Blob.h>
 
 namespace Ship {
 IResource::IResource(std::shared_ptr<ResourceInitData>) {}
 IResource::~IResource() = default;
+Blob::Blob() : Resource(nullptr) {}
+void* Blob::GetPointer() { return Data.data(); }
+size_t Blob::GetPointerSize() { return Data.size(); }
 }
 namespace SOH {
 Array::Array() : Resource(nullptr) {}
@@ -60,6 +64,7 @@ static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& p
     return resources.contains(path) ? resources.at(path) : nullptr;
 }
 #include "combo/actors/PlayerFlexSkinBridge.inc"
+#include "skin_lookup.inc"
 
 static std::vector<uint16_t> Words() {
     std::vector<uint16_t> words{0x4e53, 1, 2, 1};
@@ -184,6 +189,186 @@ static void CheckSprings(const std::string& base, void** skeleton, const void* o
     PlayerFlexSkin_ClearCache();
     std::cout << "PASS model springs: opt-in, profile validation, animation drive, bounds, settling and live resets\n";
 }
+static void CheckVolume(const std::string& base, void** skeleton) {
+    const auto fingerprint = PlayerSpringMotion::PaletteFingerprint(Words());
+    const std::vector<uint16_t> words{ 0x5650, 1, uint16_t(fingerprint), uint16_t(fingerprint >> 16), 1, 0, 100 };
+    MtxF native[2]{};
+    for (auto& matrix : native)
+        matrix.xx = matrix.yy = matrix.zz = matrix.ww = 1.f;
+    // A 120-degree joint rotation about the child pivot, x=1.
+    native[1].xx = native[1].yy = -.5f;
+    native[1].yx = std::sqrt(3.f) / 2.f;
+    native[1].xy = -native[1].yx;
+    native[1].xw = 1.f;
+    const auto sample = [&](const std::vector<uint16_t>& resource) {
+        PlayerFlexSkin_ClearCache();
+        resources[base + "Volume"] = Palette(resource);
+        auto plan = PlayerFlexSkin_GetPlan(skeleton, 2);
+        MtxF result{};
+        assert(plan && PlayerFlexSkin_MatrixCount(plan) == 1);
+        PlayerFlexSkin_BlendMatrix(plan, 0, native, &result, nullptr);
+        return result;
+    };
+    const auto fixed = sample(words);
+    assert(std::abs(std::hypot(fixed.xx, fixed.yx) - 1.f) < .002f);
+    assert(std::abs(fixed.xx + fixed.xw - 1.f) < 1e-6f);
+    assert(std::abs(fixed.yx + fixed.yw) < 1e-6f);
+    assert(fixed.zz == 1.f);
+    for (int index : { 0, 1, 2, 3, 4, 5, 6 }) {
+        auto invalid = words;
+        invalid[index] = 0xffff;
+        const auto ordinary = sample(invalid);
+        assert(std::abs(std::hypot(ordinary.xx, ordinary.yx) - .5f) < 1e-6f);
+    }
+    native[1].zz = 2.f;
+    const auto uneven = sample(words);
+    assert(std::abs(std::hypot(uneven.xx, uneven.yx) - .5f) < 1e-6f);
+    resources.erase(base + "Volume");
+    PlayerFlexSkin_ClearCache();
+    std::cout << "PASS optional skin volume preserves the joint pivot and keeps malformed or nonuniform rows linear\n";
+}
+
+
+class SourceTestVertices final : public Ship::Resource<Vtx>, public Fast::IVertexSource {
+  public:
+    SourceTestVertices() : Resource(nullptr) {}
+    Vtx* GetPointer() override { return &vertex; }
+    size_t GetPointerSize() override { return sizeof(vertex); }
+    uint32_t GetVertexRecordSize() const override { return 16; }
+    Vtx vertex{};
+};
+
+static void CheckSourceSkin() {
+    const std::string path = "objects/seasonal_outfits/din/adult/summer/gLinkAdultSkel";
+    const auto base = path + "/Skin/";
+    const auto source = base + "Source/";
+    const auto geometry = source + "Meshes/Skin/Limb01/Mat0";
+    const auto vertexPath = geometry + "/Vertices";
+    void* limbs[2]{};
+    auto rig = Rig(limbs);
+    rig->skeletonData.flexSkeletonHeader.dListCount = 18;
+    resources[path] = rig;
+    std::vector<uint16_t> palette{ 0x4e53, 2, 18, 1 };
+    for (int bone = 0; bone < 18; ++bone) {
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 4; ++col) {
+                auto bits = std::bit_cast<uint32_t>(row == col ? 1.f : 0.f);
+                palette.push_back(bits);
+                palette.push_back(bits >> 16);
+            }
+    }
+    palette.insert(palette.end(), {0, 1, 8});
+    resources[base + "Palette"] = Palette(palette);
+    auto legacy = std::make_shared<Fast::DisplayList>();
+    legacy->Instructions.resize(1);
+    resources[base + "Limbs/Limb01"] = legacy;
+
+    auto weights = std::make_shared<Ship::Blob>();
+    auto& data = weights->Data;
+    data = {'R','I','G','V','1',0,0,0};
+    const auto word = [&](uint32_t value) {
+        for (int i = 0; i < 4; ++i)
+            data.push_back(value >> (i*8));
+    };
+    const auto fp = [&](float value) { word(std::bit_cast<uint32_t>(value)); };
+    word(1); word(18); word(1); // source vertices, carriers, Vtx streams
+    for (int bone = 0; bone < 18; ++bone)
+        for (int col = 0; col < 4; ++col)
+            for (int row = 0; row < 4; ++row)
+                fp(col == row ? 1.f : 0.f);
+    fp(0.f); fp(0.f); fp(0.f);
+    fp(.25f); fp(.25f); fp(.5f);
+    for (int bone = 3; bone < 18; ++bone)
+        fp(0.f);
+    const auto tagged = "__OTR__" + vertexPath;
+    word(tagged.size()); word(1);
+    data.insert(data.end(), tagged.begin(), tagged.end());
+    data.resize(data.size()+16); // production BlobFactory padding
+    resources[source+"Weights"] = weights;
+
+    auto bind = std::make_shared<SourceTestVertices>();
+    bind->vertex.n.n[0] = 127;
+    resources[vertexPath] = bind;
+    const auto makeList = [](uintptr_t opcode, uint64_t hash) {
+        auto list = std::make_shared<Fast::DisplayList>();
+        list->UCode = ucode_f3dex2;
+        for (auto [w0,w1] : {std::pair{opcode, uintptr_t(0)}, std::pair{uintptr_t(hash >> 32), uintptr_t(uint32_t(hash))},
+                            std::pair{uintptr_t(0xdf000000), uintptr_t(0)}}) {
+            Gfx word{};
+            word.words.w0 = w0;
+            word.words.w1 = w1;
+            list->Instructions.push_back(word);
+        }
+        return list;
+    };
+    resources[geometry] = makeList(0x32001002, CRC64(vertexPath.c_str()));
+    const auto wrapper = source + "Limbs/Limb01";
+    resources[wrapper] = makeList(0x31000000, CRC64(geometry.c_str()));
+    privatePath = path.c_str();
+    privateSkeleton = limbs;
+
+    PlayState play{};
+    Player player{};
+    GraphicsContext graphics{};
+    Vec3s joints[19]{};
+    play.state.gfxCtx = &graphics;
+    gPlayState = &play;
+#ifdef PLAYER_SKIN_MM
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+#else
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].head = &player.actor;
+#endif
+    player.skelAnime.jointTable = joints;
+    MtxF native[18]{};
+    for (auto& matrix : native)
+        matrix.xx = matrix.yy = matrix.zz = matrix.ww = 1;
+    native[1].xw = 8.f;
+    native[2].xw = 10.f;
+    assert(PlayerFlexSkin_SourceSkinVersion() == 1);
+    auto plan = PlayerFlexSkin_GetPlan(limbs, 18);
+    assert(plan && !PlayerFlexSkin_PrepareSource(plan, &play, &player, joints+1, native, nullptr));
+    const auto drawPoint = [&]() {
+        auto prepared = PlayerFlexSkin_PrepareSource(plan, &play, &player, joints, native, nullptr);
+        assert(prepared);
+        const auto root = PlayerFlexSkin_SourceLimb(plan, prepared, legacy->GetPointer());
+        assert(root && root[0].words.w0 == 0xDE000000);
+        const auto mesh = reinterpret_cast<const Gfx*>(root[0].words.w1);
+        assert(mesh[0].words.w0 == 0x48001002);
+        return reinterpret_cast<const Vtx*>(mesh[0].words.w1);
+    };
+    const auto first = drawPoint();
+    assert(first->n.ob[0] == 7 && bind->vertex.n.ob[0] == 0);
+    native[2].xw = 14;
+    const auto second = drawPoint();
+    assert(second!=first && second->n.ob[0] == 9 && first->n.ob[0] == 7);
+    ++graphics.gfxPoolIdx;
+    const auto next = drawPoint();
+    assert(next!=first && next!=second && next->n.ob[0] == 9 && first->n.ob[0] == 7);
+    assert(bind->vertex.n.ob[0] == 0);
+
+    // Keep the legacy resolver functional when a Source child DL points outside
+    // its inventory or a Source mesh points at an undeclared vertex resource.
+    for (int failure = 0; failure < 2; ++failure) {
+        PlayerFlexSkin_ClearCache();
+        const auto invalid = CRC64("objects/undeclared");
+        if (failure==0)
+            resources[wrapper] = makeList(0x31000000, invalid);
+        else {
+            resources[wrapper] = makeList(0x31000000, CRC64(geometry.c_str()));
+            resources[geometry] = makeList(0x32001002, invalid);
+        }
+        plan = PlayerFlexSkin_GetPlan(limbs, 18);
+        assert(plan && !PlayerFlexSkin_PrepareSource(plan, &play, &player, joints, native, nullptr));
+        Gfx original{};
+        assert(PlayerFlexSkin_SelectLimb(plan, 2, &original, &original)==legacy->GetPointer());
+    }
+    gPlayState = nullptr;
+    privatePath = nullptr;
+    privateSkeleton = nullptr;
+    PlayerFlexSkin_ClearCache();
+    std::cout << "PASS Blender source weights: three influences, isolated per-draw vertices, safe command references and fallback\n";
+}
+
 int main() {
     const std::string path = "objects/object_link_boy/gLinkAdultSkel";
     const std::string base = path + "/Skin/";
@@ -216,6 +401,7 @@ int main() {
     assert(!PlayerFlexSkin_GetPlan(limbs, 3));
     assert(!PlayerFlexSkin_GetPlan(other, 2));
     CheckSprings(base, limbs, plan);
+    CheckVolume(base, limbs);
     // Limb-local vertices in NS/v2 retain the exact native matrix, including translation.
     auto nativeCopy = Words();
     nativeCopy[nativeCopy.size() - 3] = 1;
@@ -269,5 +455,21 @@ int main() {
     assert(PlayerFlexSkin_GetPlan(other, 2));
     privatePath = nullptr;
     assert(!PlayerFlexSkin_GetPlan(other, 2));
+#ifdef PLAYER_SKIN_MM
+    SOH::SkeletonPatcher::skeletons.clear();
+    alt = true;
+    assert(!PlayerFlexSkin_GetPlan(limbs, 2));
+    assert(!PlayerFlexSkin_GetPlan(other, 3));
+    const auto directAdultPlan = PlayerFlexSkin_GetPlan(other, 2);
+    assert(directAdultPlan && PlayerFlexSkin_MatrixCount(directAdultPlan) == 1);
+    assert(PlayerFlexSkin_SelectLimb(directAdultPlan, 1, rigid, rigid) == altMesh->GetPointer());
+    assert(PlayerFlexSkin_SelectLimb(directAdultPlan, 1, equipment, rigid) == equipment);
+    resources.erase("alt/" + base + "Palette");
+    assert(!PlayerFlexSkin_GetPlan(other, 2)); // no borrowing a base palette
+    alt = false;
+    assert(!PlayerFlexSkin_GetPlan(other, 2));
+    std::cout << "PASS 2Ship direct Adult Link skinning, without a registered skeleton or Pak Loader\n";
+#endif
+    CheckSourceSkin();
     std::cout << "PASS production player palette resolver/blend: bind/rest/bend, missing/invalid, Alt, private o2r, rigid/equipment/hidden fallbacks\n";
 }

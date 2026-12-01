@@ -7,6 +7,8 @@
 //
 
 #include <imgui.h>
+#include <fast/Fast3dWindow.h>
+#include "soh/frame_interpolation.h"
 
 #include "SohGui.hpp"
 
@@ -187,6 +189,9 @@ void SetupMenu() {
 
 void SetupMenuElements() {
     mSohMenu->AddMenuElements();
+    // The OoT window is initialized when the port builds its native menu.
+    auto window = std::static_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    window->SetVertexInterpolationProvider(FrameInterpolation_InterpolateVertices);
 }
 
 void SetupGuiElements() {
