@@ -23,6 +23,7 @@ PlayState* gPlayState = nullptr;
 #include "sequence.h"
 #include "sfx.h"
 #include "AudioCollection.h"
+#include "combo/audio/DaruniasJoy.h"
 #include "combo/audio/SceneMusic.h"
 #include "ship/utils/StringHelper.h"
 #include "soh/soh/Enhancements/enhancementTypes.h"
@@ -164,6 +165,60 @@ static void CheckEmptyPool() {
     RandomizeGroup(SEQ_BGM_WORLD);
     assert(values.at(key)==0x3e);
 }
+static void CheckDaruniasJoy() {
+    values.clear();
+    AudioCollection collection;
+    assert(!collection.HasDaruniasJoy());
+    char regular[] = "custom/music/Shared Track_bgm";
+    char daruniasBgm[] = DARUNIAS_JOY_MUSIC_PREFIX "Shared Track_bgm";
+    char daruniasFanfare[] = DARUNIAS_JOY_MUSIC_PREFIX "Test Stinger_fanfare";
+    constexpr uint16_t regularId = 0x1630, bgmId = 0x1631, fanfareId = 0x1632;
+    collection.AddToCollection(regular, regularId);
+    collection.AddToCollection(daruniasBgm, bgmId);
+    collection.AddToCollection(daruniasFanfare, fanfareId);
+    assert(collection.HasDaruniasJoy() && collection.HasSequenceNum(bgmId));
+    assert(collection.IsDaruniasJoySequence(bgmId) && !collection.IsDaruniasJoySequence(regularId));
+
+    const auto nativeKey = collection.GetCvarKey(collection.GetAllSequences().at(NA_BGM_SHOP).sfxKey);
+    const auto sceneKey = collection.GetCvarKey(collection.GetAllSequences().at(ComboSceneMusic::kMarket).sfxKey);
+    values[nativeKey] = values[sceneKey] = bgmId;
+    values["gAudioEditor.Excluded.DaruniasJoy-Test_Stinger"] = 1;
+    collection.InitializeShufflePool();
+
+    const auto contains = [](const auto& pool, uint16_t id) {
+        return std::any_of(pool.begin(), pool.end(), [id](const auto* row) { return row->sequenceId == id; });
+    };
+    assert(collection.GetAllSequences().contains(regularId));
+    assert(!collection.GetAllSequences().contains(bgmId) && !collection.GetAllSequences().contains(fanfareId));
+    assert(contains(collection.GetIncludedSequences(), regularId));
+    assert(!contains(collection.GetIncludedSequences(), bgmId));
+    assert(!contains(collection.GetExcludedSequences(), fanfareId));
+    assert(collection.GetReplacementSequence(NA_BGM_SHOP) == NA_BGM_SHOP);
+    assert(collection.GetReplacementSequence(ComboSceneMusic::kMarket) == NA_BGM_SHOP);
+    assert(values.at(nativeKey) == bgmId && values.at(sceneKey) == bgmId);
+
+    values[DARUNIAS_JOY_ENABLED_CVAR] = 1;
+    const auto& enabled = collection.GetAllSequences();
+    assert(enabled.contains(bgmId) && enabled.contains(fanfareId));
+    assert(enabled.at(regularId).sfxKey != enabled.at(bgmId).sfxKey);
+#ifdef SCENE_MUSIC_MM
+    const auto bgmType = enabled.at(bgmId).type;
+    const auto fanfareType = enabled.at(fanfareId).type;
+#else
+    const auto bgmType = enabled.at(bgmId).category;
+    const auto fanfareType = enabled.at(fanfareId).category;
+#endif
+    assert((bgmType & SEQ_BGM_WORLD) && !(bgmType & SEQ_FANFARE));
+    assert((fanfareType & SEQ_FANFARE) && !(fanfareType & SEQ_BGM_WORLD));
+    assert(contains(collection.GetIncludedSequences(), regularId));
+    assert(contains(collection.GetIncludedSequences(), bgmId));
+    assert(contains(collection.GetExcludedSequences(), fanfareId));
+    assert(collection.GetReplacementSequence(NA_BGM_SHOP) == bgmId);
+    assert(collection.GetReplacementSequence(ComboSceneMusic::kMarket) == bgmId);
+    values.erase(DARUNIAS_JOY_ENABLED_CVAR);
+    assert(!collection.GetAllSequences().contains(bgmId));
+}
+
 int main() {
 #ifdef SCENE_MUSIC_MM
     AudioEditor editor;editor.InitElement();
@@ -176,5 +231,6 @@ int main() {
         CheckRoll(event,0x1236,categories);
     }
     CheckEmptyPool();
+    CheckDaruniasJoy();
     std::puts("PASS scene/generation shuffle: imported music, exclusions, scene rows, night selector, locks and reset");
 }

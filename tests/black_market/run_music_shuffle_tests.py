@@ -15,7 +15,11 @@ with tempfile.TemporaryDirectory(prefix='music-shuffle-') as temporary:
         source=(folder/'AudioCollection.cpp').read_text()
         signatures=['AudioCollection::AudioCollection()', 'std::string AudioCollection::GetCvarKey(',
             'std::string AudioCollection::GetCvarLockKey(', 'uint16_t AudioCollection::GetReplacementSequence(',
-            'void AudioCollection::AddToCollection(', 'void AudioCollection::InitializeShufflePool(']
+            'void AudioCollection::AddToCollection(', 'void AudioCollection::InitializeShufflePool(',
+            'const std::map<uint16_t, SequenceInfo>& AudioCollection::GetAllSequences(',
+            'std::set<SequenceInfo*, AudioCollection::compareSequenceLabel> AudioCollection::GetIncludedSequences(',
+            'std::set<SequenceInfo*, AudioCollection::compareSequenceLabel> AudioCollection::GetExcludedSequences(', 'bool AudioCollection::IsDaruniasJoySequence(',
+            'bool AudioCollection::HasSequenceNum(']
         if host=='mm':
             signatures+=['uint16_t AudioCollection::GetMaxOriginalSeqId(',
                 'void AudioCollection::ParseSequenceCategory(', 'size_t AudioCollection::CountSequencesByType(']

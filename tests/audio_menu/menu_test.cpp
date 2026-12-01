@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "gui/WhatsNew.h"
+#include "audio/DaruniasJoy.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -29,7 +30,22 @@ constexpr int SEQ_BGM_WORLD = 1, SEQ_BGM_EVENT = 2, SEQ_BGM_BATTLE = 4;
 constexpr int HYRULE_FIELD_NIGHT_MUSIC_ENTRY = 100;
 
 static std::map<std::string, int> values;
+int CVarGetInteger(const char *key, int fallback);
 static int writes, refreshes, saves;
+static int replays, previewStops;
+static bool packAvailable = true;
+static ImRect packCheckboxRect, packCreditRect;
+static bool packCheckboxAccented;
+static std::string openedCredits;
+constexpr int SEQ_PLAYER_BGM_MAIN = 0, NA_BGM_DISABLED = 0xFFFF;
+constexpr int packTrack = 0x1600;
+int AudioSeq_GetActiveSeqId(int) { return 10; }
+int func_800FA0B4(int) { return 10; }
+int CurrentBGMReplacement(int id) {
+  return CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) ? packTrack : id;
+}
+void ReplayCurrentBGM() { ++replays; }
+void func_800F5C2C() { ++previewStops; }
 static std::string lastTooltip;
 int CVarGetInteger(const char *key, int fallback) {
   const auto value = values.find(key);
@@ -38,6 +54,12 @@ int CVarGetInteger(const char *key, int fallback) {
 void CVarSetInteger(const char *key, int value) {
   values[key] = value;
   ++writes;
+}
+namespace AudioPreview {
+void Stop() {
+  ++previewStops;
+  CVarSetInteger(CVAR_AUDIO("Playing"), 0);
+}
 }
 void CVarSetFloat(const char *, float) { ++writes; }
 void HyruleFieldNightMusic_RequestRefresh() { ++refreshes; }
@@ -59,6 +81,8 @@ struct SequenceInfo {
 };
 struct AudioCollection {
   static AudioCollection *Instance;
+  bool HasDaruniasJoy() const { return packAvailable; }
+  bool IsDaruniasJoySequence(int id) const { return id == packTrack; }
   std::map<int, SequenceInfo> GetAllSequences() const {
     return {{1, {"Night A", true, SEQ_BGM_WORLD}},
             {2, {"Night B", true, SEQ_BGM_EVENT}},
@@ -77,6 +101,8 @@ struct Color_RGBA8 {
 };
 struct Options {
   int defaultValue = 0;
+  bool disabled = false;
+  Options &DisabledTooltip(const char *) { return *this; }
   Options &DefaultValue(bool v) {
     defaultValue = v;
     return *this;
@@ -165,8 +191,23 @@ namespace BenGui {
 NativeMenu *mBenMenu = &menu;
 }
 namespace UIWidgets {
+using ::CheckboxOptions;
 void PushStyleTabs(int) {}
 void PopStyleTabs() {}
+bool CVarCheckbox(const char *label, const char *key, const CheckboxOptions &options) {
+  bool value = CVarGetInteger(key, options.defaultValue);
+  packCheckboxAccented = ImGui::GetColorU32(ImGuiCol_Text) ==
+                         ImGui::ColorConvertFloat4ToU32(WhatsNew::Accent(WhatsNew::Kind::New));
+  ImGui::BeginDisabled(options.disabled);
+  const bool clicked = ImGui::Checkbox(label, &value);
+  packCheckboxRect = GImGui->LastItemData.Rect;
+  ImGui::EndDisabled();
+  if (clicked) {
+    CVarSetInteger(key, value);
+    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+  }
+  return clicked;
+}
 void PushStyleCombobox(int) {}
 void PopStyleCombobox() {}
 void Tooltip(const char *text) { lastTooltip = text; }
@@ -413,6 +454,58 @@ static void ProbeNight() {
 }
 #endif
 
+static void ProbeDaruniasJoy() {
+  const int oldWrites = writes;
+  const int oldSaves = saves;
+  const auto click = [] {
+    Frame();
+    const auto pos = packCheckboxRect.GetCenter();
+    Frame(pos);
+    Frame(pos, true);
+    Frame(pos);
+  };
+  Check(CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) == 0,
+        "Darunia's Joy must be off by default");
+  packAvailable = false;
+  click();
+  Check(writes == oldWrites && saves == oldSaves,
+        "unavailable bundled music cannot be enabled");
+  packAvailable = true;
+  const auto *release = WhatsNew::Find(DARUNIAS_JOY_ENABLED_CVAR);
+  Check(release && release->kind == WhatsNew::Kind::New,
+        "Darunia's Joy must use the release registry");
+  values[WhatsNew::kEnabledCvar] = 1;
+  Frame();
+  Check(packCheckboxAccented, "Darunia's Joy must draw the What's New accent");
+  values[WhatsNew::kEnabledCvar] = 0;
+  Frame();
+  Check(!packCheckboxAccented, "the global setting must hide the music accent");
+
+  auto &platform = ImGui::GetPlatformIO();
+  const auto open = platform.Platform_OpenInShellFn;
+  platform.Platform_OpenInShellFn = [](ImGuiContext *, const char *url) {
+    openedCredits = url;
+    return true;
+  };
+  const auto credit = packCreditRect.GetCenter();
+  Frame(credit);
+  Frame(credit, true);
+  Frame(credit);
+  platform.Platform_OpenInShellFn = open;
+  Check(openedCredits == DaruniasJoy::kCreditsUrl && writes == oldWrites && saves == oldSaves,
+        "the footnote must open upstream contributor credits without changing audio settings");
+
+  click();
+  Check(CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) == 1 && writes == oldWrites + 1 &&
+            saves == oldSaves + 1 && replays == 1,
+        "enabling Darunia's Joy must save and play an active saved replacement");
+  values[CVAR_AUDIO("Playing")] = packTrack;
+  click();
+  Check(CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 1) == 0 && saves == oldSaves + 2 &&
+            previewStops == 1 && CVarGetInteger(CVAR_AUDIO("Playing"), -1) == 0,
+        "disabling Darunia's Joy must save and end its ongoing preview");
+}
+
 int main() {
   try {
     ImGui::CreateContext();
@@ -427,6 +520,7 @@ int main() {
 #if !TEST_MM
     ProbeNight();
 #endif
+    ProbeDaruniasJoy();
     ImGui::DestroyContext();
     std::cout << "PASS " << (TEST_MM ? "MM" : "OoT")
               << " audio menu: real seasonal tab input, unchanged "

@@ -411,6 +411,14 @@ void AudioSeq_ProcessSeqCmd(u32 cmd) {
             break;
 
         case SEQCMD_OP_GLOBAL_CMD:
+            if (cmd & SEQCMD_GLOBAL_PLAY_CUSTOM) {
+                fadeTimer = (cmd & 0xFF0000) >> 13;
+                if (!gActiveSeqs[seqPlayerIndex].isWaitingForFonts && !sStartSeqDisabled) {
+                    AudioSeq_StartSequence(seqPlayerIndex, (u16)cmd, 0, fadeTimer);
+                }
+                break;
+            }
+
             // Apply a command that applies to all sequence players
             subOp = (cmd & 0xF00) >> 8;
             val = cmd & 0xFF;

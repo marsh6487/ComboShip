@@ -193,6 +193,12 @@
   {
     "suite": "systems",
     "origin": "gate",
+    "name": "Darunia's Joy bundled audio catalog and native sequence routing",
+    "run": "python3 -B tests/darunias_joy/run_tests.py"
+  },
+  {
+    "suite": "systems",
+    "origin": "gate",
     "name": "Native OoT seasonal rain PCM and Song of Storms ownership",
     "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_soh_rain_audio_tests.py --sanitize"
   },

@@ -13,6 +13,7 @@ bool SceneNightMusic_RequestRefresh() { return false; }
 #include <vector>
 #include "global.h"
 #include "AudioCollection.h"
+#include "combo/audio/DaruniasJoy.h"
 #include "ship/utils/StringHelper.h"
 #include "combo/audio/SceneMusic.h"
 #include "combo/ComboGameMode.h"

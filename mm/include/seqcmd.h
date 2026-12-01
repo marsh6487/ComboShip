@@ -9,6 +9,7 @@
 #define SEQCMD_SEQID_MASK 0xFF // Only applies to certain seqcmds
 // 2S2H [Custom Audio] Allow for 16 bit sequence IDs. Not 0xFFFF because the top bits are for the various flags
 #define SEQCMD_SEQID_MASK_16 0x7FF // Only applies to certain seqcmds
+#define SEQCMD_GLOBAL_PLAY_CUSTOM 0x08000000 // Extended payload of SEQCMD_OP_GLOBAL_CMD
 
 typedef enum {
     /* 0x0 */ SEQCMD_OP_PLAY_SEQUENCE,
@@ -81,6 +82,14 @@ typedef enum {
 #define SEQCMD_PLAY_SEQUENCE(seqPlayerIndex, fadeInDuration, seqId)                                                   \
     AudioSeq_QueueSeqCmd((SEQCMD_OP_PLAY_SEQUENCE << 28) | ((seqPlayerIndex) << 24) | ((u32)(fadeInDuration) << 16) | \
                          (u32)(seqId))
+
+/**
+ * Play a direct custom sequence whose ID could overlap legacy sequence argument bits.
+ * Normal scene starts still use SEQCMD_PLAY_SEQUENCE for their flags and replacements.
+ */
+#define SEQCMD_PLAY_CUSTOM_SEQUENCE(seqPlayerIndex, fadeInDuration, seqId)                                           \
+    AudioSeq_QueueSeqCmd(((u32)SEQCMD_OP_GLOBAL_CMD << 28) | SEQCMD_GLOBAL_PLAY_CUSTOM | ((u32)(seqPlayerIndex) << 24) | \
+                         ((u32)(fadeInDuration) << 16) | (u16)(seqId))
 
 /**
  * Stop a sequence on a given seqPlayer
@@ -228,7 +237,7 @@ typedef enum {
  * @param channelMask a 16 bit mask where each bit maps to a channel. Bitflag on to disable
  */
 #define SEQCMD_SET_CHANNEL_DISABLE_MASK(seqPlayerIndex, channelMask)                                  \
-    AudioSeq_QueueSeqCmd((SEQCMD_OP_SET_CHANNEL_DISABLE_MASK << 28) | ((u32)(seqPlayerIndex) << 24) | \
+    AudioSeq_QueueSeqCmd(((u32)SEQCMD_OP_SET_CHANNEL_DISABLE_MASK << 28) | ((u32)(seqPlayerIndex) << 24) | \
                          (u32)(channelMask))
 
 // ==== Audio Sequence Tempo Commands ====

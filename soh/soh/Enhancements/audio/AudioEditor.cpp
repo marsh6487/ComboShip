@@ -13,6 +13,7 @@
 #include "soh/SohGui/SohMenu.h"
 #include "soh/SohGui/SohGui.hpp"
 #include "AudioCollection.h"
+#include "../../../../combo/audio/DaruniasJoy.h"
 #include "../../../../combo/audio/NightMusic.h"
 #include "HyruleFieldNightMusic.h"
 #include "OotrsArchive.h"
@@ -149,7 +150,7 @@ static void DrawHyruleFieldNightTrack() {
         return;
     }
 
-    const auto sequences = AudioCollection::Instance->GetAllSequences();
+    const auto& sequences = AudioCollection::Instance->GetAllSequences();
     int selected = AudioCollection::Instance->GetReplacementSequence(HYRULE_FIELD_NIGHT_MUSIC_ENTRY);
 
     WhatsNew::Scope releaseHighlight(CVAR_AUDIO("HyruleFieldNightSequence"), "Hyrule Field Night Track",
@@ -482,7 +483,8 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
         const int currentValue = IsBgmEntry(defaultValue)
                                      ? AudioCollection::Instance->GetReplacementSequence(defaultValue)
                                      : CVarGetInteger(cvarKey.c_str(), defaultValue);
-        const bool isCurrentlyPlaying = currentValue == playingFromMenu || defaultValue == CurrentBGMEntry(currentBGM);
+        const int initialValue = map.contains(currentValue) ? currentValue : defaultValue;
+        const bool isCurrentlyPlaying = initialValue == playingFromMenu || defaultValue == CurrentBGMEntry(currentBGM);
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -494,7 +496,6 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
         }
         ImGui::TableNextColumn();
         ImGui::PushItemWidth(-FLT_MIN);
-        const int initialValue = map.contains(currentValue) ? currentValue : defaultValue;
         UIWidgets::PushStyleCombobox(THEME_COLOR);
         if (ImGui::BeginCombo(hiddenKey.c_str(), map.at(initialValue).label.c_str())) {
             for (const auto& [value, seqData] : map) {
@@ -507,7 +508,10 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
                     continue;
                 }
 
-                if (ImGui::Selectable(seqData.label.c_str())) {
+                ImGui::PushID(value);
+                const bool selected = ImGui::Selectable(seqData.label.c_str());
+                ImGui::PopID();
+                if (selected) {
                     CVarSetInteger(cvarKey.c_str(), value);
                     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
                     UpdateCurrentBGM(defaultValue, type);
@@ -525,7 +529,7 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
         ImGui::PushItemWidth(-FLT_MIN);
         DrawPreviewButton((type == SEQ_SFX || type == SEQ_VOICE || type == SEQ_INSTRUMENT || IsBgmEntry(defaultValue))
                               ? defaultValue
-                              : currentValue,
+                              : initialValue,
                           seqData.sfxKey, type);
         auto locked = CVarGetInteger(cvarLockKey.c_str(), 0) == 1;
         ImGui::SameLine();
@@ -731,6 +735,35 @@ static void DrawWeatherOptions() {
     }
 }
 
+static void DrawDaruniasJoyOption() {
+    const auto& audio = *AudioCollection::Instance;
+    auto options = UIWidgets::CheckboxOptions()
+                       .Color(THEME_COLOR)
+                       .Tooltip("Add Darunia's Joy tracks to the Audio Editor and shuffle pool.")
+                       .DisabledTooltip("Darunia's Joy tracks were not found in the port archive.");
+    options.disabled = !audio.HasDaruniasJoy();
+
+    const auto currentBgm = func_800FA0B4(SEQ_PLAYER_BGM_MAIN);
+    const auto previousReplacement = CurrentBGMReplacement(currentBgm);
+    bool changed;
+    {
+        const WhatsNew::Scope accent(DARUNIAS_JOY_ENABLED_CVAR, "Darunia's Joy",
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0, options.disabled);
+        changed = UIWidgets::CVarCheckbox("Darunia's Joy", DARUNIAS_JOY_ENABLED_CVAR, options);
+    }
+    ImGui::TextLinkOpenURL(DaruniasJoy::kCreditsLabel, DaruniasJoy::kCreditsUrl);
+    if (!changed) {
+        return;
+    }
+    const auto preview = CVarGetInteger(CVAR_AUDIO("Playing"), 0);
+    if (!CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) && audio.IsDaruniasJoySequence(preview)) {
+        func_800F5C2C();
+        CVarSetInteger(CVAR_AUDIO("Playing"), 0);
+    } else if (currentBgm != NA_BGM_DISABLED && previousReplacement != CurrentBGMReplacement(currentBgm)) {
+        ReplayCurrentBGM();
+    }
+}
+
 void AudioEditor::DrawElement() {
     AudioCollection::Instance->InitializeShufflePool();
 
@@ -781,6 +814,8 @@ void AudioEditor::DrawElement() {
     }
 
     UIWidgets::Separator();
+
+    DrawDaruniasJoyOption();
 
     UIWidgets::PushStyleTabs(THEME_COLOR);
     if (ImGui::BeginTabBar("SfxContextTabBar", ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {
