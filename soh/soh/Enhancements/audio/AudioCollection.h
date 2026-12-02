@@ -8,6 +8,7 @@
 #include <map>
 #include <string>
 #include <set>
+#include <tuple>
 #include <stdint.h>
 
 // Editor key only; the selected physical bank is resolved before playback.
@@ -35,17 +36,20 @@ struct SequenceInfo {
     SeqType category;
     bool canBeReplaced;
     bool canBeUsedAsReplacement;
+    bool daruniasJoy = false;
 };
 
 class AudioCollection {
   private:
     // All Loaded Audio
     std::map<uint16_t, SequenceInfo> sequenceMap;
+    std::map<uint16_t, SequenceInfo> sequencesWithoutDaruniasJoy;
+    bool hasDaruniasJoy = false;
 
     // Sequences/SFX to include in/exclude from shuffle pool
     struct compareSequenceLabel {
         bool operator()(SequenceInfo* a, SequenceInfo* b) const {
-            return a->label < b->label;
+            return std::tie(a->label, a->daruniasJoy) < std::tie(b->label, b->daruniasJoy);
         };
     };
     std::set<SequenceInfo*, compareSequenceLabel> includedSequences;
@@ -55,15 +59,13 @@ class AudioCollection {
   public:
     static AudioCollection* Instance;
     AudioCollection();
-    std::map<uint16_t, SequenceInfo> GetAllSequences() const {
-        return sequenceMap;
+    const std::map<uint16_t, SequenceInfo>& GetAllSequences() const;
+    std::set<SequenceInfo*, compareSequenceLabel> GetIncludedSequences() const;
+    std::set<SequenceInfo*, compareSequenceLabel> GetExcludedSequences() const;
+    bool HasDaruniasJoy() const {
+        return hasDaruniasJoy;
     }
-    std::set<SequenceInfo*, compareSequenceLabel> GetIncludedSequences() const {
-        return includedSequences;
-    };
-    std::set<SequenceInfo*, compareSequenceLabel> GetExcludedSequences() const {
-        return excludedSequences;
-    };
+    bool IsDaruniasJoySequence(uint16_t seqId) const;
     void AddToShufflePool(SequenceInfo*);
     void RemoveFromShufflePool(SequenceInfo*);
     void AddToCollection(char* otrPath, uint16_t seqNum);

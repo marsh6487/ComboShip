@@ -1,5 +1,6 @@
 #include "../../../combo/menu/ItemGrantAuditBridge.h"
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "gui/UiVisibility.h"
 #include "ui_visibility.h"
 #include "mods/combo_rpg.h"
@@ -841,6 +842,9 @@ OSTime D_801BF930[] = {
 u8 sIsTimerPaused = false;
 u8 sIsBottleTimerPaused = false;
 s16 sTimerId = TIMER_ID_NONE;
+// Native timers retain their own start/movement state. The HUD may place the displayed clock elsewhere.
+static s16 sTimerDrawX;
+static s16 sTimerDrawY;
 
 s16 sThreeDayClockStarMinuteGlowDirection = 0;
 s16 sThreeDayClockStarMinuteGlowTimer = 10;
@@ -971,8 +975,8 @@ Gfx* Gfx_DrawTexRectIA8(Gfx* gfx, TexturePtr texture, s16 textureWidth, s16 text
 
         if (hudEditorActiveElement == HUD_EDITOR_ELEMENT_TIMERS ||
             hudEditorActiveElement == HUD_EDITOR_ELEMENT_TIMERS_MOON_CRASH) {
-            HudEditor_ModifyDrawValuesFromBase(gSaveContext.timerX[sTimerId], gSaveContext.timerY[sTimerId], &rectLeft,
-                                               &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
+            HudEditor_ModifyDrawValuesFromBase(sTimerDrawX, sTimerDrawY, &rectLeft, &rectTop, &rectWidth, &rectHeight,
+                                               &dsdx, &dtdy);
         } else {
             HudEditor_ModifyDrawValues(&rectLeft, &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
         }
@@ -1243,8 +1247,8 @@ Gfx* Gfx_DrawTexRectI8(Gfx* gfx, TexturePtr texture, s16 textureWidth, s16 textu
 
         if (hudEditorActiveElement == HUD_EDITOR_ELEMENT_TIMERS ||
             hudEditorActiveElement == HUD_EDITOR_ELEMENT_TIMERS_MOON_CRASH) {
-            HudEditor_ModifyDrawValuesFromBase(gSaveContext.timerX[sTimerId], gSaveContext.timerY[sTimerId], &rectLeft,
-                                               &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
+            HudEditor_ModifyDrawValuesFromBase(sTimerDrawX, sTimerDrawY, &rectLeft, &rectTop, &rectWidth, &rectHeight,
+                                               &dsdx, &dtdy);
         } else {
             HudEditor_ModifyDrawValues(&rectLeft, &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
         }
@@ -1294,8 +1298,8 @@ Gfx* Gfx_DrawTexRect4b(Gfx* gfx, TexturePtr texture, s32 fmt, s16 textureWidth, 
 
         if (hudEditorActiveElement == HUD_EDITOR_ELEMENT_TIMERS ||
             hudEditorActiveElement == HUD_EDITOR_ELEMENT_TIMERS_MOON_CRASH) {
-            HudEditor_ModifyDrawValuesFromBase(gSaveContext.timerX[sTimerId], gSaveContext.timerY[sTimerId], &rectLeft,
-                                               &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
+            HudEditor_ModifyDrawValuesFromBase(sTimerDrawX, sTimerDrawY, &rectLeft, &rectTop, &rectWidth, &rectHeight,
+                                               &dsdx, &dtdy);
         } else {
             HudEditor_ModifyDrawValues(&rectLeft, &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
         }
@@ -4312,6 +4316,8 @@ s16 sRupeeRefillCounts[] = { 1, 5, 10, 20, 50, 100, 200 };
 extern uint8_t Bottle_GiveBottle(uint16_t contentItem); // Skijer's NEI — 8-slot bottle wheel
 
 // 2S2H [Enhancements] This was originally Item_Give, we wrapped it for hooking purposes
+static void Magic_AddFromJar(PlayState* play, s16 amount);
+
 u8 Item_GiveImpl(PlayState* play, u8 item) {
     u8 i;
     u8 temp;
@@ -4623,7 +4629,7 @@ u8 Item_GiveImpl(PlayState* play, u8 item) {
         return item;
 
     } else if (item == ITEM_MAGIC_JAR_SMALL) {
-        Magic_Add(play, MAGIC_NORMAL_METER / 2);
+        Magic_AddFromJar(play, MAGIC_NORMAL_METER / 2);
         if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_12_80)) {
             SET_WEEKEVENTREG(WEEKEVENTREG_12_80);
             return ITEM_NONE;
@@ -4631,7 +4637,7 @@ u8 Item_GiveImpl(PlayState* play, u8 item) {
         return item;
 
     } else if (item == ITEM_MAGIC_JAR_BIG) {
-        Magic_Add(play, MAGIC_NORMAL_METER);
+        Magic_AddFromJar(play, MAGIC_NORMAL_METER);
         if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_12_80)) {
             SET_WEEKEVENTREG(WEEKEVENTREG_12_80);
             return ITEM_NONE;
@@ -5373,6 +5379,20 @@ void Interface_SetBButtonInterfaceDoAction(PlayState* play, s16 bButtonDoAction)
 extern void Breastplate_OnHealthChangeBefore(PlayState* play, int16_t* amount);
 extern u8 ExtEquip_SpiritHasMoney(void);
 
+#ifdef COMBO_BUILD
+// The native grant runs synchronously on the gameplay thread.
+static PlayState* sCustomHeartPickup;
+
+bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
+    const bool played = PickupSfx_TryPlay(PICKUP_SFX_HEART);
+    PlayState* previous = sCustomHeartPickup;
+    sCustomHeartPickup = played ? play : NULL;
+    Item_Give(play, ITEM_RECOVERY_HEART);
+    sCustomHeartPickup = previous;
+    return played;
+}
+#endif
+
 /**
  * @return false if player is out of health
  */
@@ -5387,7 +5407,14 @@ s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
     }
 
     if (healthChange > 0) {
-        Audio_PlaySfx(NA_SE_SY_HP_RECOVER);
+#ifdef COMBO_BUILD
+        if (sCustomHeartPickup != NULL && sCustomHeartPickup == play && healthChange == 0x10) {
+            sCustomHeartPickup = NULL;
+        } else
+#endif
+        {
+            Audio_PlaySfx(NA_SE_SY_HP_RECOVER);
+        }
     } else if (gSaveContext.save.saveInfo.playerData.doubleDefense && (healthChange < 0)) {
         healthChange >>= 1;
     }
@@ -5451,8 +5478,66 @@ void Inventory_ChangeAmmo(s16 item, s16 ammoChange) {
     }
 }
 
+#ifdef COMBO_BUILD
+static const PlayState* sCustomJarRefill;
+
+bool PickupSfx_UsingMagicRefill(const PlayState* play) {
+    return play != NULL && sCustomJarRefill == play;
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    switch (item) {
+        case ITEM_RUPEE_PURPLE:
+        case ITEM_RUPEE_SILVER:
+        case ITEM_RUPEE_HUGE:
+            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        case ITEM_DEKU_STICK:
+        case ITEM_DEKU_STICKS_5:
+        case ITEM_DEKU_STICKS_10:
+        case ITEM_DEKU_NUT:
+        case ITEM_DEKU_NUTS_5:
+        case ITEM_DEKU_NUTS_10:
+        case ITEM_BOMB:
+        case ITEM_BOMBS_5:
+        case ITEM_BOMBS_10:
+        case ITEM_BOMBS_20:
+        case ITEM_BOMBS_30:
+        case ITEM_ARROWS_10:
+        case ITEM_ARROWS_30:
+        case ITEM_ARROWS_40:
+        case ITEM_ARROWS_50:
+        case ITEM_BOMBCHUS_1:
+        case ITEM_BOMBCHUS_5:
+        case ITEM_BOMBCHUS_10:
+        case ITEM_BOMBCHUS_20:
+            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case ITEM_MAGIC_JAR_SMALL:
+        case ITEM_MAGIC_JAR_BIG:
+            return PickupSfx_UsingMagicRefill(play);
+        default:
+            return false;
+    }
+}
+#endif
+
+static void Magic_AddFromJar(PlayState* play, s16 amount) {
+#ifdef COMBO_BUILD
+    const s16 pending = gSaveContext.magicToAdd;
+#endif
+    Magic_Add(play, amount);
+#ifdef COMBO_BUILD
+    const bool hasMeter = gSaveContext.save.saveInfo.playerData.isMagicAcquired;
+    if (play != NULL && (hasMeter || gSaveContext.magicToAdd > pending) && PickupSfx_TryPlay(PICKUP_SFX_MAGIC_REFILL)) {
+        sCustomJarRefill = play;
+    }
+#endif
+}
+
 void Magic_Add(PlayState* play, s16 magicToAdd) {
     if (((void)0, gSaveContext.save.saveInfo.playerData.magic) < ((void)0, gSaveContext.magicCapacity)) {
+#ifdef COMBO_BUILD
+        sCustomJarRefill = NULL;
+#endif
         gSaveContext.magicToAdd += magicToAdd;
         gSaveContext.isMagicRequested = true;
     }
@@ -5605,7 +5690,9 @@ s32 Magic_Consume(PlayState* play, s16 magicToConsume, s16 type) {
 void Magic_UpdateAddRequest(void) {
     if (GameInteractor_Should(VB_GRANT_MAGIC_UPON_REQUEST, gSaveContext.isMagicRequested)) {
         gSaveContext.save.saveInfo.playerData.magic += 4;
-        Audio_PlaySfx(NA_SE_SY_GAUGE_UP - SFX_FLAG);
+        if (!PickupSfx_UsingMagicRefill(gPlayState)) {
+            Audio_PlaySfx(NA_SE_SY_GAUGE_UP - SFX_FLAG);
+        }
 
         if (((void)0, gSaveContext.save.saveInfo.playerData.magic) >= ((void)0, gSaveContext.magicCapacity)) {
             gSaveContext.save.saveInfo.playerData.magic = gSaveContext.magicCapacity;
@@ -5619,6 +5706,11 @@ void Magic_UpdateAddRequest(void) {
             }
         }
     }
+#ifdef COMBO_BUILD
+    if (!gSaveContext.isMagicRequested) {
+        sCustomJarRefill = NULL;
+    }
+#endif
 }
 
 s16 sMagicBorderColors[][3] = {
@@ -5877,6 +5969,10 @@ void Magic_DrawMeter(PlayState* play) {
             magicBarY = 34; // one row of hearts
         }
 
+        if (interfaceCtx->magicAlpha != 0) {
+            HudEditor_RecordLayoutRect(HUD_LAYOUT_MAGIC, 18, magicBarY, 16 + gSaveContext.magicCapacity, 16);
+        }
+
         Gfx_SetupDL39_Overlay(play->state.gfxCtx);
 
         gDPSetEnvColor(OVERLAY_DISP++, 100, 50, 50, 255);
@@ -6086,7 +6182,12 @@ void Interface_SetPerspectiveView(PlayState* play, s32 topY, s32 bottomY, s32 le
             interfaceCtx->viewport.rightX = OTRConvertHUDXToScreenX(rectLeft + rectWidth);
             interfaceCtx->viewport.topY = rectTop;
             interfaceCtx->viewport.bottomY = rectTop + rectHeight;
+            if (interfaceCtx->aAlpha != 0) {
+                MmHudLayout_Record(HUD_LAYOUT_A, rectLeft, rectTop, rectWidth, rectHeight);
+            }
         }
+    } else if (interfaceCtx->aAlpha != 0) {
+        MmHudLayout_Record(HUD_LAYOUT_A, leftX, topY, rightX - leftX, bottomY - topY);
     }
     // #endregion
 
@@ -6151,6 +6252,9 @@ void Interface_DrawItemButtons(PlayState* play) {
             MAX(MAX(MAX(interfaceCtx->shipInterface.dpad.dRightAlpha, interfaceCtx->shipInterface.dpad.dLeftAlpha),
                     interfaceCtx->shipInterface.dpad.dDownAlpha),
                 interfaceCtx->shipInterface.dpad.dUpAlpha);
+        if (dpadAlpha != 0) {
+            HudEditor_RecordLayoutRect(HUD_LAYOUT_DPAD, 271, 55, 32, 32);
+        }
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_D_PAD);
         OVERLAY_DISP =
             Gfx_DrawTexRectIA16_DropShadowOverride(OVERLAY_DISP, gDPadTex, 32, 32, 271, 55, 32, 32, 1024, 1024, 255,
@@ -6158,6 +6262,18 @@ void Interface_DrawItemButtons(PlayState* play) {
         gDPPipeSync(OVERLAY_DISP++);
     }
     // #endregion
+
+    if (MmHudLayout_IsEditing()) {
+        const HudLayoutId layoutIds[] = { HUD_LAYOUT_B, HUD_LAYOUT_C_LEFT, HUD_LAYOUT_C_DOWN, HUD_LAYOUT_C_RIGHT };
+        const s16 buttonAlphas[] = { interfaceCtx->bAlpha, interfaceCtx->cLeftAlpha, interfaceCtx->cDownAlpha,
+                                     interfaceCtx->cRightAlpha };
+        for (s32 i = 0; i < ARRAY_COUNT(layoutIds); ++i) {
+            if (buttonAlphas[i] != 0) {
+                HudEditor_RecordLayoutRect(layoutIds[i], sBCButtonXPositions[i], sBCButtonYPositions[i],
+                                           sBCButtonSizes[i], sBCButtonSizes[i]);
+            }
+        }
+    }
 
     // B Button Color & Texture
     HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_B);
@@ -6189,6 +6305,9 @@ void Interface_DrawItemButtons(PlayState* play) {
 
     if (!IS_PAUSE_STATE_GAMEOVER(pauseCtx)) {
         if (IS_PAUSED(&play->pauseCtx)) {
+            if (interfaceCtx->startAlpha != 0) {
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_START, 130, 17, 38, 22);
+            }
             HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_START);
             OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(OVERLAY_DISP, 136, 17, 22, 22, (s32)(1.4277344f * (1 << 10)),
                                                            (s32)(1.4277344f * (1 << 10)), 255, 130, 60,
@@ -6249,6 +6368,9 @@ void Interface_DrawItemButtons(PlayState* play) {
                 temp = interfaceCtx->aAlpha;
             }
 
+            if (temp != 0) {
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_C_UP, 247, 16, 32, 16);
+            }
             HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_UP);
             OVERLAY_DISP = Gfx_DrawRect_DropShadow(OVERLAY_DISP, 254, 16, 16, 16, 2 << 10, 2 << 10, 255, 240, 0, temp);
 
@@ -7586,6 +7708,9 @@ void Interface_DrawClock(PlayState* play) {
         }
 
         if (!IS_PAUSED(&play->pauseCtx)) {
+            if (sThreeDayClockAlpha > 0) {
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_CLOCK, 96, 168, 128, 55);
+            }
             Gfx_SetupDL39_Overlay(play->state.gfxCtx);
 
             /**
@@ -8795,6 +8920,8 @@ void Interface_DrawTimers(PlayState* play) {
     // 2S2H [Cosmetic] Hud editor values for timers
     s16 newTimerX = 0;
     s16 newTimerY = 0;
+    s16 timerAnchorX = 0;
+    s16 timerAnchorY = 0;
     u8 modifiedTimerHudValues = false;
     s16 hudTimerElement = HUD_EDITOR_ELEMENT_NONE;
 
@@ -8847,6 +8974,8 @@ void Interface_DrawTimers(PlayState* play) {
                     newTimerY = 46; // one row of hearts
                 }
             }
+            timerAnchorX = newTimerX;
+            timerAnchorY = newTimerY;
             // #endreion
 
             // Process the timer for the postman counting minigame
@@ -9245,14 +9374,40 @@ void Interface_DrawTimers(PlayState* play) {
             gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);
 
             HudEditor_SetActiveElement(hudTimerElement);
-            OVERLAY_DISP =
-                Gfx_DrawTexRectIA8(OVERLAY_DISP, gTimerClockIconTex, 16, 16, ((void)0, gSaveContext.timerX[sTimerId]),
-                                   ((void)0, gSaveContext.timerY[sTimerId]) + 2, 16, 16, 1 << 10, 1 << 10);
+            const TimerState timerState = gSaveContext.timerStates[sTimerId];
+            const bool editingLayout = MmHudLayout_IsEditing();
+            const bool movable = HudEditor_ShouldOverrideDraw();
+            const bool hidden = HudEditor_IsActiveElementHidden();
+            const bool drawsDigits = IS_POSTMAN_TIMER_DRAWN || timerState <= TIMER_STATE_12;
+            sTimerDrawX = gSaveContext.timerX[sTimerId];
+            sTimerDrawY = gSaveContext.timerY[sTimerId];
+            if (movable && !hidden &&
+                (editingLayout || (timerState != TIMER_STATE_HOLD_TIMER && timerState != TIMER_STATE_MOVING_TIMER))) {
+                // Results and alternate-counting states keep stale timer positions in SaveContext.
+                // Place the icon and all digits together using the configured anchor, with no timer-state writes.
+                sTimerDrawX = timerAnchorX;
+                sTimerDrawY = timerAnchorY;
+                HudEditor_ModifyRectPosValues(&sTimerDrawX, &sTimerDrawY);
+            }
+            if (editingLayout && !hidden) {
+                const HudLayoutId layoutId =
+                    sTimerId == TIMER_ID_MOON_CRASH ? HUD_LAYOUT_HAZARD_TIMER : HUD_LAYOUT_TIMER;
+                const f32 scale = movable ? HudEditor_GetActiveElementScale() : 1.0f;
+                f32 width = 16.0f;
+                if (drawsDigits) {
+                    width = sTimerId == TIMER_ID_POSTMAN
+                                ? (sPostmanBunnyHoodState == POSTMAN_MINIGAME_BUNNY_HOOD_ON ? 51.0f : 60.0f)
+                                : 86.0f;
+                }
+                MmHudLayout_Record(layoutId, sTimerDrawX, sTimerDrawY, width * scale, 18.0f * scale);
+            }
+            OVERLAY_DISP = Gfx_DrawTexRectIA8(OVERLAY_DISP, gTimerClockIconTex, 16, 16, sTimerDrawX, sTimerDrawY + 2,
+                                              16, 16, 1 << 10, 1 << 10);
             gDPPipeSync(OVERLAY_DISP++);
             gDPSetCombineLERP(OVERLAY_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0,
                               0, PRIMITIVE, 0);
 
-            if (IS_POSTMAN_TIMER_DRAWN || (gSaveContext.timerStates[sTimerId] <= TIMER_STATE_12)) {
+            if (drawsDigits) {
                 // Set the timer color
                 if (gSaveContext.timerStates[sTimerId]) { // != TIMER_STATE_OFF
                     if (sTimerId == TIMER_ID_2) {
@@ -9295,29 +9450,26 @@ void Interface_DrawTimers(PlayState* play) {
                         // draw sTimerDigits[3] (10s of seconds) to sTimerDigits[6] (100s of milliseconds)
                         for (j = 0; j < 4; j++) {
                             HudEditor_SetActiveElement(hudTimerElement);
-                            OVERLAY_DISP = Gfx_DrawTexRectI8(
-                                OVERLAY_DISP, sCounterTextures[sTimerDigits[j + 3]], 8, 0x10,
-                                ((void)0, gSaveContext.timerX[sTimerId]) + sTimerDigitsOffsetX[j],
-                                ((void)0, gSaveContext.timerY[sTimerId]), sTimerDigitsWidth[j], 0xFA, 0x370, 0x370);
+                            OVERLAY_DISP = Gfx_DrawTexRectI8(OVERLAY_DISP, sCounterTextures[sTimerDigits[j + 3]], 8,
+                                                             0x10, sTimerDrawX + sTimerDigitsOffsetX[j], sTimerDrawY,
+                                                             sTimerDigitsWidth[j], 0xFA, 0x370, 0x370);
                         }
                     } else {
                         // draw sTimerDigits[3] (10s of seconds) to sTimerDigits[7] (10s of milliseconds)
                         for (j = 0; j < 5; j++) {
                             HudEditor_SetActiveElement(hudTimerElement);
-                            OVERLAY_DISP = Gfx_DrawTexRectI8(
-                                OVERLAY_DISP, sCounterTextures[sTimerDigits[j + 3]], 8, 0x10,
-                                ((void)0, gSaveContext.timerX[sTimerId]) + sTimerDigitsOffsetX[j],
-                                ((void)0, gSaveContext.timerY[sTimerId]), sTimerDigitsWidth[j], 0xFA, 0x370, 0x370);
+                            OVERLAY_DISP = Gfx_DrawTexRectI8(OVERLAY_DISP, sCounterTextures[sTimerDigits[j + 3]], 8,
+                                                             0x10, sTimerDrawX + sTimerDigitsOffsetX[j], sTimerDrawY,
+                                                             sTimerDigitsWidth[j], 0xFA, 0x370, 0x370);
                         }
                     }
                 } else {
                     // draw sTimerDigits[3] (6s of minutes) to sTimerDigits[7] (10s of milliseconds)
                     for (j = 0; j < 8; j++) {
                         HudEditor_SetActiveElement(hudTimerElement);
-                        OVERLAY_DISP = Gfx_DrawTexRectI8(
-                            OVERLAY_DISP, sCounterTextures[sTimerDigits[j]], 8, 0x10,
-                            ((void)0, gSaveContext.timerX[sTimerId]) + sTimerDigitsOffsetX[j],
-                            ((void)0, gSaveContext.timerY[sTimerId]), sTimerDigitsWidth[j], 0xFA, 0x370, 0x370);
+                        OVERLAY_DISP = Gfx_DrawTexRectI8(OVERLAY_DISP, sCounterTextures[sTimerDigits[j]], 8, 0x10,
+                                                         sTimerDrawX + sTimerDigitsOffsetX[j], sTimerDrawY,
+                                                         sTimerDigitsWidth[j], 0xFA, 0x370, 0x370);
                     }
                 }
             }
@@ -9423,6 +9575,12 @@ void Interface_DrawMinigameIcons(PlayState* play) {
             rectX = 110;
             rectY = (interfaceCtx->minigameState != MINIGAME_STATE_NONE) ? 200 : 56;
 
+            if (interfaceCtx->aAlpha != 0 && MmHudLayout_IsEditing()) {
+                HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_CARROT);
+                const s16 layoutY = HudEditor_ShouldOverrideDraw() ? 56 : rectY;
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_CARROTS, rectX, layoutY, 96, 16);
+            }
+
             // Draw 6 carrots
             for (i = 1; i < 7; i++, rectX += 16) {
                 // Carrot Color (based on availability)
@@ -9502,6 +9660,10 @@ void Interface_DrawMinigameIcons(PlayState* play) {
                 gDPLoadTextureBlock(OVERLAY_DISP++, gArcheryScoreIconTex, G_IM_FMT_RGBA, G_IM_SIZ_16b, 24, 16, 0,
                                     G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                                     G_TX_NOLOD, G_TX_NOLOD);
+            }
+
+            if (interfaceCtx->bAlpha != 0) {
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_MINIGAME, rectX, rectY - 2, width + 38, height + 2);
             }
 
             // #region 2S2H [Cosmetic] Hud Editor
@@ -9607,6 +9769,7 @@ TexturePtr sStoryTLUTs[] = {
 };
 
 void Interface_Draw(PlayState* play) {
+    MmHudLayout_BeginFrame();
     if (CVarGetInteger("gSm64Mario", 0)) {
         Sm64CapsHud_DrawImGui();
         // Mario Mode owns the complete gameplay HUD. Do not draw MM hearts,
@@ -9701,6 +9864,9 @@ void Interface_Draw(PlayState* play) {
                            sRupeeCounterIconEnvColors[CUR_UPG_VALUE(UPG_WALLET)].g,
                            sRupeeCounterIconEnvColors[CUR_UPG_VALUE(4)].b, 255);
             if (PickupCounter_ShouldDrawWallet(play)) {
+                if (interfaceCtx->magicAlpha != 0) {
+                    HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 206, 16, 16);
+                }
                 HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
                 OVERLAY_DISP =
                     Gfx_DrawTexRectIA8(OVERLAY_DISP, gRupeeCounterIconTex, 16, 16, 26, 206, 16, 16, 1 << 10, 1 << 10);
@@ -9739,11 +9905,18 @@ void Interface_Draw(PlayState* play) {
                         }
                         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_NONE);
                         if (!hidden) {
+                            if (interfaceCtx->magicAlpha != 0) {
+                                MmHudLayout_Record(HUD_LAYOUT_KEYS, iconX - DUNGEON_KEY_STRIP_ICON_OFFSET, iconY,
+                                                   DUNGEON_KEY_STRIP_WIDTH, 16);
+                            }
                             OVERLAY_DISP = DungeonKeyHud_DrawStrip(
                                 OVERLAY_DISP, iconX, iconY, right, interfaceCtx->magicAlpha,
                                 keyCount < 0 ? 0 : keyCount, (Color_RGB8){ icon.r, icon.g, icon.b }, sCounterTextures);
                         }
                         break;
+                    }
+                    if (interfaceCtx->magicAlpha != 0) {
+                        HudEditor_RecordLayoutRect(HUD_LAYOUT_KEYS, 26, 190, keyCount >= 10 ? 32 : 24, 16);
                     }
                     // Small Key Icon
                     gDPPipeSync(OVERLAY_DISP++);
@@ -9829,6 +10002,9 @@ void Interface_Draw(PlayState* play) {
             case SCENE_KINSTA1:
             case SCENE_KINDAN2:
                 // Gold Skulltula Icon
+                if (interfaceCtx->magicAlpha != 0) {
+                    HudEditor_RecordLayoutRect(HUD_LAYOUT_SKULLTULAS, 20, 187, 39, 19);
+                }
                 gDPPipeSync(OVERLAY_DISP++);
                 gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
                 gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->magicAlpha);
@@ -9979,6 +10155,10 @@ void Interface_Draw(PlayState* play) {
             sp2CC = 0;
             sp2C8 = RupeeCounter_BuildDigits(gSaveContext.save.saveInfo.playerData.rupees,
                                              CUR_UPG_VALUE(UPG_WALLET) == 0 ? 2 : 3, counterDigits);
+
+            if (interfaceCtx->magicAlpha != 0 && MmHudLayout_IsEditing() && PickupCounter_ShouldDrawWallet(play)) {
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 42, 206, sp2C8 * 8 + 1, 17);
+            }
 
             magicAlpha = interfaceCtx->magicAlpha;
             if (magicAlpha > 180) {

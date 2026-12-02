@@ -1,4 +1,5 @@
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "overlays/actors/ovl_En_Tanron5/z_en_tanron5.h"
 #include "overlays/actors/ovl_Boss_02/z_boss_02.h"
@@ -11,6 +12,8 @@ static PlayState play;
 static Player player;
 static int enabled, threeD, killed, given;
 static u8 lastItem;
+static bool customAudioAvailable;
+static int ammoCues, nativePickupCues;
 static f32 sGiantModeScaleFactor = 1.0f;
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
@@ -40,10 +43,33 @@ u8 Item_Give(PlayState* play, u8 item) {
     lastItem = item;
     return item;
 }
+bool PickupSfx_TryPlay(PickupSfxCue cue) {
+    if (cue == PICKUP_SFX_AMMO && customAudioAvailable) {
+        ++ammoCues;
+        return true;
+    }
+    return false;
+}
+bool PickupSfx_UsingMagicRefill(const PlayState* play) {
+    return play != NULL && customAudioAvailable && lastItem == ITEM_MAGIC_JAR_BIG;
+}
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    if (item == ITEM_ARROWS_10) {
+        return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+    }
+    return item == ITEM_MAGIC_JAR_BIG && PickupSfx_UsingMagicRefill(play);
+}
+bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
+    Item_Give(play, ITEM_RECOVERY_HEART);
+    return false;
+}
 s32 Health_ChangeBy(PlayState* play, s16 amount) {
     return true;
 }
 void Audio_PlaySfx(u16 id) {
+    if (id == NA_SE_SY_GET_ITEM) {
+        ++nativePickupCues;
+    }
 }
 void Flags_SetCollectible(PlayState* play, s32 flag) {
 }
@@ -151,6 +177,15 @@ static void TestRegularDrops(void) {
     item.actor.floorHeight = BGCHECK_Y_MIN - 1.0f;
     EnItem00_Update(&item.actor, &play);
     REQUIRE(killed == 1); // out-of-world cleanup still applies
+    for (int yellow = 0; yellow <= 1; ++yellow) {
+        item = drop(ITEM00_RUPEE_BLUE, 220);
+        item.isYellowRupee = yellow;
+        item.actor.xzDistToPlayer = 0;
+        EnItem00_Update(&item.actor, &play);
+        REQUIRE(given == 1 && lastItem == (yellow ? ITEM_RUPEE_10 : ITEM_RUPEE_BLUE));
+        EnItem00_Update(&item.actor, &play);
+        REQUIRE(given == 1);
+    }
     puts("PASS: 2D/3D drop timeout, live toggles, blink recovery, collection cleanup and placed hearts");
 }
 
@@ -168,10 +203,18 @@ static void TestTwinmoldDrops(void) {
             EnTanron5_RuinFragmentItemDrop_Update(&item.actor, &play);
         }
         REQUIRE(killed == 0 && item.timer > 50); // both 2D and 3D draws stop blinking
+        customAudioAvailable = true;
+        ammoCues = nativePickupCues = 0;
         item.actor.world.pos.x = 0;
         EnTanron5_RuinFragmentItemDrop_Update(&item.actor, &play);
         REQUIRE(killed == 1 && given == 1);
         REQUIRE(lastItem == (kind ? ITEM_MAGIC_JAR_BIG : ITEM_ARROWS_10));
+        REQUIRE(ammoCues == (kind ? 0 : 1) && nativePickupCues == 0);
+        customAudioAvailable = false;
+        item.actor.update = DummyActorUpdate;
+        item.timer = 2;
+        EnTanron5_RuinFragmentItemDrop_Update(&item.actor, &play);
+        REQUIRE(killed == 2 && given == 2 && nativePickupCues == 1);
         item.actor.world.pos.x = 1000.0f;
         item.timer = 2;
         enabled = 0;
@@ -194,10 +237,25 @@ static void TestTwinmoldDrops(void) {
     puts("PASS: Twinmold arrow/magic drops persist and collect; debris still expires");
 }
 
+static void TestAmmoPickupSound(void) {
+    for (int hasArchive = 0; hasArchive <= 1; ++hasArchive) {
+        customAudioAvailable = hasArchive;
+        ammoCues = nativePickupCues = 0;
+        EnItem00 item = drop(ITEM00_BOMBS_A, 220);
+        item.actor.xzDistToPlayer = 0;
+        EnItem00_Update(&item.actor, &play);
+        EnItem00_Update(&item.actor, &play);
+        REQUIRE(given == 1 && lastItem == ITEM_BOMBS_5);
+        REQUIRE(ammoCues == hasArchive && nativePickupCues == !hasArchive);
+    }
+    puts("PASS: bomb drops play one custom cue or the stock fallback");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
     TestRegularDrops();
     TestTwinmoldDrops();
+    TestAmmoPickupSound();
     return 0;
 }

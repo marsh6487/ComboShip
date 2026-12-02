@@ -1,5 +1,6 @@
 #include "BlackMarketFairy.h"
 #include "global.h"
+#include "hud/HudLayoutNative.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_En_Mag/z_en_mag.h"
 #include "overlays/actors/ovl_End_Title/z_end_title.h"
@@ -22,6 +23,7 @@ typedef struct {
 static NaviColor sNaviColorList[ACTORCAT_MAX];
 static bool hidden;
 int UiVisibility_IsHidden(void) { return hidden; }
+void OotHudLayout_Record(HudLayoutId id, float x, float y, float width, float height) {}
 SaveContext gSaveContext;
 uintptr_t gSegments[16];
 static GameInfo gameInfo;

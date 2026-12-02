@@ -117,7 +117,8 @@ with tempfile.TemporaryDirectory(prefix="sword-element-receipt-") as directory:
     for combo in (False, True):
         binary = build / ("queue-combo" if combo else "queue-solo")
         run_compile([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", "-O1", *sanitize,
-                     *game_flags("mm", combo, True), "-I" + str(build), "-ffunction-sections", "-fdata-sections",
+                     *game_flags("mm", combo, True), "-I" + str(build), "-I" + str(ROOT),
+                     "-ffunction-sections", "-fdata-sections",
                      str(build / "queue.cpp"), str(ROOT / "mm/2s2h/CustomMessage/CustomMessage.cpp"),
                      "-Wl,--gc-sections", "-o", str(binary)])
         subprocess.run([str(binary)], check=True)

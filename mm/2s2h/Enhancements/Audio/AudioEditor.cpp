@@ -14,7 +14,9 @@
 #include "2s2h/BenGui/BenMenu.h"
 #include "2s2h/BenGui/BenGui.hpp"
 #include "AudioCollection.h"
+#include "../../../../combo/audio/DaruniasJoy.h"
 #include "../../../../combo/audio/NightMusic.h"
+#include "../../../../combo/audio/SummerCicadas.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "../../../../combo/gui/WhatsNew.h"
 #include <random>
@@ -47,7 +49,7 @@ static WidgetInfo randoMusicOnSceneChange;
 static WidgetInfo randomAudioOnSeedGen;
 static WidgetInfo useSongCategories;
 static std::array<WidgetInfo, 8> weatherWidgets;
-static std::array<WidgetInfo, 13> seasonWeatherWidgets;
+static std::array<WidgetInfo, 14> seasonWeatherWidgets;
 
 namespace AudioPreview {
 
@@ -175,7 +177,11 @@ void Play(u16 sequenceId, SeqType sequenceType) {
         }
 
         Audio_SetSequenceMode(SEQ_MODE_IGNORE);
-        SEQCMD_PLAY_SEQUENCE(SEQ_PLAYER_BGM_MAIN, 1, sequenceId);
+        if (AudioCollection::Instance->IsDaruniasJoySequence(sequenceId)) {
+            SEQCMD_PLAY_CUSTOM_SEQUENCE(SEQ_PLAYER_BGM_MAIN, 1, sequenceId);
+        } else {
+            SEQCMD_PLAY_SEQUENCE(SEQ_PLAYER_BGM_MAIN, 1, sequenceId);
+        }
         sIsBgmPreviewing = true;
 
         sGraceFrames = AUDIO_PREVIEW_GRACE_FRAMES;
@@ -591,7 +597,7 @@ void Draw_SfxTab(const std::string& tabId, SeqType type) {
             }
         }
 
-        u16 tempValue = static_cast<u16>(currentValue);
+        u16 tempValue = static_cast<u16>(initialValue);
         if (UIWidgets::ComboboxWithSearch(
                 hiddenKey.c_str(), &tempValue, mapToUse,
                 { .labelPosition = UIWidgets::LabelPosition::None, .color = THEME_COLOR, .width = -FLT_MIN })) {
@@ -772,9 +778,9 @@ static void DrawWeatherOptions() {
             }
         };
         drawSeason("Spring", 1, 2);
-        drawSeason("Summer", 3, 6);
-        drawSeason("Autumn", 7, 8);
-        drawSeason("Winter", 9, 12);
+        drawSeason("Summer", 3, 7);
+        drawSeason("Autumn", 8, 9);
+        drawSeason("Winter", 10, 13);
         ImGui::EndTabBar();
     }
 
@@ -785,6 +791,34 @@ static void DrawWeatherOptions() {
     ImGui::TextWrapped("Outdoor Rain is an independent override: when enabled, it takes priority over "
                        "Native weather and seasonal rain choices, including Off. It also overrides outdoor "
                        "story weather restrictions. Indoor and underwater views are excluded.");
+}
+
+static void DrawDaruniasJoyOption() {
+    const auto& audio = *AudioCollection::Instance;
+    auto options = UIWidgets::CheckboxOptions()
+                       .Color(THEME_COLOR)
+                       .Tooltip("Add Darunia's Joy tracks to the Audio Editor and shuffle pool.")
+                       .DisabledTooltip("Darunia's Joy tracks or sound banks were not found in the port archive.");
+    options.disabled = !audio.HasDaruniasJoy();
+
+    const auto currentBgm = AudioSeq_GetActiveSeqId(SEQ_PLAYER_BGM_MAIN);
+    const auto previousReplacement = CurrentBGMReplacement(currentBgm);
+    bool changed;
+    {
+        const WhatsNew::Scope accent(DARUNIAS_JOY_ENABLED_CVAR, "Darunia's Joy",
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0, options.disabled);
+        changed = UIWidgets::CVarCheckbox("Darunia's Joy", DARUNIAS_JOY_ENABLED_CVAR, options);
+    }
+    ImGui::TextLinkOpenURL(DaruniasJoy::kCreditsLabel, DaruniasJoy::kCreditsUrl);
+    if (!changed) {
+        return;
+    }
+    const auto preview = CVarGetInteger(CVAR_AUDIO("Playing"), 0);
+    if (!CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) && audio.IsDaruniasJoySequence(preview)) {
+        AudioPreview::Stop();
+    } else if (currentBgm != NA_BGM_DISABLED && previousReplacement != CurrentBGMReplacement(currentBgm)) {
+        ReplayCurrentBGM();
+    }
 }
 
 void AudioEditor::DrawElement() {
@@ -814,6 +848,8 @@ void AudioEditor::DrawElement() {
     UIWidgets::Tooltip("Unlocks all music and sound effects across tab groups");
     UIWidgets::PopStyleButton();
     ImGui::EndTable();
+
+    DrawDaruniasJoyOption();
 
     UIWidgets::PushStyleTabs(THEME_COLOR);
     if (ImGui::BeginTabBar("SfxContextTabBar", ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {
@@ -1249,8 +1285,15 @@ void RegisterAudioWidgets() {
                      .DefaultValue(false)
                      .Color(THEME_COLOR)
                      .Tooltip("Three soft shafts of sunlight during clear Summer days. Disabled by default."));
-    seasonWeatherWidgets[7] = { .name = "Autumn Rain", .type = WidgetType::WIDGET_CVAR_COMBOBOX };
+    seasonWeatherWidgets[7] = { .name = "Summer Cicada Sounds", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
     seasonWeatherWidgets[7]
+        .CVar(SummerCicadas::kEnabledCvar)
+        .Options(CheckboxOptions()
+                     .DefaultValue(false)
+                     .Color(THEME_COLOR)
+                     .Tooltip("Play cicadas outdoors on dry Summer days in either game."));
+    seasonWeatherWidgets[8] = { .name = "Autumn Rain", .type = WidgetType::WIDGET_CVAR_COMBOBOX };
+    seasonWeatherWidgets[8]
         .CVar(MM_WEATHER_CVAR("Autumn.RainMode"))
         .Options(ComboboxOptions()
                      .ComboMap(&seasonRainModes)
@@ -1259,32 +1302,32 @@ void RegisterAudioWidgets() {
                      .Tooltip("Season Default keeps gentle intermittent Autumn showers with clear skies between them. "
                               "Off, Persistent and Intermittent replace native rain while Autumn is active. "
                               "The separate Outdoor Rain override still takes priority."));
-    seasonWeatherWidgets[8] = { .name = "Autumn Falling Leaves", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[8]
+    seasonWeatherWidgets[9] = { .name = "Autumn Falling Leaves", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[9]
         .CVar(MM_WEATHER_CVAR("Autumn.Leaves"))
         .Options(
             CheckboxOptions().DefaultValue(true).Color(THEME_COLOR).Tooltip("Falling leaves outdoors during Autumn."));
-    seasonWeatherWidgets[9] = { .name = "Winter Snow", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[9]
+    seasonWeatherWidgets[10] = { .name = "Winter Snow", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[10]
         .CVar(MM_WEATHER_CVAR("Winter.Snow"))
         .Options(
             CheckboxOptions().DefaultValue(true).Color(THEME_COLOR).Tooltip("Falling snow outdoors during Winter."));
-    seasonWeatherWidgets[10] = { .name = "Winter Windblown Flurries", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[10]
+    seasonWeatherWidgets[11] = { .name = "Winter Windblown Flurries", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[11]
         .CVar(MM_WEATHER_CVAR("Winter.Flurries"))
         .Options(CheckboxOptions()
                      .DefaultValue(false)
                      .Color(THEME_COLOR)
                      .Tooltip("Adds gusts of windblown snow when Winter Snow is enabled."));
-    seasonWeatherWidgets[11] = { .name = "Winter Freezing Mist", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[11]
+    seasonWeatherWidgets[12] = { .name = "Winter Freezing Mist", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[12]
         .CVar(MM_WEATHER_CVAR("Winter.Mist"))
         .Options(CheckboxOptions()
                      .DefaultValue(true)
                      .Color(THEME_COLOR)
                      .Tooltip("Soft ground mist outdoors during Winter, independent of Winter Snow."));
-    seasonWeatherWidgets[12] = { .name = "Winter Nighttime Aurora", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[12]
+    seasonWeatherWidgets[13] = { .name = "Winter Nighttime Aurora", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[13]
         .CVar(MM_WEATHER_CVAR("Winter.Aurora"))
         .Options(CheckboxOptions()
                      .DefaultValue(true)

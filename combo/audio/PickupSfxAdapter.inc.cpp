@@ -1,0 +1,105 @@
+// Compiled once in each host so the active game's mixer and archive view stay together.
+#include "PickupSfx.h"
+
+#include "OptionalSfxArchive.h"
+#include "OptionalSfxMixer.h"
+#include "Pcm16Wav.h"
+#include <libultraship/bridge/consolevariablebridge.h>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <cmath>
+#include <exception>
+
+namespace {
+constexpr std::array<const char*, PICKUP_SFX_COUNT> kPickupPaths = {
+    "audio/comboship/pickups/heart.wav",        "audio/comboship/pickups/rupee_green.wav",
+    "audio/comboship/pickups/rupee_blue.wav",   "audio/comboship/pickups/rupee_red.wav",
+    "audio/comboship/pickups/rupee_silver.wav", "audio/comboship/pickups/ammo.wav",
+    "audio/comboship/pickups/magic_refill.wav",
+};
+constexpr size_t kFirstRupeeVoice = 3;
+constexpr size_t kRupeeVoices = 3;
+using PickupMixer = ComboOptionalSfx::Mixer<PICKUP_SFX_COUNT, kFirstRupeeVoice + kRupeeVoices>;
+PickupMixer sPickupMixer;
+size_t sNextRupeeVoice = 0;
+
+#ifdef MM_BUILD_DLL
+constexpr const char* kPickupGame = "mm";
+#else
+constexpr const char* kPickupGame = "oot";
+#endif
+} // namespace
+
+void PickupSfx_Init() {
+    const auto archives = ComboOptionalSfx::OwnArchives(kPickupGame);
+    PickupMixer::Bank bank{};
+    if (archives) {
+        for (size_t cue = 0; cue < kPickupPaths.size(); ++cue) {
+            try {
+                const auto path = kPickupPaths[cue];
+                if (archives->HasFile(path)) {
+                    const auto file = archives->LoadFile(path);
+                    if (file && file->Buffer) {
+                        const auto& bytes = *file->Buffer;
+                        bank[cue] = ComboPcm16Wav::Decode(
+                            std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+                    }
+                }
+            } catch (const std::exception&) {
+                // An unreadable entry leaves the corresponding native cue available.
+            }
+        }
+    }
+    const auto loaded = std::count_if(bank.begin(), bank.end(), [](const auto& clip) { return !clip.empty(); });
+    SPDLOG_INFO("[PickupSfx] {} loaded {}/{} cues (ammo: {}, magic jar: {})", kPickupGame, loaded,
+                static_cast<int>(PICKUP_SFX_COUNT), !bank[PICKUP_SFX_AMMO].empty(),
+                !bank[PICKUP_SFX_MAGIC_REFILL].empty());
+    sPickupMixer.SetBank(std::move(bank));
+    sNextRupeeVoice = 0;
+}
+
+extern "C" bool PickupSfx_TryPlay(PickupSfxCue cue) {
+    switch (cue) {
+        case PICKUP_SFX_HEART:
+            return sPickupMixer.Play(cue, 0);
+        case PICKUP_SFX_AMMO:
+            return sPickupMixer.Play(cue, 1);
+        case PICKUP_SFX_MAGIC_REFILL:
+            return sPickupMixer.Play(cue, 2);
+        case PICKUP_SFX_RUPEE_GREEN:
+        case PICKUP_SFX_RUPEE_BLUE:
+        case PICKUP_SFX_RUPEE_RED:
+        case PICKUP_SFX_RUPEE_SILVER:
+            break;
+        default:
+            return false;
+    }
+    // Pickup requests originate on the game thread. A short coin trail can overlap
+    // the last few tails without cutting them off at every pickup.
+    const size_t voice = kFirstRupeeVoice + sNextRupeeVoice;
+    if (!sPickupMixer.Play(cue, voice) &&
+        (cue != PICKUP_SFX_RUPEE_SILVER || !sPickupMixer.Play(PICKUP_SFX_RUPEE_RED, voice))) {
+        return false;
+    }
+    sNextRupeeVoice = (sNextRupeeVoice + 1) % kRupeeVoices;
+    return true;
+}
+
+void PickupSfx_Mix(int16_t* output, size_t frames) {
+#ifdef MM_BUILD_DLL
+    const float master = CVarGetFloat("gSettings.Audio.MasterVolume", 0.4f);
+    const float sfx = CVarGetFloat("gSettings.Audio.SoundEffectsVolume", 1.0f);
+#else
+    const float master = CVarGetInteger("gSettings.Volume.Master", 40) / 100.0f;
+    const float sfx = CVarGetInteger("gSettings.Volume.SFX", 100) / 100.0f;
+#endif
+    const float gain = std::isfinite(master) && std::isfinite(sfx)
+                           ? std::clamp(master, 0.0f, 1.0f) * std::clamp(sfx, 0.0f, 1.0f)
+                           : 0.0f;
+    sPickupMixer.Mix(output, frames, gain);
+}
+
+void PickupSfx_Reset() {
+    sPickupMixer.Reset();
+}

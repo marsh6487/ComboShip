@@ -3,6 +3,13 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Draggable HUD positions across scaled, letterboxed and widescreen game images",
+    "run": "c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . tests/hud_layout/geometry_test.cpp -o \"$RUNNER_TEMP/hud_layout_geometry\"\n\"$RUNNER_TEMP/hud_layout_geometry\""
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Floating pickup counters: lifecycle, projection, inventory and optional native rupee HUD hiding",
     "run": "python3 -B tests/pickup_counter/run_tests.py --sanitize\npython3 -B tests/pickup_counter/run_native_tests.py --sanitize\npython3 -B tests/pickup_counter/run_hud_tests.py"
   },
@@ -215,8 +222,14 @@
   {
     "suite": "systems",
     "origin": "gate",
+    "name": "Darunia's Joy bundled audio catalog and native sequence routing",
+    "run": "python3 -B tests/darunias_joy/run_tests.py"
+  },
+  {
+    "suite": "systems",
+    "origin": "gate",
     "name": "Native OoT seasonal rain PCM and Song of Storms ownership",
-    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_soh_rain_audio_tests.py --sanitize"
+    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_soh_rain_audio_tests.py --sanitize\npython3 -B tests/season_storms_preservation_test.py"
   },
   {
     "suite": "entrances",
@@ -296,6 +309,13 @@
     "native_abi": "explicit",
     "name": "Pikachu, Mario and Wolf Link mesh interpolation and native vertex layouts",
     "run": "python3 -B tests/crossover_mesh_interpolation/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Render96 Mario skin packs, cap routing and native draw layouts",
+    "run": "python3 -B tests/mario_skin/run_tests.py --sanitize"
   },
   {
     "suite": "render",
@@ -1514,6 +1534,12 @@
     "origin": "gate",
     "name": "Contents-based chests and opt-in Midna",
     "run": "python3 scripts/diagnostics/run_chest_size_tests.py\npython3 scripts/diagnostics/run_mm_chest_contents_tests.py\npython3 scripts/diagnostics/run_midna_navi_draw_test.py\npython3 scripts/diagnostics/run_midna_audio_test.py\npython3 scripts/diagnostics/run_mm_midna_test.py"
+  },
+  {
+    "suite": "systems",
+    "origin": "gate",
+    "name": "OoT and 2Ship pickup sound routing",
+    "run": "python3 -B scripts/diagnostics/run_pickup_sfx_tests.py"
   },
   {
     "suite": "systems",

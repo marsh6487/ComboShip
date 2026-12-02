@@ -194,6 +194,11 @@ u16 AudioScript_GetScriptControlFlowArgument(SeqScriptState* state, u8 cmd) {
 s32 AudioScript_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* state, s32 cmd, s32 cmdArg) {
     u32 depth;
 
+    // Calls and loops share the four-entry script stack.
+    if ((cmd == 0xFC || cmd == 0xF8) && state->depth >= ARRAY_COUNT(state->stack)) {
+        return PROCESS_SCRIPT_END;
+    }
+
     switch (cmd) {
         case 0xFF: // end script
             if (state->depth == 0) {
@@ -219,6 +224,9 @@ s32 AudioScript_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptStat
             break;
 
         case 0xF7: // loop end
+            if (state->depth == 0) {
+                break;
+            }
             state->remLoopIters[state->depth - 1]--;
             if (state->remLoopIters[state->depth - 1] != 0) {
                 state->pc = state->stack[state->depth - 1];
@@ -228,7 +236,9 @@ s32 AudioScript_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptStat
             break;
 
         case 0xF6: // break
-            state->depth--;
+            if (state->depth > 0) {
+                state->depth--;
+            }
             break;
 
         case 0xF5: // branch if greater than or equal to zero

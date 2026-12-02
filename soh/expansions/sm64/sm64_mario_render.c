@@ -353,3 +353,5 @@ void Sm64Render_DrawMarioMesh(PlayState* play, struct SM64MarioGeometryBuffers* 
     emitTrisSingle(play, buffers, cx, cy, cz, vAlpha, useXluForMario, metalTint, wingCap, fireActive, recolor, tintR,
                    tintG, tintB, interpolationPose);
 }
+
+#include "../../../combo/gameplay/MarioSkinRenderer.h"

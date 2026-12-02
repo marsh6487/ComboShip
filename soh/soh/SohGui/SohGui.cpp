@@ -51,6 +51,8 @@
 #include "soh/Enhancements/randomizer/Plandomizer.h"
 #include "soh/SohGui/SohModals.h"
 
+void OotHudLayout_StopEditing();
+
 namespace SohGui {
 
 // MARK: - Properties
@@ -310,6 +312,7 @@ void SetupGuiElements() {
 }
 
 void Destroy() {
+    OotHudLayout_StopEditing();
     auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();
     gui->RemoveAllGuiWindows();
     gui->SetMenu(nullptr);

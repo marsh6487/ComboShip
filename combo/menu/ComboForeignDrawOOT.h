@@ -44,6 +44,7 @@
 #include <unordered_set>
 
 #include "ComboItemDrawABI.h"
+#include "ComboMagicJarDraw.h"
 #include "ComboSoulGiFlameOOT.h"
 #include "ComboCollectibleShimmerDraw.h"
 #include "soh/Enhancements/randomizer/hook_handlers.h" // OOT_LookupForeign / OOT_GetQueuedDrawCheck
@@ -1282,6 +1283,10 @@ inline void OOT_DrawComboForeign(PlayState* play, GetItemEntry* getItemEntry, bo
                 Matrix_Pop();
             }
             NeiGi_DrawSeasonOverlay(play, info->neiEffect, "oot");
+            break;
+        case CW_DRAW_KIND_MAGIC_JAR:
+            OOT_DrawForeignSimple(play, info);
+            NeiGi_DrawMagicJarEnergy(play, "mm", info->dls[0], info->itemShimmerColor);
             break;
         case CW_DRAW_KIND_SONG_GI:
         case CW_DRAW_KIND_SIMPLE:

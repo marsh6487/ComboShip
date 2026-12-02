@@ -1409,22 +1409,20 @@ void Sm64Cappy_Update(PlayState* play) {
     }
 }
 
-// Billboard placeholder for the cap (camera-facing white/gold disc). The real
-// tiara mesh (converted from omm_tiara_geo.bin) replaces this once integrated.
-void Sm64Cappy_Draw(PlayState* play) {
-    GraphicsContext* gfxCtx;
-    f32 spin;
-
+static void Sm64Cappy_Draw(PlayState* play, const MarioSkinAppearance* appearance) {
     if (play == NULL || !sCappy.active)
         return;
-    gfxCtx = play->state.gfxCtx;
-    spin = sCappy.fxScroll * 0x800; // spins about its own axis as it flies
+    const Vec3f origin = { sCappy.pos.x, sCappy.pos.y + 4.0f, sCappy.pos.z };
+    const f32 spin = sCappy.fxScroll * (M_PI / 16.0);
+    if (appearance != NULL && MarioSkin_TryDrawLooseCap(play, &origin, spin, appearance))
+        return;
 
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
     // Mario's cap base is ~302 units; ~0.09 → a ~27-unit cap. Centered in X; Y
     // spans 0..144 and Z ~12, so recenter (0,-72,-12) to spin about its middle.
     OPEN_DISPS(gfxCtx);
-    Matrix_Translate(sCappy.pos.x, sCappy.pos.y + 4.0f, sCappy.pos.z, MTXMODE_NEW);
-    Matrix_RotateY(spin * (M_PI / 0x8000), MTXMODE_APPLY);
+    Matrix_Translate(origin.x, origin.y, origin.z, MTXMODE_NEW);
+    Matrix_RotateY(spin, MTXMODE_APPLY);
     Matrix_Scale(0.09f, 0.09f, 0.09f, MTXMODE_APPLY);      // tune to taste
     Matrix_Translate(0.0f, -72.0f, -12.0f, MTXMODE_APPLY); // recenter
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);

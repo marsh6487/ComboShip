@@ -39,6 +39,8 @@ void Mtx_SetTranslateScaleMtx(Mtx* mtx, f32 sx, f32 sy, f32 sz, f32 x, f32 y, f3
 void HudEditor_SetActiveElement(HudEditorElementID id) {
     hudEditorActiveElement = id;
 }
+void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width, f32 height) {
+}
 bool HudEditor_ShouldOverrideDraw(void) {
     return false;
 }

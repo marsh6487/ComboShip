@@ -1,5 +1,6 @@
 #include "global.h"
 #include "ComboDoubleDefenseShimmer.h"
+#include "ComboYellowRupee.h"
 #include "assets/objects/object_gi_hearts/object_gi_hearts.h"
 #include "assets/objects/object_gi_magicpot/object_gi_magicpot.h"
 #include "assets/objects/object_gi_bomb_1/object_gi_bomb_1.h"
@@ -25,6 +26,7 @@ static struct {
 };
 static int sCollectibleShimmer, sShimmerDraws, sSampledProfile, sMatrixDepth;
 static int sDoubleDefenseShimmer;
+static int sBlueRupeeDraws, sYellowRupeeDraws;
 static const uint8_t sDoubleDefenseColor[4] = { 18, 52, 86, 255 };
 static float sDropScale = 1.0f, sSavedScale, sShimmerScale;
 static int sCustom, sHeartsChanged, sMagicChanged, sFailures, sCases;
@@ -97,10 +99,15 @@ void GetItem_Draw(PlayState* play, s16 drawId) {
         GetItem_DrawRecoveryHeart(play, drawId);
     } else if (drawId == GID_MAGIC_JAR_SMALL || drawId == GID_MAGIC_JAR_BIG) {
         GetItem_DrawOpa0(play, drawId);
+    } else if (drawId == GID_RUPEE_BLUE) {
+        ++sBlueRupeeDraws;
     } else {
         fprintf(stderr, "Unexpected drop draw id %d\n", drawId);
         ++sFailures;
     }
+}
+void MM_ComboYellowRupee_DrawDrop3D(PlayState* play) {
+    ++sYellowRupeeDraws;
 }
 s32 Object_GetSlot(ObjectContext* objectCtx, s16 objectId) {
     return 0;
@@ -295,6 +302,20 @@ static void CheckDropShimmer(void) {
     }
     sCollectibleShimmer = 0;
 }
+static void CheckRupeeVariant3D(void) {
+    sPickup.actor.params = ITEM00_RUPEE_BLUE;
+    Reset();
+    EnItem00_3DItemsDraw(&sPickup.actor, &sPlay);
+    sFailures += sBlueRupeeDraws != 1 || sYellowRupeeDraws != 0 || sDropScale != 25.0f;
+    ++sCases;
+
+    sPickup.isYellowRupee = 1;
+    Reset();
+    EnItem00_3DItemsDraw(&sPickup.actor, &sPlay);
+    sFailures += sBlueRupeeDraws != 1 || sYellowRupeeDraws != 1 || sDropScale != 25.0f;
+    ++sCases;
+    sPickup.isYellowRupee = 0;
+}
 int main(void) {
     sCustom = 1;
     sHeartsChanged = 1;
@@ -324,6 +345,7 @@ int main(void) {
     GetItem_DrawOpa0(&sPlay, GID_MAGIC_JAR_SMALL);
     CheckStream("first Alt magic jar after warm native", sOpa, sGfx.polyOpa.p, gGiMagicJarSmallDL, 1, sMagicColor);
     CheckDropShimmer();
+    CheckRupeeVariant3D();
     printf("%s custom item color draw state: %d cases, %d failures\n", sFailures ? "FAIL" : "PASS", sCases, sFailures);
     return sFailures != 0;
 }

@@ -47,6 +47,11 @@ u16 AudioSeq_GetScriptControlFlowArgument(SeqScriptState* state, u8 arg1) {
 }
 
 s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* state, s32 cmd, s32 arg) {
+    // Calls and loops share the four-entry script stack.
+    if ((cmd == 0xFC || cmd == 0xF8) && state->depth >= ARRAY_COUNT(state->stack)) {
+        return -1;
+    }
+
     switch (cmd) {
         case 0xFF:
             if (state->depth == 0) {
@@ -72,6 +77,9 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             break;
 
         case 0xF7:
+            if (state->depth == 0) {
+                break;
+            }
             state->remLoopIters[state->depth - 1]--;
             if (state->remLoopIters[state->depth - 1] != 0) {
                 state->pc = state->stack[state->depth - 1];
@@ -81,7 +89,9 @@ s32 AudioSeq_HandleScriptFlowControl(SequencePlayer* seqPlayer, SeqScriptState* 
             break;
 
         case 0xF6:
-            state->depth--;
+            if (state->depth > 0) {
+                state->depth--;
+            }
             break;
 
         case 0xF5:

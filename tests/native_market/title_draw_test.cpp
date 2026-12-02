@@ -5,6 +5,7 @@
 extern "C" int UiVisibility_IsHidden(void) { return 0; }
 #include "gameplay/CrossGameTitleCard.h"
 #ifdef OOT_TITLE_DRAW_TEST
+#include "hud/HudLayoutNative.h"
 #include "soh/Enhancements/game-interactor/vanilla-behavior/GIVanillaBehavior.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #else
@@ -24,6 +25,7 @@ GameInfo* gGameInfo = &gameInfo;
 extern "C" s32 Player_InCsMode(PlayState*) { return false; }
 extern "C" Color_RGB8 CVarGetColor24(const char*, Color_RGB8 value) { return value; }
 extern "C" void GameInteractor_ExecuteOnPresentTitleCard() {}
+extern "C" void OotHudLayout_Record(HudLayoutId, float, float, float, float) {}
 extern "C" f32 OTRGetDimensionFromLeftEdge(f32 value) { return value; }
 extern "C" f32 OTRGetDimensionFromRightEdge(f32 value) { return 320.f - value; }
 #define CVAR_COSMETIC(name) name

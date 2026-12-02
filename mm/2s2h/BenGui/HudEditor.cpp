@@ -1,9 +1,18 @@
 #include "HudEditor.h"
 #include "macros.h"
 #include "2s2h/ShipInit.hpp"
+#include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/HudLayoutEditor.h"
+#include "gui/UiVisibility.h"
+#include <cmath>
+#include <iterator>
 
 extern "C" int16_t OTRGetRectDimensionFromLeftEdge(float v);
 extern "C" int16_t OTRGetRectDimensionFromRightEdge(float v);
+extern PlayState* gPlayState;
+#ifdef COMBO_BUILD
+bool Combo_MmIsForeground();
+#endif
 
 HudEditorElementID hudEditorActiveElement = HUD_EDITOR_ELEMENT_NONE;
 HudEditorElementMode hudEditorOverrideNextElemMode = HUD_EDITOR_ELEMENT_MODE_NONE;
@@ -160,6 +169,179 @@ extern "C" void HudEditor_ModifyDrawValues(s16* rectLeft, s16* rectTop, s16* rec
     *dtdy /= CVarGetFloat(hudEditorElements[hudEditorActiveElement].scaleCvar, 1.0f);
 }
 
+namespace {
+using namespace Combo::HudLayout;
+
+struct LayoutSample {
+    HudEditorElementID element;
+    Rect bounds;
+};
+
+// Native sizes and offsets of representative elements. Live rectangles use the current game data.
+constexpr LayoutSample kLayoutSamples[] = {
+    { HUD_EDITOR_ELEMENT_HEARTS, { 24, 20, 36, 12 } },
+    { HUD_EDITOR_ELEMENT_MAGIC_METER, { 18, 34, 64, 16 } },
+    { HUD_EDITOR_ELEMENT_A, { 190, 23, 45, 45 } },
+    { HUD_EDITOR_ELEMENT_B, { 167, 17, 29, 29 } },
+    { HUD_EDITOR_ELEMENT_C_UP, { 247, 16, 32, 16 } },
+    { HUD_EDITOR_ELEMENT_C_LEFT, { 227, 18, 27, 27 } },
+    { HUD_EDITOR_ELEMENT_C_DOWN, { 249, 34, 27, 27 } },
+    { HUD_EDITOR_ELEMENT_C_RIGHT, { 271, 18, 27, 27 } },
+    { HUD_EDITOR_ELEMENT_D_PAD, { 271, 55, 32, 32 } },
+    { HUD_EDITOR_ELEMENT_START, { 130, 17, 38, 22 } },
+    { HUD_EDITOR_ELEMENT_MINIMAP, { 223, 166, 72, 54 } },
+    { HUD_EDITOR_ELEMENT_RUPEE_COUNTER, { 26, 206, 40, 16 } },
+    { HUD_EDITOR_ELEMENT_KEY_COUNTER, { 26, 190, 24, 16 } },
+    { HUD_EDITOR_ELEMENT_TIMERS, { 26, 46, 86, 18 } },
+    { HUD_EDITOR_ELEMENT_TIMERS_MOON_CRASH, { 115, 200, 86, 18 } },
+    { HUD_EDITOR_ELEMENT_MINIGAME_COUNTER, { 20, 67, 62, 16 } },
+    { HUD_EDITOR_ELEMENT_CARROT, { 110, 56, 96, 16 } },
+    { HUD_EDITOR_ELEMENT_CLOCK, { 96, 168, 128, 55 } },
+    { HUD_EDITOR_ELEMENT_SKULLTULA_COUNTER, { 20, 187, 39, 19 } },
+};
+static_assert(std::size(kLayoutSamples) == HUD_LAYOUT_SKULLTULAS + 1);
+
+const LayoutSample* GetLayoutSample(HudLayoutId id) {
+    const auto index = static_cast<unsigned>(id);
+    return index < std::size(kLayoutSamples) ? &kLayoutSamples[index] : nullptr;
+}
+
+Rect ResolveLayoutRect(const HudEditorElement& element, Rect rect, bool keyStrip = false) {
+    const auto previous = hudEditorActiveElement;
+    hudEditorActiveElement = element.id;
+    const float scale = CVarGetFloat(element.scaleCvar, 1.0f);
+    if (element.id == HUD_EDITOR_ELEMENT_MINIMAP) {
+        // Minimap room textures subtract their unscaled dimensions from their configured corner.
+        float x = element.defaultX;
+        float y = element.defaultY;
+        HudEditor_ModifyRectPosValuesFloat(&x, &y);
+        rect.x += x - element.defaultX;
+        rect.y += y - element.defaultY;
+    } else if (keyStrip) {
+        float x = element.defaultX;
+        float y = element.defaultY;
+        HudEditor_ModifyRectPosValuesFloat(&x, &y);
+        rect.x = x - DUNGEON_KEY_STRIP_ICON_OFFSET;
+        rect.y = y;
+    } else {
+        HudEditor_ModifyRectPosValuesFloat(&rect.x, &rect.y);
+    }
+    hudEditorActiveElement = previous;
+    if (!keyStrip) {
+        rect.width *= scale;
+        rect.height *= scale;
+    }
+    return rect;
+}
+
+std::optional<Element> DescribeLayoutElement(HudLayoutId id, const Rect* live) {
+    const auto* sample = GetLayoutSample(id);
+    if (!sample) {
+        return std::nullopt;
+    }
+    const auto& element = hudEditorElements[sample->element];
+    auto mode = CVarGetInteger(element.modeCvar, HUD_EDITOR_ELEMENT_MODE_VANILLA);
+    if (mode == HUD_EDITOR_ELEMENT_MODE_HIDDEN) {
+        return std::nullopt;
+    }
+    const bool vanilla = mode == HUD_EDITOR_ELEMENT_MODE_VANILLA;
+    const bool strip = id == HUD_LAYOUT_KEYS && CVarGetInteger(DUNGEON_KEY_HUD_STRIP_CVAR, 0) != 0;
+    const bool stripRight = strip && CVarGetInteger(DUNGEON_KEY_HUD_RIGHT_CVAR, 0) != 0;
+    const bool secondHeartRow = gSaveContext.save.saveInfo.playerData.healthCapacity > 0xA0;
+    Rect rect = sample->bounds;
+    if (id == HUD_LAYOUT_MAGIC || id == HUD_LAYOUT_MINIGAME || id == HUD_LAYOUT_TIMER) {
+        rect.y += secondHeartRow ? 8.0f : 0.0f;
+    }
+    if (id == HUD_LAYOUT_TIMER && gPlayState && gPlayState->interfaceCtx.minigameState != MINIGAME_STATE_NONE &&
+        gPlayState->interfaceCtx.magicAlpha != 255) {
+        // The native timer moves above the usual HUD rows in these minigames.
+        rect.y = 22;
+    }
+    int x = element.defaultX;
+    int y = element.defaultY;
+    if (strip) {
+        rect.width = DUNGEON_KEY_STRIP_WIDTH;
+        rect.x = stripRight ? OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - rect.width
+                            : OTRGetRectDimensionFromLeftEdge(0);
+        rect.y = DUNGEON_KEY_STRIP_DEFAULT_TOP;
+    }
+    if (vanilla) {
+        mode = HUD_EDITOR_ELEMENT_MODE_MOVABLE_43;
+        if (strip) {
+            mode = stripRight ? HUD_EDITOR_ELEMENT_MODE_MOVABLE_RIGHT : HUD_EDITOR_ELEMENT_MODE_MOVABLE_LEFT;
+            x = DUNGEON_KEY_STRIP_ICON_OFFSET + (stripRight ? SCREEN_WIDTH - DUNGEON_KEY_STRIP_WIDTH : 0);
+            y = DUNGEON_KEY_STRIP_DEFAULT_TOP;
+        } else if (id == HUD_LAYOUT_CARROTS && live) {
+            // The horse-racing camera places the vanilla carrots lower than the movable render path.
+            y += std::lround(live->y - rect.y);
+        } else if (id == HUD_LAYOUT_TIMER && live) {
+            // Postman's minigame uses a different vanilla timer position from general timers.
+            x += std::lround(live->x - rect.x);
+            y += std::lround(live->y - rect.y);
+        }
+    } else {
+        x = CVarGetInteger(element.xCvar, x);
+        y = CVarGetInteger(element.yCvar, y);
+        if (!live) {
+            rect = ResolveLayoutRect(element, rect, strip);
+        }
+    }
+    const char* name = id == HUD_LAYOUT_TIMER ? "Timers (minigames and hazards)" : element.name;
+    return Element{ name, live ? *live : rect, Position{ element.xCvar, element.yCvar, element.modeCvar, x, y, mode } };
+}
+
+bool CanEditLayout() {
+#ifdef COMBO_BUILD
+    if (!Combo_MmIsForeground()) {
+        return false;
+    }
+#endif
+    return gPlayState != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL;
+}
+} // namespace
+
+Combo::HudLayout::Editor& MmHudLayout_GetEditor() {
+    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout };
+    return editor;
+}
+
+void MmHudLayout_StopEditing() {
+    MmHudLayout_GetEditor().Stop();
+}
+
+extern "C" bool MmHudLayout_IsEditing(void) {
+    return MmHudLayout_GetEditor().IsEditing();
+}
+
+extern "C" void MmHudLayout_BeginFrame(void) {
+    MmHudLayout_GetEditor().BeginFrame();
+}
+
+extern "C" void MmHudLayout_Record(HudLayoutId id, float x, float y, float width, float height) {
+    if (MmHudLayout_IsEditing() && !UiVisibility_IsHidden() &&
+        hudEditorOverrideNextElemMode == HUD_EDITOR_ELEMENT_MODE_NONE) {
+        MmHudLayout_GetEditor().Record(id, { x, y, width, height });
+    }
+}
+
+extern "C" void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width, f32 height) {
+    if (!MmHudLayout_IsEditing()) {
+        return;
+    }
+    const auto* sample = GetLayoutSample(id);
+    if (!sample) {
+        return;
+    }
+    const auto& element = hudEditorElements[sample->element];
+    const auto mode = CVarGetInteger(element.modeCvar, HUD_EDITOR_ELEMENT_MODE_VANILLA);
+    if (mode == HUD_EDITOR_ELEMENT_MODE_HIDDEN) {
+        return;
+    }
+    const Rect base{ x, y, width, height };
+    const Rect rect = mode == HUD_EDITOR_ELEMENT_MODE_VANILLA ? base : ResolveLayoutRect(element, base);
+    MmHudLayout_Record(id, rect.x, rect.y, rect.width, rect.height);
+}
+
 const char* modeNames[] = {
     "Vanilla (4:3)", "Hidden", "Movable (Align Center)", "Movable (Align Left)", "Movable (Align Right)",
 };
@@ -183,6 +365,7 @@ enum Presets {
 };
 
 void HudEditorWindow::DrawElement() {
+    MmHudLayout_GetEditor().DrawStartButton();
     static HudEditor::Presets preset = HudEditor::Presets::VANILLA;
     if (UIWidgets::Combobox("Preset", &preset, presetNames)) {
         for (int i = HUD_EDITOR_ELEMENT_B; i < HUD_EDITOR_ELEMENT_MAX; i++) {

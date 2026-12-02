@@ -1,6 +1,7 @@
 #include "../../../combo/audio/DinsFireSfx.h"
 #include "combo/rando/SongEventsBridge.h"
 #include "../../../combo/emotes/EmoteBridge.h"
+#include "../../../combo/hud/HudLayoutNative.h"
 #include "ui_visibility.h"
 #include "rando/CrossEntranceBoss.h"
 #include "global.h"
@@ -1989,6 +1990,7 @@ time_t Play_GetRealTime() {
 
 void Play_Main(GameState* thisx) {
     PlayState* play = (PlayState*)thisx;
+    OotHudLayout_BeginFrame();
 
     if (play->envCtx.unk_EE[2] == 0 && CVarGetInteger(CVAR_GENERAL("LetItSnow"), 0)) {
         play->envCtx.unk_EE[3] = 64;

@@ -265,6 +265,7 @@ static struct SM64MarioGeometryBuffers sSm64OutBuffers;
 #define SM64_MARIO_METAL_CAP 0x00000004
 #define SM64_MARIO_WING_CAP 0x00000008
 #define SM64_MARIO_CAP_ON_HEAD 0x00000010 // restored after clearing a special cap
+#define SM64_MARIO_CAP_IN_HAND 0x00000020
 
 // Remote-Mario (Harpoon) cap sync: the local Mario's cap flags are broadcast so a
 // peer can skin the matching cap on its puppet. SM64_REMOTE_FIRE_BIT is a SOH-only
@@ -1774,6 +1775,8 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
     Sm64Audio_RefillRing();
 }
 
+static void Sm64Cappy_Draw(PlayState* play, const MarioSkinAppearance* appearance);
+
 void Sm64Mario_Draw(PlayState* play, Player* player) {
     if (!Sm64Mario_HasMesh())
         return;
@@ -1830,16 +1833,32 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
             tintB = hb;
         }
     }
-    // libsm64 can swap the triangle stream when an action, animation or cap changes.
-    const u32 material = translucent | (metalTint << 1) | (wingCap << 2) | (fireActive << 3);
-    const u64 geometryKey = ((u64)sSm64OutState.action << 32) | ((u32)sSm64OutState.animID << 4) | material;
     const Vec3f* origin = &player->actor.world.pos;
-    const CrossoverMeshPose pose = {
-        player,      play->state.frames, play->sceneNum, play->roomCtx.curRoom.num, { origin->x, origin->y, origin->z },
-        geometryKey,
+    const MarioSkinAppearance appearance = {
+        .capOnHead = (sSm64OutState.flags & SM64_MARIO_CAP_ON_HEAD) != 0,
+        .metal = metalTint,
+        .wing = wingCap,
+        .fire = fireActive,
+        .vanish = translucent,
     };
-    Sm64Render_DrawMarioMesh(play, &sSm64OutBuffers, dx, dy, dz, translucent, metalTint, wingCap, fireActive, recolor,
-                             tintR, tintG, tintB, NULL, &pose);
+    const bool capInHand = (sSm64OutState.flags & SM64_MARIO_CAP_IN_HAND) != 0;
+    const bool skinDrawn =
+        !recolor && !capInHand && MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance);
+    if (!skinDrawn) {
+        // libsm64 can swap the triangle stream when an action, animation or cap changes.
+        const u32 material = translucent | (metalTint << 1) | (wingCap << 2) | (fireActive << 3);
+        const u64 geometryKey = ((u64)sSm64OutState.action << 32) | ((u32)sSm64OutState.animID << 4) | material;
+        const CrossoverMeshPose pose = {
+            player,
+            play->state.frames,
+            play->sceneNum,
+            play->roomCtx.curRoom.num,
+            { origin->x, origin->y, origin->z },
+            geometryKey,
+        };
+        Sm64Render_DrawMarioMesh(play, &sSm64OutBuffers, dx, dy, dz, translucent, metalTint, wingCap, fireActive,
+                                 recolor, tintR, tintG, tintB, NULL, &pose);
+    }
 
     // If the player is holding a deku stick C-button, render the lit stick
     // model floating at Mario's hand. State + render impl live in
@@ -1851,8 +1870,7 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
     // draw pass (same XLU layer). Positions are absolute/world, so the fire
     // follows each ball's own bouncing trajectory, not Mario.
     Sm64Mario_DrawFireballs(play);
-    // Thrown cap (Cappy) billboard.
-    Sm64Cappy_Draw(play);
+    Sm64Cappy_Draw(play, skinDrawn ? &appearance : NULL);
 }
 
 // Suspend cascade. While sSm64SuspendActive is true, Sm64Mario_IsActive()

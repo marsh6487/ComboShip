@@ -1,4 +1,5 @@
 #include "AudioCollection.h"
+#include "../../../../combo/audio/DaruniasJoy.h"
 #ifdef COMBO_BUILD
 #include "audio/SceneMusic.h"
 #endif
@@ -354,6 +355,24 @@ AudioCollection::AudioCollection() {
                         SequenceInfo{NA_BGM_KAKARIKO_ADULT, "Hyrule Field (Night)",
                                      "HYRULE_FIELD_NIGHT", SEQ_BGM_WORLD, true, false});
     // clang-format on
+    sequencesWithoutDaruniasJoy = sequenceMap;
+}
+
+const std::map<uint16_t, SequenceInfo>& AudioCollection::GetAllSequences() const {
+    return hasDaruniasJoy && !CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) ? sequencesWithoutDaruniasJoy : sequenceMap;
+}
+
+std::set<SequenceInfo*, AudioCollection::compareSequenceLabel> AudioCollection::GetIncludedSequences() const {
+    return DaruniasJoy::VisiblePool(includedSequences, CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) != 0);
+}
+
+std::set<SequenceInfo*, AudioCollection::compareSequenceLabel> AudioCollection::GetExcludedSequences() const {
+    return DaruniasJoy::VisiblePool(excludedSequences, CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) != 0);
+}
+
+bool AudioCollection::IsDaruniasJoySequence(uint16_t seqId) const {
+    const auto sequence = sequenceMap.find(seqId);
+    return sequence != sequenceMap.end() && sequence->second.daruniasJoy;
 }
 
 std::string AudioCollection::GetCvarKey(std::string sfxKey) {
@@ -371,7 +390,10 @@ std::string AudioCollection::GetCvarLockKey(std::string sfxKey) {
 }
 
 void AudioCollection::AddToCollection(char* otrPath, uint16_t seqNum) {
-    std::string fileName = std::filesystem::path(otrPath).filename().string();
+    const bool daruniasJoy = DaruniasJoy_IsTrack(otrPath);
+    const std::string_view path(otrPath);
+    std::string fileName = daruniasJoy ? std::string(path.substr(sizeof(DARUNIAS_JOY_MUSIC_PREFIX) - 1))
+                                       : std::filesystem::path(otrPath).filename().string();
     std::vector<std::string> splitFileName = StringHelper::Split(fileName, "_");
     std::string sequenceName = splitFileName[0];
     SeqType type = SEQ_BGM_CUSTOM;
@@ -389,15 +411,26 @@ void AudioCollection::AddToCollection(char* otrPath, uint16_t seqNum) {
                               StringHelper::Replace(StringHelper::Replace(sequenceName, " ", "_"), "~", "-"), ".", ""),
                           type,
                           false,
-                          true };
-    sequenceMap.emplace(seqNum, info);
+                          true,
+                          daruniasJoy };
+    if (daruniasJoy) {
+        info.sfxKey = "DaruniasJoy-" + info.sfxKey;
+    }
+    if (sequenceMap.emplace(seqNum, info).second) {
+        if (daruniasJoy) {
+            hasDaruniasJoy = true;
+        } else {
+            sequencesWithoutDaruniasJoy.emplace(seqNum, std::move(info));
+        }
+    }
 }
 
 uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
+    const auto& available = GetAllSequences();
 #ifdef COMBO_BUILD
     if (ComboSceneMusic::IsEntry(seqId))
         return ComboSceneMusic::ResolveEntry(
-            sequenceMap, seqId, SEQ_BGM_WORLD,
+            available, seqId, SEQ_BGM_WORLD,
             [this](const std::string& key, int fallback) { return CVarGetInteger(GetCvarKey(key).c_str(), fallback); });
 #endif
     // if Hyrule Field Morning is about to play, but Hyrule Field is swapped, get the replacement sequence
@@ -425,7 +458,7 @@ uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
     if (ComboSceneMusic::IsEntry(replacementSeq))
         return fallback;
 #endif
-    if (!sequenceMap.contains(replacementSeq)) {
+    if (!available.contains(replacementSeq)) {
         return fallback;
     }
     const auto& replacement = sequenceMap.at(replacementSeq);
@@ -450,7 +483,10 @@ uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
                                                                                       : gPlayState->sequenceCtx.seqId;
         if (resolved == sceneTheme && sequenceMap.contains(resolved) &&
             (sequenceMap.at(resolved).category & SEQ_BGM_CUSTOM)) {
-            return gPlayState->sequenceCtx.unboundSongSeqId;
+            const auto boundSequence = gPlayState->sequenceCtx.unboundSongSeqId;
+            if (!IsDaruniasJoySequence(boundSequence) || available.contains(boundSequence)) {
+                return boundSequence;
+            }
         }
     }
 
@@ -500,8 +536,9 @@ bool AudioCollection::HasSequenceNum(uint16_t seqId) {
 }
 
 const char* AudioCollection::GetSequenceName(uint16_t seqId) {
-    auto seqIt = sequenceMap.find(seqId);
-    if (seqIt != sequenceMap.end()) {
+    const auto& available = GetAllSequences();
+    auto seqIt = available.find(seqId);
+    if (seqIt != available.end()) {
         return seqIt->second.label.c_str();
     }
     return nullptr;

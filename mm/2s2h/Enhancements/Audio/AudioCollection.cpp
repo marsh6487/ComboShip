@@ -1,4 +1,5 @@
 #include "AudioCollection.h"
+#include "../../../../combo/audio/DaruniasJoy.h"
 #include "sequence.h"
 #include <ship/utils/StringHelper.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -306,6 +307,8 @@ AudioCollection::AudioCollection() {
                          SequenceInfo{ NA_BGM_SHOP, "Skiejer's Black Market", "COMBO_MM_BLACK_MARKET", SEQ_BGM_WORLD,
                                        SEQ_CAT_INDOOR | SEQ_CAT_CALM, nullptr, true, false });
 #endif
+    sequencesWithoutDaruniasJoy = mSequenceMap;
+
     // Initialize counts for each type
     for (const auto& [seqId, seqInfo] : mSequenceMap) {
         // Don't count sequences that are marked as custom BGM
@@ -333,6 +336,23 @@ AudioCollection::AudioCollection() {
     }
 }
 #define CVAR_AUDIO(var) CVAR_PREFIX_AUDIO "." var
+const std::map<uint16_t, SequenceInfo>& AudioCollection::GetAllSequences() const {
+    return hasDaruniasJoy && !CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) ? sequencesWithoutDaruniasJoy : mSequenceMap;
+}
+
+std::set<SequenceInfo*, AudioCollection::compareSequenceLabel> AudioCollection::GetIncludedSequences() const {
+    return DaruniasJoy::VisiblePool(includedSequences, CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) != 0);
+}
+
+std::set<SequenceInfo*, AudioCollection::compareSequenceLabel> AudioCollection::GetExcludedSequences() const {
+    return DaruniasJoy::VisiblePool(excludedSequences, CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) != 0);
+}
+
+bool AudioCollection::IsDaruniasJoySequence(uint16_t seqId) const {
+    const auto sequence = mSequenceMap.find(seqId);
+    return sequence != mSequenceMap.end() && sequence->second.daruniasJoy;
+}
+
 std::string AudioCollection::GetCvarKey(std::string sfxKey) {
     auto prefix = CVAR_AUDIO("ReplacedSequences.");
     return prefix + sfxKey + ".value";
@@ -344,7 +364,10 @@ std::string AudioCollection::GetCvarLockKey(std::string sfxKey) {
 }
 
 void AudioCollection::AddToCollection(char* otrPath, uint16_t seqNum) {
-    std::string fileName = std::filesystem::path(otrPath).filename().string();
+    const bool daruniasJoy = DaruniasJoy_IsTrack(otrPath);
+    const std::string_view path(otrPath);
+    std::string fileName = daruniasJoy ? std::string(path.substr(sizeof(DARUNIAS_JOY_MUSIC_PREFIX) - 1))
+                                       : std::filesystem::path(otrPath).filename().string();
     size_t underscorePos = fileName.find_last_of('_') + 1;
     SeqType type = SEQ_BGM_CUSTOM;
     // Generic category placement
@@ -402,15 +425,26 @@ void AudioCollection::AddToCollection(char* otrPath, uint16_t seqNum) {
                           compositeCategory,
                           sirPtr,
                           false,
-                          true };
-    mSequenceMap.emplace(seqNum, info);
+                          true,
+                          daruniasJoy };
+    if (daruniasJoy) {
+        info.sfxKey = "DaruniasJoy-" + info.sfxKey;
+    }
+    if (mSequenceMap.emplace(seqNum, info).second) {
+        if (daruniasJoy) {
+            hasDaruniasJoy = true;
+        } else {
+            sequencesWithoutDaruniasJoy.emplace(seqNum, std::move(info));
+        }
+    }
 }
 
 uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
+    const auto& available = GetAllSequences();
 #ifdef COMBO_BUILD
     if (ComboSceneMusic::IsEntry(seqId))
         return ComboSceneMusic::ResolveEntry(
-            mSequenceMap, seqId, SEQ_BGM_WORLD,
+            available, seqId, SEQ_BGM_WORLD,
             [this](const std::string& key, int fallback) { return CVarGetInteger(GetCvarKey(key).c_str(), fallback); });
 #endif
     if (mSequenceMap.find(seqId) == mSequenceMap.end()) {
@@ -440,7 +474,7 @@ uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
     if (ComboSceneMusic::IsEntry(replacementSeq))
         return seqId;
 #endif
-    if (!mSequenceMap.contains(replacementSeq)) {
+    if (!available.contains(replacementSeq)) {
         replacementSeq = seqId;
     }
     return static_cast<uint16_t>(replacementSeq);
@@ -455,7 +489,10 @@ uint16_t AudioCollection::GetOriginalSequence(uint16_t seqId) {
         return seqId;
     }
 
-    for (const auto& a : mSequenceMap) {
+    for (const auto& a : sequencesWithoutDaruniasJoy) {
+        if (!a.second.canBeReplaced) {
+            continue;
+        }
         const std::string cvarKey = GetCvarKey(a.second.sfxKey);
         int replacementSeq = CVarGetInteger(cvarKey.c_str(), NA_BGM_DISABLED);
         if (replacementSeq == seqId) {
@@ -512,8 +549,9 @@ bool AudioCollection::HasSequenceNum(uint16_t seqId) {
 }
 
 const char* AudioCollection::GetSequenceName(uint16_t seqId) {
-    auto seqIt = mSequenceMap.find(seqId);
-    if (seqIt != mSequenceMap.end()) {
+    const auto& available = GetAllSequences();
+    auto seqIt = available.find(seqId);
+    if (seqIt != available.end()) {
         return seqIt->second.label.c_str();
     }
     return nullptr;
@@ -525,6 +563,10 @@ size_t AudioCollection::SequenceMapSize() {
 
 extern "C" const char* AudioCollection_GetSequenceName(uint16_t seqId) {
     return AudioCollection::Instance->GetSequenceName(seqId);
+}
+
+extern "C" bool AudioCollection_IsDaruniasJoySequence(uint16_t seqId) {
+    return AudioCollection::Instance != nullptr && AudioCollection::Instance->IsDaruniasJoySequence(seqId);
 }
 
 extern "C" bool AudioCollection_HasSequenceNum(uint16_t seqId) {

@@ -249,6 +249,11 @@ void LifeMeter_Draw(PlayState* play) {
     offsetX = 0.0f;
     curColorSet = -1;
 
+    if (interfaceCtx->healthAlpha != 0 && healthCapacity > 0) {
+        const s32 columns = healthCapacity > 10 ? MAX(10, healthCapacity - 10) : healthCapacity;
+        HudEditor_RecordLayoutRect(HUD_LAYOUT_HEARTS, 22, 18, 16 + 10 * (columns - 1), healthCapacity > 10 ? 26 : 16);
+    }
+
     for (i = 0; i < healthCapacity; i++) {
         if ((ddCount < 0) || (ddCount < i)) {
             if (i < fullHeartCount) {

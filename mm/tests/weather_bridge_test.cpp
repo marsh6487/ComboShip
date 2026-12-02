@@ -31,6 +31,7 @@ RegEditor editor;
 RegEditor* gRegEditor = &editor;
 static std::unordered_map<std::string, int> settings;
 static float rainGain;
+static bool cicadasActive;
 static int resets;
 static int rainDraws;
 static int skyRebuilds;
@@ -125,10 +126,14 @@ extern "C" void Environment_DrawLightningFlash(PlayState*, u8, u8, u8, u8) {
 }
 extern "C" void MMWeatherAudio_Reset() {
     rainGain = 0;
+    cicadasActive = false;
     ++resets;
 }
 extern "C" void MMWeatherAudio_SetRain(float gain) {
     rainGain = gain;
+}
+extern "C" void MMWeatherAudio_SetCicadas(bool active) {
+    cicadasActive = active;
 }
 extern "C" void MMWeatherAudio_Thunder(float) {
 }
@@ -155,6 +160,48 @@ static void AdvanceRain(PlayState* play) {
     for (int i = 0; i < 25; ++i) {
         MMWeather_Update(play);
     }
+}
+
+static void SummerCicadasRegression() {
+    settings.clear();
+    settings[MM_WEATHER_CVAR("Season")] = SEASON_SUMMER;
+    gSaveContext.gameMode = GAMEMODE_NORMAL;
+    gSaveContext.save.isNight = false;
+    static PlayState play{};
+    Camera camera{};
+    play.sceneId = SCENE_TOWN;
+    play.cameraPtrs[0] = &camera;
+    play.skyboxId = SKYBOX_NORMAL_SKY;
+    play.envCtx.lightSettingOverride = LIGHT_SETTING_OVERRIDE_NONE;
+    MMWeather_Update(&play);
+    assert(!cicadasActive);
+
+    settings["gAudioEditor.SummerCicadas"] = 1;
+    MMWeather_Update(&play);
+    assert(cicadasActive);
+    gSaveContext.save.isNight = true;
+    MMWeather_Update(&play);
+    assert(!cicadasActive);
+    gSaveContext.save.isNight = false;
+
+    settings[MM_WEATHER_CVAR("Enabled")] = 1;
+    MMWeather_Update(&play);
+    assert(!cicadasActive);
+    settings[MM_WEATHER_CVAR("Enabled")] = 0;
+    AdvanceRain(&play);
+    assert(cicadasActive);
+    camera.stateFlags = CAM_STATE_UNDERWATER;
+    MMWeather_Update(&play);
+    assert(!cicadasActive);
+    camera.stateFlags = 0;
+    settings[MM_WEATHER_CVAR("Season")] = SEASON_WINTER;
+    MMWeather_Update(&play);
+    assert(!cicadasActive);
+    settings[MM_WEATHER_CVAR("Season")] = SEASON_SUMMER;
+    MMWeather_Update(&play);
+    assert(cicadasActive);
+    MMWeather_Reset();
+    assert(!cicadasActive);
 }
 
 static void SpinAttackRainRegression() {
@@ -1553,4 +1600,5 @@ int main(int argc, char** argv) {
     NativeLightningParityRegression();
     NativeAmbientOwnershipRegression();
     EnhancedLightningIndependenceRegression();
+    SummerCicadasRegression();
 }

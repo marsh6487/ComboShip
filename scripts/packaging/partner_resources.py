@@ -193,11 +193,20 @@ if __name__ == '__main__':
     parser.add_argument('archive', type=Path)
     parser.add_argument('--game', choices=('soh', '2ship'), required=True)
     parser.add_argument('--with-zfg-wallet', action='store_true', help='Include the classic ZFG wallet materials')
+    parser.add_argument('--with-darunias-joy', action='store_true', help="Include Darunia's Joy sequences")
     args = parser.parse_args()
-    extra_resources = None
+    extra_resources = {}
     if args.with_zfg_wallet:
         sys.path.insert(0, str(ROOT / 'tools/zfg_wallet'))
         from texture_classic_wallet import resources as wallet_resources, verify as verify_wallet
         extra_resources = wallet_resources()
         verify_wallet(extra_resources)
+    if args.with_darunias_joy:
+        from darunias_joy import PACK_PATH, load as load_darunias_joy
+        tracks = load_darunias_joy(ROOT / PACK_PATH)
+        extra_resources.update(tracks)
+        if args.game == '2ship':
+            from darunias_joy_banks import BANK_ARCHIVE, load as load_darunias_joy_banks
+            required_fonts = {blob[-1] for blob in tracks.values()}
+            extra_resources.update(load_darunias_joy_banks(ROOT / BANK_ARCHIVE, required_fonts))
     print(f'Added {merge(args.archive, ROOT, args.game, extra_resources)} port resources to {args.archive}')

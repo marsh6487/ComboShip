@@ -1,6 +1,8 @@
 #include "SeasonWeather.h"
 #include "GlobalOutdoorRain.h"
 #include "GlobalOutdoorRainBridge.h"
+#include "WeatherSamplePlayer.h"
+#include "../../../../combo/audio/SummerCicadas.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/ShipInit.hpp"
 #include "libultraship/bridge/consolevariablebridge.h"
@@ -183,6 +185,7 @@ extern "C" void SeasonWeather_Reset() {
     sRain = { GlobalOutdoorRainPhase::Dry, 0, 0.0f };
     sLightingDiagnosticPlay = nullptr;
     GlobalOutdoorRain_SetSeasonRequest(nullptr, 0, 0.0f, false);
+    WeatherSamplePlayer_SetCicadas(false);
 }
 
 extern "C" void SeasonWeather_RecordLighting(PlayState* play) {
@@ -314,6 +317,9 @@ extern "C" void SeasonWeather_Update(PlayState* play) {
     GlobalOutdoorRain_SetSeasonSkyAllowed(play, !contributesSky || !HasNativeSkyWeather(play));
     GlobalOutdoorRain_SetSeasonRequest(play, GlobalOutdoorRain_ScaleDensity(kRainDensity, sRain.intensity),
                                        sRain.intensity, season == SEASON_AUTUMN || season == SEASON_WINTER);
+    const bool dry = play->envCtx.unk_EE[0] == 0 && play->envCtx.unk_EE[1] == 0 && !GlobalOutdoorRain_HasRainIntent();
+    WeatherSamplePlayer_SetCicadas(season == SEASON_SUMMER && IS_DAY && dry &&
+                                   CVarGetInteger(SummerCicadas::kEnabledCvar, 0) != 0);
 }
 
 static void RegisterSeasonWeather() {

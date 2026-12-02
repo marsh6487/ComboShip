@@ -21,6 +21,11 @@
 #include <string>
 #include <vector>
 using s16=int16_t; using s32=int32_t; using f32=float; using u8=uint8_t;
+struct Color_RGBA8 { u8 r, g, b, a; };
+Color_RGBA8 CosmeticEditor_GetChangedColor(u8, u8, u8, u8, const char*) {
+    assert(false && "unrelated MM exporter fixture sampled a magic jar color");
+    return {};
+}
 #define COMBO_EXPORT
 namespace Ship {
 inline bool ownerActive=false;

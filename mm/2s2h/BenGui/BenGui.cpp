@@ -259,6 +259,7 @@ void SetupGuiElements() {
 }
 
 void Destroy() {
+    MmHudLayout_StopEditing();
     auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();
 
     gui->RemoveAllGuiWindows();

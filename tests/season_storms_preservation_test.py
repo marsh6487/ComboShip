@@ -2,7 +2,8 @@
 """Audit/test seasonal presentation isolation from native Storms checks.
 Actual source functions run with explicit engine/render/audio adapters; no game
 runtime or full weather/audio integration proof. --snippets permits a narrow
-captured-source fixture without a source checkout.
+captured-source fixture without a source checkout. Include the shared cicada
+header when the captured controller uses it.
 """
 import argparse
 import json
@@ -51,13 +52,14 @@ constexpr int NATURE_CHANNEL_LIGHTNING=0,NATURE_CHANNEL_RAIN=1,CHANNEL_IO_PORT_1
 constexpr int OCARINA_MODE_04=4,FLAG_EVENT_CHECK_INF=0;
 #define SOH_SEASON_WEATHER_CVAR(name) "gAudioEditor.SeasonWeather." name
 #define GET_ACTIVE_CAM(play) (&nativeCamera)
+#define IS_DAY (gSaveContext.nightFlag == 0)
 #define LUSLOG_INFO(...) ((void)0)
 #define osSyncPrintf(...) ((void)0)
 struct Actor{int id=0,params=0;u32 flags=ACTOR_FLAG_UPDATE_CULLING_DISABLED;float xyzDistToPlayerSq=0,xzDistToPlayer=0;Actor*next=nullptr;void(*update)()=nullptr;};
 struct Camera{int unk_14C=0;}nativeCamera;
 struct PlayState{
  struct{u32 frames=0;}state;
- struct{bool indoors=false,skyboxDisabled=false,customSkyboxFilter=false;int unk_1F=0,unk_17=0,unk_DE=0,gloomySkyMode=0,lightningMode=0;int unk_F2[4]{};}envCtx;
+ struct{bool indoors=false,skyboxDisabled=false,customSkyboxFilter=false;int unk_1F=0,unk_17=0,unk_DE=0,gloomySkyMode=0,lightningMode=0;u8 unk_EE[4]{};int unk_F2[4]{};}envCtx;
  struct{struct{Actor*head=nullptr;}actorLists[1];}actorCtx;
  struct{int state=0;}csCtx,gameOverCtx;
  struct{int state=0,debugState=0;}pauseCtx;
@@ -65,7 +67,7 @@ struct PlayState{
  struct{struct{int num=0;}curRoom;}roomCtx;
  int sceneNum=1,transitionMode=0,colChkCtx=0;u16 envFlags[20]{};
 };
-struct Save{int gameMode=0;u16 eventChkInf[16]{};}gSaveContext;
+struct Save{int gameMode=0,nightFlag=0;u16 eventChkInf[16]{};}gSaveContext;
 struct NeiSaveData{u8 seasonsGates=0;}saved;
 NeiSaveData*Nei_Save(){return &saved;}
 int savedSeason=0,selection=-2,rainMode=-1,seasonGetterCalls=0;
@@ -116,6 +118,8 @@ void GlobalOutdoorRain_SetSeasonRequest(PlayState*play,int density,float intensi
  requestedDensity=density;requestedIntensity=intensity;requestedOvercast=overcast!=0;
 }
 void GlobalOutdoorRain_SetSeasonSkyAllowed(PlayState*,int allowed){skyAllowed=allowed!=0;}
+extern "C" int32_t GlobalOutdoorRain_HasRainIntent(){return requestedDensity > 0;}
+extern "C" void WeatherSamplePlayer_SetCicadas(bool){}
 """
 
 MAIN = r"""
@@ -198,13 +202,15 @@ def program(read):
     controller = "\n".join(function(weather, name) for name in (
         "RandomFrames", "RainMode", "HasNativeSkyWeather", "ResolveSeasonForPlay",
         "SeasonWeather_SeasonForPlay", "SeasonWeather_Reset", "SeasonWeather_Update"))
+    cicadas = (read("combo/audio/SummerCicadas.h").replace("#pragma once", "")
+               if "SummerCicadas::kEnabledCvar" in controller else "")
     bridge = function(read(ROD), "Seasons_ApplyWeather", True)
     native = "\n".join(function(read(path), name, True) for path, name in (
         (GROTTO,"DoorAna_SetupAction"),(GROTTO,"DoorAna_WaitClosed"),
         (STORM,"EnOkarinaEffect_TriggerStorm"),(STORM,"EnOkarinaEffect_ManageStorm"),
         (BEAN,"ObjBean_WaitForWater"),(FU,"func_80A1DB60"),(GATES,"Seasons_UpdateGates")))
     call = "Seasons_ApplyWeather(&play, static_cast<u8>(savedSeason))" if ", u8 season)" in bridge else "Seasons_ApplyWeather(&play)"
-    return ("#define GLOBAL_OUTDOOR_RAIN_TEST\n" + policy + rain_header + event_defines + "\n" +
+    return ("#define GLOBAL_OUTDOOR_RAIN_TEST\n" + policy + rain_header + cicadas + event_defines + "\n" +
             PREFIX + pure + flags + event + state + controller + bridge + native +
             MAIN.replace("ROD_CALL", call))
 

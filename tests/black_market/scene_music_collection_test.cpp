@@ -18,6 +18,7 @@ PlayState* gPlayState = nullptr;
 #include "sequence.h"
 #include "sfx.h"
 #include "AudioCollection.h"
+#include "combo/audio/DaruniasJoy.h"
 #include "combo/audio/SceneMusic.h"
 #include "ship/utils/StringHelper.h"
 #define CVAR_AUDIO(name) "gAudioEditor." name

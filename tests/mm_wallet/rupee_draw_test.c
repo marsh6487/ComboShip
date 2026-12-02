@@ -32,6 +32,8 @@ void FrameInterpolation_RecordCloseChild(void) {}
 void Graph_OpenDisps(Gfx** refs, Gfx* vals, GraphicsContext* ctx, const char* file, s32 line) {}
 void Graph_CloseDisps(Gfx** refs, Gfx* vals, GraphicsContext* ctx, const char* file, s32 line) {}
 void HudEditor_SetActiveElement(HudEditorElementID id) { hudEditorActiveElement = id; }
+void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width, f32 height) {}
+bool MmHudLayout_IsEditing(void) { return false; }
 bool HudEditor_ShouldOverrideDraw(void) { return false; }
 void HudEditor_ModifyDrawValues(s16* x, s16* y, s16* w, s16* h, s16* dx, s16* dy) {}
 int32_t CVarGetInteger(const char* name, int32_t defaultValue) { return defaultValue; }
