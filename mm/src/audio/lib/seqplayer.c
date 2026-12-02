@@ -1166,7 +1166,27 @@ u8 AudioScript_GetInstrument(SequenceChannel* channel, u8 instId, Instrument** i
     return instId;
 }
 
+static u8 AudioScript_ResolveOcarinaInstrument(SequenceChannel* channel, u8 instId) {
+    if (channel->seqPlayer->playerIndex != SEQ_PLAYER_SFX || channel->seqPlayer->seqId != NA_BGM_GENERAL_SFX ||
+        channel->channelIndex != 0xD || channel->fontId != 0 || channel->seqScriptIO[4] != (NA_SE_OC_OCARINA & 0xFF)) {
+        return instId;
+    }
+
+    // The stock ocarina script masks IO 7 to four bits. Use the original value
+    // here for the two added voices, before the layer plays its native note.
+    u8 instrumentId = channel->seqScriptIO[7] + 1;
+    if (instrumentId != OCARINA_INSTRUMENT_GRIND_ORGAN && instrumentId != OCARINA_INSTRUMENT_FLUTE) {
+        return instId;
+    }
+
+    const u8 ocarina = 0x34; // Soundfont 0 ocarina used for live notes.
+    u8 fontIndex = AudioOcarina_GetInstrumentFontIndex(instrumentId, ocarina);
+    Instrument* instrument = AudioPlayback_GetInstrumentInner(channel->fontId, fontIndex);
+    return instrument != NULL && instrument->normalPitchTunedSample.sample != NULL ? fontIndex : ocarina;
+}
+
 void AudioScript_SetInstrument(SequenceChannel* channel, u8 instId) {
+    instId = AudioScript_ResolveOcarinaInstrument(channel, instId);
     if (instId >= 0x80) {
         // Synthetic Waves
         channel->instOrWave = instId;

@@ -7,6 +7,7 @@
 #include "src/overlays/actors/ovl_En_Viewer/static_story_actor.h"
 #include "src/overlays/actors/ovl_En_Viewer/static_story_mm_actor.h"
 #include "src/overlays/actors/ovl_En_Viewer/static_story_ganon.h"
+#include "src/overlays/actors/ovl_En_Viewer/static_story_idle.h"
 #include "src/overlays/actors/ovl_En_Viewer/static_story_kokiri.h"
 #include "mods/transformation_masks/assets/mm_asset_loader.h"
 #include "mods/sound_translator/mm_sfx_ids.h"
@@ -241,6 +242,7 @@ void StaticStoryKokiri_Init(EnViewer* a, PlayState* p) {
 }
 static EnViewer* expectedKokiri;
 static unsigned kokiriUpdates;
+static unsigned idleUpdates;
 static float kokiriStep;
 void StaticStoryKokiri_UpdatePose(EnViewer* a, f32 step) {
     REQUIRE(a == expectedKokiri);
@@ -248,6 +250,14 @@ void StaticStoryKokiri_UpdatePose(EnViewer* a, f32 step) {
     REQUIRE(a->skin.skelAnime.jointTable[0].x == 7);
     ++kokiriUpdates;
     kokiriStep = step;
+}
+void StaticStoryIdle_Update(EnViewer* a, const StaticStoryPoseDescriptor* pose, float nativeFrames) {
+    if (a == expectedKokiri) {
+        REQUIRE(kokiriUpdates == idleUpdates + 1);
+        REQUIRE(kokiriStep == nativeFrames);
+        REQUIRE(pose == StaticStoryActor_ResolvePose(a->staticState.type, a->staticState.pose));
+        ++idleUpdates;
+    }
 }
 s32 SkelAnime_InitFlex(PlayState* p, SkelAnime* s, FlexSkeletonHeader* h, AnimationHeader* a, Vec3s* j, Vec3s* m,
                        s32 n) {
@@ -377,6 +387,17 @@ void Graph_CloseDisps(Gfx** dList, GraphicsContext* gfx, const char* file, s32 l
 void MmAssets_EnsureStrictTextureBindings(void) {
     ++bindingChecks;
 }
+#ifdef COMBO_BUILD
+const FlexSkeletonHeader* MmAssets_GetTreasureChestShopGalSkinRig(const char* path, const FlexSkeletonHeader* native) {
+    // This fixture provides the stock skeleton and eye meshes only.
+    return NULL;
+}
+void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                      OverrideLimbDrawOpa override, PostLimbDrawOpa post, Actor* actor,
+                                      const char* skeletonPath) {
+    REQUIRE(false);
+}
+#endif
 static s32 EnViewer_StaticSkullKidOverrideLimbDraw(PlayState* p, s32 i, Gfx** d, Vec3f* v, Vec3s* r, void* a) {
     return false;
 }
@@ -1006,6 +1027,7 @@ static void testKokiriUpdateTiming(PlayState* play) {
             R_UPDATE_RATE = rate;
             EnViewerStatic_Update(&actor, play);
             REQUIRE(kokiriUpdates == before + 1);
+            REQUIRE(idleUpdates == before + 1);
             /* Native normal-animation playback advances one frame per three
              * update-rate units (Link animations use a different clock). */
             REQUIRE(fabsf(kokiriStep - (float)rate / 3.0f) < 0.00001f);

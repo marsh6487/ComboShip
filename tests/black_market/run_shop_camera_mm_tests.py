@@ -49,6 +49,9 @@ def native_engine_source(observe=False):
         prefix += array(data, "CameraMode " + modes + "[")
     for values in ("D_801B5338", "D_801B535C", "D_801B53A4", "D_801B5380", "D_801B53C8"):
         prefix += array(data, "CameraModeValue " + values + "[")
+    # The native C camera tables store packed interface bits in a signed s16.
+    # Spell out the conversion when compiling those tables in the C++ fixture.
+    prefix = re.sub(r"\bCAM_INTERFACE_FLAGS\([^()]*\)", r"static_cast<s16>(\g<0>)", prefix)
     prefix += "#define CAM_SETTING_MODE_NULL { CAM_FUNC_NONE, 0, nullptr }\n"
     prefix += array(data, "CameraMode sCamSetItem0Modes[")
     prefix += "CameraSetting sCameraSettings[CAM_SET_MAX]{};\nvoid InitNativeCameraTable() {\n"

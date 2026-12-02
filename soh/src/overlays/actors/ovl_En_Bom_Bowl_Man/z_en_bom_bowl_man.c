@@ -549,7 +549,12 @@ void EnBomBowlMan_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(eyeTextures[this->eyeTextureIndex]));
+#ifdef COMBO_BUILD
+    SkelAnime_DrawSkeletonOpaWithNpcSkin(play, &this->skelAnime, EnBomBowlMan_OverrideLimbDraw, NULL, &this->actor,
+                                         gChuGirlSkel);
+#else
     SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, EnBomBowlMan_OverrideLimbDraw, NULL, this);
+#endif
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

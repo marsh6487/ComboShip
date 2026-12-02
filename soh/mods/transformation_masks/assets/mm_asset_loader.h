@@ -147,6 +147,11 @@ u8 MmAssets_BaseResourceExists(const char* path);
  */
 void* MmAssets_LoadSkeleton(const char* path);
 
+#ifdef COMBO_BUILD
+// Optional authored rig for the static Gal's native animation and matrix slots.
+const FlexSkeletonHeader* MmAssets_GetTreasureChestShopGalSkinRig(const char* path, const FlexSkeletonHeader* native);
+#endif
+
 /**
  * Load an MM animation (2Ship OANM resource, same format as SoH's) ARCHIVE-SCOPED
  * from mm.o2r. Accepts paths with or without the "__OTR__" prefix.
@@ -570,6 +575,11 @@ s32 MmGakki_GetSongInstrument(s32 form);
 
 /** @return 1 when the form's voice type is not GAKKI_VOICE_NONE. */
 s32 MmGakki_FormHasOwnInstrument(s32 form);
+
+// Resolve and retain the MM soundfont instrument on the game thread before using it in OoT's sequencer.
+bool MmGakki_PrepareOcarinaInstrument(u8 instrumentId);
+// Non-blocking audio thread lookup of an already prepared instrument.
+Instrument* MmGakki_GetOcarinaInstrument(u8 instrumentId);
 
 /**
  * Pitch-accurate gakki note (MM_FONT forms), driven from the OnOcarinaNote hook.

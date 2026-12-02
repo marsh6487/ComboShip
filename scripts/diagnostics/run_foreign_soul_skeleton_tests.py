@@ -16,7 +16,7 @@ from run_mm_scene_randomization_tests import function as production_function
 ROOT = Path(__file__).resolve().parents[2]
 
 def function(source, name):
-    start = re.search(r'^(?:static |extern )?(?:void|Gfx\*) ' + re.escape(name) + r'\(', source, re.M).start()
+    start = re.search(r'^(?:static |extern )?(?:void|Gfx\*|const void\*) ' + re.escape(name) + r'\(', source, re.M).start()
     token = source.index(name + '(', start)
     brace = source.index('{', token)
     depth, end = 1, brace + 1
@@ -89,12 +89,17 @@ with tempfile.TemporaryDirectory(prefix='foreign-soul-') as td:
         draw_names = ['SkelAnime_DrawLimbOpa', 'SkelAnime_DrawOpa', 'SkelAnime_DrawFlexLimbOpa']
         if 'static void SkelAnime_ApplyNpcSkin(' in engine:
             draw_names.insert(0, 'SkelAnime_ApplyNpcSkin')
+        if 'static const void* SkelAnime_SelectNpcSkin(' in engine:
+            draw_names.insert(0, 'SkelAnime_SelectNpcSkin')
         if 'static void SkelAnime_DrawFlexOpaImpl(' in engine:
             draw_names += ['SkelAnime_DrawFlexOpaImpl']
         draw_names += ['SkelAnime_DrawFlexOpa']
         if 'void SkelAnime_DrawFlexOpaWithXlu(' in engine:
             draw_names += ['SkelAnime_DrawFlexOpaWithXlu']
-        draw_names += ['SkelAnime_DrawLimb', 'SkelAnime_Draw', 'SkelAnime_DrawFlexLimb', 'SkelAnime_DrawFlex']
+        draw_names += ['SkelAnime_DrawLimb', 'SkelAnime_Draw', 'SkelAnime_DrawFlexLimb']
+        if 'static Gfx* SkelAnime_DrawFlexImpl(' in engine:
+            draw_names += ['SkelAnime_DrawFlexImpl']
+        draw_names += ['SkelAnime_DrawFlex']
         production = '\n'.join(function(engine, n) for n in draw_names)
         # C's implicit void-pointer conversions need explicit casts in this C++ harness.
         production = production.replace('= Lib_SegmentedToVirtual(skeleton[', '= (StandardLimb*)Lib_SegmentedToVirtual(skeleton[')

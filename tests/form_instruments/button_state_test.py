@@ -22,22 +22,30 @@ def main():
     enums = "\n".join(re.search(
         r"typedef enum " + name + r" \{.*?\} " + name + ";", header, re.S
     ).group(0) for name in ("OcarinaButtonIndex", "OcarinaPitch", "OcarinaInstrumentId"))
+    z64 = (ROOT / "soh/include/z64.h").read_text()
+    enums += "\n" + re.search(r"typedef enum OcarinaSongId \{.*?\} OcarinaSongId;", z64, re.S).group(0)
     bank_end = header.index("} SoundBankTypes;") + len("} SoundBankTypes;")
     enums += "\n" + header[header.rfind("typedef enum", 0, bank_end):bank_end]
+    editor = (ROOT / "soh/soh/Enhancements/audio/AudioCollection.h").read_text()
+    editor_ids = "\n".join(re.findall(r"^#define (?:FORM_)?INSTRUMENT_OFFSET\s+\S+", editor, re.M))
     table = re.search(r"u8 sPitchToButtonMap\[16\] = \{.*?\};", audio, re.S).group(0)
     bank = (ROOT / "soh/src/code/code_800F7260.c").read_text()
     functions = function(bank, "Audio_SetSfxBanksMute") + "\n" + "\n".join(function(audio, name) for name in (
         "AudioOcarina_MapNoteToButton", "AudioOcarina_GetCurrentButtonIndex",
         "AudioOcarina_GetPlaybackButtonIndex", "AudioOcarina_IsInstrumentSfxMuted",
-        "AudioOcarina_GetInstrumentId", "AudioOcarina_SetInstrument"))
+        "AudioOcarina_GetInstrumentId", "AudioOcarina_SetInstrumentImpl", "AudioOcarina_GetEditorInstrumentId",
+        "AudioOcarina_IsInstrumentAvailable", "AudioOcarina_StopInstrumentPreview", "AudioOcarina_SetInstrument",
+        "AudioOcarina_StartInstrumentPreview", "AudioOcarina_GetInstrumentPreview"))
     fixture = r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 typedef uint8_t u8;
+typedef int8_t s8;
 typedef uint16_t u16;
 /* ENUMS */
+/* EDITOR IDS */
 /* TABLE */
 #define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define SEQ_PLAYER_SFX 2
@@ -50,13 +58,22 @@ static u8 sCurOcarinaPitch;
 static u8 sPlaybackPitch;
 static u8 sPlaybackState;
 static u8 sOcarinaInstrumentId;
+static bool sIsOcarinaInstrumentPreview;
 static u16 sOcarinaInputButtonCur, sOcarinaInputButtonPrev, sOcarinaInputButtonPress;
 static u16 sOcarinaInputButtonStart, sPlaybackStaffPos;
 static bool sIsOcarinaInputEnabled;
 static unsigned sOcarinaFlags;
-static struct { u8 seqReplaced[4]; } gAudioContext;
 static unsigned noteOffCalls;
-static u16 AudioEditor_GetReplacementSeq(u16 id) { return id; }
+static u16 sConfiguredInstrument;
+static bool sDonorAvailable;
+static u16 AudioEditor_GetReplacementSeq(u16 id) { return sConfiguredInstrument ? sConfiguredInstrument : id; }
+static bool MmGakki_PrepareOcarinaInstrument(u8 id) {
+    return sDonorAvailable && id >= OCARINA_INSTRUMENT_GORON_DRUMS && id <= OCARINA_INSTRUMENT_DEKU_PIPES;
+}
+static void AudioOcarina_SetPlaybackSong(s8 song, s8 state) {
+    assert(song == OCARINA_SONG_LULLABY + 1);
+    sPlaybackState = state;
+}
 static void Audio_SeqCmd8(u8 p, u8 a, u8 ch, u8 id) { (void)p; (void)a; (void)ch; (void)id; }
 static void AudioOcarina_PlayControllerInput(bool read) { (void)read; }
 static void Audio_StopSfxById(u16 id) { assert(id == NA_SE_OC_OCARINA); }
@@ -106,6 +123,35 @@ int main(void) {
     AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
     assert(noteOffCalls == 2);
     checks += 3;
+
+    sConfiguredInstrument = FORM_INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_GORON_DRUMS;
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+    assert(AudioOcarina_GetInstrumentId() == OCARINA_INSTRUMENT_DEFAULT);
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
+    assert(!AudioOcarina_StartInstrumentPreview(OCARINA_INSTRUMENT_GORON_DRUMS));
+
+    sDonorAvailable = true;
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+    assert(AudioOcarina_GetInstrumentId() == OCARINA_INSTRUMENT_GORON_DRUMS);
+    assert(!AudioOcarina_StartInstrumentPreview(OCARINA_INSTRUMENT_FLUTE));
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
+
+    // Preview uses the exact voice, even when its editor row points elsewhere.
+    assert(AudioOcarina_StartInstrumentPreview(OCARINA_INSTRUMENT_DEFAULT));
+    assert(AudioOcarina_GetInstrumentPreview() == OCARINA_INSTRUMENT_DEFAULT && sPlaybackState == 1);
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+    assert(AudioOcarina_GetInstrumentId() == OCARINA_INSTRUMENT_GORON_DRUMS && sPlaybackState == 0);
+    assert(AudioOcarina_GetInstrumentPreview() == OCARINA_INSTRUMENT_OFF);
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
+    assert(AudioOcarina_StartInstrumentPreview(OCARINA_INSTRUMENT_ZORA_GUITAR));
+    AudioOcarina_StopInstrumentPreview();
+    assert(AudioOcarina_GetInstrumentId() == OCARINA_INSTRUMENT_OFF && sPlaybackState == 0);
+
+    sConfiguredInstrument = 0x1234;
+    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_HARP);
+    assert(AudioOcarina_GetInstrumentId() == OCARINA_INSTRUMENT_HARP);
+    checks += 10;
+
     // Independently specified pitch-to-button expectations. The sounding
     // B-flat resolves to the actual originating button through its high bits.
     const u8 expectedButtons[16] = {0,0,0,0,1,1,1,2,2,2,3,3,3,4,4,4};
@@ -126,7 +172,7 @@ int main(void) {
     return 0;
 }
 '''
-    fixture = fixture.replace("/* ENUMS */", enums).replace("/* TABLE */", table)
+    fixture = fixture.replace("/* ENUMS */", enums).replace("/* EDITOR IDS */", editor_ids).replace("/* TABLE */", table)
     fixture = fixture.replace("/* FUNCTIONS */", functions)
     if "--cancel-negative-control" in sys.argv:
         fixture = fixture.replace(

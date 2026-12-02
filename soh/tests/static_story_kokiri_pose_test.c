@@ -4,12 +4,15 @@
 #include "tests/test_require.h"
 #include "src/overlays/actors/ovl_En_Viewer/z_en_viewer.h"
 #include "src/overlays/actors/ovl_En_Viewer/static_story_actor.h"
+#include "src/overlays/actors/ovl_En_Viewer/static_story_idle.h"
 #include "src/overlays/actors/ovl_En_Viewer/static_story_kokiri.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/cosmetics/NativeNpcModels.h"
 #include "objects/object_dy_obj/object_dy_obj.h"
 #include "objects/object_kw1/object_kw1.h"
+#include "objects/object_ma2/object_ma2.h"
 #include "objects/object_os_anime/object_os_anime.h"
+#include "overlays/actors/ovl_En_Ma2/z_en_ma2.h"
 #include "kokiri_pose_fixture.h"
 
 static bool donorAvailable = true;
@@ -18,6 +21,8 @@ static bool modelPackAvailable;
 static bool fadoPackAvailable;
 static bool fadoSeatedAvailable;
 static const SkelAnime* fittedPoseTarget;
+static AnimationHeader* heldClipReplacement;
+static bool useAltFadoClip;
 static const char* expectedSkeleton;
 static const char* expectedAnimation;
 static const char fadoSkeleton[] = "__OTR__objects/object_fa/YoungFadoNpcPOC1/Skel";
@@ -53,21 +58,56 @@ void __wrap_Animation_PlayLoopSetSpeed(SkelAnime* skel, AnimationHeader* animati
 }
 
 AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path) {
-    REQUIRE(strcmp(path, gGreatFairySittingAnim) == 0);
-    ++donorLoads;
-    return donorAvailable ? &fixtureDonor.common : NULL;
+    if (!strcmp(path, gGreatFairySittingAnim)) {
+        ++donorLoads;
+        return donorAvailable ? &fixtureDonor.common : NULL;
+    }
+    if (!strcmp(path, fadoSeated)) {
+        return useAltFadoClip ? &fixtureHeldFadoAlt.common : &fixtureHeldFadoBase.common;
+    }
+    const struct {
+        const char* path;
+        AnimationHeader* clip;
+    } held[] = {
+        { gKokiriStandingHandsOnHipsAnim, &fixtureHeldHips },
+        { gKokiriSittingHeadOnHandAnim, &fixtureHeldHeadOnHand },
+        { gKokiriSittingCrossedLegsAnim, &fixtureHeldCrossedLegs },
+        { gKokiriSittingCrossedArmsLegsAnim, &fixtureHeldCrossedArms },
+        { gMalonAdultStandStillAnim, &fixtureHeldBasket },
+    };
+    for (unsigned i = 0; i < ARRAY_COUNT(held); ++i) {
+        if (!strcmp(path, held[i].path)) {
+            return &held[i].clip->common;
+        }
+    }
+    REQUIRE(false);
+    return NULL;
 }
 AnimationHeader* NativeNpcPose_ResolveAnimation(const SkelAnime* skel, AnimationHeader* animation) {
-    return skel == fittedPoseTarget ? &fixtureDonor : animation;
+    return skel == fittedPoseTarget ? (heldClipReplacement != NULL ? heldClipReplacement : &fixtureDonor) : animation;
 }
 int ResourceMgr_OTRSigCheck(char* value) {
-    return 0;
+    return value != NULL && memcmp(value, "__OTR__", 7) == 0;
 }
 void osSyncPrintfUnused(const char* format, ...) {
 }
 void LogUtils_LogThreadId(const char* name, s32 line) {
 }
 void lusprintf(const char* file, int32_t line, int32_t level, const char* format, ...) {
+}
+
+/* Sanitizer metadata retains the native animation queue's callback table. */
+s32 osRecvMesg(OSMesgQueue* queue, OSMesg* message, s32 flags) {
+    REQUIRE(false);
+    return -1;
+}
+f32 Math_SinS(s16 angle) {
+    REQUIRE(false);
+    return 0.0f;
+}
+f32 Math_CosS(s16 angle) {
+    REQUIRE(false);
+    return 0.0f;
 }
 
 static void Pose(EnViewer* self, Vec3s* joints, uint8_t type, uint8_t pose) {
@@ -106,6 +146,97 @@ static void RequireLevelHead(Vec3s* joints) {
     REQUIRE(up[1] > 0.999);
 }
 
+static void RequireIdleMotion(StaticStoryActorType type, unsigned poseId, const char* path, AnimationHeader* clip,
+                              int limbCount, int breathJoint, bool glances) {
+    const StaticStoryPoseDescriptor* pose = StaticStoryActor_ResolvePose(type, poseId);
+    EnViewer actor = { 0 };
+    Vec3s base[MALON_ADULT_LIMB_MAX], joints[MALON_ADULT_LIMB_MAX];
+    SkelAnime* skel = &actor.skin.skelAnime;
+    actor.staticState.type = type;
+    actor.staticState.pose = poseId;
+    skel->jointTable = joints;
+    skel->limbCount = limbCount;
+    skel->animation = (AnimationHeader*)path;
+    SkelAnime_GetFrameData(clip, 0, limbCount, base);
+    const int head = limbCount - 1;
+    int maxBreath = 0;
+    int maxGlance = 0;
+
+    /* Resample the original animation at every tick as SkelAnime_LoopFull does. */
+    for (int tick = 1; tick <= 320; ++tick) {
+        SkelAnime_GetFrameData(clip, tick % 2, limbCount, joints);
+        StaticStoryIdle_Update(&actor, pose, 1.0f);
+        for (int i = 0; i < limbCount; ++i) {
+            REQUIRE(joints[i].y == base[i].y);
+            if (i != head || !glances) {
+                REQUIRE(joints[i].x == base[i].x);
+            }
+            if (i != breathJoint) {
+                REQUIRE(joints[i].z == base[i].z);
+            }
+        }
+        int breath = abs((s16)(joints[breathJoint].z - base[breathJoint].z));
+        int glance = abs((s16)(joints[head].x - base[head].x));
+        maxBreath = (breath > maxBreath) ? breath : maxBreath;
+        maxGlance = (glance > maxGlance) ? glance : maxGlance;
+        REQUIRE(breath <= 122 && glance <= 122);
+        if (tick % 160 == 0) {
+            REQUIRE(actor.staticState.heldIdleFrame == 0.0f);
+            REQUIRE(memcmp(joints, base, limbCount * sizeof(*joints)) == 0);
+        }
+    }
+    REQUIRE(maxBreath >= 55 && (!glances || maxGlance >= 55));
+
+    actor.staticState.tracking = true;
+    actor.staticState.heldIdleFrame = 29.5f;
+    memcpy(joints, base, limbCount * sizeof(*joints));
+    StaticStoryIdle_Update(&actor, pose, 0.5f);
+    REQUIRE(actor.staticState.heldIdleFrame == 30.0f && joints[head].x == base[head].x);
+    REQUIRE(joints[breathJoint].z != base[breathJoint].z);
+}
+
+static void RequireIdleSuppressed(EnViewer* actor, const StaticStoryPoseDescriptor* pose) {
+    actor->staticState.heldIdleFrame = 19.0f;
+    StaticStoryIdle_Update(actor, pose, 1.0f);
+    REQUIRE(actor->staticState.heldIdleFrame == 0.0f);
+    REQUIRE(memcmp(actor->skin.skelAnime.jointTable, fixtureArmsCrossed, sizeof(fixtureArmsCrossed)) == 0);
+}
+
+static void RequireIdleRejections(void) {
+    EnViewer actor;
+    Vec3s joints[16];
+    Pose(&actor, joints, STATIC_STORY_ACTOR_FADO, 5);
+    const StaticStoryPoseDescriptor* pose = StaticStoryActor_ResolvePose(STATIC_STORY_ACTOR_FADO, 5);
+    SkelAnime* skel = &actor.skin.skelAnime;
+    s16 movingValues[] = { 0, 5, 6 };
+    JointIndex movingJoints[16] = { 0 };
+    movingJoints[15].z = 1;
+    AnimationHeader movingClip = { { 2 }, movingValues, movingJoints, 1 };
+    skel->animation = (AnimationHeader*)gKokiriSittingCrossedArmsLegsAnim;
+    fittedPoseTarget = skel;
+    AnimationHeader* rejections[] = { &fixtureDonor, &movingClip };
+    for (unsigned i = 0; i < ARRAY_COUNT(rejections); ++i) {
+        heldClipReplacement = rejections[i];
+        RequireIdleSuppressed(&actor, pose);
+    }
+    fittedPoseTarget = NULL;
+    heldClipReplacement = NULL;
+    skel->morphWeight = 0.5f;
+    RequireIdleSuppressed(&actor, pose);
+    skel->morphWeight = 0.0f;
+    skel->mode = ANIMMODE_ONCE;
+    RequireIdleSuppressed(&actor, pose);
+    skel->mode = ANIMMODE_LOOP;
+    skel->animation = (AnimationHeader*)gKokiriStandingHandsOnHipsAnim;
+    RequireIdleSuppressed(&actor, pose);
+    skel->animation = (AnimationHeader*)fadoSeated;
+    actor.staticState.type = STATIC_STORY_ACTOR_KOKIRI_GIRL;
+    RequireIdleSuppressed(&actor, pose);
+    skel->animation = (AnimationHeader*)gKokiriIdleAnim;
+    StaticStoryIdle_Update(&actor, StaticStoryActor_ResolvePose(STATIC_STORY_ACTOR_KOKIRI_GIRL, 0), 20);
+    REQUIRE(memcmp(joints, fixtureArmsCrossed, sizeof(joints)) == 0);
+}
+
 int main(void) {
     EnViewer girl, fado;
     Vec3s girlJoints[16], fadoJoints[16], expected[8], next[8];
@@ -113,6 +244,7 @@ int main(void) {
     Pose(&fado, fadoJoints, STATIC_STORY_ACTOR_FADO, 4);
     PlayState* play = calloc(1, sizeof(*play));
     REQUIRE(play != NULL);
+    play->objectCtx.status[0].segment = &play->objectCtx.status[0];
     girl.staticState.kokiriLegFrame = 23.5f;
     fado.staticState.kokiriLegFrame = 49.5f;
     StaticStoryKokiri_Init(&girl, play);
@@ -231,7 +363,19 @@ int main(void) {
         }
     }
     free(play);
+    RequireIdleMotion(STATIC_STORY_ACTOR_FADO, 2, gKokiriStandingHandsOnHipsAnim, &fixtureHeldHips, 16, 15, true);
+    RequireIdleMotion(STATIC_STORY_ACTOR_FADO, 3, gKokiriSittingHeadOnHandAnim, &fixtureHeldHeadOnHand, 16, 8, false);
+    RequireIdleMotion(STATIC_STORY_ACTOR_FADO, 4, gKokiriSittingCrossedLegsAnim, &fixtureHeldCrossedLegs, 16, 8, true);
+    RequireIdleMotion(STATIC_STORY_ACTOR_KOKIRI_GIRL, 5, gKokiriSittingCrossedArmsLegsAnim, &fixtureHeldCrossedArms, 16,
+                      15, true);
+    RequireIdleMotion(STATIC_STORY_ACTOR_FADO, 5, fadoSeated, &fixtureHeldFadoBase, 16, 15, true);
+    useAltFadoClip = true;
+    RequireIdleMotion(STATIC_STORY_ACTOR_FADO, 5, fadoSeated, &fixtureHeldFadoAlt, 16, 15, true);
+    RequireIdleMotion(STATIC_STORY_ACTOR_ADULT_MALON, 1, gMalonAdultStandStillAnim, &fixtureHeldBasket,
+                      MALON_ADULT_LIMB_MAX, MALON_ADULT_HEAD_LIMB, true);
+    RequireIdleRejections();
     puts("PASS both characters: level heads from init, donor leg motion, two loops, fractional seam, independent "
          "restart, unchanged other poses, fitted-clip ownership and missing-donor fallback");
+    puts("PASS held idles: Kokiri, Fado base and Alt, basket, bounded axes and period, tracking and animation guards");
     return 0;
 }

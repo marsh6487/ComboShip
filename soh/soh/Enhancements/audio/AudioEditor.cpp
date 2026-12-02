@@ -270,7 +270,9 @@ void RandomizeGroup(SeqType type, bool manual = true) {
     // use a while loop to add duplicates if we don't have enough included sequences
     while (values.size() < AuthenticCountBySequenceType(type)) {
         for (const auto& seqData : AudioCollection::Instance->GetIncludedSequences()) {
-            if (seqData->category & type && seqData->canBeUsedAsReplacement) {
+            if (seqData->category & type && seqData->canBeUsedAsReplacement &&
+                (type != SEQ_INSTRUMENT ||
+                 AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(seqData->sequenceId)))) {
                 values.push_back(seqData->sequenceId);
             }
         }
@@ -342,7 +344,8 @@ void UnlockGroup(const std::map<u16, SequenceInfo>& map, SeqType type) {
     }
 }
 
-void DrawPreviewButton(uint16_t sequenceId, std::string sfxKey, SeqType sequenceType) {
+void DrawPreviewButton(uint16_t sequenceId, std::string sfxKey, SeqType sequenceType,
+                       bool useInstrumentReplacement = true) {
     const bool sceneEntry = IsBgmEntry(sequenceId);
     if (sceneEntry)
         sequenceId = AudioCollection::Instance->GetReplacementSequence(sequenceId);
@@ -350,31 +353,53 @@ void DrawPreviewButton(uint16_t sequenceId, std::string sfxKey, SeqType sequence
     const std::string hiddenKey = "##" + cvarKey;
     const std::string stopButton = ICON_FA_STOP + hiddenKey;
     const std::string previewButton = ICON_FA_PLAY + hiddenKey;
+    const bool isInstrument = sequenceType == SEQ_INSTRUMENT;
+    if (isInstrument && useInstrumentReplacement) {
+        const u16 replacement = AudioCollection::Instance->GetReplacementSequence(sequenceId);
+        if (AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(replacement))) {
+            sequenceId = replacement;
+        }
+    }
+    const u8 instrumentId = isInstrument ? AudioOcarina_GetEditorInstrumentId(sequenceId) : OCARINA_INSTRUMENT_OFF;
+    const bool isPlaying =
+        isInstrument ? instrumentId != OCARINA_INSTRUMENT_OFF && AudioOcarina_GetInstrumentPreview() == instrumentId
+                     : CVarGetInteger(CVAR_AUDIO("Playing"), 0) == sequenceId;
 
-    if (CVarGetInteger(CVAR_AUDIO("Playing"), 0) == sequenceId) {
+    if (isPlaying) {
         if (UIWidgets::Button(stopButton.c_str(), UIWidgets::ButtonOptions()
                                                       .Size(UIWidgets::Sizes::Inline)
                                                       .Padding(ImVec2(10.0f, 6.0f))
                                                       .Tooltip("Stop Preview")
                                                       .Color(THEME_COLOR))) {
-            func_800F5C2C();
-            CVarSetInteger(CVAR_AUDIO("Playing"), 0);
-        }
-    } else {
-        if (UIWidgets::Button(previewButton.c_str(), UIWidgets::ButtonOptions()
-                                                         .Size(UIWidgets::Sizes::Inline)
-                                                         .Padding(ImVec2(10.0f, 6.0f))
-                                                         .Tooltip("Play Preview")
-                                                         .Color(THEME_COLOR))) {
-            if (CVarGetInteger(CVAR_AUDIO("Playing"), 0) != 0) {
+            if (isInstrument) {
+                AudioOcarina_StopInstrumentPreview();
+            } else {
                 func_800F5C2C();
                 CVarSetInteger(CVAR_AUDIO("Playing"), 0);
-            } else {
+            }
+        }
+    } else {
+        auto previewOptions = UIWidgets::ButtonOptions()
+                                  .Size(UIWidgets::Sizes::Inline)
+                                  .Padding(ImVec2(10.0f, 6.0f))
+                                  .Tooltip("Play Preview")
+                                  .Color(THEME_COLOR);
+        if (isInstrument && !AudioOcarina_IsInstrumentAvailable(instrumentId)) {
+            previewOptions.Disabled(true);
+            previewOptions.DisabledTooltip("Requires a compatible mm.o2r.");
+        }
+        if (UIWidgets::Button(previewButton.c_str(), previewOptions)) {
+            const bool stoppedSequence = CVarGetInteger(CVAR_AUDIO("Playing"), 0) != 0;
+            if (stoppedSequence) {
+                func_800F5C2C();
+                CVarSetInteger(CVAR_AUDIO("Playing"), 0);
+            }
+            if (isInstrument) {
+                AudioOcarina_StartInstrumentPreview(instrumentId);
+            } else if (!stoppedSequence) {
+                AudioOcarina_StopInstrumentPreview();
                 if (sequenceType == SEQ_SFX || sequenceType == SEQ_VOICE) {
                     Audio_PlaySfxGeneral(sequenceId, &pos, 4, &freqScale, &freqScale, &reverbAdd);
-                } else if (sequenceType == SEQ_INSTRUMENT) {
-                    AudioOcarina_SetInstrument(sequenceId - INSTRUMENT_OFFSET);
-                    AudioOcarina_SetPlaybackSong(9, 1);
                 } else {
                     // TODO: Cant do both here, so have to click preview button twice
                     if (sceneEntry)
@@ -479,7 +504,7 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
         const std::string randomizeButton = ICON_FA_RANDOM + hiddenKey;
         const std::string lockedButton = ICON_FA_LOCK + hiddenKey;
         const std::string unlockedButton = ICON_FA_UNLOCK + hiddenKey;
-        const int currentValue = IsBgmEntry(defaultValue)
+        const int currentValue = IsBgmEntry(defaultValue) || type == SEQ_INSTRUMENT
                                      ? AudioCollection::Instance->GetReplacementSequence(defaultValue)
                                      : CVarGetInteger(cvarKey.c_str(), defaultValue);
         const bool isCurrentlyPlaying = currentValue == playingFromMenu || defaultValue == CurrentBGMEntry(currentBGM);
@@ -496,10 +521,22 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
         ImGui::PushItemWidth(-FLT_MIN);
         const int initialValue = map.contains(currentValue) ? currentValue : defaultValue;
         UIWidgets::PushStyleCombobox(THEME_COLOR);
-        if (ImGui::BeginCombo(hiddenKey.c_str(), map.at(initialValue).label.c_str())) {
+        const bool unavailableInstrument =
+            type == SEQ_INSTRUMENT &&
+            !AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(initialValue));
+        const int displayedValue = unavailableInstrument ? defaultValue : initialValue;
+        if (ImGui::BeginCombo(hiddenKey.c_str(), map.at(displayedValue).label.c_str())) {
             for (const auto& [value, seqData] : map) {
                 if (IsBgmEntry(value))
                     continue;
+                if (type == SEQ_INSTRUMENT && seqData.category == SEQ_INSTRUMENT &&
+                    !AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(value))) {
+                    ImGui::Selectable(seqData.label.c_str(), false, ImGuiSelectableFlags_Disabled);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                        ImGui::SetTooltip("Requires a compatible mm.o2r.");
+                    }
+                    continue;
+                }
                 // If excluded as a replacement sequence, don't show in other dropdowns except the effect's own
                 // dropdown.
                 if (~(seqData.category) & type ||
@@ -549,7 +586,9 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
                                                            .Color(THEME_COLOR))) {
             std::vector<SequenceInfo*> validSequences = {};
             for (const auto seqInfo : AudioCollection::Instance->GetIncludedSequences()) {
-                if (seqInfo->category & type) {
+                if (seqInfo->category & type &&
+                    (type != SEQ_INSTRUMENT ||
+                     AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(seqInfo->sequenceId)))) {
                     validSequences.push_back(seqInfo);
                 }
             }
@@ -976,7 +1015,7 @@ void AudioEditor::DrawElement() {
                             seqsToExclude.insert(seqInfo);
                         }
                         ImGui::SameLine();
-                        DrawPreviewButton(seqInfo->sequenceId, seqInfo->sfxKey, seqInfo->category);
+                        DrawPreviewButton(seqInfo->sequenceId, seqInfo->sfxKey, seqInfo->category, false);
                         ImGui::SameLine();
                         DrawTypeChip(seqInfo->category, seqInfo->label);
                         ImGui::SameLine();
@@ -1004,7 +1043,7 @@ void AudioEditor::DrawElement() {
                             seqsToInclude.insert(seqInfo);
                         }
                         ImGui::SameLine();
-                        DrawPreviewButton(seqInfo->sequenceId, seqInfo->sfxKey, seqInfo->category);
+                        DrawPreviewButton(seqInfo->sequenceId, seqInfo->sfxKey, seqInfo->category, false);
                         ImGui::SameLine();
                         DrawTypeChip(seqInfo->category, seqInfo->sfxKey);
                         ImGui::SameLine();

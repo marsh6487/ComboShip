@@ -143,7 +143,7 @@ def main():
                        "-DF3DEX_GBI_2", "-DCONTROLLERBUTTONS_T=uint32_t", "-DNON_EQUIVALENT", "-DNON_MATCHING",
                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-no-pie",
                        "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                       *(["-DCOMBO_BUILD", "-DSOH_BUILD_DLL"] if combined else []),
+                       *(["-DCOMBO_BUILD", "-DSOH_BUILD_DLL", "-DGBI_FLOAT_MTX", "-DGBI_S32_VTX"] if combined else []),
                        *["-I" + str(ROOT / path) for path in include], str(source), "-o", str(binary)]
             subprocess.run(command, check=True)
             for case in args.case or CASES:

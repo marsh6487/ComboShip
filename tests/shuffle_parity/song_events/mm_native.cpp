@@ -149,6 +149,7 @@ static u8 observedInstrument;
 extern "C" void AudioOcarina_StartDefault(u32 mask) { observedRecognitionMask=mask; }
 extern "C" void AudioOcarina_StartAtSongStartingPos(u32 mask) { observedRecognitionMask=mask; }
 extern "C" void AudioOcarina_SetInstrument(u8 instrument) { observedInstrument=instrument; }
+extern "C" void AudioOcarina_SetPlayerInstrument(u8 instrument) { observedInstrument=instrument; }
 #include "mm_native_instruments.inc"
 static PlayerTransformation observedTransformation;
 extern "C" void func_808388B8(PlayState*, Player*, PlayerTransformation form) { observedTransformation=form; }

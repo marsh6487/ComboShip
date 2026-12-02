@@ -14,11 +14,16 @@
 #include <string>
 #include <vector>
 #include <libultraship/libultra/types.h>
-#ifndef SCENE_MUSIC_MM
+#ifdef SCENE_MUSIC_MM
+#include "z64ocarina.h"
+void AudioOcarina_StopInstrumentPreview(void) {}
+#else
 #include "z64.h"
 extern "C" {
 PlayState* gPlayState = nullptr;
 }
+extern "C" bool AudioOcarina_IsInstrumentAvailable(u8) { return true; }
+extern "C" u8 AudioOcarina_GetEditorInstrumentId(u16) { return OCARINA_INSTRUMENT_DEFAULT; }
 #endif
 #include "sequence.h"
 #include "sfx.h"

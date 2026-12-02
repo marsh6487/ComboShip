@@ -11,15 +11,15 @@
 #include <ship/resource/ResourceManager.h>
 #include <ship/resource/archive/ArchiveManager.h>
 
-static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& path) {
+static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& path, bool exact = false) {
     auto context = Ship::Context::GetRawInstance();
     auto manager = context ? context->GetResourceManager() : nullptr;
     auto archive = manager ? manager->GetArchiveManager() : nullptr;
     if (!archive || (!archive->HasFile(path) && !archive->HasFile(path + ".meta") &&
-                     !(manager->IsAltAssetsEnabled() && !path.starts_with("alt/") &&
+                     !(!exact && manager->IsAltAssetsEnabled() && !path.starts_with("alt/") &&
                        (archive->HasFile("alt/" + path) || archive->HasFile("alt/" + path + ".meta")))))
         return nullptr;
-    return manager->LoadResource(path);
+    return manager->LoadResource(path, exact);
 }
 static bool PlayerFlexSkin_SpringHostEligible(const Player& player) {
     return player.unk_6AD != 1 && player.unk_6AD != 2;

@@ -121,6 +121,22 @@ typedef s32 (*OverrideLimbDraw)(struct PlayState* play, s32 limbIndex, Gfx** dLi
 
 typedef void (*PostLimbDraw)(struct PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void*, Gfx** gfx);
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+void SkelAnime_DrawFlexOpaWithNpcSkin(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                     OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                     struct Actor* actor, const char* skeletonPath);
+void SkelAnime_DrawSkeletonOpaWithNpcSkin(struct PlayState* play, struct SkelAnime* skelAnime,
+                                         OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                         struct Actor* actor, const char* skeletonPath);
+Gfx* SkelAnime_DrawFlexWithNpcSkin(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                  OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, struct Actor* actor,
+                                  Gfx* gfx, const char* skeletonPath);
+#ifdef __cplusplus
+}
+#endif
+
 typedef enum {
     ANIMENTRY_LOADFRAME,
     ANIMENTRY_COPYALL,

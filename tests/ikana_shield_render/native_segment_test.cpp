@@ -84,7 +84,7 @@ void FrameInterpolation_RecordMatrixToMtx(Mtx *, char *, s32) {}
 // Replace archive lookup with small in-memory resources while retaining the
 // production plan resolver, matrix blender and limb-selection bridge.
 static std::map<std::string, std::shared_ptr<Ship::IResource>> sSkinResources;
-static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string &path) {
+static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string &path, bool = false) {
   const auto found = sSkinResources.find(path);
   return found == sSkinResources.end() ? nullptr : found->second;
 }

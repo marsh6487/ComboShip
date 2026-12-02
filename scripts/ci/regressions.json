@@ -58,8 +58,30 @@
   {
     "suite": "equipment",
     "origin": "gate",
-    "name": "Native OoT form instruments, note gestures and independent song voices",
-    "run": "python3 -B tests/form_instruments/button_state_test.py\npython3 -B tests/form_instruments/run_controller_tests.py\npython3 -B tests/form_instruments/run_audio_tests.py"
+    "native_abi": "explicit",
+    "name": "Native OoT form instruments, note gestures and cross-game instrument voices",
+    "run": "python3 -B tests/form_instruments/button_state_test.py\npython3 -B tests/form_instruments/sequence_voice_test.py\npython3 -B tests/form_instruments/run_controller_tests.py\npython3 -B tests/form_instruments/run_audio_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "NPC and player spring palettes, native callbacks and rig fallbacks",
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/player_flex_skin/run_tests.py --sanitize"
+  },
+  {
+    "suite": "world",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Bomb Shop and Bombchu Shop archive selection, rig validation and keeper fallbacks",
+    "run": "python3 -B tests/shopkeeper_replacements/run_actor_tests.py\npython3 -B tests/shopkeeper_replacements/run_rig_tests.py\npython3 -B tests/black_market/run_keeper_native_tests.py"
+  },
+  {
+    "suite": "world",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Held cutscene actor idle motion and Kokiri pose preservation",
+    "run": "python3 -B scripts/diagnostics/run_kokiri_pose_tests.py"
   },
   {
     "suite": "equipment",

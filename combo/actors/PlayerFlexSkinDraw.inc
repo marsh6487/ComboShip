@@ -45,17 +45,13 @@ static Gfx* PlayerFlexSkin_SelectDraw(s32 limbIndex, Gfx* selected, Gfx* origina
     const s32 hand = limbIndex == 16 ? 0 : limbIndex == 19 ? 1 : -1;
     if (hand >= 0 && selected != NULL && original != NULL && sPlayerFlexSkinFrame != NULL) {
         const SeasonalIdleDraw* idle = &sPlayerFlexSkinFrame->idle;
-        if (idle->keepAuthoredRunHands && PlayerFlexSkin_HasSourceWrist(sPlayerFlexSkinPlan, limbIndex)) {
+        const bool ordinary = selected == original || selected == idle->ordinary[hand][0] ||
+                              selected == idle->ordinary[hand][1] || selected == idle->ordinary[hand][2];
+        if ((idle->keepAuthoredRunHands || ordinary) && PlayerFlexSkin_HasSourceWrist(sPlayerFlexSkinPlan, limbIndex)) {
             *rigid = original;
             return PlayerFlexSkin_SelectLimb(sPlayerFlexSkinPlan, limbIndex, original, original);
         }
-        if (idle->active && idle->rigid[hand] != NULL &&
-            (selected == original || selected == idle->ordinary[hand][0] ||
-             selected == idle->ordinary[hand][1] || selected == idle->ordinary[hand][2])) {
-            if (PlayerFlexSkin_HasSourceWrist(sPlayerFlexSkinPlan, limbIndex)) {
-                *rigid = original;
-                return PlayerFlexSkin_SelectLimb(sPlayerFlexSkinPlan, limbIndex, original, original);
-            }
+        if (idle->active && idle->rigid[hand] != NULL && ordinary) {
             *rigid = idle->rigid[hand];
             return sPlayerFlexSkinPlan != NULL && idle->weighted[hand] != NULL ? idle->weighted[hand] : *rigid;
         }

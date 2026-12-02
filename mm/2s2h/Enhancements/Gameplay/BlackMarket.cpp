@@ -756,8 +756,9 @@ void KeeperDraw(Actor* actor, PlayState* play) {
     if (!sCustomKeeper)
         gSPSegment(POLY_OPA_DISP++, 0x08,
                    reinterpret_cast<uintptr_t>(BlackMarketKeeperAssets::kNativeEyes[gal->eyeTexIndex & 3]));
-    SkelAnime_DrawFlexOpa(play, gal->skelAnime.skeleton, gal->skelAnime.jointTable, gal->skelAnime.dListCount,
-                          KeeperLimb, nullptr, actor);
+    SkelAnime_DrawFlexOpaWithNpcSkin(play, gal->skelAnime.skeleton, gal->skelAnime.jointTable,
+                                     gal->skelAnime.dListCount, KeeperLimb, nullptr, actor,
+                                     sCustomKeeper ? kKeeper : nullptr);
     CLOSE_DISPS(play->state.gfxCtx);
     if (sTalking && NativeShopOwnCamera(play) && Play_GetActiveCamId(play) == sBrowseCamera &&
         BlackMarketGraphicsArena::HasRoom(play->state.gfxCtx, 0, 64, 0, 64)) {

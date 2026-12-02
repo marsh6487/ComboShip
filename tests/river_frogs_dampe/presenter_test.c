@@ -160,6 +160,13 @@ int StaticStoryKokiri_RequestObjects(EnViewer *a, PlayState *p) {
 }
 void StaticStoryKokiri_Init(EnViewer *a, PlayState *p) { REQUIRE(false); }
 void StaticStoryKokiri_UpdatePose(EnViewer *a, float step) { REQUIRE(false); }
+void StaticStoryIdle_Update(EnViewer *actor, const StaticStoryPoseDescriptor *pose,
+                            float nativeFrames) {
+  (void)nativeFrames;
+  REQUIRE(pose == StaticStoryActor_ResolvePose(actor->staticState.type,
+                                             actor->staticState.pose));
+  REQUIRE(actor->skin.skelAnime.curFrame == 1.0f);
+}
 s16 Rand_S16Offset(s16 base, s16 range) { return base; }
 f32 Math_SinS(s16 angle) { return 0; }
 s16 Math_SmoothStepToS(s16 *value, s16 target, s16 scale, s16 step, s16 min) {

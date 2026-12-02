@@ -20,9 +20,19 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <assert.h>
 #include "soh/OTRGlobals.h"
+#include "soh/ResourceManagerHelpers.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <libultraship/bridge/resourcebridge.h>
 
 #define FLAGS (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_FRIENDLY | ACTOR_FLAG_UPDATE_CULLING_DISABLED)
+#define NAYRU_BOMBCHU_PATH "objects/object_rs/NayruShopkeeper/"
+#define NAYRU_BOMBCHU_LIMB_COUNT 9
+
+static const ALIGN_ASSET(2) char sNayruBombchuSkel[] = "__OTR__" NAYRU_BOMBCHU_PATH "Skel";
+static const ALIGN_ASSET(2) char sNayruBombchuIdle[] = "__OTR__" NAYRU_BOMBCHU_PATH "IdleAnim";
+static const ALIGN_ASSET(2) char sNayruBombchuEyeOpen[] = "__OTR__" NAYRU_BOMBCHU_PATH "EyeOpen";
+static const ALIGN_ASSET(2) char sNayruBombchuEyeHalf[] = "__OTR__" NAYRU_BOMBCHU_PATH "EyeHalf";
+static const ALIGN_ASSET(2) char sNayruBombchuEyeClosed[] = "__OTR__" NAYRU_BOMBCHU_PATH "EyeClosed";
 
 void EnOssan_Init(Actor* thisx, PlayState* play);
 void EnOssan_Destroy(Actor* thisx, PlayState* play);
@@ -30,6 +40,7 @@ void EnOssan_Update(Actor* thisx, PlayState* play);
 void EnOssan_DrawKokiriShopkeeper(Actor* thisx, PlayState* play);
 void EnOssan_DrawPotionShopkeeper(Actor* thisx, PlayState* play);
 void EnOssan_DrawBombchuShopkeeper(Actor* thisx, PlayState* play);
+static void EnOssan_DrawNayruBombchuShopkeeper(Actor* thisx, PlayState* play);
 void EnOssan_DrawBazaarShopkeeper(Actor* thisx, PlayState* play);
 void EnOssan_DrawZoraShopkeeper(Actor* thisx, PlayState* play);
 void EnOssan_DrawGoronShopkeeper(Actor* thisx, PlayState* play);
@@ -2126,9 +2137,51 @@ void EnOssan_InitHappyMaskShopkeeper(EnOssan* this, PlayState* play) {
     this->obj3ToSeg6Func = NULL;
 }
 
+static bool EnOssan_NayruBombchuAssetsReady(void) {
+    static const char* const drawResources[] = {
+        NAYRU_BOMBCHU_PATH "BodyDL",   NAYRU_BOMBCHU_PATH "BodyVertices",
+        NAYRU_BOMBCHU_PATH "AnchorDL", sNayruBombchuEyeOpen,
+        sNayruBombchuEyeHalf,          sNayruBombchuEyeClosed,
+    };
+
+    if (!ResourceMgr_FileExists(sNayruBombchuSkel) || !ResourceMgr_FileExists(sNayruBombchuIdle)) {
+        return false;
+    }
+    for (size_t i = 0; i < ARRAY_COUNT(drawResources); i++) {
+        if (!ResourceMgr_FileExists(drawResources[i]) || ResourceGetSizeByName(drawResources[i]) == 0) {
+            return false;
+        }
+    }
+    if (ResourceGetSizeByName(sNayruBombchuSkel) != sizeof(FlexSkeletonHeader) ||
+        ResourceGetSizeByName(sNayruBombchuIdle) != sizeof(AnimationHeader)) {
+        return false;
+    }
+
+    const FlexSkeletonHeader* skeleton = ResourceGetDataByName(sNayruBombchuSkel);
+    const AnimationHeader* idle = ResourceGetDataByName(sNayruBombchuIdle);
+    if (!skeleton || skeleton->sh.skeletonType != SKELANIME_TYPE_FLEX ||
+        skeleton->sh.limbCount != NAYRU_BOMBCHU_LIMB_COUNT || skeleton->dListCount != NAYRU_BOMBCHU_LIMB_COUNT ||
+        !skeleton->sh.segment || !idle || idle->common.frameCount <= 0 || !idle->frameData || !idle->jointIndices) {
+        return false;
+    }
+    for (size_t i = 0; i < NAYRU_BOMBCHU_LIMB_COUNT; i++) {
+        const StandardLimb* limb = skeleton->sh.segment[i];
+        if (!limb || !limb->dList) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void EnOssan_InitBombchuShopkeeper(EnOssan* this, PlayState* play) {
-    SkelAnime_InitFlex(play, &this->skelAnime, &gBombchuShopkeeperSkel, &gBombchuShopkeeperIdleAnim, 0, 0, 0);
-    this->actor.draw = EnOssan_DrawBombchuShopkeeper;
+    if (play->sceneNum == SCENE_BOMBCHU_SHOP && EnOssan_NayruBombchuAssetsReady()) {
+        SkelAnime_InitFlex(play, &this->skelAnime, (FlexSkeletonHeader*)sNayruBombchuSkel,
+                           (AnimationHeader*)sNayruBombchuIdle, NULL, NULL, 0);
+        this->actor.draw = EnOssan_DrawNayruBombchuShopkeeper;
+    } else {
+        SkelAnime_InitFlex(play, &this->skelAnime, &gBombchuShopkeeperSkel, &gBombchuShopkeeperIdleAnim, 0, 0, 0);
+        this->actor.draw = EnOssan_DrawBombchuShopkeeper;
+    }
     this->obj3ToSeg6Func = NULL;
 }
 
@@ -2610,20 +2663,35 @@ void EnOssan_DrawHappyMaskShopkeeper(Actor* thisx, PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-void EnOssan_DrawBombchuShopkeeper(Actor* thisx, PlayState* play) {
-    static void* sBombchuShopkeeperEyeTextures[] = { gBombchuShopkeeperEyeOpenTex, gBombchuShopkeeperEyeHalfTex,
-                                                     gBombchuShopkeeperEyeClosedTex };
-    EnOssan* this = (EnOssan*)thisx;
-    s32 pad;
-
+static void EnOssan_DrawBombchuShopkeeperModel(EnOssan* this, PlayState* play, const char* const* eyeTextures,
+                                               const char* skinPath) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
 
-    gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sBombchuShopkeeperEyeTextures[this->eyeTextureIdx]));
-    SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, this);
+    gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)SEGMENTED_TO_VIRTUAL(eyeTextures[this->eyeTextureIdx]));
+    if (skinPath) {
+        SkelAnime_DrawFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
+                                         this->skelAnime.dListCount, NULL, NULL, &this->actor, skinPath);
+    } else {
+        SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, this);
+    }
     EnOssan_DrawCursor(play, this, this->cursorX, this->cursorY, this->cursorZ, this->drawCursor);
     EnOssan_DrawStickDirectionPrompts(play, this);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void EnOssan_DrawBombchuShopkeeper(Actor* thisx, PlayState* play) {
+    static const char* const eyeTextures[] = {
+        gBombchuShopkeeperEyeOpenTex,
+        gBombchuShopkeeperEyeHalfTex,
+        gBombchuShopkeeperEyeClosedTex,
+    };
+    EnOssan_DrawBombchuShopkeeperModel((EnOssan*)thisx, play, eyeTextures, NULL);
+}
+
+static void EnOssan_DrawNayruBombchuShopkeeper(Actor* thisx, PlayState* play) {
+    static const char* const eyeTextures[] = { sNayruBombchuEyeOpen, sNayruBombchuEyeHalf, sNayruBombchuEyeClosed };
+    EnOssan_DrawBombchuShopkeeperModel((EnOssan*)thisx, play, eyeTextures, sNayruBombchuSkel);
 }

@@ -22,6 +22,7 @@ struct SeasonalRootCache {
     std::optional<Vec3f> anchor;
     std::optional<std::vector<SolePoint>> solePoints;
     const Player* returningToIdle = nullptr;
+    std::optional<u32> idleReleaseStart;
 };
 SeasonalRootCache seasonalRootCache;
 
@@ -58,7 +59,7 @@ std::vector<SolePoint> LoadSeasonalSolePoints(std::string_view route) {
 
 enum class StandingClip { None, Idle, Fidget, Ocarina };
 
-StandingClip ClassifyStandingClip(const SkelAnime& animation) {
+StandingClip ClassifyStandingClip(const SkelAnime& animation, bool child) {
     auto* name = static_cast<char*>(animation.animation);
     if (!name || !ResourceMgr_OTRSigCheck(name))
         return StandingClip::None;
@@ -71,9 +72,13 @@ StandingClip ClassifyStandingClip(const SkelAnime& animation) {
         return StandingClip::Ocarina;
     if (path.ends_with("_20f") &&
         (path.starts_with("normal_wait_type") || path.starts_with("normal_waitF_type") ||
-         path.starts_with("wait_item") || path.starts_with("waitF_item")))
+         path.starts_with("wait_item") || path.starts_with("waitF_item") ||
+         (child && (path.starts_with("wait_type") || path.starts_with("waitF_type") ||
+                    path.starts_with("wait_heat") || path.starts_with("waitF_heat")))))
         return StandingClip::Fidget;
-    return path.starts_with("normal_wait") ? StandingClip::Idle : StandingClip::None;
+    if (path.starts_with("normal_wait") || (child && path == "fighter_wait_long"))
+        return StandingClip::Idle;
+    return StandingClip::None;
 }
 
 f32 SoleHeight(const MtxF& pose, const Vec3f& point) {
@@ -113,7 +118,11 @@ extern "C" bool PlayerFlexSkin_LoadSeasonalRoot(PlayState* play, const void* act
     const bool alt = manager->IsAltAssetsEnabled();
     if (seasonalRootCache.archive.lock() != archives || seasonalRootCache.revision != revision ||
         seasonalRootCache.alt != alt || seasonalRootCache.route != route) {
-        seasonalRootCache = { archives, revision, alt, std::string(route), std::nullopt, std::nullopt };
+        seasonalRootCache = {};
+        seasonalRootCache.archive = archives;
+        seasonalRootCache.revision = revision;
+        seasonalRootCache.alt = alt;
+        seasonalRootCache.route = route;
         const auto root = route.substr(7, route.rfind('/') - 7);
         const auto resource = std::dynamic_pointer_cast<SOH::Array>(
             PlayerFlexSkin_Load(std::string(root) + "/Animations/RootAnchor"));
@@ -138,21 +147,44 @@ extern "C" f32 PlayerFlexSkin_SeasonalGroundOffset(PlayState* play, void** skele
                                                    const Vec3f* position) {
     const Player& player = *GET_PLAYER(play);
     auto& returning = seasonalRootCache.returningToIdle;
+    const bool child = seasonalRootCache.route.ends_with("/gLinkChildSkel");
     if (player.skelAnime.limbCount != PLAYER_LIMB_MAX || !(player.actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
-        !PlayerFlexSkin_SeasonalIdleHostEligible(player)) {
+        !PlayerFlexSkin_SeasonalIdleHostEligible(player) ||
+        (child && (player.csAction != PLAYER_CSACTION_NONE || play->csCtx.state != CS_STATE_IDLE))) {
         returning = nullptr;
         return 0.f;
     }
     const auto emote = ComboEmotes_GroundPose();
-    if (emote == COMBO_EMOTE_AIR_POSE)
+    if (emote == COMBO_EMOTE_AIR_POSE) {
+        if (child)
+            returning = nullptr;
         return 0.f;
-    const auto clip = ClassifyStandingClip(player.skelAnime);
+    }
+    const auto clip = ClassifyStandingClip(player.skelAnime, child);
     const bool action = emote == COMBO_EMOTE_FLOOR_POSE || clip == StandingClip::Fidget || clip == StandingClip::Ocarina;
+    auto& release = seasonalRootCache.idleReleaseStart;
     if (action) {
         returning = &player;
+        release.reset();
     } else if (returning != &player || clip != StandingClip::Idle) {
         returning = nullptr;
         return 0.f;
+    }
+
+    // A blended pose can pass the normal sole height before the morph ends.
+    // Keep contact through the morph, then ease out any remaining correction.
+    f32 contactWeight = 1.f;
+    if (child && !action && player.skelAnime.morphWeight <= 0.f) {
+        constexpr u32 releaseFrames = 6;
+        if (!release)
+            release = play->gameplayFrames;
+        const u32 elapsed = play->gameplayFrames - *release;
+        if (elapsed >= releaseFrames) {
+            returning = nullptr;
+            return 0.f;
+        }
+        const f32 remaining = 1.f - static_cast<f32>(elapsed) / releaseFrames;
+        contactWeight = remaining * remaining * (3.f - 2.f * remaining);
     }
 
     // The same draw has already verified the selected skeleton and resolved
@@ -183,7 +215,7 @@ extern "C" f32 PlayerFlexSkin_SeasonalGroundOffset(PlayState* play, void** skele
     }
     // Match the idle clips' positive sub-vertex clearance. Ignore unrelated
     // skeletons or incompatible poses that would require extreme corrections.
-    if (!action && lowest >= -2.f && lowest <= 5.f)
+    if (!child && !action && lowest >= -2.f && lowest <= 5.f)
         returning = nullptr;
-    return lowest >= -600.f && lowest <= 600.f ? 1.5f - lowest : 0.f;
+    return lowest >= -600.f && lowest <= 600.f ? contactWeight * (1.5f - lowest) : 0.f;
 }

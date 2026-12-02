@@ -1056,7 +1056,7 @@ static void OotQuest_HandleSelect(PlayState* play, Input* input) {
 
             // Learn-it minigame (default): auto-playback in the menu, then "play it yourself".
             // Every OoT song now has a real MM ocarina slot, so all 12 play through MM's own playback.
-            AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+            AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
             pauseCtx->ocarinaSongIndex = mmIdx;
             AudioOcarina_SetPlaybackSong(mmIdx + 1, 1);
             pauseCtx->mainState = PAUSE_MAIN_STATE_SONG_PLAYBACK;
@@ -1123,7 +1123,7 @@ s32 OotQuest_HandleCursor(PlayState* play) {
                 sQuestSongPlayedOcarinaButtonsAlpha[z] = 0;
             }
             sQuestSongPlayedOcarinaButtonsNum = 0;
-            AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+            AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
             if (pauseCtx->ocarinaSongIndex >= OCARINA_SONG_NEI_CUSTOM_FIRST) {
                 // Custom songs (slots 30-32) have no bitmask bit (1<<30+ hits the mode flags) — use
                 // the without-staff mode + the side availability mask instead (side recognition in
@@ -1751,7 +1751,7 @@ void KaleidoScope_DrawQuestStatus(PlayState* play) {
                     }
 
                     sQuestSongPlayedOcarinaButtonsNum = 0;
-                    AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+                    AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
                     AudioOcarina_StartDefault((1 << pauseCtx->ocarinaSongIndex) | 0x80000000);
                     pauseCtx->ocarinaStaff = AudioOcarina_GetPlaybackStaff();
                     pauseCtx->ocarinaStaff->pos = 0;
@@ -2002,7 +2002,7 @@ void KaleidoScope_UpdateQuestCursor(PlayState* play) {
                         sQuestSongPlayedOcarinaButtonsNum = 0;
 
                         // Setup the song to receive user input, immediately cancelled below
-                        AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+                        AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
                         AudioOcarina_StartDefault((1 << pauseCtx->ocarinaSongIndex) | 0x80000000);
 
                         // Clear the playback staff
@@ -2193,8 +2193,8 @@ void KaleidoScope_UpdateQuestCursor(PlayState* play) {
                 cursor = QUEST_BOMB_BAG;
             }
 
-            AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
-            AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+            AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
+            AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
             pauseCtx->ocarinaSongIndex = gOcarinaSongItemMap[cursor - QUEST_SONG_SONATA];
             AudioOcarina_SetPlaybackSong(pauseCtx->ocarinaSongIndex + 1, 1);
             pauseCtx->mainState = PAUSE_MAIN_STATE_SONG_PLAYBACK;

@@ -45,7 +45,8 @@ enum SeqCategory {
 
 #define SEQUENCE_ID_REPLACEMENT_OFFSET 0x100
 
-#define INSTRUMENT_OFFSET 0x81
+// Use editor-only keys outside the normal imported music range.
+#define INSTRUMENT_OFFSET 0xFF30
 
 struct SequenceInfo {
     uint16_t sequenceId;

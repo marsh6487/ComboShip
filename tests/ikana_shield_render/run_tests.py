@@ -91,6 +91,9 @@ def main():
                         # that legacy conversion translation unit.
                         source_flags += ["-fno-sanitize=shift"]
                     cpp = source_path.suffix == ".cpp"
+                    if not cpp:
+                        # Match the native C build's asset-pointer compatibility flags.
+                        source_flags += ["-Wno-incompatible-pointer-types", "-Wno-int-conversion"]
                     compiler = os.environ.get("CXX", "c++") if cpp else os.environ.get("CC", "cc")
                     subprocess.run([compiler, "-std=c++20" if cpp else "-std=gnu2x", *source_flags,
                                     "-w", "-c", str(source_path), "-o", str(output)], check=True)

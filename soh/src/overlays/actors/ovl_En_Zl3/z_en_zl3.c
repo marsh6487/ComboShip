@@ -2727,8 +2727,9 @@ void func_80B59FF4(EnZl3* this, PlayState* play) {
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 255);
     gSPSegment(POLY_OPA_DISP++, 0xB, &D_80116280[2]);
 
-    POLY_OPA_DISP = SkelAnime_DrawFlex(play, skelAnime->skeleton, skelAnime->jointTable, skelAnime->dListCount,
-                                       EnZl3_OverrideLimbDraw, EnZl3_PostLimbDraw, this, POLY_OPA_DISP);
+    POLY_OPA_DISP = SkelAnime_DrawFlexWithNpcSkin(play, skelAnime->skeleton, skelAnime->jointTable,
+                                                  skelAnime->dListCount, EnZl3_OverrideLimbDraw, EnZl3_PostLimbDraw,
+                                                  &this->actor, POLY_OPA_DISP, gZelda2Skel);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -2752,8 +2753,9 @@ void func_80B5A1D0(EnZl3* this, PlayState* play) {
     gDPSetEnvColor(POLY_XLU_DISP++, 0, 0, 0, this->alpha);
     gSPSegment(POLY_XLU_DISP++, 11, &D_80116280[0]);
 
-    POLY_XLU_DISP = SkelAnime_DrawFlex(play, skelAnime->skeleton, skelAnime->jointTable, skelAnime->dListCount,
-                                       EnZl3_OverrideLimbDraw, NULL, this, POLY_XLU_DISP);
+    POLY_XLU_DISP =
+        SkelAnime_DrawFlexWithNpcSkin(play, skelAnime->skeleton, skelAnime->jointTable, skelAnime->dListCount,
+                                      EnZl3_OverrideLimbDraw, NULL, &this->actor, POLY_XLU_DISP, gZelda2Skel);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

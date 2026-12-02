@@ -16,6 +16,7 @@
  */
 
 #include "mm_asset_loader.h"
+#include "mods/transformation_masks/transformation_masks.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "mm_display_list_patch.h"
 #include "mm_normal_actor_resource.h"
@@ -24,6 +25,7 @@ extern "C" {
 #include "src/overlays/actors/ovl_En_Viewer/static_story_mm_actor.h"
 }
 #include "mods/sound_translator/mm_audio_sfx.h" // MM SFX engine (Tier C vanilla port)
+#include <atomic>
 #include <filesystem>
 #include <cstring>
 #include <cmath>
@@ -46,6 +48,9 @@ extern "C" {
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/Graphics/PreludeNativeMaterialScroll.h"
 #include "soh/resource/type/Array.h"
+#ifdef COMBO_BUILD
+#include "soh/resource/type/Skeleton.h"
+#endif
 #include "soh/resource/type/SohResourceType.h"
 #include "soh/resource/type/Text.h"
 #include "functions.h"           // For Audio_SetFontInstrument, AudioLoad_IsFontLoadComplete
@@ -1349,6 +1354,47 @@ static const char* MmAssets_StripOtrPrefix(const char* path) {
 void* MmAssets_LoadSkeleton(const char* path) {
     return MmAssets_LoadFromMmArchive(MmAssets_StripOtrPrefix(path), nullptr);
 }
+
+#ifdef COMBO_BUILD
+extern "C" const void* NpcFlexSkin_GetPlan(void** skeleton, s32 matrixCount, const char* skeletonPath);
+
+const FlexSkeletonHeader* MmAssets_GetTreasureChestShopGalSkinRig(const char* path, const FlexSkeletonHeader* native) {
+    if (!path || !native || native->sh.skeletonType != SKELANIME_TYPE_FLEX || !native->sh.segment)
+        return nullptr;
+
+    path = MmAssets_StripOtrPrefix(path);
+    const std::string palettePath = std::string(path) + "/Skin/Palette";
+    if (!ResourceMgr_FileExists(palettePath.c_str()) &&
+        !(ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(palettePath.c_str())))
+        return nullptr;
+
+    auto context = Ship::Context::GetRawInstance();
+    auto manager = context ? context->GetResourceManager() : nullptr;
+    auto rig = manager ? std::dynamic_pointer_cast<SOH::Skeleton>(manager->LoadResource(path)) : nullptr;
+    if (!rig || rig->type != SOH::SkeletonType::Flex || rig->limbType != SOH::LimbType::Standard ||
+        rig->limbCount != native->sh.limbCount || rig->dListCount != native->dListCount ||
+        rig->limbResources.size() != native->sh.limbCount || rig->skeletonHeaderSegments.size() != native->sh.limbCount)
+        return nullptr;
+
+    const auto* candidate = static_cast<const FlexSkeletonHeader*>(rig->GetRawPointer());
+    if (!candidate || candidate->sh.segment != rig->skeletonHeaderSegments.data() ||
+        candidate->sh.limbCount != native->sh.limbCount || candidate->dListCount != native->dListCount)
+        return nullptr;
+    for (s32 i = 0; i < native->sh.limbCount; ++i) {
+        const auto* nativeLimb = static_cast<const StandardLimb*>(native->sh.segment[i]);
+        const auto* resource = dynamic_cast<const SOH::SkeletonLimb*>(rig->limbResources[i].get());
+        if (!nativeLimb || !resource || resource->limbType != SOH::LimbType::Standard)
+            return nullptr;
+        const auto& limb = resource->limbData.standardLimb;
+        if (candidate->sh.segment[i] != &limb || limb.child != nativeLimb->child ||
+            limb.sibling != nativeLimb->sibling || (limb.dList == nullptr) != (nativeLimb->dList == nullptr))
+            return nullptr;
+    }
+
+    // The plan pins the exact authored resource used by this draw.
+    return NpcFlexSkin_GetPlan(candidate->sh.segment, candidate->dListCount, path) ? candidate : nullptr;
+}
+#endif
 
 /**
  * Load an MM animation (2Ship OANM) archive-scoped from mm.o2r.
@@ -5213,6 +5259,49 @@ void MmSfx_UpdateGameFrame(void) {
     MmAudioScopedLock audioLock;
     AudioMmSfx_ProcessRequests();
     AudioMmSfx_ProcessActiveSfx();
+}
+
+static constexpr MmPlayerTransformation sOcarinaInstrumentForms[] = {
+    MM_PLAYER_FORM_GORON,
+    MM_PLAYER_FORM_ZORA,
+    MM_PLAYER_FORM_DEKU,
+};
+static std::atomic<Instrument*> sOcarinaInstrumentDonors[ARRAY_COUNT(sOcarinaInstrumentForms)]{};
+
+bool MmGakki_PrepareOcarinaInstrument(u8 instrumentId) {
+    const s32 index = instrumentId - OCARINA_INSTRUMENT_GORON_DRUMS;
+    if (index < 0 || instrumentId > OCARINA_INSTRUMENT_DEKU_PIPES) {
+        return false;
+    }
+    if (MmGakki_GetOcarinaInstrument(instrumentId) != nullptr) {
+        return true;
+    }
+    if (!MmAssets_IsAvailable() || !MmAssets_IsLoaded()) {
+        return false;
+    }
+
+    u8 slot;
+    SoundFont* font = MmGakki_LoadFormFont(sOcarinaInstrumentForms[index], &slot);
+    if (font == nullptr) {
+        return false;
+    }
+    Instrument* instrument = font->instruments[slot];
+    const SoundFontSound* sound = MmGakki_GetInstrumentSound(font, slot);
+    if (sound != &instrument->normalNotesSound || sound->sample->size == 0 || sound->sample->loop == nullptr ||
+        sound->sample->book == nullptr || sound->sample->book->book == nullptr) {
+        return false;
+    }
+
+    // The archive-scoped loader retains the font, its envelope, and the resident sample throughout the session.
+    sOcarinaInstrumentDonors[index].store(instrument, std::memory_order_release);
+    return true;
+}
+
+Instrument* MmGakki_GetOcarinaInstrument(u8 instrumentId) {
+    if (instrumentId < OCARINA_INSTRUMENT_GORON_DRUMS || instrumentId > OCARINA_INSTRUMENT_DEKU_PIPES) {
+        return nullptr;
+    }
+    return sOcarinaInstrumentDonors[instrumentId - OCARINA_INSTRUMENT_GORON_DRUMS].load(std::memory_order_acquire);
 }
 
 void MmDirectAudio_MixInto(s16* outBuf, u32 numSamples) {

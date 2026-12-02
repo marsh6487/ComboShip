@@ -44,12 +44,6 @@ extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* act
     const auto clip = LinkLocomotion::CanonicalPath(static_cast<const char*>(animation.animation));
     const bool running = LinkLocomotion::IsFreeCycle(clip, true) && SeasonalIdle_Speed(player->actor) > 2.f &&
                          (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND);
-    if (!running && (clip != kFreeIdle || animation.morphWeight != 0.f ||
-                     !SeasonalIdle_IsFinite(animation.animLength) || !SeasonalIdle_IsFinite(animation.curFrame) ||
-                     !(animation.animLength > 0.f && animation.animLength <= 32767.f) ||
-                     !(animation.curFrame >= 0.f && animation.curFrame < animation.animLength)))
-        return;
-
     const char* active = PakLoader_GetSeasonalSkeletonPath();
     const char* routed = PakLoader_GetSkinSkeletonPath(skeleton);
     if (!active || !routed || std::string_view(active) != routed)
@@ -58,10 +52,25 @@ extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState* play, const void* act
     const bool adult = SeasonalOutfits::Season(active, true) >= 0;
     if (!adult && SeasonalOutfits::Season(active, false) < 0)
         return;
+
+    // The equipment cache can supply the same open hand as a loaded display
+    // list while the skeleton stores its resource name. Keep the hand and
+    // forearm on the same skinning path even while idle arms are blending.
+    if (route == "__OTR__objects/seasonal_outfits/din/adult/summer/gLinkAdultSkel" ||
+        route == "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel") {
+        idle->ordinary[0][2] = PakLoader_GetSeasonalOpenHand(true);
+        idle->ordinary[1][2] = PakLoader_GetSeasonalOpenHand(false);
+    }
     if (running) {
         idle->keepAuthoredRunHands = adult;
         return;
     }
+    if (clip != kFreeIdle || animation.morphWeight != 0.f ||
+        !SeasonalIdle_IsFinite(animation.animLength) || !SeasonalIdle_IsFinite(animation.curFrame) ||
+        !(animation.animLength > 0.f && animation.animLength <= 32767.f) ||
+        !(animation.curFrame >= 0.f && animation.curFrame < animation.animLength))
+        return;
+
     const std::string root(route.substr(7, route.rfind('/') - 7));
 
     constexpr size_t kFrames = 89;

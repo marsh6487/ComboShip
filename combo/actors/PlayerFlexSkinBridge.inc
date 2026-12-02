@@ -70,19 +70,21 @@ struct PlayerSkinEntry {
     std::unique_ptr<PlayerSkinSourcePlan> source;
 };
 std::map<std::tuple<std::string, uintptr_t, uintptr_t, bool>, PlayerSkinEntry> playerSkinCache;
-struct {
+struct PlayerSkinSpringState {
     const PlayerSkinEntry* entry = nullptr;
     const PlayState* play = nullptr;
     const void* actor = nullptr;
     s16 scene = 0;
     u32 frame = 0;
     std::array<PlayerSpringMotion::State, PlayerSpringMotion::MaxSprings> states{};
-} playerSprings;
+};
+PlayerSkinSpringState playerSprings;
+std::map<const Actor*, PlayerSkinSpringState> npcSprings;
 
 std::optional<PlayerSpringMotion::Profile> PlayerSkinLoadSprings(const std::string& path,
                                                                const PlayerFlexSkin::Plan& plan,
-                                                               const std::vector<uint16_t>& palette) {
-    auto resource = std::dynamic_pointer_cast<SOH::Array>(PlayerFlexSkin_Load(path));
+                                                               const std::vector<uint16_t>& palette, bool exact) {
+    auto resource = std::dynamic_pointer_cast<SOH::Array>(PlayerFlexSkin_Load(path, exact));
     constexpr auto headerLimit = PlayerSpringMotion::HeaderWords +
                                  PlayerSpringMotion::MaxSprings * PlayerSpringMotion::SpringWords;
     if (!resource || resource->ArrayType != SOH::ArrayResourceType::Scalar ||
@@ -315,22 +317,25 @@ std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& ba
     return source;
 }
 
-const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::string& path) {
+const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::string& path,
+                              SOH::LimbType limbType = SOH::LimbType::LOD) {
     if (!skeleton || matrixCount < 1 || matrixCount > 32) return nullptr;
-    auto rig = std::dynamic_pointer_cast<SOH::Skeleton>(PlayerFlexSkin_Load(path));
-    if (!rig || rig->type != SOH::SkeletonType::Flex || rig->limbType != SOH::LimbType::LOD ||
+    const bool exact = limbType == SOH::LimbType::Standard;
+    auto rig = std::dynamic_pointer_cast<SOH::Skeleton>(PlayerFlexSkin_Load(path, exact));
+    if (!rig || rig->type != SOH::SkeletonType::Flex || rig->limbType != limbType ||
         rig->skeletonData.flexSkeletonHeader.sh.segment != skeleton ||
         rig->skeletonData.flexSkeletonHeader.dListCount != matrixCount || rig->limbCount < 1 || rig->limbCount > 32)
         return nullptr;
     const std::string base = path + "/Skin/";
-    auto resource = std::dynamic_pointer_cast<SOH::Array>(PlayerFlexSkin_Load(base + "Palette"));
+    auto resource = std::dynamic_pointer_cast<SOH::Array>(PlayerFlexSkin_Load(base + "Palette", exact));
     if (!resource || resource->ArrayType != SOH::ArrayResourceType::Scalar ||
         resource->ArrayScalarType != SOH::ScalarType::ZSCALAR_U16 || resource->ArrayCount != resource->Scalars.size() ||
         resource->Scalars.size() < 4 ||
         resource->Scalars.size() > 4 + size_t(matrixCount) * 24 + size_t(256 - matrixCount) * 3)
         return nullptr;
     const auto cacheKey = std::make_tuple(path, reinterpret_cast<uintptr_t>(resource.get()),
-                                        reinterpret_cast<uintptr_t>(rig.get()), ResourceMgr_IsAltAssetsEnabled());
+                                        reinterpret_cast<uintptr_t>(rig.get()),
+                                        !exact && ResourceMgr_IsAltAssetsEnabled());
     const auto cached = playerSkinCache.find(cacheKey);
     if (cached != playerSkinCache.end())
         return cached->second.plan.inverse.size() == size_t(matrixCount) ? &cached->second : nullptr;
@@ -344,23 +349,26 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
     for (int i = 0; i < rig->limbCount; ++i) {
         char suffix[32];
         std::snprintf(suffix, sizeof(suffix), "Limbs/Limb%02d", i);
-        auto limb = std::dynamic_pointer_cast<Fast::DisplayList>(PlayerFlexSkin_Load(base + suffix));
+        auto limb = std::dynamic_pointer_cast<Fast::DisplayList>(PlayerFlexSkin_Load(base + suffix, exact));
         if (limb && limb->GetPointerSize()) {
             entry.limbs[i] = std::move(limb);
             any = true;
         }
     }
     if (!any) return nullptr;
-    entry.springs = PlayerSkinLoadSprings(base + "Springs", entry.plan, words);
-    entry.volume = PlayerSkinLoadVolume(base + "Volume", entry.plan, words);
-    if (base.starts_with("objects/seasonal_outfits/din/"))
-        entry.source = PlayerSkinLoadSource(base, entry, rig->limbCount);
+    entry.springs = PlayerSkinLoadSprings(base + "Springs", entry.plan, words, exact);
+    if (!exact) {
+        entry.volume = PlayerSkinLoadVolume(base + "Volume", entry.plan, words);
+        if (base.starts_with("objects/seasonal_outfits/din/"))
+            entry.source = PlayerSkinLoadSource(base, entry, rig->limbCount);
+    }
     return &playerSkinCache.emplace(cacheKey, std::move(entry)).first->second;
 }
 } // namespace
 
 extern "C" void PlayerFlexSkin_ClearCache(void) {
     playerSprings = {};
+    npcSprings.clear();
     Combo::GetPlayerSkinFrameInterpolation<Vtx>().ClearHistory();
     playerSkinCache.clear();
 }
@@ -385,6 +393,73 @@ static const void* PlayerSkinFindPlan(void** skeleton, s32 matrixCount) {
 extern "C" s32 PlayerFlexSkin_MatrixCount(const void* opaque) {
     return opaque ? static_cast<const PlayerSkinEntry*>(opaque)->plan.blends.size() : 0;
 }
+
+extern "C" const void* NpcFlexSkin_GetPlan(void** skeleton, s32 matrixCount, const char* skeletonPath) {
+    if (!skeleton || !skeletonPath || matrixCount < 1 || matrixCount > 32)
+        return nullptr;
+    std::string_view path(skeletonPath);
+    if (path.starts_with("__OTR__"))
+        path.remove_prefix(7);
+    // Only the exact selected rig can supply its companions. A logical stock
+    // name may refer to the regular or alternate skeleton.
+    const std::string requested(path);
+    if (!path.starts_with("alt/") && ResourceMgr_IsAltAssetsEnabled()) {
+        if (const void* plan = PlayerSkinResolve(skeleton, matrixCount, "alt/" + requested, SOH::LimbType::Standard))
+            return plan;
+    }
+    return PlayerSkinResolve(skeleton, matrixCount, requested, SOH::LimbType::Standard);
+}
+
+static void PlayerSkinStepSprings(PlayerSkinSpringState& history, const PlayerSkinEntry& entry, PlayState* play,
+                                  const void* actor, const MtxF* native, Vec3f* offsets) {
+    const u32 frame = play->gameplayFrames;
+    const s16 scene = PlayerFlexSkin_SpringScene(*play);
+    if (&entry != history.entry || play != history.play || actor != history.actor || scene != history.scene ||
+        frame - history.frame > 1)
+        history = { &entry, play, actor, scene, frame - 1, {} };
+
+    const auto& springs = entry.springs->springs;
+    for (size_t i = 0; i < springs.size(); ++i) {
+        auto& state = history.states[i];
+        if (frame != history.frame) {
+            const auto& spring = springs[i];
+            const auto& m = native[spring.anchor];
+            const auto& [x, y, z] = spring.point;
+            PlayerSpringMotion::Step(state, spring, {
+                m.xx * x + m.xy * y + m.xz * z + m.xw,
+                m.yx * x + m.yy * y + m.yz * z + m.yw,
+                m.zx * x + m.zy * y + m.zz * z + m.zw,
+            });
+        }
+        offsets[i] = state.offset;
+    }
+    history.frame = frame;
+}
+
+extern "C" bool NpcFlexSkin_PrepareSprings(const void* opaque, PlayState* play, const Actor* actor,
+                                           const MtxF* native, Vec3f* offsets) {
+    if (!play || play != gPlayState || !actor)
+        return false;
+    if (!CVarGetInteger(PLAYER_JIGGLE_PHYSICS_CVAR, 0)) {
+        npcSprings.clear();
+        return false;
+    }
+    const auto* entry = static_cast<const PlayerSkinEntry*>(opaque);
+    if (!entry || !entry->springs || !native || !offsets) {
+        npcSprings.erase(actor);
+        return false;
+    }
+
+    const u32 frame = play->gameplayFrames;
+    const s16 scene = PlayerFlexSkin_SpringScene(*play);
+    std::erase_if(npcSprings, [play, frame, scene](const auto& item) {
+        const auto& history = item.second;
+        return history.play != play || history.scene != scene || frame - history.frame > 1;
+    });
+    PlayerSkinStepSprings(npcSprings[actor], *entry, play, actor, native, offsets);
+    return true;
+}
+
 extern "C" bool PlayerFlexSkin_PrepareSprings(const void* opaque, PlayState* play, const void* actor,
                                               const Vec3s* joints, const MtxF* native, Vec3f* offsets) {
     if (!play || play != gPlayState || !actor || actor != GET_PLAYER(play) || !joints ||
@@ -399,28 +474,7 @@ extern "C" bool PlayerFlexSkin_PrepareSprings(const void* opaque, PlayState* pla
         return false;
     }
 
-    const u32 frame = play->gameplayFrames;
-    const s16 scene = PlayerFlexSkin_SpringScene(*play);
-    if (entry != playerSprings.entry || play != playerSprings.play || actor != playerSprings.actor ||
-        scene != playerSprings.scene || frame - playerSprings.frame > 1)
-        playerSprings = { entry, play, actor, scene, frame - 1, {} };
-
-    const auto& springs = entry->springs->springs;
-    for (size_t i = 0; i < springs.size(); ++i) {
-        auto& state = playerSprings.states[i];
-        if (frame != playerSprings.frame) {
-            const auto& spring = springs[i];
-            const auto& m = native[spring.anchor];
-            const auto& [x, y, z] = spring.point;
-            PlayerSpringMotion::Step(state, spring, {
-                m.xx * x + m.xy * y + m.xz * z + m.xw,
-                m.yx * x + m.yy * y + m.yz * z + m.yw,
-                m.zx * x + m.zy * y + m.zz * z + m.zw,
-            });
-        }
-        offsets[i] = state.offset;
-    }
-    playerSprings.frame = frame;
+    PlayerSkinStepSprings(playerSprings, *entry, play, actor, native, offsets);
     return true;
 }
 

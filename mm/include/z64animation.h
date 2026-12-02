@@ -265,14 +265,24 @@ void SkelAnime_DrawOpa(struct PlayState* play, void** skeleton, Vec3s* jointTabl
                        PostLimbDrawOpa postLimbDraw, struct Actor* actor);
 void SkelAnime_DrawFlexOpa(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                            OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, struct Actor* actor);
+void SkelAnime_DrawFlexOpaWithNpcSkin(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                     OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                     struct Actor* actor, const char* skeletonPath);
 void SkelAnime_DrawTransformFlexOpa(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                                     OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
                                     TransformLimbDrawOpa transformLimbDraw, struct Actor* actor);
+void SkelAnime_DrawTransformFlexOpaWithNpcSkin(struct PlayState* play, void** skeleton, Vec3s* jointTable,
+                                              s32 dListCount, OverrideLimbDrawOpa overrideLimbDraw,
+                                              PostLimbDrawOpa postLimbDraw, TransformLimbDrawOpa transformLimbDraw,
+                                              struct Actor* actor, const char* skeletonPath);
 s16 Animation_GetLastFrame(void* animation);
 Gfx* SkelAnime_Draw(struct PlayState* play, void** skeleton, Vec3s* jointTable, OverrideLimbDraw overrideLimbDraw,
                     PostLimbDraw postLimbDraw, struct Actor* actor, Gfx* gfx);
 Gfx* SkelAnime_DrawFlex(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                         OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, struct Actor* actor, Gfx* gfx);
+Gfx* SkelAnime_DrawFlexWithNpcSkin(struct PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                  OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, struct Actor* actor,
+                                  Gfx* gfx, const char* skeletonPath);
 
 void AnimTaskQueue_Reset(AnimTaskQueue* animTaskQueue);
 void AnimTaskQueue_SetNextGroup(struct PlayState* play);

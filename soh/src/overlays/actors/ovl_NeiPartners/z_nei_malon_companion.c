@@ -651,7 +651,11 @@ static void DrawActor(Actor* actor, PlayState* play) {
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 8, (uintptr_t)eyes);
     gSPSegment(POLY_OPA_DISP++, 9, (uintptr_t)(self->child ? gMalonChildSmilingMouthTex : gMalonAdultMouthHappyTex));
-    SkelAnime_DrawSkeletonOpa(play, &self->skel, OverrideLimb, PostLimb, self);
+    if (self->child) {
+        SkelAnime_DrawSkeletonOpa(play, &self->skel, OverrideLimb, PostLimb, self);
+    } else {
+        SkelAnime_DrawSkeletonOpaWithNpcSkin(play, &self->skel, OverrideLimb, PostLimb, &self->actor, gMalonAdultSkel);
+    }
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
