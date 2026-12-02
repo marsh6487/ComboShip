@@ -144,6 +144,30 @@ class Fast3dGui : public Ship::Gui {
     // the atlas (needed after a game adds fonts to the shared atlas post-init). See Ship::Gui::RebuildFontTexture.
     void RebuildFontTexture() override;
 
+    struct GameImage {
+        ImVec2 min;
+        ImVec2 max;
+        float renderAspect;
+    };
+    using GameImageOverlay = void (*)(void*, const GameImage&);
+
+    // The owner registers only while it needs to interact with the game image.
+    bool SetGameImageOverlay(void* owner, GameImageOverlay draw) {
+        if (mGameImageOverlay) {
+            return false;
+        }
+        mGameImageOverlayOwner = owner;
+        mGameImageOverlay = draw;
+        return true;
+    }
+
+    void ClearGameImageOverlay(const void* owner) {
+        if (mGameImageOverlayOwner == owner) {
+            mGameImageOverlay = nullptr;
+            mGameImageOverlayOwner = nullptr;
+        }
+    }
+
   protected:
     void ImGuiWMInit() override;
     void ImGuiWMShutdown() override;
@@ -176,6 +200,8 @@ class Fast3dGui : public Ship::Gui {
      */
     int16_t GetIntegerScaleFactor();
 
+    void* mGameImageOverlayOwner = nullptr;
+    GameImageOverlay mGameImageOverlay = nullptr;
     std::unordered_map<std::string, Ship::GuiTextureMetadata> mGuiTextures; ///< Cached GPU texture registry.
 };
 } // namespace Fast

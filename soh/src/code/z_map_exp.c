@@ -1,4 +1,5 @@
 #include "global.h"
+#include "../../../combo/hud/HudLayoutNative.h"
 #include "ui_visibility.h"
 #include "vt.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -628,7 +629,7 @@ void Minimap_DrawCompassIcons(PlayState* play) {
     if (CVarGetInteger(CVAR_COSMETIC("HUD.MinimapPosition.Changed"), 0)) {
         currentPositionColor = CVarGetColor24(CVAR_COSMETIC("HUD.MinimapPosition.Value"), currentPositionColor);
     }
-    s16 X_Margins_Minimap;
+    s16 X_Margins_Minimap = 0;
     s16 Y_Margins_Minimap;
     if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
         if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ORIGINAL_LOCATION) {
@@ -700,12 +701,12 @@ void Minimap_DrawCompassIcons(PlayState* play) {
                         10.0f,
                     0.0f, MTXMODE_NEW);
             } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_NONE) {
-                Matrix_Translate(
-                    (tempXOffset + tempX + (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0) * 10) / 10.0f),
-                    (R_COMPASS_OFFSET_Y + ((Y_Margins_Minimap * 10) * -1) - tempZ +
-                     ((CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0) * 10) * -1)) /
-                        10.0f,
-                    0.0f, MTXMODE_NEW);
+                Matrix_Translate((tempXOffset + tempX) / 10.0f + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0) -
+                                     mapStartPosX,
+                                 (R_COMPASS_OFFSET_Y + ((Y_Margins_Minimap * 10) * -1) - tempZ +
+                                  ((CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0) * 10) * -1)) /
+                                     10.0f,
+                                 0.0f, MTXMODE_NEW);
             }
         } else {
             Matrix_Translate(OTRGetDimensionFromRightEdge((tempXOffset + (X_Margins_Minimap * 10) + tempX) / 10.0f),
@@ -753,11 +754,11 @@ void Minimap_DrawCompassIcons(PlayState* play) {
                         10.0f,
                     0.0f, MTXMODE_NEW);
             } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_NONE) {
-                Matrix_Translate(
-                    (tempXOffset + tempX + (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0) * 10) / 10.0f),
-                    (R_COMPASS_OFFSET_Y - tempZ + ((CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0) * 10) * -1)) /
-                        10.0f,
-                    0.0f, MTXMODE_NEW);
+                Matrix_Translate((tempXOffset + tempX) / 10.0f + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0) -
+                                     mapStartPosX,
+                                 (R_COMPASS_OFFSET_Y - tempZ) / 10.0f - Y_Margins_Minimap -
+                                     CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0),
+                                 0.0f, MTXMODE_NEW);
             }
         } else {
             Matrix_Translate(OTRGetDimensionFromRightEdge((tempXOffset + (X_Margins_Minimap * 10) + tempX) / 10.0f),
@@ -799,7 +800,7 @@ void Minimap_Draw(PlayState* play) {
 
     if (play->pauseCtx.state < 4) {
         // Minimap margins
-        s16 X_Margins_Minimap;
+        s16 X_Margins_Minimap = 0;
         s16 Y_Margins_Minimap;
         if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ORIGINAL_LOCATION) {
@@ -868,6 +869,9 @@ void Minimap_Draw(PlayState* play) {
                             sValue = 96 << 5;
                         }
 
+                        if (interfaceCtx->minimapAlpha != 0) {
+                            OotHudLayout_Record(HUD_LAYOUT_MINIMAP, dgnMiniMapX, dgnMiniMapY, 96, 85);
+                        }
                         gSPWideTextureRectangle(OVERLAY_DISP++, dgnMiniMapX << 2, dgnMiniMapY << 2,
                                                 (dgnMiniMapX + 96) << 2, (dgnMiniMapY + 85) << 2, G_TX_RENDERTILE,
                                                 sValue, 0, 1 << 10, 1 << 10);
@@ -957,6 +961,10 @@ void Minimap_Draw(PlayState* play) {
                         sValue = gMapData->owMinimapWidth[mapIndex] << 5;
                     }
 
+                    if (interfaceCtx->minimapAlpha != 0) {
+                        OotHudLayout_Record(HUD_LAYOUT_MINIMAP, oWMiniMapX, oWMiniMapY,
+                                            gMapData->owMinimapWidth[mapIndex], gMapData->owMinimapHeight[mapIndex]);
+                    }
                     gSPWideTextureRectangle(OVERLAY_DISP++, oWMiniMapX << 2, oWMiniMapY << 2,
                                             (oWMiniMapX + gMapData->owMinimapWidth[mapIndex]) << 2,
                                             (oWMiniMapY + gMapData->owMinimapHeight[mapIndex]) << 2, G_TX_RENDERTILE,
@@ -1007,7 +1015,7 @@ void Minimap_Draw(PlayState* play) {
                                     newX + X_Margins_Minimap + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0));
                             } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_NONE) {
                                 entranceX =
-                                    newX + X_Margins_Minimap + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
+                                    newX - R_OW_MINIMAP_X + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
                             }
                         }
 
@@ -1054,8 +1062,7 @@ void Minimap_Draw(PlayState* play) {
                             entranceX = OTRGetRectDimensionFromRightEdge(
                                 origX + X_Margins_Minimap + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0));
                         } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_NONE) {
-                            entranceX =
-                                origX + X_Margins_Minimap + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
+                            entranceX = origX - R_OW_MINIMAP_X + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
                         }
                     }
 

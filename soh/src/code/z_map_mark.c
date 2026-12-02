@@ -125,7 +125,7 @@ void MapMark_DrawForDungeon(PlayState* play) {
         s32 Right_MC_Margin = CVarGetInteger(CVAR_COSMETIC("HUD.Margin.R"), 0);
         s32 Bottom_MC_Margin = CVarGetInteger(CVAR_COSMETIC("HUD.Margin.B"), 0);
 
-        s32 X_Margins_Minimap_ic;
+        s32 X_Margins_Minimap_ic = 0;
         s32 Y_Margins_Minimap_ic;
         if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ORIGINAL_LOCATION) {
@@ -185,8 +185,7 @@ void MapMark_DrawForDungeon(PlayState* play) {
                             markPointX + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0) + 204 +
                             X_Margins_Minimap_ic);
                     } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_NONE) {
-                        rectLeft = markPointX + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0) + 204 +
-                                   X_Margins_Minimap_ic;
+                        rectLeft = markPointX + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
                     } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == HIDDEN) {
                         rectLeft = -9999;
                     }

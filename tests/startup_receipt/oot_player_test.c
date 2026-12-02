@@ -44,6 +44,7 @@ return (e->comboMarketReceipt & CW_STARTUP_RECEIPT_TOKEN_BIT)!=0;
 void ComboStartupOot_TextStarted(PlayState* p,const GetItemEntry* e){(void)p;(void)e;assert(started);ack++;}
 void Sfx_PlaySfxCentered(u16 id){(void)id;}
 EnItem00* Item_DropCollectible(PlayState* p,Vec3f* v,s16 item){(void)p;(void)v;(void)item;grants++;return NULL;}
+#include "../pickup_sfx/receipt_stub.h"
 #include "oot_receive.inc"
 int main(void){
  PlayState play={0};Player player={0};gSaveContext.ship.quest.id=QUEST_RANDOMIZER;

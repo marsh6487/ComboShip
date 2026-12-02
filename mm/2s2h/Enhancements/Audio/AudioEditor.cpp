@@ -14,6 +14,7 @@
 #include "2s2h/BenGui/BenMenu.h"
 #include "2s2h/BenGui/BenGui.hpp"
 #include "AudioCollection.h"
+#include "../../../../combo/audio/DaruniasJoy.h"
 #include "../../../../combo/audio/NightMusic.h"
 #include "../../../../combo/audio/SummerCicadas.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
@@ -176,7 +177,11 @@ void Play(u16 sequenceId, SeqType sequenceType) {
         }
 
         Audio_SetSequenceMode(SEQ_MODE_IGNORE);
-        SEQCMD_PLAY_SEQUENCE(SEQ_PLAYER_BGM_MAIN, 1, sequenceId);
+        if (AudioCollection::Instance->IsDaruniasJoySequence(sequenceId)) {
+            SEQCMD_PLAY_CUSTOM_SEQUENCE(SEQ_PLAYER_BGM_MAIN, 1, sequenceId);
+        } else {
+            SEQCMD_PLAY_SEQUENCE(SEQ_PLAYER_BGM_MAIN, 1, sequenceId);
+        }
         sIsBgmPreviewing = true;
 
         sGraceFrames = AUDIO_PREVIEW_GRACE_FRAMES;
@@ -592,7 +597,7 @@ void Draw_SfxTab(const std::string& tabId, SeqType type) {
             }
         }
 
-        u16 tempValue = static_cast<u16>(currentValue);
+        u16 tempValue = static_cast<u16>(initialValue);
         if (UIWidgets::ComboboxWithSearch(
                 hiddenKey.c_str(), &tempValue, mapToUse,
                 { .labelPosition = UIWidgets::LabelPosition::None, .color = THEME_COLOR, .width = -FLT_MIN })) {
@@ -788,6 +793,34 @@ static void DrawWeatherOptions() {
                        "story weather restrictions. Indoor and underwater views are excluded.");
 }
 
+static void DrawDaruniasJoyOption() {
+    const auto& audio = *AudioCollection::Instance;
+    auto options = UIWidgets::CheckboxOptions()
+                       .Color(THEME_COLOR)
+                       .Tooltip("Add Darunia's Joy tracks to the Audio Editor and shuffle pool.")
+                       .DisabledTooltip("Darunia's Joy tracks or sound banks were not found in the port archive.");
+    options.disabled = !audio.HasDaruniasJoy();
+
+    const auto currentBgm = AudioSeq_GetActiveSeqId(SEQ_PLAYER_BGM_MAIN);
+    const auto previousReplacement = CurrentBGMReplacement(currentBgm);
+    bool changed;
+    {
+        const WhatsNew::Scope accent(DARUNIAS_JOY_ENABLED_CVAR, "Darunia's Joy",
+                                     CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0, options.disabled);
+        changed = UIWidgets::CVarCheckbox("Darunia's Joy", DARUNIAS_JOY_ENABLED_CVAR, options);
+    }
+    ImGui::TextLinkOpenURL(DaruniasJoy::kCreditsLabel, DaruniasJoy::kCreditsUrl);
+    if (!changed) {
+        return;
+    }
+    const auto preview = CVarGetInteger(CVAR_AUDIO("Playing"), 0);
+    if (!CVarGetInteger(DARUNIAS_JOY_ENABLED_CVAR, 0) && audio.IsDaruniasJoySequence(preview)) {
+        AudioPreview::Stop();
+    } else if (currentBgm != NA_BGM_DISABLED && previousReplacement != CurrentBGMReplacement(currentBgm)) {
+        ReplayCurrentBGM();
+    }
+}
+
 void AudioEditor::DrawElement() {
     AudioCollection::Instance->InitializeShufflePool();
 
@@ -815,6 +848,8 @@ void AudioEditor::DrawElement() {
     UIWidgets::Tooltip("Unlocks all music and sound effects across tab groups");
     UIWidgets::PopStyleButton();
     ImGui::EndTable();
+
+    DrawDaruniasJoyOption();
 
     UIWidgets::PushStyleTabs(THEME_COLOR);
     if (ImGui::BeginTabBar("SfxContextTabBar", ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) {

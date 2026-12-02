@@ -7,6 +7,8 @@
 #include "global.h"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/audio/AudioCollection.h"
+#include "../../../combo/audio/CustomSequenceIds.h"
+#include "../../../combo/audio/DaruniasJoy.h"
 #include "soh/Enhancements/audio/AudioEditor.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -1307,12 +1309,6 @@ void AudioLoad_InitSwapFont(void) {
 
 #undef BASE_ROM_OFFSET
 
-int strcmp_sort(const void* str1, const void* str2) {
-    char* const* pp1 = str1;
-    char* const* pp2 = str2;
-    return strcmp(*pp1, *pp2);
-}
-
 void AudioLoad_Init(void* heap, size_t heapSize) {
     s32 pad1[9];
     s32 numFonts;
@@ -1415,7 +1411,10 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
     int customSeqListSize = 0;
     char** seqList = ResourceMgr_ListFiles("audio/sequences*", &seqListSize);
     char** customSeqList = ResourceMgr_ListFiles("custom/music/*", &customSeqListSize);
-    sequenceMapSize = (size_t)(seqListSize + customSeqListSize);
+    if (customSeqListSize > 1) {
+        qsort(customSeqList, customSeqListSize, sizeof(char*), DaruniasJoy_CompareCustomTracks);
+    }
+    sequenceMapSize = AudioCollection_CustomSequenceMapSize(seqListSize, customSeqListSize, -1);
     // Pre-size with headroom (see sSequenceMapCapacity note) so the MM BGM loader
     // never reallocs sequenceMap/seqLoadStatus during playback. Capacity includes
     // the +0xF slack band that the acceptance guard permits.
@@ -1480,7 +1479,6 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
 
     // 2S2H Port I think we need to take use seqListSize because entry 0x7A is missing.
     int startingSeqNum = seqListSize; // MAX_AUTHENTIC_SEQID; // 109 is the highest vanilla sequence
-    qsort(customSeqList, customSeqListSize, sizeof(char*), strcmp_sort);
 
     // Because AudioCollection's sequenceMap actually has more than sequences (including instruments from 130-135 and
     // sfx in the 2000s, 6000s, 10000s, 14000s, 18000s, and 26000s), it's better here to keep track of the next empty
@@ -1493,8 +1491,18 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
         // ensure that what would be the next sequence number is actually unassigned in AudioCollection
         int j = i - startingSeqNum;
         SequenceData* sDat = ResourceMgr_LoadSeqPtrByName(customSeqList[j]);
+        if (sDat == NULL) {
+            LUSLOG_ERROR("Invalid custom sequence \"%s\"; sequence skipped.", customSeqList[j]);
+            continue;
+        }
 
-        if (sDat->numFonts == -1) {
+        if (DaruniasJoy_IsTrack(customSeqList[j])) {
+            int fontId = sDat->fonts[0];
+            if (sDat->numFonts != 1 || fontId < 0 || (size_t)fontId >= fontMapSize || fontMap[fontId] == NULL) {
+                LUSLOG_ERROR("Missing OoT soundfont for Darunia's Joy sequence \"%s\".", customSeqList[j]);
+                continue;
+            }
+        } else if (sDat->numFonts == -1) {
             uint64_t crc;
 
             crc = AudioSequence_GetFontHash(sDat);
@@ -1526,9 +1534,7 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
             sDat->numFonts = 1;
         }
 
-        while (AudioCollection_HasSequenceNum(seqNum)) {
-            seqNum++;
-        }
+        seqNum = AudioCollection_NextCustomSequenceId(seqNum, -1);
 
         // Sequence ids are carried in 16 bits; fail gracefully past the limit.
         if (seqNum >= 0xFFFF) {

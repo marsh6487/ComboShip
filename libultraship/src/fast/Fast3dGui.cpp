@@ -444,6 +444,14 @@ void Fast3dGui::DrawGame() {
         ImGui::SetCursorPos(pos);
         ImGui::Image(reinterpret_cast<ImTextureID>(fb), size);
     }
+    if (mGameImageOverlay) {
+        GameImage image{};
+        if (fb && interpreter->mCurDimensions.height) {
+            image = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                      static_cast<float>(interpreter->mCurDimensions.width) / interpreter->mCurDimensions.height };
+        }
+        mGameImageOverlay(mGameImageOverlayOwner, image);
+    }
 
     ImGui::End();
 }

@@ -26,16 +26,34 @@ def native(mm):
     text=(ROOT/game/'src/code/z_en_item00.c').read_text()
     names=['EnItem00_DrawRupee','EnItem00_DrawHeartContainer','EnItem00_DrawHeartPiece']
     body=re.sub(r'\bthis\b', 'self', '\n'.join(function(text,n) for n in names))
+    draw=(ROOT/game/'src/code/z_draw.c').read_text()
+    yellow_draw='MM_ComboYellowRupee_DrawDrop3D' if mm else 'ComboYellowRupee_DrawDrop3D'
+    body+='\n'+'\n'.join(function(draw,n) for n in (
+        'GetItem_DrawSmallRupeeWithColor','GetItem_DrawSmallRupee',yellow_draw))
     code=r'''
+#define COMBO_BUILD
 #include <cassert>
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
-using s32=int32_t; using u8=uint8_t;
+using s32=int32_t; using s16=int16_t; using u8=uint8_t;
 struct Color_RGB8 { uint8_t r,g,b; };
 struct PlayState { struct { void* gfxCtx=nullptr; } state; int objectCtx; };
-struct EnItem00 { struct { int params; int objectSlot; } actor; };
+struct EnItem00 { struct { int params; int objectSlot; } actor; uint8_t isYellowRupee=0; };
 int enabled=0, stars=0, draws=0, palette=-1;
+bool gray=false;
+int tintedDraws=0;
+std::array<int,4> tint{};
+const std::array<int,4> selectedYellow={242, 207, 41, 255};
+std::vector<uintptr_t> submitted, renderOrder;
+enum RenderCommand { SetPrimitive=1, SetEnvironment };
+std::vector<std::array<int,4>> prim, env;
+const void* lastTexture=nullptr;
+#ifdef COMBO_COLLECTIBLE_SHIMMER_HOST_MM
+const char* missingModel=nullptr;
+#endif
 float matrix=1, starMatrix=0; std::vector<float> stack;
 int buffer[1000]; int* POLY_OPA_DISP=buffer; int* POLY_XLU_DISP=buffer+500;
 void Matrix_Push() { stack.push_back(matrix); }
@@ -59,25 +77,46 @@ Color_RGB8 CVarGetColor24(const char*,Color_RGB8 c) { return c; }
 #define MATRIX_NEWMTX(ctx) 0
 #define MATRIX_FINALIZE_AND_LOAD(p,ctx) ((void)(p))
 #define gSPMatrix(p,m,f) ((void)(p))
-#define gDPSetGrayscaleColor(p,r,g,b,a) ((void)(p))
-#define gSPGrayscale(p,e) ((void)(p))
-#define gSPSegment(p,s,t) ((void)(p),(void)(t))
-#define gSPDisplayList(p,d) ((void)(p),++draws)
+#define MIN(x,y) std::min((x),(y))
+#define gDPSetPrimColor(p,m,l,r,g,b,a) ((void)(p),renderOrder.push_back(SetPrimitive),prim.push_back({(r),(g),(b),(a)}))
+#define gDPSetEnvColor(p,r,g,b,a) ((void)(p),renderOrder.push_back(SetEnvironment),env.push_back({(r),(g),(b),(a)}))
+#define gDPSetGrayscaleColor(p,r,g,b,a) ((void)(p),tint={(r),(g),(b),(a)})
+#define gSPGrayscale(p,e) ((void)(p),gray=(e))
+#define gSPSegment(p,s,t) ((void)(p),lastTexture=(t))
+#define gSPDisplayList(p,d) ((void)(p),++draws,tintedDraws+=gray,renderOrder.push_back((d)),submitted.push_back((d)))
 #define SEGMENTED_TO_VIRTUAL(t) (t)
 #define Lib_SegmentedToVirtual(t) (t)
 #define CVAR_COSMETIC(x) "gCosmetics." x
 int gRupeeDL,gHeartPieceExteriorDL,gHeartContainerInteriorDL,gHeartPieceInteriorDL,gGiHeartBorderDL,gGiHeartContainerDL;
-int sRupeeTex[5],sRupeeTextures[5];
+using TexturePtr=const void*;
+TexturePtr sRupeeTex[5],sRupeeTextures[5];
+const char gRupeeLightBlueTex[]="Unedited Light Blue";
+struct { uintptr_t dlists[4], drawResources[4]; } sDrawItemTable[32];
 int Object_GetSlot(int*,int) { return 7; }
 int* GetItem_DrawDListWithCosmetics(int* p,int,int) { ++draws; return p; }
 '''
     code='#include <string>\n'+code
-    if mm: code+='#define COMBO_COLLECTIBLE_SHIMMER_HOST_MM\n'
+    if mm:
+        code='#define COMBO_COLLECTIBLE_SHIMMER_HOST_MM\n'+code
+        code+='int* ResourceMgr_LoadGfxByName(const char* path) { return path==missingModel ? nullptr : buffer; }\n'
     code+='#include "ComboCollectibleShimmerHost.h"\n'
     code+=r'''
-extern "C" void OOT_SampleCollectibleShimmerColor(int32_t p,uint8_t c[4]) { palette=p; c[0]=17; c[1]=81; c[2]=204; c[3]=255; }
+extern "C" void OOT_SampleCollectibleShimmerColor(int32_t p,uint8_t c[4]) {
+    palette=p;
+    if(p==CW_COLLECTIBLE_YELLOW) {
+        std::copy(selectedYellow.begin(),selectedYellow.end(),c);
+    } else {
+        c[0]=17; c[1]=81; c[2]=204; c[3]=255;
+    }
+}
 extern "C" void MM_SampleCollectibleShimmerColor(int32_t p,uint8_t c[4]) { OOT_SampleCollectibleShimmerColor(p,c); }
-extern "C" void NeiGi_DrawTintedShimmerOverlay(PlayState*,const uint8_t c[4],const char*) { assert(c[0]==17 && c[1]==81 && c[2]==204); ++stars; starMatrix=matrix; }
+extern "C" void NeiGi_DrawTintedShimmerOverlay(PlayState*,const uint8_t c[4],const char*) {
+    if(palette==CW_COLLECTIBLE_YELLOW)
+        assert(std::equal(selectedYellow.begin(),selectedYellow.end(),c));
+    else
+        assert(c[0]==17 && c[1]==81 && c[2]==204);
+    ++stars; starMatrix=matrix;
+}
 '''+body+r'''
 void near(float a,float b) { assert(a-b<0.00001f && b-a<0.00001f); }
 int main() {
@@ -90,6 +129,22 @@ int main() {
             assert(stars==on && draws==1 && stack.empty()); near(matrix,.015f);
             if(on) { assert(palette==pair.second); near(starMatrix,pair.second<3?.375f:.2625f); }
         }
+        actor.actor.params=ITEM00_RUPEE_BLUE; actor.isYellowRupee=1;
+        matrix=.015f; stars=draws=tintedDraws=0;
+        EnItem00_DrawRupee(&actor,&play);
+        assert(stars==on && draws==1 && tintedDraws==1 && !gray && tint==selectedYellow);
+        assert(palette==CW_COLLECTIBLE_YELLOW && stack.empty());
+        near(matrix,.015f);
+        if(on) near(starMatrix,.375f);
+'''
+    if mm:
+        code+='        assert(lastTexture==gRupeeLightBlueTex);\n'
+    code+=r'''
+        actor.isYellowRupee=0;
+        matrix=.015f; stars=draws=tintedDraws=0;
+        EnItem00_DrawRupee(&actor,&play);
+        assert(stars==on && draws==1 && tintedDraws==0 && !gray);
+        if(on) assert(palette==CW_COLLECTIBLE_BLUE);
         matrix=.02f; stars=draws=0;
         EnItem00_DrawHeartPiece(&actor,&play);
         assert(stars==on && draws==1 && stack.empty()); near(matrix,.02f);
@@ -101,6 +156,33 @@ int main() {
     code+=('        near(matrix,.4f);\n' if mm else '        near(matrix,.02f);\n')
     code+='        if(on) { assert(palette==6); near(starMatrix,.4f); }\n    }\n'
     if mm: code+='    actor.actor.objectSlot=3; enabled=1; stars=draws=0; matrix=.02f; EnItem00_DrawHeartContainer(&actor,&play); assert(stars==0 && draws==0); near(matrix,.02f);\n'
+    code+=r'''
+    sDrawItemTable[GID_RUPEE_BLUE]={{40,41,42,43},{40,41,42,43}};
+    const std::vector<uintptr_t> blueModel={41,40,43,42};
+    const std::vector<uintptr_t> yellowCommands={41,SetPrimitive,SetEnvironment,40,43,SetPrimitive,SetEnvironment,42};
+    for(int on : {0,1}) {
+        enabled=on; matrix=25.f; stars=tintedDraws=0;
+        submitted.clear(); renderOrder.clear(); prim.clear(); env.clear();
+        '''+yellow_draw+r'''(&play);
+        assert(submitted==blueModel && renderOrder==yellowCommands);
+        assert(stars==on && palette==CW_COLLECTIBLE_YELLOW);
+        // The mod's nested geometry keeps control of its white shine material.
+        assert(!gray && tintedDraws==0);
+        assert((prim==std::vector<std::array<int,4>>{{242,207,41,255},{255,255,141,255}}));
+        assert((env==std::vector<std::array<int,4>>{{48,41,8,255},{181,155,30,255}}));
+        assert(stack.empty()); near(matrix,25.f);
+        if(on) near(starMatrix,25.f);
+    }
+    submitted.clear(); renderOrder.clear(); prim.clear(); env.clear();
+    GetItem_DrawSmallRupee(&play,GID_RUPEE_BLUE);
+    assert(submitted==blueModel && renderOrder==blueModel && prim.empty() && env.empty());
+'''
+    if mm: code+=r'''
+    missingModel=(const char*)sDrawItemTable[GID_RUPEE_BLUE].drawResources[0];
+    submitted.clear(); stars=0; matrix=25.f;
+    MM_ComboYellowRupee_DrawDrop3D(&play);
+    assert(submitted.empty() && stars==0 && stack.empty()); near(matrix,25.f);
+'''
     code+='}\n'
     compile_run(code,game+': native drop type/color, single overlay, bounded scale/matrix and object guard passed')
 
@@ -128,6 +210,10 @@ for(int32_t mode : {0,1,2}) { raw.itemShimmer=mode;
         stop=provider.index('    // Apply after native eligibility',start)
         setup='struct { int gid=1; } gi; uint8_t nativeShimmerColor[4]={};'
     boundary=provider[start:stop]
+    if mm:
+        jar_start=boundary.index('    if (it->second.drawId == GID_MAGIC_JAR_SMALL')
+        jar_end=boundary.index('    if (ComboCollectibleShimmer_ProfileForDrawId',jar_start)
+        boundary=boundary[:jar_start]+boundary[jar_end:]
     code = r'''
 #include <cassert>
 #include <cstdint>

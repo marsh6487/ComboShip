@@ -1,10 +1,9 @@
 // Include once after the native HUD and texture helpers have been declared.
 #pragma once
 
+#include "DungeonKeyHud.h"
+
 enum {
-    DUNGEON_KEY_STRIP_WIDTH = 56,
-    DUNGEON_KEY_STRIP_ICON_OFFSET = 12,
-    DUNGEON_KEY_STRIP_DEFAULT_TOP = 137,
     DUNGEON_KEY_PLACARD_HEIGHT = 14,
     DUNGEON_KEY_PLACARD_MASK_WIDTH = 128,
     DUNGEON_KEY_PLACARD_MASK_HEIGHT = 32,

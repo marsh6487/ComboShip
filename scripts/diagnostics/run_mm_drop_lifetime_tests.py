@@ -13,7 +13,12 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     paths = ["mm/src/code/z_en_item00.c", "mm/src/overlays/actors/ovl_En_Tanron5/z_en_tanron5.c"]
     item, twinmold = [(ROOT / path).read_text() for path in paths]
-    bodies = [function(item, name) for name in ["func_800A640C", "func_800A6A40", "EnItem00_Update"]]
+    bodies = [
+        function(item, name) for name in (
+            "func_800A640C", "func_800A6A40", "EnItem00_TryPlayRupeeSfx",
+            "EnItem00_GiveRecoveryHeart", "EnItem00_Update",
+        )
+    ]
     bodies += [twinmold[twinmold.index("typedef enum TwinmoldPropItemDropType {"):
                         twinmold.index("s32 sFragmentAndItemDropCount")],
                function(twinmold, "EnTanron5_RuinFragmentItemDrop_Update")]

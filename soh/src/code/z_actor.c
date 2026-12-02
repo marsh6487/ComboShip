@@ -1,6 +1,7 @@
 #include "soh/Enhancements/randomizer/SoulShuffleRuntime.h"
 #include "../../../combo/encounters/NativeCustomEnemies.h"
 #include "ui_visibility.h"
+#include "../../../combo/hud/HudLayoutNative.h"
 #include "rando/CrossEntranceBoss.h"
 #include "global.h"
 #ifdef COMBO_BUILD
@@ -1257,6 +1258,9 @@ void TitleCard_Draw(PlayState* play, TitleCardContext* titleCtx) {
         titleX = (TitleCard_PosX * 4) - (width * 2);
         titleY = (TitleCard_PosY * 4) - (height * 2);
         doubleWidth = width * 2;
+
+        OotHudLayout_Record(titleCtx->isBossCard ? HUD_LAYOUT_BOSS_TITLE : HUD_LAYOUT_MAP_TITLE, titleX * 0.25f,
+                            titleY * 0.25f, width - 1, height);
 
         OPEN_DISPS(play->state.gfxCtx);
 

@@ -21,6 +21,9 @@ static void DrawTycoonRupeeIcon() {
                             COSMETIC_ID("HUD.RupeeIcon"));
     gDPSetEnvColor(OVERLAY_DISP++, 50, 0, 80, 255);
     if (PickupCounter_ShouldDrawWallet(play)) {
+        if (interfaceCtx->magicAlpha != 0) {
+            HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 206, 16, 16);
+        }
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
         OVERLAY_DISP = Gfx_DrawTexRectIA8(OVERLAY_DISP, (TexturePtr)gRupeeCounterIconTex, 16, 16, 26, 206, 16, 16,
                                           1 << 10, 1 << 10);
@@ -54,6 +57,9 @@ static void DrawTycoonRupeeCounter() {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 0, 0, 0, magicAlpha);
 
         if (PickupCounter_ShouldDrawWallet(play)) {
+            if (i == 0 && interfaceCtx->magicAlpha != 0) {
+                HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 42, 206, digitCount * 8 + 1, 17);
+            }
             HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
             OVERLAY_DISP = Gfx_DrawTexRectI8(OVERLAY_DISP, (TexturePtr)sCounterTextures[counterDigits[digitIndex]], 8,
                                              16, xPos + 1, 207, 8, 16, 1 << 10, 1 << 10);

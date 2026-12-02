@@ -1,6 +1,8 @@
 #ifndef COMBO_AUDIO_DINS_FIRE_SFX_SAMPLES_H
 #define COMBO_AUDIO_DINS_FIRE_SFX_SAMPLES_H
 
+#include "Pcm16Wav.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -11,9 +13,9 @@ namespace CwDinsAudio {
 
 enum class Cue : size_t { Charge, Contact, Release, Loop, Burnout, Count };
 inline constexpr size_t kCueCount = static_cast<size_t>(Cue::Count);
-inline constexpr uint32_t kSampleRate = 32000;
-inline constexpr size_t kMaxOverrideSamples = kSampleRate * 10;
-inline constexpr size_t kMaxOverrideFileBytes = kMaxOverrideSamples * sizeof(int16_t) + 65536;
+inline constexpr uint32_t kSampleRate = ComboPcm16Wav::kSampleRate;
+inline constexpr size_t kMaxOverrideSamples = ComboPcm16Wav::kMaxSamples;
+inline constexpr size_t kMaxOverrideFileBytes = ComboPcm16Wav::kMaxFileBytes;
 inline constexpr std::array<const char*, kCueCount> kOverridePaths = {
     "audio/dins_fire_remake/charge.wav", "audio/dins_fire_remake/contact.wav", "audio/dins_fire_remake/release.wav",
     "audio/dins_fire_remake/loop.wav",   "audio/dins_fire_remake/burnout.wav",

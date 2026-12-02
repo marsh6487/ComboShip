@@ -93,6 +93,7 @@ void Player_SetPendingFlag(Player* value, PlayState* state) { (void)value; (void
 bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t value, ...) { (void)flag; return value; }
 #endif
 
+#include "../pickup_sfx/receipt_stub.h"
 #include "sword_element_native_pickup.inc"
 
 static void Reset(void) {

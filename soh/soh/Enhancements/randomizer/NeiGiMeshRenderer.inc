@@ -1,5 +1,10 @@
 #include "NeiElementalArrowGi.h"
 #include "ComboRewardGi.h"
+#ifdef COMBO_BUILD
+#include "ComboMagicJarDraw.h"
+#include "ComboMagicJarEnergy.h"
+#include <string_view>
+#endif
 #include "../../../../combo/actors/ComboOwlEffects.h"
 #include "../../../../combo/actors/ComboOwlEffectPolicy.h"
 extern "C" int ResourceMgr_GetRewardSurfaceForGame(const char* game, const char* path, NeiGi::Mesh* mesh);
@@ -866,6 +871,23 @@ void NeiGi_DrawWorldParticles(PlayState* play, const NeiGi::Mesh& mesh) {
         return;
     NeiGi_DrawShimmerMesh(play, mesh, nullptr);
 }
+
+#ifdef COMBO_BUILD
+extern "C" void NeiGi_DrawMagicJarEnergy(PlayState* play, const char* owner, const char* model, const uint8_t color[4]) {
+    if (!play || !play->state.gfxCtx || !model)
+        return;
+    // Native jars share a 31-unit rim height. Resolve the selected resource
+    // geometry when available so an Alt model keeps its own opening height.
+    float minimum[3], maximum[3];
+    float rimY = 31.f;
+    if (ResourceMgr_GetGiModelBoundsForGame(owner, &model, 1, minimum, maximum) && NeiGi_Finite(maximum[1]) &&
+        maximum[1] > -128.f && maximum[1] < 256.f)
+        rimY = maximum[1];
+    const bool large = std::string_view(model).ends_with("/gGiMagicJarLargeDL");
+    const auto mesh = NeiGi::SampleMagicJarEnergy(play->gameplayFrames, NeiGi_CameraBasis(play), rimY, large, color);
+    NeiGi_DrawShimmerMesh(play, mesh, nullptr);
+}
+#endif
 
 // A single two-color mesh keeps the Chateau's gold and burgundy motes distinct.
 // Native C and C++ draw paths share the same bounded, frame-derived sampler.

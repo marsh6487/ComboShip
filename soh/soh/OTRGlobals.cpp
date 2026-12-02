@@ -78,6 +78,7 @@ extern "C" void Partners_Reset(void);
 #include "Enhancements/audio/AudioCollection.h"
 #include "Enhancements/audio/WeatherSamplePlayer.h"
 #include "audio/TwilightPrincessTargeting.h"
+#include "audio/PickupSfx.h"
 #include "Enhancements/debugconsole.h"
 #include "Enhancements/randomizer/randomizer.h"
 #include "Enhancements/randomizer/dungeon.h"
@@ -1517,6 +1518,9 @@ void OTRAudio_Thread() {
         WeatherSamplePlayer_Mix(audio_buffer, total_frames);
         MidnaAudio_Mix(audio_buffer, total_frames);
         SOHTwilightPrincessTargeting_Mix(audio_buffer, total_frames);
+#ifdef COMBO_BUILD
+        PickupSfx_Mix(audio_buffer, total_frames);
+#endif
         ComboEmotes_MixAudio(audio_buffer, total_frames);
 
         // Fleet Ship Combo: silence OoT's output while it's the inactive game. audio_buffer holds
@@ -1525,6 +1529,9 @@ void OTRAudio_Thread() {
         if (gFscAudioMuted.load(std::memory_order_relaxed)) {
             MidnaAudio_Reset();
             SOHTwilightPrincessTargeting_Reset();
+#ifdef COMBO_BUILD
+            PickupSfx_Reset();
+#endif
             memset(audio_buffer, 0, total_samples * sizeof(int16_t));
         }
 
@@ -1616,6 +1623,9 @@ void OTRAudio_Init() {
     if (!audio.running) {
         MidnaAudio_Init();
         SOHTwilightPrincessTargeting_Init();
+#ifdef COMBO_BUILD
+        PickupSfx_Init();
+#endif
         audio.running = true;
         audio.thread = std::thread(OTRAudio_Thread);
     }
@@ -1644,6 +1654,9 @@ extern "C" size_t fontMapSize;
 extern "C" void OTRAudio_Exit() {
     WeatherSamplePlayer_Reset();
     SOHTwilightPrincessTargeting_Reset();
+#ifdef COMBO_BUILD
+    PickupSfx_Reset();
+#endif
     // Tell the audio thread to stop
     {
         std::unique_lock<std::mutex> Lock(audio.mutex);

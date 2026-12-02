@@ -8,6 +8,7 @@
  */
 
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "2s2h/Rando/SoulShuffleRuntime.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include "audio/TwilightPrincessTargeting.h"
@@ -10558,6 +10559,9 @@ s32 Player_HandleSlopes(PlayState* play, Player* this) {
 
 void func_8083D168(PlayState* play, Player* this, GetItemEntry* giEntry) {
     Item00Type dropType = GIFIELD_GET_DROP_TYPE(giEntry->field);
+#ifdef COMBO_BUILD
+    const bool ordinaryReceipt = this->getItemId > GI_NONE;
+#endif
 
     if (!(giEntry->field & GIFIELD_NO_COLLECTIBLE)) {
         Item_DropCollectible(play, &this->actor.world.pos, dropType | 0x8000);
@@ -10565,11 +10569,21 @@ void func_8083D168(PlayState* play, Player* this, GetItemEntry* giEntry) {
         if ((dropType == ITEM00_BOMBS_A) || (dropType == ITEM00_ARROWS_30) || (dropType == ITEM00_ARROWS_40) ||
             (dropType == ITEM00_ARROWS_50) || (dropType == ITEM00_RUPEE_GREEN) || (dropType == ITEM00_RUPEE_BLUE) ||
             (dropType == ITEM00_RUPEE_RED) || (dropType == ITEM00_RUPEE_PURPLE) || (dropType == ITEM00_RUPEE_HUGE)) {
+#ifdef COMBO_BUILD
+            if (ordinaryReceipt) {
+                PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, false);
+            }
+#endif
             return;
         }
     }
 
     Item_Give(play, giEntry->itemId);
+#ifdef COMBO_BUILD
+    if (ordinaryReceipt && PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, true)) {
+        return;
+    }
+#endif
     Audio_PlaySfx((this->getItemId < GI_NONE) ? NA_SE_SY_GET_BOXITEM : NA_SE_SY_GET_ITEM);
 }
 
@@ -15698,6 +15712,12 @@ s32 func_808482E0(PlayState* play, Player* this) {
         Message_StartTextbox(play, giEntry->textId, &this->actor);
         Item_Give(play, giEntry->itemId);
         SwordElement_MessageAppend(play, swordElementTutorial);
+
+#ifdef COMBO_BUILD
+        if (PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, true)) {
+            return false;
+        }
+#endif
 
         if ((this->getItemId >= GI_MASK_DEKU) && (this->getItemId <= GI_MASK_KAFEIS_MASK)) {
             Audio_PlayFanfare(NA_BGM_GET_NEW_MASK);

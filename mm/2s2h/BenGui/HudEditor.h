@@ -1,9 +1,18 @@
 #pragma once
 
+#include "../../../combo/hud/HudLayoutNative.h"
+
 #ifdef __cplusplus
 #include <ship/window/gui/GuiWindow.h>
 #include "UIWidgets.hpp"
 #include "CosmeticEditor.h"
+
+namespace Combo::HudLayout {
+class Editor;
+}
+
+Combo::HudLayout::Editor& MmHudLayout_GetEditor();
+void MmHudLayout_StopEditing();
 
 class HudEditorWindow : public Ship::GuiWindow {
   public:
@@ -66,6 +75,8 @@ void HudEditor_ModifyKaleidoEquipAnimValues(s16* ulx, s16* uly, s16* shrinkRate)
 void HudEditor_ModifyDrawValuesFromBase(s16 baseX, s16 baseY, s16* rectLeft, s16* rectTop, s16* rectWidth,
                                         s16* rectHeight, s16* dsdx, s16* dtdy);
 void HudEditor_ModifyDrawValues(s16* rectLeft, s16* rectTop, s16* rectWidth, s16* rectHeight, s16* dsdx, s16* dtdy);
+
+void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width, f32 height);
 
 #define HUD_EDITOR_NO_COSMETIC nullptr
 

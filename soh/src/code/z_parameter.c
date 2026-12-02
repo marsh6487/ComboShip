@@ -3,6 +3,7 @@
 #include "ui_visibility.h"
 #include "../../../combo/menu/ItemGrantAuditBridge.h"
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "gameplay/ComboFaroresWind.h"
 #include "vt.h"
 #include "textures/parameter_static/parameter_static.h"
@@ -53,6 +54,7 @@ u8 MasterCycle_IsRiding(void);
 #include "soh/Enhancements/speedrun/Speedrun.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/HudLayoutNative.h"
 #include "../../../combo/hud/PickupCounterWallet.h"
 #include "../../../combo/hud/RupeeCounterDigits.h"
 Color_RGB8 Randomizer_GetDungeonHudKeyColor(s16 scene, Color_RGB8 fallback);
@@ -2014,6 +2016,7 @@ u8 Return_Item(u8 itemID, ModIndex modId, ItemID returnItem) {
  * @return u8
  */
 static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item);
+static void Magic_AddFromJar(PlayState* play, s16 amount);
 u8 Item_Give(PlayState* play, u8 item) {
     ItemGrantAudit_Begin("OOT Item_Give", item, -1, 0);
     u8 result = ItemGrantAudit_ItemGive(play, item);
@@ -2494,7 +2497,7 @@ static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item) {
         }
 
         if (play != NULL) {
-            Magic_RequestChange(play, 12, MAGIC_ADD);
+            Magic_AddFromJar(play, 12);
         }
 
         if (!Flags_GetInfTable(INFTABLE_198)) {
@@ -2510,7 +2513,7 @@ static u8 ItemGrantAudit_ItemGive(PlayState* play, u8 item) {
             }
         }
         if (play != NULL) {
-            Magic_RequestChange(play, 24, MAGIC_ADD);
+            Magic_AddFromJar(play, 24);
         }
 
         if (!Flags_GetInfTable(INFTABLE_198)) {
@@ -3162,6 +3165,20 @@ extern void Breastplate_OnHealthChangeBefore(PlayState* play, int16_t* amount);
 // expansions/sm64/sm64_mario.c, #included into z_player.c). No-op when Mario off.
 extern void Sm64Mario_QueueOotHeal(s16 healthChangeQuarters);
 
+#ifdef COMBO_BUILD
+// The native grant runs synchronously on the gameplay thread.
+static PlayState* sCustomHeartPickup;
+
+bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
+    const bool played = PickupSfx_TryPlay(PICKUP_SFX_HEART);
+    PlayState* previous = sCustomHeartPickup;
+    sCustomHeartPickup = played ? play : NULL;
+    Item_Give(play, ITEM_HEART);
+    sCustomHeartPickup = previous;
+    return played;
+}
+#endif
+
 s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
     u16 heartCount;
     u16 healthLevel;
@@ -3196,14 +3213,20 @@ s32 Health_ChangeBy(PlayState* play, s16 healthChange) {
         return 0;
     }
 
-    // clang-format off
-    if (healthChange > 0) { Audio_PlaySfxGeneral(NA_SE_SY_HP_RECOVER, &gSfxDefaultPos, 4,
-                                                   &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    if (healthChange > 0) {
+#ifdef COMBO_BUILD
+        if (sCustomHeartPickup != NULL && sCustomHeartPickup == play && healthChange == FULL_HEART_HEALTH) {
+            sCustomHeartPickup = NULL;
+        } else
+#endif
+        {
+            Audio_PlaySfxGeneral(NA_SE_SY_HP_RECOVER, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        }
     } else if ((gSaveContext.isDoubleDefenseAcquired != 0) && (healthChange < 0)) {
         healthChange >>= 1;
         osSyncPrintf("ハート減少半分！！＝%d\n", healthChange); // "Heart decrease halved!!＝%d"
     }
-    // clang-format on
 
     int32_t giDefenseModifier = GameInteractor_DefenseModifier();
     if (giDefenseModifier != 0 && healthChange < 0) {
@@ -3384,6 +3407,49 @@ void Magic_Reset(PlayState* play) {
     }
 }
 
+#ifdef COMBO_BUILD
+static const PlayState* sCustomJarRefill;
+
+bool PickupSfx_UsingMagicRefill(const PlayState* play) {
+    return play != NULL && sCustomJarRefill == play;
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    switch (item) {
+        case ITEM_RUPEE_PURPLE:
+        case ITEM_RUPEE_GOLD:
+            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        case ITEM_STICK:
+        case ITEM_STICKS_5:
+        case ITEM_STICKS_10:
+        case ITEM_NUT:
+        case ITEM_NUTS_5:
+        case ITEM_NUTS_10:
+        case ITEM_ARROWS_SMALL:
+        case ITEM_ARROWS_MEDIUM:
+        case ITEM_ARROWS_LARGE:
+            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case ITEM_MAGIC_SMALL:
+        case ITEM_MAGIC_LARGE:
+            return PickupSfx_UsingMagicRefill(play);
+        default:
+            return false;
+    }
+}
+#endif
+
+static void Magic_AddFromJar(PlayState* play, s16 amount) {
+    const bool accepted = Magic_RequestChange(play, amount, MAGIC_ADD);
+#ifdef COMBO_BUILD
+    if (accepted && play != NULL && gSaveContext.magicTarget > gSaveContext.magic &&
+        PickupSfx_TryPlay(PICKUP_SFX_MAGIC_REFILL)) {
+        sCustomJarRefill = play;
+    }
+#else
+    (void)accepted;
+#endif
+}
+
 s32 Magic_RequestChange(PlayState* play, s16 amount, s16 type) {
     // NOTE (Skijer 2026-07-15): the Magic Cape's half-cost is applied at the individual CALL SITES
     // (MAGIC_REQ on spells + magic arrows in z_player.c, ItemMagic_* for custom items, the Lens timer
@@ -3469,6 +3535,9 @@ s32 Magic_RequestChange(PlayState* play, s16 amount, s16 type) {
             }
         case MAGIC_ADD:
             if (gSaveContext.magicCapacity >= gSaveContext.magic) {
+#ifdef COMBO_BUILD
+                sCustomJarRefill = NULL;
+#endif
                 gSaveContext.magicTarget = gSaveContext.magic + amount;
 
                 if (gSaveContext.magicTarget >= gSaveContext.magicCapacity) {
@@ -3724,12 +3793,17 @@ void Interface_UpdateMagicBar(PlayState* play) {
 
         case MAGIC_STATE_ADD:
             gSaveContext.magic += 4;
-            Audio_PlaySfxGeneral(NA_SE_SY_GAUGE_UP - SFX_FLAG, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            if (!PickupSfx_UsingMagicRefill(play)) {
+                Audio_PlaySfxGeneral(NA_SE_SY_GAUGE_UP - SFX_FLAG, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            }
             if (gSaveContext.magic >= gSaveContext.magicTarget) {
                 gSaveContext.magic = gSaveContext.magicTarget;
                 gSaveContext.magicState = gSaveContext.prevMagicState;
                 gSaveContext.prevMagicState = 0;
+#ifdef COMBO_BUILD
+                sCustomJarRefill = NULL;
+#endif
             }
             break;
 
@@ -3872,6 +3946,10 @@ void Interface_DrawMagicBar(PlayState* play) {
             rMagicBarX = rMagicBarX_original;
             PosX_MidEnd = PosX_MidEnd_original;
             rMagicFillX = rMagicFillX_original;
+        }
+
+        if (interfaceCtx->magicAlpha != 0) {
+            OotHudLayout_Record(HUD_LAYOUT_MAGIC, PosX_Start, magicBarY, 16 + gSaveContext.magicCapacity, 16);
         }
 
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
@@ -4085,8 +4163,8 @@ void Interface_DrawEnemyHealthBar(TargetContext* targetCtx, PlayState* play) {
 
             projTargetCenter.x = (SCREEN_WIDTH / 2) * (projTargetCenter.x * projTargetCappedInvW);
             projTargetCenter.x = projTargetCenter.x * (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? -1 : 1);
-            projTargetCenter.x =
-                CLAMP(projTargetCenter.x, (-SCREEN_WIDTH / 2) + halfBarWidth, (SCREEN_WIDTH / 2) - halfBarWidth);
+            projTargetCenter.x = CLAMP(projTargetCenter.x + healthbar_offsetX, (-SCREEN_WIDTH / 2) + halfBarWidth,
+                                       (SCREEN_WIDTH / 2) - halfBarWidth);
 
             projTargetCenter.y = (SCREEN_HEIGHT / 2) * (projTargetCenter.y * projTargetCappedInvW);
             projTargetCenter.y = projTargetCenter.y - healthbar_offsetY + healthbar_actorOffset;
@@ -4125,6 +4203,10 @@ void Interface_DrawEnemyHealthBar(TargetContext* targetCtx, PlayState* play) {
                     slideInOffsetY *= -1;
                 }
             }
+
+            OotHudLayout_Record(HUD_LAYOUT_ENEMY_HEALTH, SCREEN_WIDTH / 2.0f + projTargetCenter.x - halfBarWidth,
+                                SCREEN_HEIGHT / 2.0f - projTargetCenter.y + slideInOffsetY - scaledHeight / 2,
+                                halfBarWidth * 2, scaledHeight);
 
             // Setup DL for overlay disp
             Gfx_SetupDL_39Overlay(play->state.gfxCtx);
@@ -4567,6 +4649,22 @@ void Interface_DrawItemButtons(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
+    if (interfaceCtx->bAlpha != 0) {
+        OotHudLayout_Record(HUD_LAYOUT_B, PosX_BtnB, PosY_BtnB, BBtnScaled, BBtnScaled);
+    }
+    if (interfaceCtx->cLeftAlpha != 0) {
+        OotHudLayout_Record(HUD_LAYOUT_C_LEFT, C_Left_BTN_Pos[0], C_Left_BTN_Pos[1], R_ITEM_BTN_WIDTH(1),
+                            R_ITEM_BTN_WIDTH(1));
+    }
+    if (interfaceCtx->cDownAlpha != 0) {
+        OotHudLayout_Record(HUD_LAYOUT_C_DOWN, C_Down_BTN_Pos[0], C_Down_BTN_Pos[1], R_ITEM_BTN_WIDTH(2),
+                            R_ITEM_BTN_WIDTH(2));
+    }
+    if (interfaceCtx->cRightAlpha != 0) {
+        OotHudLayout_Record(HUD_LAYOUT_C_RIGHT, C_Right_BTN_Pos[0], C_Right_BTN_Pos[1], R_ITEM_BTN_WIDTH(3),
+                            R_ITEM_BTN_WIDTH(3));
+    }
+
     // B Button Color & Texture
     // Also loads the Item Button Texture reused by other buttons afterwards
     gDPPipeSync(OVERLAY_DISP++);
@@ -4604,6 +4702,10 @@ void Interface_DrawItemButtons(PlayState* play) {
 
     if ((pauseCtx->state < 8) || (pauseCtx->state >= 18)) {
         if ((play->pauseCtx.state != 0) || (play->pauseCtx.debugState != 0)) {
+            if (interfaceCtx->startAlpha != 0) {
+                OotHudLayout_Record(HUD_LAYOUT_START, PosX_StartBtn, PosY_StartBtn, StartBTN_W_Scaled,
+                                    StartBTN_H_Scaled);
+            }
             // Start Button Texture, Color & Label
             gDPPipeSync(OVERLAY_DISP++);
 
@@ -4656,6 +4758,9 @@ void Interface_DrawItemButtons(PlayState* play) {
                 temp = interfaceCtx->healthAlpha;
             }
 
+            if (temp != 0) {
+                OotHudLayout_Record(HUD_LAYOUT_C_UP, C_Up_BTN_Pos[0], C_Up_BTN_Pos[1], 16, 16);
+            }
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cUpButtonColor.r, cUpButtonColor.g, cUpButtonColor.b, temp);
             gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
             gSPWideTextureRectangle(OVERLAY_DISP++, C_Up_BTN_Pos[0] << 2, C_Up_BTN_Pos[1] << 2,
@@ -6252,10 +6357,17 @@ void Interface_Draw(PlayState* play) {
                                         OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), right);
                                     PosY_SKC = DUNGEON_KEY_STRIP_DEFAULT_TOP;
                                 }
+                                if (interfaceCtx->magicAlpha != 0) {
+                                    OotHudLayout_Record(HUD_LAYOUT_KEYS, PosX_SKC - DUNGEON_KEY_STRIP_ICON_OFFSET,
+                                                        PosY_SKC, DUNGEON_KEY_STRIP_WIDTH, 16);
+                                }
                                 OVERLAY_DISP = DungeonKeyHud_DrawStrip(
                                     OVERLAY_DISP, PosX_SKC, PosY_SKC, right, interfaceCtx->magicAlpha,
                                     keyCount < 0 ? 0 : keyCount, iconColor, digitTextures);
                                 break;
+                            }
+                            if (interfaceCtx->magicAlpha != 0) {
+                                OotHudLayout_Record(HUD_LAYOUT_KEYS, PosX_SKC, PosY_SKC, keyCount >= 10 ? 32 : 24, 16);
                             }
                             // Small Key Icon
                             gDPPipeSync(OVERLAY_DISP++);
@@ -6320,6 +6432,9 @@ void Interface_Draw(PlayState* play) {
                 s16 digitCount = RupeeCounter_BuildDigits(gSaveContext.rupees, minimumDigits, rupeeDigits);
 
                 if (PickupCounter_ShouldDrawWallet(play)) {
+                    if (interfaceCtx->magicAlpha != 0) {
+                        OotHudLayout_Record(HUD_LAYOUT_RUPEES, PosX_RC, PosY_RC, 16 + digitCount * 8, 16);
+                    }
                     for (s16 digit = 0, x = 16; digit < digitCount; digit++, x += 8) {
                         OVERLAY_DISP = Gfx_TextureI8(OVERLAY_DISP, ((u8*)digitTextures[rupeeDigits[digit]]), 8, 16,
                                                      PosX_RC + x, PosY_RC, 8, 16, 1 << 10, 1 << 10);
@@ -6594,6 +6709,10 @@ void Interface_Draw(PlayState* play) {
 
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, dPadColor.r, dPadColor.g, dPadColor.b, dpadAlpha);
             if (fullUi) {
+                if (dpadAlpha != 0) {
+                    // Include the D-pad equip slots around the 32x32 central texture.
+                    OotHudLayout_Record(HUD_LAYOUT_DPAD, DpadPosX - 8, DpadPosY - 8, 48, 48);
+                }
                 gDPLoadTextureBlock(OVERLAY_DISP++, gDPadTex, G_IM_FMT_IA, G_IM_SIZ_16b, 32, 32, 0,
                                     G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                                     G_TX_NOLOD, G_TX_NOLOD);
@@ -6709,6 +6828,9 @@ void Interface_Draw(PlayState* play) {
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b, interfaceCtx->aAlpha);
         if (fullUi) {
+            if (interfaceCtx->aAlpha != 0) {
+                OotHudLayout_Record(HUD_LAYOUT_A, PosX_BtnA + 8, PosY_BtnA + 8, 29, 29);
+            }
             Interface_DrawActionButton(play, PosX_BtnA, PosY_BtnA);
         }
         gDPPipeSync(OVERLAY_DISP++);
@@ -6819,6 +6941,9 @@ void Interface_Draw(PlayState* play) {
                             CarrotsPosX = -9999;
                         }
                     }
+                    if (interfaceCtx->bAlpha != 0) {
+                        OotHudLayout_Record(HUD_LAYOUT_CARROTS, CarrotsPosX, CarrotsPosY, 6 * 16, 16);
+                    }
                     for (svar1 = 1, svar5 = CarrotsPosX; svar1 < 7; svar1++, svar5 += 16) {
                         // Carrot Color (based on availability)
                         if ((interfaceCtx->numHorseBoosts == 0) || (interfaceCtx->numHorseBoosts < svar1)) {
@@ -6833,7 +6958,7 @@ void Interface_Draw(PlayState* play) {
                 }
             } else {
                 // Score for the Horseback Archery
-                s32 X_Margins_Archery;
+                s32 X_Margins_Archery = 0;
                 if (CVarGetInteger(CVAR_COSMETIC("HUD.ArcheryScore.UseMargins"), 0) != 0) {
                     if (CVarGetInteger(CVAR_COSMETIC("HUD.ArcheryScore.PosType"), 0) == ORIGINAL_LOCATION) {
                         X_Margins_Archery = Right_HUD_Margin;
@@ -6868,6 +6993,9 @@ void Interface_Draw(PlayState* play) {
 
                 gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
 
+                if (interfaceCtx->bAlpha != 0) {
+                    OotHudLayout_Record(HUD_LAYOUT_MINIGAME, ArcheryPos_X + 28, ArcheryPos_Y - 2, 62, 18);
+                }
                 // Target Icon
                 gDPLoadTextureBlock(OVERLAY_DISP++, gArcheryScoreIconTex, G_IM_FMT_RGBA, G_IM_SIZ_16b, 24, 16, 0,
                                     G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
@@ -7294,7 +7422,7 @@ void Interface_Draw(PlayState* play) {
                 gDPPipeSync(OVERLAY_DISP++);
                 gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, 255);
                 gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);
-                s32 X_Margins_Timer;
+                s32 X_Margins_Timer = 0;
                 if (CVarGetInteger(CVAR_COSMETIC("HUD.Timers.UseMargins"), 0) != 0) {
                     if (CVarGetInteger(CVAR_COSMETIC("HUD.Timers.PosType"), 0) == ORIGINAL_LOCATION) {
                         X_Margins_Timer = Left_HUD_Margin;
@@ -7325,6 +7453,7 @@ void Interface_Draw(PlayState* play) {
                     }
                 }
 
+                OotHudLayout_Record(HUD_LAYOUT_TIMER, svar5, svar2, 60, 18);
                 OVERLAY_DISP =
                     Gfx_TextureIA8(OVERLAY_DISP, gClockIconTex, 16, 16, svar5, svar2 + 2, 16, 16, 1 << 10, 1 << 10);
 
@@ -7437,6 +7566,9 @@ void Interface_DrawTotalGameplayTimer(PlayState* play) {
 
         char* totalTimeText = GameplayStats_GetCurrentTime();
         size_t textLength = strlen(totalTimeText);
+        if (!IS_SPEEDRUN) {
+            OotHudLayout_Record(HUD_LAYOUT_GAMEPLAY_TIMER, rectLeftOri - 1, rectTopOri - 1, textLength * 8 + 1, 17);
+        }
         uint16_t textureIndex = 0;
 
         for (size_t i = 0; i < textLength; i++) {

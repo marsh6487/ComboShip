@@ -20,7 +20,8 @@ with tempfile.TemporaryDirectory(prefix='scene-music-') as temporary:
         signatures=[
             'AudioCollection::AudioCollection()', 'std::string AudioCollection::GetCvarKey(',
             'std::string AudioCollection::GetCvarLockKey(', 'uint16_t AudioCollection::GetReplacementSequence(',
-            'void AudioCollection::AddToCollection(']
+            'void AudioCollection::AddToCollection(', 'bool AudioCollection::IsDaruniasJoySequence(',
+            'const std::map<uint16_t, SequenceInfo>& AudioCollection::GetAllSequences(']
         if host=='mm':
             signatures+=['uint16_t AudioCollection::GetOriginalSequence(',
                          'uint16_t AudioCollection::GetMaxOriginalSeqId(', 'void AudioCollection::ParseSequenceCategory(']

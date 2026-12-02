@@ -357,6 +357,10 @@ void MapDisp_DrawMinimapRoom(PlayState* play, TexturePtr texture, s32 x, s32 y, 
                             s, t, dsdx, dtdy);
     }
 
+    if (room == sMapDisp.curRoom && intensity > 0.0f) {
+        MmHudLayout_Record(HUD_LAYOUT_MINIMAP, x, y, texWidth, texHeight);
+    }
+
     CLOSE_DISPS(play->state.gfxCtx);
 }
 

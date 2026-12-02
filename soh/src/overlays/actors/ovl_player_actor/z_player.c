@@ -13,6 +13,7 @@
 
 #include <libultraship/libultra.h>
 #include "global.h"
+#include "audio/PickupSfx.h"
 #include "soh/Enhancements/Gameplay/ComboWoodfallPassage.h"
 #ifdef COMBO_BUILD
 #include "gameplay/MagicMirrorPlayer.h"
@@ -8998,6 +8999,7 @@ void func_8083E4C4(PlayState* play, Player* this, GetItemEntry* giEntry) {
     // Its durable receipt remains pending until a visible presentation starts.
     if (ComboStartupOot_IsReceipt(giEntry))
         return;
+    const bool ordinaryReceipt = this->getItemId >= 0 && giEntry->getItemId >= 0 && giEntry->modIndex == MOD_NONE;
 #endif
 
     if (!(giEntry->field & 0x80)) {
@@ -9009,6 +9011,11 @@ void func_8083E4C4(PlayState* play, Player* this, GetItemEntry* giEntry) {
     } else {
         Item_Give(play, giEntry->itemId);
     }
+#ifdef COMBO_BUILD
+    if (ordinaryReceipt && PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, (giEntry->field & 0x80) != 0)) {
+        return;
+    }
+#endif
     Sfx_PlaySfxCentered((this->getItemId < 0 || this->getItemEntry.getItemId < 0) ? NA_SE_SY_GET_BOXITEM
                                                                                   : NA_SE_SY_GET_ITEM);
 }
@@ -16648,6 +16655,13 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
         }
         if (!startupReceipt)
             SwordElement_MessageAppend(play, swordElementTutorial);
+
+#ifdef COMBO_BUILD
+        if (!startupReceipt && giEntry.modIndex == MOD_NONE &&
+            PickupSfx_TryPlayReceivedItem(play, giEntry.itemId, true)) {
+            return 0;
+        }
+#endif
 
         // Use this if we do have a getItemEntry
         if (giEntry.modIndex == MOD_NONE) {

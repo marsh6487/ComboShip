@@ -23,6 +23,8 @@ static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
     minigames, timers;
 static int photoStarts, compressed, hooks;
 static int keyStrip, keyStripRight, keyIconDraws, keyDigitDraws;
+static int layoutEditing, keyLayoutRecords;
+static float keyLayoutX, keyLayoutY, keyLayoutWidth, keyLayoutHeight;
 static HudEditorElementMode keyMode;
 static s16 keyIconX, keyIconY, keyDigitX, keyDigitY;
 static const char keyDigitTexture[] = "key digit fixture";
@@ -126,6 +128,20 @@ void Prerender_DrawBackground2D(Gfx **p, void *image, void *tlut, u16 width,
                                 u32 flags) {}
 uint32_t SysUcode_GetUCode(void) { return 0; }
 s16 Inventory_GetSkullTokenCount(s16 scene) { return 0; }
+bool MmHudLayout_IsEditing(void) { return layoutEditing; }
+void MmHudLayout_BeginFrame(void) {}
+void MmHudLayout_Record(HudLayoutId id, float x, float y, float width,
+                        float height) {
+  if (layoutEditing && id == HUD_LAYOUT_KEYS) {
+    ++keyLayoutRecords;
+    keyLayoutX = x;
+    keyLayoutY = y;
+    keyLayoutWidth = width;
+    keyLayoutHeight = height;
+  }
+}
+void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width,
+                                f32 height) {}
 void HudEditor_SetActiveElement(HudEditorElementID id) {
   hudEditorActiveElement = id;
 }
@@ -271,16 +287,21 @@ int main(void) {
   Interface_Draw(&play);
   assert(keyIconDraws == 1 && keyIconX == 12 && keyIconY == 137);
   assert(keyDigitDraws == 1 && keyDigitX == 28 && keyDigitY == 137);
+  assert(keyLayoutRecords == 0);
+  layoutEditing = 1;
   keyStripRight = 1;
   Interface_Draw(&play);
   assert(keyIconDraws == 2 && keyIconX == SCREEN_WIDTH - 44 && keyIconY == 137);
+  assert(keyLayoutRecords == 1 && keyLayoutX == SCREEN_WIDTH - 56 && keyLayoutY == 137);
+  assert(keyLayoutWidth == 56 && keyLayoutHeight == 16);
   keyMode = HUD_EDITOR_ELEMENT_MODE_MOVABLE_LEFT;
   Interface_Draw(&play);
   assert(keyIconDraws == 3 && keyIconX == 68 && keyIconY == 112);
   assert(keyDigitDraws == 3 && keyDigitX == 84 && keyDigitY == 112);
+  assert(keyLayoutRecords == 2 && keyLayoutX == 56 && keyLayoutY == 112);
   keyMode = HUD_EDITOR_ELEMENT_MODE_HIDDEN;
   Interface_Draw(&play);
-  assert(keyIconDraws == 3 && keyDigitDraws == 3);
+  assert(keyIconDraws == 3 && keyDigitDraws == 3 && keyLayoutRecords == 2);
 
   puts("PASS dungeon key strip uses the Keys editor position and visibility");
   puts("PASS complete MM Interface_Draw: Minimal conditions, True priority, "

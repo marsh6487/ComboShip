@@ -84,7 +84,19 @@ int producerResult=1;
 bool magicSelected=false; uint8_t magicRed=53;
 int32_t Describe(const char*,CwItemDrawInfo* out) {
  if(producerResult!=1) return producerResult;
- if(magicSelected) {out->drawKind=CW_DRAW_KIND_MAGIC_JAR;out->dlistCount=1;out->xluStartIndex=-1;out->dlists[0]="__OTR__magic";out->stateDependent=2;out->primColorOpa[0]=magicRed;out->primColorOpa[3]=255;return 1;}
+ if (magicSelected) {
+  out->drawKind=CW_DRAW_KIND_MAGIC_JAR;
+  out->dlistCount=1;
+  out->xluStartIndex=-1;
+  out->dlists[0]="__OTR__magic";
+  out->stateDependent=2;
+  out->primColorOpa[0]=magicRed;
+  out->primColorOpa[3]=255;
+  out->itemShimmerColor[0]=magicRed;
+  out->itemShimmerColor[1]=200;
+  out->itemShimmerColor[3]=255;
+  return 1;
+ }
  return OOT_FillItemDrawInfo(selected,out);
 }
 namespace ComboRando {
@@ -206,6 +218,16 @@ namespace ComboMmKeyRing {
 template<class... T> bool Draw(T...) {assert(false && "mask selected key-ring draw");return false;}
 }
 /* OTHER_DRAW_HANDLERS */
+#include "combo/menu/ComboMagicJarDraw.h"
+static int magicEnergyDraws;
+extern "C" void NeiGi_DrawMagicJarEnergy(PlayState* context, const char* owner, const char* model,
+                                          const uint8_t color[4]) {
+ assert(magicSelected && context == gPlayState && !strcmp(owner, "oot"));
+ assert(!strcmp(model, "__OTR__@oot:magic") && submitted.size() == 1 && submitted[0].second == model);
+ assert(grayEvents == std::vector<int>({1,0}) && submittedMagicRed == magicRed);
+ assert(color[0] == magicRed && color[1] == 200 && color[2] == 0 && color[3] == 255);
+ ++magicEnergyDraws;
+}
 /* HOST_DISPATCH */
 int main() {
  // These are OoT-owned aliases at MM checks, not native placements. The
@@ -310,6 +332,6 @@ int main() {
  gfx.o=opa;gfx.x=xlu;submitted.clear();grayEvents.clear();
  MM_DrawComboForeign(4);
  assert(submitted.size()==1 && submitted[0].second=="__OTR__@oot:magic");
- assert(submittedMagicRed==211 && grayEvents==std::vector<int>({1,0}));
+ assert(submittedMagicRed==211 && grayEvents==std::vector<int>({1,0}) && magicEnergyDraws==1);
  std::cout<<"PASS all 24 mask and four boss-remains production recipes and MM draw dispatch: no blue sentinel, correct native MM routing, opaque/translucent passes, LUT reset, Romani layers and retained paths\n";
 }

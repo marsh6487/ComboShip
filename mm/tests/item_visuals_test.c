@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ComboBottleContents.h"
+#include "ComboMagicJarDraw.h"
 #define COMBO_MASK_SHIMMER_HOST_MM
 #include "ComboMaskShimmer.h"
 #undef COMBO_MASK_SHIMMER_HOST_MM
@@ -48,6 +49,10 @@ void NeiGi_DrawChateauShimmer(PlayState* play) {
     assert(play == &sPlay);
     ++sChateauDraws;
 }
+void NeiGi_DrawMagicJarEnergy(PlayState* play, const char* owner, const char* model, const uint8_t color[4]) {
+    assert(play && owner && model && color);
+}
+
 static float sTrace[128];
 static char sLastColorId[64];
 static const char* sBody = "fixture/body";

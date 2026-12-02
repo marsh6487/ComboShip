@@ -1,4 +1,5 @@
 #include "global.h"
+#include "../../../combo/hud/HudLayoutNative.h"
 #include "textures/parameter_static/parameter_static.h"
 #include "soh/frame_interpolation.h"
 #include "soh/OTRGlobals.h"
@@ -448,6 +449,15 @@ void HealthMeter_Draw(PlayState* play) {
     */
     offsetX = PosX_anchor = getHealthMeterXOffset();
     offsetY = getHealthMeterYOffset();
+
+    if (OotHudLayout_IsEditing() && interfaceCtx->healthAlpha != 0 && totalHeartCount > 0) {
+        s32 lineLength = CVarGetInteger(CVAR_COSMETIC("HUD.Hearts.LineLength"), 10);
+        s32 columns = lineLength > 0 && lineLength < totalHeartCount ? lineLength : totalHeartCount;
+        s32 rows = (totalHeartCount - 1) / columns;
+        f32 halfHeart = 8.0f * HeartsScale;
+        OotHudLayout_Record(HUD_LAYOUT_HEARTS, 30.0f + offsetX - halfHeart, 26.0f + offsetY - halfHeart,
+                            (columns - 1) * 10.0f + 2.0f * halfHeart, rows * 10.0f + 2.0f * halfHeart);
+    }
 
     for (i = 0; i < totalHeartCount; i++) {
         FrameInterpolation_RecordOpenChild("HealthMeter Heart", i);

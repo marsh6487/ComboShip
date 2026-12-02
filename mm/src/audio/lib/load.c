@@ -17,6 +17,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include "2s2h/Enhancements/Audio/AudioCollection.h"
+#include "../../../../combo/audio/CustomSequenceIds.h"
+#include "../../../../combo/audio/DaruniasJoy.h"
 #include "2s2h/Enhancements/Audio/AudioEditor.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "BenPort.h"
@@ -1189,12 +1191,6 @@ void AudioLoad_InitSoundFont(s32 fontId) {
 }
 
 // #region 2S2H [Port] Audio assets in the archive file and custom sequenes
-int strcmp_sort(const void* str1, const void* str2) {
-    char* const* pp1 = str1;
-    char* const* pp2 = str2;
-    return strcmp(*pp1, *pp2);
-}
-
 extern AudioContext gAudioCtx;
 // #end region
 #include <libultraship/bridge/resourcebridge.h>
@@ -1307,7 +1303,10 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
     int customSeqListSize = 0;
     char** seqList = ResourceMgr_ListFiles("audio/sequences*", &seqListSize);
     char** customSeqList = ResourceMgr_ListFiles("custom/music/*", &customSeqListSize);
-    gSequenceMapSize = (size_t)(seqListSize + customSeqListSize);
+    if (customSeqListSize > 1) {
+        qsort(customSeqList, customSeqListSize, sizeof(char*), DaruniasJoy_CompareCustomTracks);
+    }
+    gSequenceMapSize = AudioCollection_CustomSequenceMapSize(seqListSize, customSeqListSize, 0x7FF);
     // Skijer's NEI: was malloc — but the map has HOLES (e.g. seq 0x7A missing, and companion-archive
     // sequences share seqNumbers with the base game's, leaving high slots unwritten), so unfilled
     // entries were garbage non-NULL pointers. calloc makes them NULL so name lookups (load.c:~525,
@@ -1315,10 +1314,11 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
     gSequenceMap = calloc(gSequenceMapSize + 0xF, sizeof(char*));
     gAudioCtx.seqLoadStatus = malloc(gSequenceMapSize + 0xF);
     memset(gAudioCtx.seqLoadStatus, LOAD_STATUS_PERMANENT, gSequenceMapSize + 0xF);
-    for (size_t i = 0; i < seqListSize; i++) {
+    for (int i = 0; i < seqListSize; i++) {
         SequenceData sDat = ResourceMgr_LoadSeqByName(seqList[i]);
         gSequenceMap[sDat.seqNumber] = strdup(seqList[i]);
         seqCachePolicyMap[sDat.seqNumber] = sDat.cachePolicy;
+        free(seqList[i]);
     }
 
     free(seqList);
@@ -1329,27 +1329,43 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
     int customFntListSize = 0;
     char** fntList = ResourceMgr_ListFiles("audio/fonts*", &fntListSize);
     char** customFntList = ResourceMgr_ListFiles("custom/fonts/*", &customFntListSize);
-    gAudioCtx.fontLoadStatus = calloc(customFntListSize + fntListSize, sizeof(u8));
-    gFontMap = calloc(customFntListSize + fntListSize, sizeof(char*));
-    gFontMapSize = customFntListSize + fntListSize;
+    gFontMapSize = (size_t)customFntListSize + fntListSize;
+    gAudioCtx.fontLoadStatus = calloc(gFontMapSize, sizeof(u8));
+    gFontMap = calloc(gFontMapSize, sizeof(char*));
     for (int i = 0; i < fntListSize; i++) {
         SoundFont* sf = ResourceMgr_LoadAudioSoundFontByName(fntList[i]);
-        gFontMap[sf->fntIndex] = strdup(fntList[i]);
+        if (sf != NULL && sf->fntIndex >= 0 && sf->fntIndex < fntListSize) {
+            gFontMap[sf->fntIndex] = strdup(fntList[i]);
+        }
+        free(fntList[i]);
     }
-
     free(fntList);
 
-    int customFontStart = fntListSize;
-    for (int i = customFontStart; i < customFntListSize + fntListSize; i++) {
-        SoundFont* sf = ResourceMgr_LoadAudioSoundFontByName(customFntList[i - customFontStart]);
-        sf->fntIndex = i;
-        gFontMap[i] = strdup(customFntList[i - customFontStart]);
+    // The bundled OoT fonts share the native custom-font loader. Save the OoT
+    // index before assigning a host slot so it cannot alias an MM bank.
+    int ootFontSlots[DARUNIAS_JOY_OOT_FONT_COUNT];
+    for (int i = 0; i < DARUNIAS_JOY_OOT_FONT_COUNT; ++i) {
+        ootFontSlots[i] = -1;
+    }
+    for (int i = 0; i < customFntListSize; i++) {
+        SoundFont* sf = ResourceMgr_LoadAudioSoundFontByName(customFntList[i]);
+        if (sf == NULL) {
+            free(customFntList[i]);
+            continue;
+        }
+
+        int slot = fntListSize + i;
+        if (DaruniasJoy_IsOotFont(customFntList[i]) && sf->fntIndex >= 0 &&
+            sf->fntIndex < DARUNIAS_JOY_OOT_FONT_COUNT) {
+            ootFontSlots[sf->fntIndex] = slot;
+        }
+        sf->fntIndex = slot;
+        gFontMap[slot] = customFntList[i];
     }
     free(customFntList);
 
     // 2S2H Port I think we need to take use seqListSize because entry 0x7A is missing.
     int startingSeqNum = seqListSize; // MAX_AUTHENTIC_SEQID; // 109 is the highest vanilla sequence
-    qsort(customSeqList, customSeqListSize, sizeof(char*), strcmp_sort);
 
     // Because AudioCollection's sequenceMap actually has more than sequences (including instruments from 130-135 and
     // sfx in the 2000s, 6000s, 10000s, 14000s, 18000s, and 26000s), it's better here to keep track of the next empty
@@ -1361,9 +1377,23 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
     for (size_t i = startingSeqNum; i < startingSeqNum + customSeqListSize; i++) {
         // ensure that what would be the next sequence number is actually unassigned in AudioCollection
         int j = i - startingSeqNum;
+        const bool daruniasJoy = DaruniasJoy_IsTrack(customSeqList[j]);
         SequenceData* sDat = ResourceMgr_LoadSeqPtrByName(customSeqList[j]);
+        if (sDat == NULL) {
+            LUSLOG_ERROR("Invalid custom sequence \"%s\"; sequence skipped.", customSeqList[j]);
+            continue;
+        }
 
-        if (sDat->numFonts == -1) {
+        if (daruniasJoy) {
+            int ootFont = sDat->fonts[0];
+            if (sDat->numFonts != 1 || ootFont < 0 || ootFont >= DARUNIAS_JOY_OOT_FONT_COUNT ||
+                ootFontSlots[ootFont] < 0) {
+                LUSLOG_ERROR("Missing OoT soundfont for Darunia's Joy sequence \"%s\".", customSeqList[j]);
+                continue;
+            }
+            sDat->fonts[0] = ootFontSlots[ootFont];
+            sDat->resolvedFont = ootFontSlots[ootFont];
+        } else if (sDat->numFonts == -1) {
             uint64_t crc = AudioSequence_GetFontHash(sDat);
             const char* res = ResourceGetNameByCrc(crc);
             if (res == NULL) {
@@ -1381,15 +1411,18 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
                 continue;
             }
             SoundFont* sf = ResourceMgr_LoadAudioSoundFontByName(res);
+            if (sf == NULL || sf->fntIndex < 0 || (size_t)sf->fntIndex >= gFontMapSize ||
+                gFontMap[sf->fntIndex] == NULL) {
+                LUSLOG_ERROR("Invalid sound font for sequence \"%s\"; sequence skipped.", customSeqList[j]);
+                continue;
+            }
             memset(&sDat->fonts[0], 0, sizeof(sDat->fonts));
             sDat->fonts[0] = sf->fntIndex;
             sDat->numFonts = 1;
             sDat->resolvedFont = sf->fntIndex;
         }
 
-        while (AudioCollection_HasSequenceNum(seqNum)) {
-            seqNum++;
-        }
+        seqNum = AudioCollection_NextCustomSequenceId(seqNum, 0x7FF);
 
         if (seqNum >= 0xFFFF) {
             Messagebox_ShowErrorBox("Too Many Sequences",
@@ -1406,6 +1439,9 @@ void AudioLoad_Init(void* heap, size_t heapSize) {
         seqNum++;
     }
 
+    for (int i = 0; i < customSeqListSize; ++i) {
+        free(customSeqList[i]);
+    }
     free(customSeqList);
 
     // Permanent cache entries must cover custom audio as well as the base game.

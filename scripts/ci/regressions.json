@@ -3,6 +3,13 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Draggable HUD positions across scaled, letterboxed and widescreen game images",
+    "run": "c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . tests/hud_layout/geometry_test.cpp -o \"$RUNNER_TEMP/hud_layout_geometry\"\n\"$RUNNER_TEMP/hud_layout_geometry\""
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Floating pickup counters: lifecycle, projection, inventory and optional native rupee HUD hiding",
     "run": "python3 -B tests/pickup_counter/run_tests.py --sanitize\npython3 -B tests/pickup_counter/run_native_tests.py --sanitize\npython3 -B tests/pickup_counter/run_hud_tests.py"
   },
@@ -211,6 +218,12 @@
     "origin": "gate",
     "name": "Fast audio-worker compile and mixer regressions",
     "run": "python3 -B tests/night_music/run_tests.py\npython3 -B scripts/diagnostics/run_mm_audio_worker_tests.py\nMM_AUDIO_WORKER_CXXFLAGS=\"-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie\" python3 -B scripts/diagnostics/run_mm_audio_worker_tests.py\npython3 -B scripts/diagnostics/run_soh_audio_worker_tests.py\npython3 -B scripts/diagnostics/run_soh_audio_worker_tests.py --sanitize"
+  },
+  {
+    "suite": "systems",
+    "origin": "gate",
+    "name": "Darunia's Joy bundled audio catalog and native sequence routing",
+    "run": "python3 -B tests/darunias_joy/run_tests.py"
   },
   {
     "suite": "systems",
