@@ -586,8 +586,9 @@ void EnRu2_DrawXlu(EnRu2* this, PlayState* play) {
     gDPSetEnvColor(POLY_XLU_DISP++, 0, 0, 0, this->alpha);
     gSPSegment(POLY_XLU_DISP++, 0x0C, &D_80116280[0]);
 
-    POLY_XLU_DISP = SkelAnime_DrawFlex(play, skelAnime->skeleton, skelAnime->jointTable, skelAnime->dListCount, NULL,
-                                       NULL, NULL, POLY_XLU_DISP);
+    POLY_XLU_DISP =
+        SkelAnime_DrawFlexWithNpcSkin(play, skelAnime->skeleton, skelAnime->jointTable, skelAnime->dListCount, NULL,
+                                      NULL, &this->actor, POLY_XLU_DISP, gAdultRutoSkel);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -951,7 +952,7 @@ void EnRu2_DrawOpa(EnRu2* this, PlayState* play) {
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 255);
     gSPSegment(POLY_OPA_DISP++, 0x0C, &D_80116280[2]);
 
-    SkelAnime_DrawSkeletonOpa(play, skelAnime, NULL, NULL, this);
+    SkelAnime_DrawSkeletonOpaWithNpcSkin(play, skelAnime, NULL, NULL, &this->actor, gAdultRutoSkel);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

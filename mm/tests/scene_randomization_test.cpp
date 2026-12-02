@@ -129,6 +129,10 @@ struct CosmeticEditorWindow {
 static int audioRandomizations = 0;
 static int destinationReplacement = 10;
 static int queuedDestination = -1;
+static bool instrumentPreviewActive = false;
+extern "C" void AudioOcarina_StopInstrumentPreview() {
+    instrumentPreviewActive = false;
+}
 void AudioEditor_RandomizeAll() {
     ++audioRandomizations;
     ++destinationReplacement;
@@ -137,6 +141,7 @@ struct PlayState {};
 void Interface_SetSceneRestrictions(PlayState*) {
 }
 void Environment_PlaySceneSequence(PlayState*) {
+    CHECK(!instrumentPreviewActive);
     queuedDestination = destinationReplacement;
 }
 
@@ -144,6 +149,7 @@ void Environment_PlaySceneSequence(PlayState*) {
 
 static void ReloadScene() {
     PlayState play;
+    instrumentPreviewActive = true;
     InitializeSceneAudio(&play);
     for (const auto& callback : GameInteractor::Callbacks<GameInteractor::OnSceneInit>()) {
         callback(8, 0);

@@ -29,6 +29,8 @@ def native_camera_path(camera, play):
                           ("sSetTurnAroundModeNormalData", "sCamSetTurnAroundModes"),
                           ("sSetPivotShopBrowsingModeNormalData", "sCamSetPivotShopBrowsingModes")):
         prefix += array("CameraModeValue " + values + "[") + array("CameraMode " + modes + "[")
+    # Preserve the native C table's signed storage for packed camera flags.
+    prefix = re.sub(r"\bCAM_FUNCDATA_FLAGS\(([^()]*)\)", r"CAM_FUNCDATA_FLAGS(static_cast<s16>(\1))", prefix)
     prefix += "CameraSetting sCameraSettings[CAM_SET_MAX]{};\nvoid InitNativeCameraTable() {\n"
     for setting, modes in (("CAM_SET_FREE0", "sCamSetFree0Modes"),
                            ("CAM_SET_TURN_AROUND", "sCamSetTurnAroundModes"),

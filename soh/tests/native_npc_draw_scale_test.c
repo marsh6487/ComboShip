@@ -47,6 +47,11 @@ bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState* play, const void
                                    const MtxF* native, Vec3f* offsets) {
     return false;
 }
+bool NpcFlexSkin_PrepareSprings(const void* plan, PlayState* play, const Actor* actor, const MtxF* native,
+                                Vec3f* offsets) {
+    assert(0);
+    return false;
+}
 void* PlayerFlexSkin_PrepareSource(const void* plan, PlayState* play, const void* actor, const Vec3s* joints,
                                    const MtxF* native, const Vec3f* offsets) {
     return NULL;

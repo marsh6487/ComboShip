@@ -116,9 +116,11 @@ static s32 EnViewer_StaticAdultZeldaOverrideLimbDraw(PlayState* play, s32 limb, 
                                                      void* actor, Gfx** gfx) {
     return 0;
 }
-Gfx* SkelAnime_DrawFlex(PlayState* play, void** skeleton, Vec3s* joints, s32 count, OverrideLimbDraw override,
-                        PostLimbDraw post, void* pointer, Gfx* gfx) {
-    EnViewer* actor = pointer;
+Gfx* SkelAnime_DrawFlexWithNpcSkin(PlayState* play, void** skeleton, Vec3s* joints, s32 count,
+                                   OverrideLimbDraw override, PostLimbDraw post, Actor* pointer, Gfx* gfx,
+                                   const char* skeletonPath) {
+    EnViewer* actor = (EnViewer*)pointer;
+    REQUIRE(strcmp(skeletonPath, gZelda2Skel) == 0);
     REQUIRE(skeleton == (replacement ? customLimbs : nativeLimbs));
     REQUIRE(count == loadedSkeleton.dListCount && joints == actor->skin.skelAnime.jointTable);
     REQUIRE(override == EnViewer_StaticAdultZeldaOverrideLimbDraw && post == NULL);

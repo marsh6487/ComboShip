@@ -2088,6 +2088,10 @@ void AudioSeq_InitSequencePlayers(void);
 // AudioOcarina_Start to AudioOcarina_Start; the wider parameter is ours and has to survive the rename.
 void AudioOcarina_Start(u32);
 void AudioOcarina_SetInstrument(u8);
+bool AudioOcarina_IsInstrumentAvailable(u8 instrumentId);
+bool AudioOcarina_StartInstrumentPreview(u8 instrumentId);
+void AudioOcarina_StopInstrumentPreview(void);
+u8 AudioOcarina_GetInstrumentPreview(void);
 void AudioOcarina_SetPlaybackSong(s8 songIdxPlusOne, s8 playbackState);
 void AudioOcarina_SetRecordingState(u8);
 OcarinaStaff* AudioOcarina_GetRecordingStaff(void);

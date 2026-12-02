@@ -219,6 +219,15 @@ using LimbArg = void *;
 using OverrideLimbDrawOpa = s32 (*)(PlayState *, s32, Gfx **, Vec3f *, Vec3s *,
                                     LimbArg);
 using PostLimbDrawOpa = void (*)(PlayState *, s32, Gfx **, Vec3s *, LimbArg);
+struct NpcFlexSkinFrame { const void* plan; };
+static s32 PlayerFlexSkin_MatrixCount(const void*) { assert(false); return 0; }
+static void NpcFlexSkin_DrawLimb(Gfx** gfx, Gfx* selected, Gfx*, s32, Mtx*, NpcFlexSkinFrame* frame) {
+  assert(frame == nullptr);
+  gSPDisplayList((*gfx)++, selected);
+}
+static void NpcFlexSkin_ApplyMatrices(const NpcFlexSkinFrame*, PlayState*, const Actor*, Mtx*, s32, s32) {
+  assert(false);
+}
 #ifndef HOST_MM
 // Boss-soul fixtures have no native NPC skin plan. Execute the real native
 // helper's null-plan path and reject unexpected palette blending.
@@ -230,6 +239,10 @@ static s32 NativeNpcPose_SkinMatrixCount(const void* plan) {
 }
 static void NativeNpcPose_BlendSkinMatrix(const void*, s32, MtxF*, MtxF*) { assert(false); }
 static void Matrix_MtxToMtxF(Mtx* source, MtxF* target) { *target = *source; }
+static bool NpcFlexSkin_PrepareSprings(const void*, PlayState*, const Actor*, const MtxF*, Vec3f*) {
+  assert(false);
+  return false;
+}
 #endif
 using OverrideLimbDraw = s32 (*)(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, LimbArg, Gfx**);
 using PostLimbDraw = void (*)(PlayState*, s32, Gfx**, Vec3s*, LimbArg, Gfx**);

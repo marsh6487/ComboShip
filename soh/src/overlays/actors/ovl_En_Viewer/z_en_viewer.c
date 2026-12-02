@@ -37,6 +37,7 @@
 #include "static_story_actor.h"
 #include "static_story_talk.h"
 #include "static_story_kokiri.h"
+#include "static_story_idle.h"
 #include "static_story_mm_actor.h"
 #include "static_story_ganon.h"
 #include "mods/transformation_masks/assets/mm_asset_loader.h"
@@ -456,6 +457,7 @@ void EnViewerStatic_Init(EnViewer* this, PlayState* play) {
     this->staticState.objectSlots[3] = -1;
     this->staticState.previousRutoWaterPhase = STATIC_RUTO_PHASE_GROUNDED;
     this->staticState.danceStep = 0;
+    this->staticState.heldIdleFrame = 0.0f;
     this->staticState.diagnosticDrawLogged = false;
     this->actor.flags &= ~ACTOR_FLAG_ATTENTION_ENABLED;
     ActorCatalogue_LogLifecycle("init", this->actor.params, type, this->staticState.pose, objects.modelObjectId, -1,
@@ -991,6 +993,7 @@ void EnViewerStatic_Update(EnViewer* this, PlayState* play) {
             this->actor.world.rot.y = this->actor.shape.rot.y;
         }
     }
+    StaticStoryIdle_Update(this, poseDescriptor, R_UPDATE_RATE * (1.0f / 3.0f));
 }
 
 void EnViewer_InitImpl(EnViewer* this, PlayState* play) {
@@ -1843,7 +1846,8 @@ void EnViewer_DrawStaticAdultRuto(EnViewer* this, PlayState* play) {
     gSPSegment(POLY_OPA_DISP++, 0x0A, SEGMENTED_TO_VIRTUAL(gAdultRutoMouthTex));
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 255);
     gSPSegment(POLY_OPA_DISP++, 0x0C, &D_80116280[2]);
-    SkelAnime_DrawSkeletonOpa(play, &this->skin.skelAnime, EnViewer_StaticAdultRutoOverrideLimbDraw, NULL, this);
+    SkelAnime_DrawSkeletonOpaWithNpcSkin(play, &this->skin.skelAnime, EnViewer_StaticAdultRutoOverrideLimbDraw, NULL,
+                                         &this->actor, gAdultRutoSkel);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -1857,9 +1861,9 @@ void EnViewer_DrawStaticAdultRutoXlu(EnViewer* this, PlayState* play) {
     gSPSegment(POLY_XLU_DISP++, 0x0A, SEGMENTED_TO_VIRTUAL(gAdultRutoMouthTex));
     gDPSetEnvColor(POLY_XLU_DISP++, 0, 0, 0, this->staticState.rutoWater.alpha);
     gSPSegment(POLY_XLU_DISP++, 0x0C, &D_80116280[0]);
-    POLY_XLU_DISP = SkelAnime_DrawFlex(play, this->skin.skelAnime.skeleton, this->skin.skelAnime.jointTable,
-                                       this->skin.skelAnime.dListCount, EnViewer_StaticAdultRutoOverrideLimbDraw, NULL,
-                                       this, POLY_XLU_DISP);
+    POLY_XLU_DISP = SkelAnime_DrawFlexWithNpcSkin(
+        play, this->skin.skelAnime.skeleton, this->skin.skelAnime.jointTable, this->skin.skelAnime.dListCount,
+        EnViewer_StaticAdultRutoOverrideLimbDraw, NULL, &this->actor, POLY_XLU_DISP, gAdultRutoSkel);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -1941,8 +1945,9 @@ void EnViewer_DrawStaticAdultMalon(EnViewer* this, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sEyes[this->staticState.eyeIndex]));
     gSPSegment(POLY_OPA_DISP++, 0x09, SEGMENTED_TO_VIRTUAL(gMalonAdultMouthNeutralTex));
-    SkelAnime_DrawSkeletonOpa(play, &this->skin.skelAnime, EnViewer_StaticAdultMalonOverrideLimbDraw,
-                              EnViewer_StaticAdultMalonPostLimbDraw, this);
+    SkelAnime_DrawSkeletonOpaWithNpcSkin(play, &this->skin.skelAnime, EnViewer_StaticAdultMalonOverrideLimbDraw,
+                                         EnViewer_StaticAdultMalonPostLimbDraw, &this->actor,
+                                         NativeNpcModel_SelectSkeleton(&sAdultMalonNpcModel, gMalonAdultSkel));
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -2050,9 +2055,9 @@ void EnViewer_DrawStaticAdultZelda(EnViewer* this, PlayState* play) {
     gSPSegment(POLY_OPA_DISP++, 0x0A, SEGMENTED_TO_VIRTUAL(gZelda2MouthSeriousTex));
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 255);
     gSPSegment(POLY_OPA_DISP++, 0x0B, &D_80116280[2]);
-    POLY_OPA_DISP = SkelAnime_DrawFlex(play, this->skin.skelAnime.skeleton, this->skin.skelAnime.jointTable,
-                                       this->skin.skelAnime.dListCount, EnViewer_StaticAdultZeldaOverrideLimbDraw, NULL,
-                                       this, POLY_OPA_DISP);
+    POLY_OPA_DISP = SkelAnime_DrawFlexWithNpcSkin(
+        play, this->skin.skelAnime.skeleton, this->skin.skelAnime.jointTable, this->skin.skelAnime.dListCount,
+        EnViewer_StaticAdultZeldaOverrideLimbDraw, NULL, &this->actor, POLY_OPA_DISP, gZelda2Skel);
     CLOSE_DISPS(play->state.gfxCtx);
 #ifdef COMBO_BUILD
     const StaticStoryPoseDescriptor* pose =
@@ -2422,9 +2427,22 @@ static void EnViewer_DrawStaticMmActor(EnViewer* this, PlayState* play) {
         Matrix_Push();
         Matrix_RotateY(BINANG_TO_RAD(modelYaw), MTXMODE_APPLY);
     }
+#ifdef COMBO_BUILD
+    const FlexSkeletonHeader* galSkinRig = NULL;
+    if (this->staticState.type == STATIC_STORY_ACTOR_TREASURE_CHEST_SHOP_GAL && presentation != NULL) {
+        galSkinRig = MmAssets_GetTreasureChestShopGalSkinRig(
+            presentation->skeletonPath, (const FlexSkeletonHeader*)this->skin.skelAnime.skeletonHeader);
+    }
+#endif
     if (presentation != NULL && presentation->kind == STATIC_STORY_MM_SCOPED_PLAYER_LOD) {
         SkelAnime_DrawFlexLod(play, this->skin.skelAnime.skeleton, this->skin.skelAnime.jointTable, 18,
                               overrideLimbDraw, NULL, this, 0);
+#ifdef COMBO_BUILD
+    } else if (galSkinRig != NULL) {
+        SkelAnime_DrawFlexOpaWithNpcSkin(play, galSkinRig->sh.segment, this->skin.skelAnime.jointTable,
+                                         galSkinRig->dListCount, overrideLimbDraw, postLimbDraw, &this->actor,
+                                         presentation->skeletonPath);
+#endif
     } else {
         SkelAnime_DrawSkeletonOpa(play, &this->skin.skelAnime, overrideLimbDraw, postLimbDraw, this);
     }

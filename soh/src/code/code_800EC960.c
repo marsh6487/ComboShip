@@ -2,6 +2,7 @@
 #include <libultraship/bridge/audiobridge.h>
 #include "global.h"
 #include "soh/OTRGlobals.h"
+#include "soh/Enhancements/audio/AudioCollection.h"
 #include "soh/Enhancements/audio/AudioEditor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -100,8 +101,6 @@ typedef struct {
     s8 x;
     s8 y;
 } OcarinaStick;
-
-#define SFX_CHANNEL_OCARINA 13
 
 u8 gIsLargeSoundBank[7] = { 0, 0, 0, 1, 0, 0, 0 };
 
@@ -893,6 +892,7 @@ s32 sOcarinaF4BtnMap = BTN_CDOWN;
 s32 sOcarinaD4BtnMap = BTN_A;
 static u8 sIsOcarinaInputEnabled = false;
 static s8 sOcarinaInstrumentId = OCARINA_INSTRUMENT_OFF;
+static bool sIsOcarinaInstrumentPreview = false;
 static u8 sCurOcarinaPitch = OCARINA_PITCH_NONE;
 static u8 sPrevOcarinaPitch = OCARINA_PITCH_C4;
 static u8 sCurOcarinaButtonIndex = OCARINA_BTN_A;
@@ -1587,7 +1587,9 @@ s32 sAudioUpdateTaskEnd;      // decomp: debug only
     F(sScarecrowsLongSongSecondNote)                   \
     F(sIsMalonSinging)                                 \
     F(sMalonSingingDist)                               \
-    F(sPlaybackPitch)
+    F(sPlaybackPitch)                                  \
+    F(sPlaybackSong)                                   \
+    F(sIsOcarinaInstrumentPreview)
 SHIP_SAVESTATE_DEFINE(AudioOcarina, AUDIOOCARINA_SHIP_SAVESTATE_FIELDS)
 
 void PadMgr_RequestPadData(PadMgr* padmgr, Input* inputs, s32 mode);
@@ -2160,22 +2162,15 @@ void AudioOcarina_EnableInput(u8 inputEnabled) {
  * If ocarina instrument id is "OCARINA_INSTRUMENT_OFF", turn off the ocarina
  * For all ocarina instrument ids, turn the ocarina on with the instrument id
  */
-void AudioOcarina_SetInstrument(u8 ocarinaInstrumentId) {
+static void AudioOcarina_SetInstrumentImpl(u8 ocarinaInstrumentId) {
     if (ocarinaInstrumentId == OCARINA_INSTRUMENT_OFF) {
+        sIsOcarinaInstrumentPreview = false;
         // Direct form voices do not belong to the native SFX bank. Cancel them
         // explicitly, even if the native instrument was already switched off.
         GameInteractor_ExecuteOnOcarinaPlaybackNote(OCARINA_PITCH_NONE, 1.0f);
     }
     if (sOcarinaInstrumentId == ocarinaInstrumentId) {
         return;
-    }
-
-    // SoH
-    u16 sfxEditorId = ocarinaInstrumentId + 0x81;
-    u16 newArg0 = AudioEditor_GetReplacementSeq(sfxEditorId);
-    if (newArg0 != sfxEditorId) {
-        gAudioContext.seqReplaced[SEQ_PLAYER_SFX] = 1;
-        ocarinaInstrumentId = newArg0 - 0x81;
     }
 
     Audio_SeqCmd8(SEQ_PLAYER_SFX, 1, SFX_CHANNEL_OCARINA, ocarinaInstrumentId);
@@ -2204,6 +2199,62 @@ void AudioOcarina_SetInstrument(u8 ocarinaInstrumentId) {
         // lowers volumes of players 0 and 3 (background bgm) while playing ocarina
         Audio_QueueSeqCmdMute(SFX_CHANNEL_OCARINA);
     }
+}
+
+u8 AudioOcarina_GetEditorInstrumentId(u16 seqId) {
+    if (seqId >= INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_DEFAULT && seqId < INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_MAX) {
+        return seqId - INSTRUMENT_OFFSET;
+    }
+    if (seqId >= FORM_INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_GORON_DRUMS &&
+        seqId <= FORM_INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_DEKU_PIPES) {
+        return seqId - FORM_INSTRUMENT_OFFSET;
+    }
+    return OCARINA_INSTRUMENT_OFF;
+}
+
+bool AudioOcarina_IsInstrumentAvailable(u8 instrumentId) {
+    return (instrumentId >= OCARINA_INSTRUMENT_DEFAULT && instrumentId <= OCARINA_INSTRUMENT_DEFAULT_COPY2) ||
+           MmGakki_PrepareOcarinaInstrument(instrumentId);
+}
+
+void AudioOcarina_SetInstrument(u8 instrumentId) {
+    if (instrumentId != OCARINA_INSTRUMENT_OFF) {
+        AudioOcarina_StopInstrumentPreview();
+        if (instrumentId < OCARINA_INSTRUMENT_MAX) {
+            const u16 seqId = AudioEditor_GetReplacementSeq(INSTRUMENT_OFFSET + instrumentId);
+            const u8 replacement = AudioOcarina_GetEditorInstrumentId(seqId);
+            if (AudioOcarina_IsInstrumentAvailable(replacement)) {
+                instrumentId = replacement;
+            }
+        } else if (!AudioOcarina_IsInstrumentAvailable(instrumentId)) {
+            instrumentId = OCARINA_INSTRUMENT_DEFAULT;
+        }
+    }
+
+    AudioOcarina_SetInstrumentImpl(instrumentId);
+}
+
+bool AudioOcarina_StartInstrumentPreview(u8 instrumentId) {
+    if ((sOcarinaInstrumentId != OCARINA_INSTRUMENT_OFF && !sIsOcarinaInstrumentPreview) ||
+        !AudioOcarina_IsInstrumentAvailable(instrumentId)) {
+        return false;
+    }
+
+    AudioOcarina_StopInstrumentPreview();
+    AudioOcarina_SetInstrumentImpl(instrumentId);
+    AudioOcarina_SetPlaybackSong(OCARINA_SONG_LULLABY + 1, 1);
+    sIsOcarinaInstrumentPreview = true;
+    return true;
+}
+
+void AudioOcarina_StopInstrumentPreview(void) {
+    if (sIsOcarinaInstrumentPreview) {
+        AudioOcarina_SetInstrumentImpl(OCARINA_INSTRUMENT_OFF);
+    }
+}
+
+u8 AudioOcarina_GetInstrumentPreview(void) {
+    return sIsOcarinaInstrumentPreview ? sOcarinaInstrumentId : OCARINA_INSTRUMENT_OFF;
 }
 
 void AudioOcarina_SetPlaybackSong(s8 songIndexPlusOne, s8 playbackState) {
@@ -2296,9 +2347,10 @@ void AudioOcarina_PlaybackSong(void) {
             }
 
             // No changes in volume, vibrato, or bend between notes
-            if ((sPlaybackSong[sPlaybackNotePos].volume == sPlaybackSong[sPlaybackNotePos - 1].volume &&
-                 (sPlaybackSong[sPlaybackNotePos].vibrato == sPlaybackSong[sPlaybackNotePos - 1].vibrato) &&
-                 (sPlaybackSong[sPlaybackNotePos].bend == sPlaybackSong[sPlaybackNotePos - 1].bend))) {
+            if (sPlaybackNotePos != 0 &&
+                sPlaybackSong[sPlaybackNotePos].volume == sPlaybackSong[sPlaybackNotePos - 1].volume &&
+                sPlaybackSong[sPlaybackNotePos].vibrato == sPlaybackSong[sPlaybackNotePos - 1].vibrato &&
+                sPlaybackSong[sPlaybackNotePos].bend == sPlaybackSong[sPlaybackNotePos - 1].bend) {
                 sPlaybackPitch = 0xFE;
             }
 
@@ -2703,6 +2755,7 @@ void AudioOcarina_Update(void) {
         sOcarinaPlaybackTaskStart = sOcarinaUpdateTaskStart;
 
         if (sPlaybackState == 0) {
+            AudioOcarina_StopInstrumentPreview();
             AudioOcarina_RecordSong();
         }
 

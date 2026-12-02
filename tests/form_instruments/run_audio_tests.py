@@ -104,7 +104,7 @@ def main():
             command += [flag for flag in flags()
                         if not flag.startswith("-std=") and flag != "-Wno-incompatible-pointer-types"]
             if combined:
-                command += ["-DCOMBO_BUILD", "-DSOH_BUILD_DLL"]
+                command += ["-DCOMBO_BUILD", "-DSOH_BUILD_DLL", "-DGBI_FLOAT_MTX", "-DGBI_S32_VTX"]
             command += [str(ROOT / "tests/form_instruments/audio_test.cpp"), "-lm", "-o", str(binary)]
             built = subprocess.run(command, text=True, capture_output=True, timeout=120)
             if built.returncode:

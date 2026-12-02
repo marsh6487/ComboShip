@@ -90,6 +90,7 @@ typedef struct {
     uint8_t diagnosticDrawLogged;
     uint16_t greatFairyHoverPhase;
     f32 kokiriLegFrame;
+    f32 heldIdleFrame;
     uint16_t mmHoverPhase;
     uint16_t tatlPulsePhase;
     uint8_t tatlInitialized;

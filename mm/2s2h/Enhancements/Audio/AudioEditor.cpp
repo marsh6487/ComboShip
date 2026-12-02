@@ -109,6 +109,7 @@ void Update() {
 }
 
 void Stop() {
+    AudioOcarina_StopInstrumentPreview();
 #ifdef COMBO_BUILD
     sComboSceneMusicPreviewRow = 0;
 #endif
@@ -132,6 +133,14 @@ void Stop() {
 }
 
 void Play(u16 sequenceId, SeqType sequenceType) {
+    if (sequenceType == SEQ_INSTRUMENT) {
+        if (sequenceId > INSTRUMENT_OFFSET && sequenceId < INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_MAX) {
+            Stop();
+            AudioOcarina_PlayInstrumentPreview(static_cast<u8>(sequenceId - INSTRUMENT_OFFSET));
+        }
+        return;
+    }
+    AudioOcarina_StopInstrumentPreview();
 #ifdef COMBO_BUILD
     sComboSceneMusicPreviewRow = ComboSceneMusic::IsEntry(sequenceId) ? sequenceId : 0;
     if (sComboSceneMusicPreviewRow)
@@ -149,9 +158,6 @@ void Play(u16 sequenceId, SeqType sequenceType) {
     if (sequenceType & (SEQ_SFX | SEQ_VOICE)) {
         AudioSfx_PlaySfx(sequenceId, &gZeroVec3f, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
                          &gSfxDefaultReverb);
-    } else if (sequenceType & SEQ_INSTRUMENT) {
-        AudioOcarina_SetInstrument(sequenceId - INSTRUMENT_OFFSET);
-        AudioOcarina_SetPlaybackSong(9, 1);
     } else if (sequenceType & (SEQ_FANFARE | SEQ_OCARINA | SEQ_BGM_SONGS) ||
                (sequenceId < MAX_AUTHENTIC_SEQID &&
                 (sSeqFlags[sequenceId] & (SEQ_FLAG_FANFARE | SEQ_FLAG_FANFARE_KAMARO)))) {
@@ -194,7 +200,6 @@ extern std::shared_ptr<BenMenu> mBenMenu;
 #define SEQ_COUNT_OCARINA 12
 #define SEQ_COUNT_NOSHUFFLE 6
 #define SEQ_COUNT_BGM_EVENT 17
-#define SEQ_COUNT_INSTRUMENT 6
 #define SEQ_COUNT_SFX 57
 #define SEQ_COUNT_VOICE 108
 
@@ -443,7 +448,9 @@ void DrawPreviewButton(uint16_t sequenceId, std::string sfxKey, SeqType sequence
     const std::string previewButton = ICON_FA_PLAY + hiddenKey;
 
     UIWidgets::PushStyleButton(THEME_COLOR, ImVec2(10.0f, 6.0f));
-    bool isPlaying = CVarGetInteger(CVAR_AUDIO("Playing"), 0) == sequenceId;
+    bool isPlaying = sequenceType == SEQ_INSTRUMENT
+                         ? INSTRUMENT_OFFSET + AudioOcarina_GetPreviewInstrument() == sequenceId
+                         : CVarGetInteger(CVAR_AUDIO("Playing"), 0) == sequenceId;
 #ifdef COMBO_BUILD
     if (ComboSceneMusic::IsEntry(sequenceId))
         isPlaying = sComboSceneMusicPreviewRow == sequenceId && CVarGetInteger(CVAR_AUDIO("Playing"), 0) != 0;
@@ -554,11 +561,13 @@ void Draw_SfxTab(const std::string& tabId, SeqType type) {
         const std::string randomizeButton = ICON_FA_RANDOM + hiddenKey;
         const std::string lockedButton = ICON_FA_LOCK + hiddenKey;
         const std::string unlockedButton = ICON_FA_UNLOCK + hiddenKey;
-        const int currentValue =
+        const bool resolveCurrentValue =
 #ifdef COMBO_BUILD
-            ComboSceneMusic::IsEntry(defaultValue) ? AudioCollection::Instance->GetReplacementSequence(defaultValue) :
+            ComboSceneMusic::IsEntry(defaultValue) ||
 #endif
-                                                   CVarGetInteger(cvarKey.c_str(), defaultValue);
+            type == SEQ_INSTRUMENT;
+        const int currentValue = resolveCurrentValue ? AudioCollection::Instance->GetReplacementSequence(defaultValue)
+                                                     : CVarGetInteger(cvarKey.c_str(), defaultValue);
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -596,7 +605,7 @@ void Draw_SfxTab(const std::string& tabId, SeqType type) {
         // BENTODO ship checks for some values and passes either the replaced value or the default value. For some
         // reason, likely an edge case, the original -> replacement lookup is done twice. Passing the original value
         // here seems to work.
-        DrawPreviewButton(defaultValue, seqData.sfxKey, type);
+        DrawPreviewButton(type == SEQ_INSTRUMENT ? tempValue : defaultValue, seqData.sfxKey, type);
         auto locked = CVarGetInteger(cvarLockKey.c_str(), 0) == 1;
         ImGui::SameLine();
         ImGui::PushItemWidth(-FLT_MIN);
@@ -649,6 +658,14 @@ void Draw_SfxTab(const std::string& tabId, SeqType type) {
 
 extern "C" u16 AudioEditor_GetReplacementSeq(u16 seqId) {
     return AudioCollection::Instance->GetReplacementSequence(seqId);
+}
+
+extern "C" u8 AudioEditor_GetInstrumentReplacement(u8 ocarinaInstrumentId) {
+    if (AudioCollection::Instance == nullptr || ocarinaInstrumentId >= OCARINA_INSTRUMENT_MAX) {
+        return ocarinaInstrumentId;
+    }
+    u16 instrumentKey = INSTRUMENT_OFFSET + ocarinaInstrumentId;
+    return static_cast<u8>(AudioCollection::Instance->GetReplacementSequence(instrumentKey) - INSTRUMENT_OFFSET);
 }
 
 extern "C" u16 AudioEditor_GetOriginalSeq(u16 seqId) {
@@ -718,6 +735,7 @@ void DrawTypeChip(SeqType type) {
 }
 
 extern "C" void AudioEditor_RandomizeOnSceneLoad() {
+    AudioOcarina_StopInstrumentPreview();
     if (gSaveContext.gameMode == GAMEMODE_NORMAL && CVarGetInteger(CVAR_AUDIO("RandomizeAllOnNewScene"), 0)) {
         AudioEditor_RandomizeAll();
     }
@@ -854,7 +872,7 @@ void AudioEditor::DrawElement() {
             Draw_SfxTab("ocarina", SEQ_OCARINA);
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("Instrument")) {
+        if (ImGui::BeginTabItem("Instruments")) {
             Draw_SfxTab("instrument", SEQ_INSTRUMENT);
             ImGui::EndTabItem();
         }

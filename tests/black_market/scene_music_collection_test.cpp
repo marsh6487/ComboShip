@@ -7,7 +7,9 @@
 #include <memory>
 #include <string>
 #include <vector>
-#ifndef SCENE_MUSIC_MM
+#ifdef SCENE_MUSIC_MM
+#include "z64ocarina.h"
+#else
 #include "z64.h"
 extern "C" {
 PlayState* gPlayState = nullptr;
@@ -24,8 +26,63 @@ int CVarGetInteger(const char* name,int fallback) {
     auto found=values.find(name);return found==values.end() ? fallback : found->second;
 }
 /* PRODUCTION */
+
+static void TestInstrumentCatalog(AudioCollection& collection) {
+    const auto& map = collection.GetAllSequences();
+    const std::vector<std::string> labels = {
+        "Ocarina", "Malon", "Whistle", "Harp", "Organ", "Flute", "Goron Drums", "Zora Guitar", "Deku Pipes",
+    };
+    std::map<std::string, uint16_t> voices;
+    for (const auto& [id, row] : map) {
+#ifdef SCENE_MUSIC_MM
+        const auto type = row.type;
+#else
+        const auto type = row.category;
+#endif
+        if (type == SEQ_INSTRUMENT && row.canBeUsedAsReplacement) {
+            assert(voices.emplace(row.label, id).second);
+        }
+    }
+    assert(voices.size() == labels.size());
+    const auto ocarina = voices.at("Ocarina");
+    const auto ocarinaKey = collection.GetCvarKey(map.at(ocarina).sfxKey);
+#ifdef SCENE_MUSIC_MM
+    assert(ocarina == 0xFF31);
+    assert(ocarinaKey == "gAudioEditor.ReplacedSequences.MM_OCARINA_INSTRUMENT_DEFAULT.value");
+    values["gAudioEditor.ReplacedSequences.OCARINA_INSTRUMENT_DEFAULT.value"] = voices.at("Organ");
+    assert(collection.GetReplacementSequence(ocarina) == ocarina);
+    values.clear();
+    for (const auto& label : {"Ocarina", "Goron Drums", "Zora Guitar", "Deku Pipes"}) {
+        const auto id = voices.at(label);
+        assert(map.at(id).canBeReplaced && id >= 0xFF31);
+    }
+#else
+    assert(ocarina == 0x82);
+    for (size_t i = 0; i < 6; i++) {
+        assert(voices.at(labels[i]) == ocarina + i);
+    }
+    for (size_t i = 6; i < labels.size(); i++) {
+        assert(voices.at(labels[i]) >= 0xFF19);
+    }
+#endif
+    for (const auto& label : labels) {
+        const auto id = voices.at(label);
+        values[ocarinaKey] = id;
+        assert(collection.GetReplacementSequence(ocarina) == id);
+    }
+    for (int bad : {0, -1, int(NA_BGM_SHOP), int(voices.at("Deku Pipes")) + 0x10000}) {
+        values[ocarinaKey] = bad;
+        assert(collection.GetReplacementSequence(ocarina) == ocarina);
+    }
+    values[collection.GetCvarKey(map.at(NA_BGM_SHOP).sfxKey)] = voices.at("Flute");
+    assert(collection.GetReplacementSequence(NA_BGM_SHOP) == NA_BGM_SHOP);
+    values.clear();
+    std::puts("PASS instrument choices, saved key isolation and invalid replacement fallback");
+}
+
 int main() {
     AudioCollection collection;
+    TestInstrumentCatalog(collection);
     const auto map=collection.GetAllSequences();
 #ifndef SCENE_MUSIC_MM
     // The legacy night selector must be an independent shuffle target, even

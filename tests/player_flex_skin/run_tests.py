@@ -46,6 +46,21 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
     temporary = Path(directory)
     for host in ([args.host] if args.host else ['oot', 'mm']):
         flags = oot_flags() if host == 'oot' else [*mm_flags(), '-DCOMBO_BUILD', '-DPLAYER_SKIN_MM']
+        if host == 'oot':
+            asset_loader = (ROOT / 'soh/mods/transformation_masks/assets/mm_asset_loader.cpp').read_text()
+            strip_prefix = asset_loader.index('static const char* MmAssets_StripOtrPrefix(const char* path) {')
+            skeleton = (ROOT / 'soh/soh/resource/type/Skeleton.cpp').read_text()
+            (temporary / 'gal_skin_rig.inc').write_text(
+                function(asset_loader[strip_prefix:], 'static const char* MmAssets_StripOtrPrefix') + '\n' +
+                function(asset_loader, 'const FlexSkeletonHeader* MmAssets_GetTreasureChestShopGalSkinRig') + '\n' +
+                'namespace SOH {\n' + function(skeleton, 'SkeletonData* Skeleton::GetPointer') + '\n' +
+                function(skeleton, 'size_t Skeleton::GetPointerSize') + '\n}\n')
+            gal_fixture = temporary / 'gal-skin-rig'
+            sanitize = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-no-pie'] if args.sanitize else []
+            run([os.environ.get('CXX', 'c++'), '-std=c++20', *flags, *sanitize, '-I' + str(temporary),
+                 'tests/player_flex_skin/gal_skin_rig_test.cpp', 'soh/soh/resource/type/SkeletonLimb.cpp',
+                 'libultraship/src/ship/resource/Resource.cpp', '-o', str(gal_fixture)])
+            run([str(gal_fixture)])
         cpp = 'soh/soh/Enhancements/cosmetics/PlayerFlexSkin.cpp' if host == 'oot' else 'mm/2s2h/Enhancements/Graphics/PlayerFlexSkin.cpp'
         run([os.environ.get('CXX', 'c++'), '-std=c++20', *flags, '-fsyntax-only', cpp])
         game = 'soh' if host == 'oot' else 'mm'

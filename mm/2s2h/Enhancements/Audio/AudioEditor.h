@@ -36,6 +36,7 @@ extern "C" {
 #endif
 
 u16 AudioEditor_GetReplacementSeq(u16 seqId);
+u8 AudioEditor_GetInstrumentReplacement(u8 ocarinaInstrumentId);
 u16 AudioEditor_GetOriginalSeq(u16 seqId);
 #ifdef COMBO_BUILD
 struct PlayState;

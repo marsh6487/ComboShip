@@ -542,8 +542,8 @@ void KeeperDraw(Actor* actor, PlayState* play) {
         constexpr int eyes[] = { 0, 1, 2, 1 };
         gSPSegment(POLY_OPA_DISP++, 0x08, reinterpret_cast<uintptr_t>(sNativeKeeper.eyes[eyes[sKeeper.eye & 3]]));
     }
-    SkelAnime_DrawFlexOpa(play, sKeeper.skel.skeleton, sKeeper.skel.jointTable, sKeeper.skel.dListCount, KeeperLimb,
-                          nullptr, actor);
+    SkelAnime_DrawFlexOpaWithNpcSkin(play, sKeeper.skel.skeleton, sKeeper.skel.jointTable, sKeeper.skel.dListCount,
+                                     KeeperLimb, nullptr, actor, sCustomKeeper ? kKeeper : nullptr);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 void KeeperInit(Actor* actor, PlayState* play) {

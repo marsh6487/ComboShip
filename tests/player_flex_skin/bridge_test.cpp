@@ -59,8 +59,8 @@ extern "C" bool ResourceMgr_IsAltAssetsEnabled() { return alt; }
 extern "C" const char* PakLoader_GetSkinSkeletonPath(void** skeleton) {
     return skeleton == privateSkeleton ? privatePath : nullptr;
 }
-static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& path) {
-    if (alt && !path.starts_with("alt/") && resources.contains("alt/" + path)) return resources.at("alt/" + path);
+static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& path, bool exact = false) {
+    if (!exact && alt && !path.starts_with("alt/") && resources.contains("alt/" + path)) return resources.at("alt/" + path);
     return resources.contains(path) ? resources.at(path) : nullptr;
 }
 #include "combo/actors/PlayerFlexSkinBridge.inc"
@@ -189,6 +189,94 @@ static void CheckSprings(const std::string& base, void** skeleton, const void* o
     PlayerFlexSkin_ClearCache();
     std::cout << "PASS model springs: opt-in, profile validation, animation drive, bounds, settling and live resets\n";
 }
+
+static void CheckNpcSprings() {
+    const std::string path = "objects/shopkeeper/Nayru/Skel";
+    const std::string altPath = "alt/" + path;
+    void* limbs[2]{};
+    void* altLimbs[2]{};
+    auto rig = Rig(limbs);
+    auto altRig = Rig(altLimbs);
+    rig->limbType = altRig->limbType = SOH::LimbType::Standard;
+    resources[path] = rig;
+    resources[altPath] = altRig;
+
+    auto words = Words();
+    words[1] = 2;
+    words[3] = 3;
+    words.insert(words.end(), {0, 0, 0, 1, 1, 0});
+    const auto hash = PlayerSpringMotion::PaletteFingerprint(words);
+    std::vector<uint16_t> springs{
+        0x5350, 1, 2, 2, uint16_t(hash), uint16_t(hash >> 16),
+        0, 0, 0, 0, 35, 23, 45, 145,
+        1, 0, 0, 0, 20, 36, 65, 45,
+        1, 0, 60, 2, 1, 40,
+    };
+    auto mesh = std::make_shared<Fast::DisplayList>();
+    mesh->Instructions.resize(1);
+    const auto install = [&](const std::string& base) {
+        resources[base + "/Skin/Palette"] = Palette(words);
+        resources[base + "/Skin/Limbs/Limb00"] = mesh;
+        resources[base + "/Skin/Springs"] = Palette(springs);
+    };
+    install(path);
+    const auto plan = NpcFlexSkin_GetPlan(limbs, 2, ("__OTR__" + path).c_str());
+    assert(plan && PlayerFlexSkin_MatrixCount(plan) == 3);
+    assert(!NpcFlexSkin_GetPlan(limbs, 1, path.c_str()));
+    assert(!NpcFlexSkin_GetPlan(limbs, 2, altPath.c_str()));
+    assert(!NpcFlexSkin_GetPlan(altLimbs, 2, path.c_str()));
+    alt = true;
+    assert(NpcFlexSkin_GetPlan(limbs, 2, path.c_str()) == plan);
+    assert(!NpcFlexSkin_GetPlan(altLimbs, 2, path.c_str())); // Alt rig does not borrow the base palette.
+    install(altPath);
+    const auto altPlan = NpcFlexSkin_GetPlan(altLimbs, 2, path.c_str());
+    assert(altPlan && altPlan != plan);
+    alt = false;
+    assert(NpcFlexSkin_GetPlan(altLimbs, 2, altPath.c_str()) == altPlan); // Caller pinned the alternate rig.
+
+    PlayState play{};
+    Actor first{}, second{};
+    gPlayState = &play;
+    MtxF native[2]{};
+    for (auto& matrix : native)
+        matrix.xx = matrix.yy = matrix.zz = matrix.ww = 1.f;
+    Vec3f offsets[PLAYER_SKIN_MAX_SPRINGS]{};
+    jiggleEnabled = true;
+    assert(NpcFlexSkin_PrepareSprings(plan, &play, &first, native, offsets));
+    assert(offsets[0].x == 0.f && offsets[1].y == 0.f);
+    ++play.gameplayFrames;
+    native[0].xw = 5.f;
+    native[1].yw = 3.f;
+    assert(NpcFlexSkin_PrepareSprings(plan, &play, &first, native, offsets));
+    const float hair = offsets[0].x;
+    const float chest = offsets[1].y;
+    assert(hair < 0.f && hair >= -1.45f && chest < 0.f && chest >= -.45f);
+    assert(offsets[0].y == 0.f && offsets[1].x == 0.f);
+    MtxF skin{};
+    PlayerFlexSkin_BlendMatrix(plan, 1, native, &skin, offsets);
+    assert(std::abs(skin.xw - (native[0].xw + .6f * hair)) < 1e-6f && skin.yw == 0.f);
+    PlayerFlexSkin_BlendMatrix(plan, 2, native, &skin, offsets);
+    assert(std::abs(skin.yw - (native[1].yw + .4f * chest)) < 1e-6f && skin.xw == 0.f);
+    assert(NpcFlexSkin_PrepareSprings(plan, &play, &second, native, offsets) && offsets[0].x == 0.f);
+    assert(NpcFlexSkin_PrepareSprings(plan, &play, &first, native, offsets) && offsets[0].x == hair);
+    jiggleEnabled = false;
+    assert(!NpcFlexSkin_PrepareSprings(plan, &play, &first, native, offsets));
+    PlayerFlexSkin_BlendMatrix(plan, 1, native, &skin, nullptr);
+    assert(skin.xw == native[0].xw); // The live setting keeps the fitted rest mesh.
+    jiggleEnabled = true;
+    assert(NpcFlexSkin_PrepareSprings(plan, &play, &first, native, offsets) && offsets[0].x == 0.f);
+
+    PlayerFlexSkin_ClearCache();
+    springs[4] ^= 1;
+    resources[path + "/Skin/Springs"] = Palette(springs);
+    const auto noSprings = NpcFlexSkin_GetPlan(limbs, 2, path.c_str());
+    assert(noSprings && !NpcFlexSkin_PrepareSprings(noSprings, &play, &first, native, offsets));
+    gPlayState = nullptr;
+    jiggleEnabled = false;
+    PlayerFlexSkin_ClearCache();
+    std::cout << "PASS NPC springs: exact active and alternate rigs, independent hair and chest, actor histories and live toggle\n";
+}
+
 static void CheckVolume(const std::string& base, void** skeleton) {
     const auto fingerprint = PlayerSpringMotion::PaletteFingerprint(Words());
     const std::vector<uint16_t> words{ 0x5650, 1, uint16_t(fingerprint), uint16_t(fingerprint >> 16), 1, 0, 100 };
@@ -370,6 +458,7 @@ static void CheckSourceSkin() {
 }
 
 int main() {
+    CheckNpcSprings();
     const std::string path = "objects/object_link_boy/gLinkAdultSkel";
     const std::string base = path + "/Skin/";
     void* limbs[2]{}; void* other[2]{};

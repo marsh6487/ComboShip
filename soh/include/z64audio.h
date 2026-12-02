@@ -19,6 +19,7 @@ extern "C" {
 #define IS_SEQUENCE_CHANNEL_VALID(ptr) ((uintptr_t)(ptr) != (uintptr_t)&gAudioContext.sequenceChannelNone)
 
 #define MAX_CHANNELS_PER_BANK 3
+#define SFX_CHANNEL_OCARINA 13
 
 #define ADSR_DISABLE 0
 #define ADSR_HANG -1
@@ -1170,8 +1171,11 @@ typedef enum OcarinaInstrumentId {
     /* 5 */ OCARINA_INSTRUMENT_GRIND_ORGAN,
     /* 6 */ OCARINA_INSTRUMENT_FLUTE,
     /* 7 */ OCARINA_INSTRUMENT_MAX,
-    /* 7 */ OCARINA_INSTRUMENT_DEFAULT_COPY1 = OCARINA_INSTRUMENT_MAX, // Unused but present in Sequence 0 table
-    /* 8 */ OCARINA_INSTRUMENT_DEFAULT_COPY2 = OCARINA_INSTRUMENT_MAX + 1 // Unused but present in Sequence 0 table
+    /* 7 */ OCARINA_INSTRUMENT_DEFAULT_COPY1 = OCARINA_INSTRUMENT_MAX,     // Unused but present in Sequence 0 table
+    /* 8 */ OCARINA_INSTRUMENT_DEFAULT_COPY2 = OCARINA_INSTRUMENT_MAX + 1, // Unused but present in Sequence 0 table
+    /* 9 */ OCARINA_INSTRUMENT_GORON_DRUMS,
+    /*10 */ OCARINA_INSTRUMENT_ZORA_GUITAR,
+    /*11 */ OCARINA_INSTRUMENT_DEKU_PIPES,
 } OcarinaInstrumentId;
 
 typedef enum OcarinaRecordingState {

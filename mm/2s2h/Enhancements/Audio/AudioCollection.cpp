@@ -6,6 +6,7 @@
 #include <2s2h/BenPort.h>
 #include <locale>
 #include <filesystem>
+#include "z64ocarina.h"
 #ifdef COMBO_BUILD
 #include "audio/SceneMusic.h"
 #endif
@@ -277,6 +278,24 @@ AudioCollection::AudioCollection() {
                            SEQ_CAT_FAN_CLEAR, nullptr, true, true),
         SEQUENCE_MAP_ENTRY(NA_BGM_END_CREDITS_SECOND_HALF, "Credits (Second Half)", "NA_BGM_END_CREDITS_SECOND_HALF",
                            SEQ_BGM_WORLD, SEQ_CAT_NONE, nullptr, false, false),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_DEFAULT, "Ocarina", "MM_OCARINA_INSTRUMENT_DEFAULT",
+                           SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, true, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_FEMALE_VOICE, "Malon", "MM_OCARINA_INSTRUMENT_MALON",
+                           SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, false, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_WHISTLING_FLUTE, "Whistle",
+                           "MM_OCARINA_INSTRUMENT_WHISTLE", SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, false, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_HARP, "Harp", "MM_OCARINA_INSTRUMENT_HARP",
+                           SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, false, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_GORON_DRUMS, "Goron Drums",
+                           "MM_OCARINA_INSTRUMENT_GORON_DRUMS", SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, true, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_ZORA_GUITAR, "Zora Guitar",
+                           "MM_OCARINA_INSTRUMENT_ZORA_GUITAR", SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, true, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_DEKU_PIPES, "Deku Pipes",
+                           "MM_OCARINA_INSTRUMENT_DEKU_PIPES", SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, true, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_GRIND_ORGAN, "Organ", "MM_OCARINA_INSTRUMENT_ORGAN",
+                           SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, false, true),
+        SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_FLUTE, "Flute", "MM_OCARINA_INSTRUMENT_FLUTE",
+                           SEQ_INSTRUMENT, SEQ_CAT_NONE, nullptr, false, true),
     };
 
 #ifdef COMBO_BUILD
@@ -304,6 +323,8 @@ AudioCollection::AudioCollection() {
                 mSequenceTypeCounts[SEQ_FANFARE]++;
             if (seqInfo.type & SEQ_SFX)
                 mSequenceTypeCounts[SEQ_SFX]++;
+            if (seqInfo.type & SEQ_INSTRUMENT)
+                mSequenceTypeCounts[SEQ_INSTRUMENT]++;
             if (seqInfo.type & SEQ_BGM_SONGS)
                 mSequenceTypeCounts[SEQ_BGM_SONGS]++;
             if (seqInfo.type & SEQ_VOICE)
@@ -397,8 +418,24 @@ uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
     }
 
     const auto& sequenceInfo = mSequenceMap.at(seqId);
+    if (sequenceInfo.type == SEQ_INSTRUMENT && !sequenceInfo.canBeReplaced) {
+        return seqId;
+    }
     const std::string cvarKey = GetCvarKey(sequenceInfo.sfxKey);
     int replacementSeq = CVarGetInteger(cvarKey.c_str(), seqId);
+    if (replacementSeq < 0 || replacementSeq > UINT16_MAX) {
+        return seqId;
+    }
+    const bool instrumentSource = sequenceInfo.type == SEQ_INSTRUMENT;
+    if (instrumentSource || replacementSeq >= INSTRUMENT_OFFSET) {
+        const auto replacement = mSequenceMap.find(static_cast<uint16_t>(replacementSeq));
+        if (replacement == mSequenceMap.end() || instrumentSource != (replacement->second.type == SEQ_INSTRUMENT)) {
+            return seqId;
+        }
+        if (instrumentSource) {
+            return replacement->second.canBeUsedAsReplacement ? replacement->first : seqId;
+        }
+    }
 #ifdef COMBO_BUILD
     if (ComboSceneMusic::IsEntry(replacementSeq))
         return seqId;

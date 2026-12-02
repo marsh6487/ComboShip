@@ -429,9 +429,15 @@ void EnTakaraya_Draw(Actor* thisx, PlayState* play) {
     } else {
         gSPSegment(POLY_OPA_DISP++, 0x08, sEyesUpTextures[this->eyeTexIndex]);
     }
+#ifdef COMBO_BUILD
+    SkelAnime_DrawTransformFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
+                                              this->skelAnime.dListCount, EnTakaraya_OverrideLimbDraw, NULL,
+                                              EnTakaraya_TransformLimbDraw, &this->actor, gTreasureChestShopGalSkel);
+#else
     SkelAnime_DrawTransformFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
                                    this->skelAnime.dListCount, EnTakaraya_OverrideLimbDraw, NULL,
                                    EnTakaraya_TransformLimbDraw, &this->actor);
+#endif
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

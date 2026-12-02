@@ -11,6 +11,7 @@
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
+#include "2s2h/BenPort.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #define FLAGS (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_FRIENDLY | ACTOR_FLAG_UPDATE_CULLING_DISABLED)
@@ -23,6 +24,10 @@ void EnSob1_Reset(void);
 void EnSob1_ZoraShopkeeper_Draw(Actor* thisx, PlayState* play);
 void EnSob1_GoronShopkeeper_Draw(Actor* thisx, PlayState* play);
 void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play);
+static void EnSob1_BombShopkeeper_DrawNayru(Actor* thisx, PlayState* play);
+
+extern FlexSkeletonHeader* EnSob1_LoadNayruSkeleton(const char* path);
+static const char sNayruBombShopkeeperSkeleton[] = "alt/objects/object_rsn/NayruShopkeeper/Skel";
 
 void EnSob1_ZoraShopkeeper_Init(EnSob1* this, PlayState* play);
 void EnSob1_GoronShopkeeper_Init(EnSob1* this, PlayState* play);
@@ -1398,9 +1403,15 @@ void EnSob1_GoronShopkeeper_Init(EnSob1* this, PlayState* play) {
 }
 
 void EnSob1_BombShopkeeper_Init(EnSob1* this, PlayState* play) {
-    SkelAnime_InitFlex(play, &this->skelAnime, &gBombShopkeeperSkel, &gBombShopkeeperWalkAnim, this->jointTable,
-                       this->morphTable, BOMB_SHOPKEEPER_LIMB_MAX);
-    this->actor.draw = EnSob1_BombShopkeeper_Draw;
+    FlexSkeletonHeader* nayru = NULL;
+
+    if (play->sceneId == SCENE_BOMYA && ResourceMgr_IsAltAssetsEnabled() &&
+        ResourceMgr_FileExists(sNayruBombShopkeeperSkeleton)) {
+        nayru = EnSob1_LoadNayruSkeleton(sNayruBombShopkeeperSkeleton);
+    }
+    SkelAnime_InitFlex(play, &this->skelAnime, nayru != NULL ? nayru : (FlexSkeletonHeader*)gBombShopkeeperSkel,
+                       &gBombShopkeeperWalkAnim, this->jointTable, this->morphTable, BOMB_SHOPKEEPER_LIMB_MAX);
+    this->actor.draw = nayru != NULL ? EnSob1_BombShopkeeper_DrawNayru : EnSob1_BombShopkeeper_Draw;
     this->changeObjectFunc = NULL;
     this->skelAnime.playSpeed = 2.0f;
 }
@@ -1748,7 +1759,7 @@ void EnSob1_GoronShopkeeper_Draw(Actor* thisx, PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play) {
+static void EnSob1_BombShopkeeper_DrawImpl(Actor* thisx, PlayState* play, bool nayru) {
     EnSob1* this = (EnSob1*)thisx;
     s32 pad;
     u32 frames;
@@ -1758,8 +1769,15 @@ void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(gBombShopkeeperEyeTex));
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnSob1_BombShopkeeper_OverrideLimbDraw, EnSob1_BombShopkeeper_PostLimbDraw, &this->actor);
+    if (nayru) {
+        SkelAnime_DrawFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
+                                         this->skelAnime.dListCount, EnSob1_BombShopkeeper_OverrideLimbDraw,
+                                         EnSob1_BombShopkeeper_PostLimbDraw, &this->actor,
+                                         sNayruBombShopkeeperSkeleton);
+    } else {
+        SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                              EnSob1_BombShopkeeper_OverrideLimbDraw, EnSob1_BombShopkeeper_PostLimbDraw, &this->actor);
+    }
     for (i = 0; i < ARRAY_COUNT(this->items); i++) {
         this->items[i]->actor.scale.x = 0.2f;
         this->items[i]->actor.scale.y = 0.2f;
@@ -1778,6 +1796,14 @@ void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play) {
     gDPSetEnvColor(POLY_XLU_DISP++, 255, 0, 0, 0);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play) {
+    EnSob1_BombShopkeeper_DrawImpl(thisx, play, false);
+}
+
+static void EnSob1_BombShopkeeper_DrawNayru(Actor* thisx, PlayState* play) {
+    EnSob1_BombShopkeeper_DrawImpl(thisx, play, true);
 }
 
 void EnSob1_Reset(void) {

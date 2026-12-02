@@ -242,7 +242,10 @@ typedef enum OcarinaInstrumentId {
     /* 13 */ OCARINA_INSTRUMENT_PIANO,
     /* 14 */ OCARINA_INSTRUMENT_BASS_GUITAR,
     /* 15 */ OCARINA_INSTRUMENT_BABY_SINGING,
-    /* 16 */ OCARINA_INSTRUMENT_AMPLIFIED_GUITAR // Related to WEEKEVENTREG_41_20
+    /* 16 */ OCARINA_INSTRUMENT_AMPLIFIED_GUITAR, // Related to WEEKEVENTREG_41_20
+    /* 17 */ OCARINA_INSTRUMENT_GRIND_ORGAN,
+    /* 18 */ OCARINA_INSTRUMENT_FLUTE,
+    /* 19 */ OCARINA_INSTRUMENT_MAX
 } OcarinaInstrumentId;
 
 typedef enum OcarinaRecordingState {
@@ -306,6 +309,12 @@ u8 func_8019B5AC(void);
 void AudioOcarina_ResetAndReadInput(void);
 void AudioOcarina_SetOcarinaDisableTimer(u8 unused, u8 timer);
 void AudioOcarina_SetInstrument(u8 ocarinaInstrumentId);
+void AudioOcarina_SetPlayerInstrument(u8 ocarinaInstrumentId);
+u8 AudioOcarina_GetInstrumentFontIndex(u8 instrumentId, u8 fallback);
+u8 AudioOcarina_GetFanfareInstrument(u8 defaultFontInstrument);
+void AudioOcarina_PlayInstrumentPreview(u8 instrumentId);
+u8 AudioOcarina_GetPreviewInstrument(void);
+void AudioOcarina_StopInstrumentPreview(void);
 void AudioOcarina_SetPlaybackSong(s8 songIndexPlusOne, u8 playbackState);
 void AudioOcarina_PlayCustomSong(OcarinaNote* song); // Skijer's NEI: play an arbitrary note sequence (OoT songs)
 void AudioOcarina_ForceSongPlayed(u8 songIndex);     // Skijer's NEI: mark a song as just-played (native effect flow)

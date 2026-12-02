@@ -128,6 +128,9 @@ AudioCollection::AudioCollection() {
         SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + 4,               "Harp",                                     "OCARINA_INSTRUMENT_HARP",        SEQ_INSTRUMENT,   true,     true),
         SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + 5,               "Organ",                                    "OCARINA_INSTRUMENT_GRIND_ORGAN", SEQ_INSTRUMENT,   true,     true),
         SEQUENCE_MAP_ENTRY(INSTRUMENT_OFFSET + 6,               "Flute",                                    "OCARINA_INSTRUMENT_FLUTE",       SEQ_INSTRUMENT,   true,     true),
+        SEQUENCE_MAP_ENTRY(FORM_INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_GORON_DRUMS, "Goron Drums", "OOT_OCARINA_INSTRUMENT_GORON_DRUMS", SEQ_INSTRUMENT, false, true),
+        SEQUENCE_MAP_ENTRY(FORM_INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_ZORA_GUITAR, "Zora Guitar", "OOT_OCARINA_INSTRUMENT_ZORA_GUITAR", SEQ_INSTRUMENT, false, true),
+        SEQUENCE_MAP_ENTRY(FORM_INSTRUMENT_OFFSET + OCARINA_INSTRUMENT_DEKU_PIPES,  "Deku Pipes",  "OOT_OCARINA_INSTRUMENT_DEKU_PIPES",  SEQ_INSTRUMENT, false, true),
 
         // SEQ_SFX
         SEQUENCE_MAP_ENTRY(NA_SE_EV_SMALL_DOG_BARK,             "Bark",                                     "NA_SE_EV_SMALL_DOG_BARK",        SEQ_SFX,          true,     true),
@@ -416,7 +419,7 @@ uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
     const bool nightEntry = seqId == HYRULE_FIELD_NIGHT_MUSIC_ENTRY;
     const auto fallback = nightEntry ? sequenceInfo.sequenceId : seqId;
     int replacementSeq = CVarGetInteger(cvarKey.c_str(), fallback);
-    if (replacementSeq == HYRULE_FIELD_NIGHT_MUSIC_ENTRY)
+    if (replacementSeq < 0 || replacementSeq > UINT16_MAX || replacementSeq == HYRULE_FIELD_NIGHT_MUSIC_ENTRY)
         return fallback;
 #ifdef COMBO_BUILD
     if (ComboSceneMusic::IsEntry(replacementSeq))
@@ -426,6 +429,10 @@ uint16_t AudioCollection::GetReplacementSequence(uint16_t seqId) {
         return fallback;
     }
     const auto& replacement = sequenceMap.at(replacementSeq);
+    if ((sequenceInfo.category == SEQ_INSTRUMENT || replacement.category == SEQ_INSTRUMENT) &&
+        (sequenceInfo.category != replacement.category || !replacement.canBeUsedAsReplacement)) {
+        return fallback;
+    }
     if (nightEntry && (!replacement.canBeUsedAsReplacement ||
                        !(replacement.category & (SEQ_BGM_WORLD | SEQ_BGM_EVENT | SEQ_BGM_BATTLE))))
         return fallback;

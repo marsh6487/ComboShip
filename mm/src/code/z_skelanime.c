@@ -12,6 +12,7 @@
 
 #define PLAYER_FLEX_SKIN_STORE(matrix) Matrix_ToMtx(matrix)
 #include "../../../combo/actors/PlayerFlexSkinDraw.inc"
+#include "../../../combo/actors/NpcFlexSkinDraw.inc"
 #undef PLAYER_FLEX_SKIN_STORE
 
 s32 PlayerAnimation_Loop(PlayState* play, SkelAnime* skelAnime);
@@ -412,9 +413,9 @@ void SkelAnime_DrawOpa(PlayState* play, void** skeleton, Vec3s* jointTable, Over
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-void SkelAnime_DrawFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, Vec3s* jointTable,
-                               OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, Actor* actor,
-                               Mtx** limbMatricies) {
+static void SkelAnime_DrawFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, Vec3s* jointTable,
+                                      OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, Actor* actor,
+                                      Mtx** limbMatricies, NpcFlexSkinFrame* npcSkin) {
     StandardLimb* limb;
     Gfx* newDList;
     Gfx* limbDList;
@@ -440,7 +441,7 @@ void SkelAnime_DrawFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, 
         if (newDList != NULL) {
             Matrix_ToMtx(*limbMatricies);
             gSPMatrix(POLY_OPA_DISP++, *limbMatricies, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(POLY_OPA_DISP++, newDList);
+            NpcFlexSkin_DrawLimb(&POLY_OPA_DISP, newDList, limbDList, limbIndex, *limbMatricies, npcSkin);
             (*limbMatricies)++;
         } else if (limbDList != NULL) {
             Matrix_ToMtx(*limbMatricies);
@@ -454,14 +455,14 @@ void SkelAnime_DrawFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, 
 
     if (limb->child != LIMB_DONE) {
         SkelAnime_DrawFlexLimbOpa(play, limb->child, skeleton, jointTable, overrideLimbDraw, postLimbDraw, actor,
-                                  limbMatricies);
+                                  limbMatricies, npcSkin);
     }
 
     Matrix_Pop();
 
     if (limb->sibling != LIMB_DONE) {
         SkelAnime_DrawFlexLimbOpa(play, limb->sibling, skeleton, jointTable, overrideLimbDraw, postLimbDraw, actor,
-                                  limbMatricies);
+                                  limbMatricies, npcSkin);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);
@@ -474,14 +475,16 @@ void SkelAnime_DrawFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, 
  */
 static void SkelAnime_DrawFlexOpaImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                                       OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, Actor* actor,
-                                      s32 bindXlu) {
+                                      s32 bindXlu, NpcFlexSkinFrame* npcSkin) {
     StandardLimb* rootLimb;
     s32 pad;
     Gfx* newDList;
     Gfx* limbDList;
     Vec3f pos;
     Vec3s rot;
-    Mtx* mtx = GRAPH_ALLOC(play->state.gfxCtx, dListCount * sizeof(Mtx));
+    s32 extraCount = npcSkin != NULL ? PlayerFlexSkin_MatrixCount(npcSkin->plan) : 0;
+    Mtx* mtx = GRAPH_ALLOC(play->state.gfxCtx, (dListCount + extraCount) * sizeof(Mtx));
+    Mtx* matrixBase = mtx;
 
     if (skeleton == NULL) {
         return;
@@ -508,11 +511,9 @@ static void SkelAnime_DrawFlexOpaImpl(PlayState* play, void** skeleton, Vec3s* j
     if ((overrideLimbDraw == NULL) || !overrideLimbDraw(play, 1, &newDList, &pos, &rot, actor)) {
         Matrix_TranslateRotateZYX(&pos, &rot);
         if (newDList != NULL) {
-            Gfx* polyTemp = POLY_OPA_DISP;
-
-            gSPMatrix(&polyTemp[0], Matrix_ToMtx(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(&polyTemp[1], newDList);
-            POLY_OPA_DISP = &polyTemp[2];
+            Matrix_ToMtx(mtx);
+            gSPMatrix(POLY_OPA_DISP++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            NpcFlexSkin_DrawLimb(&POLY_OPA_DISP, newDList, limbDList, 1, mtx, npcSkin);
             mtx++;
         } else {
             if (limbDList != NULL) {
@@ -528,29 +529,44 @@ static void SkelAnime_DrawFlexOpaImpl(PlayState* play, void** skeleton, Vec3s* j
 
     if (rootLimb->child != LIMB_DONE) {
         SkelAnime_DrawFlexLimbOpa(play, rootLimb->child, skeleton, jointTable, overrideLimbDraw, postLimbDraw, actor,
-                                  &mtx);
+                                  &mtx, npcSkin);
     }
 
     Matrix_Pop();
+    if (npcSkin != NULL)
+        NpcFlexSkin_ApplyMatrices(npcSkin, play, actor, matrixBase, dListCount, mtx - matrixBase);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
 void SkelAnime_DrawFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                            OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, Actor* actor) {
-    SkelAnime_DrawFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, false);
+    SkelAnime_DrawFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, false,
+                              NULL);
+}
+
+void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                      OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, Actor* actor,
+                                      const char* skeletonPath) {
+    NpcFlexSkinFrame frame;
+    NpcFlexSkinFrame* skin =
+        NpcFlexSkin_Begin(&frame, play, actor, skeleton, dListCount, play->state.gfxCtx->polyOpa.p, skeletonPath);
+    SkelAnime_DrawFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, false,
+                              skin);
 }
 
 #ifdef COMBO_BUILD
 void SkelAnime_DrawFlexOpaWithXlu(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
                                   OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, Actor* actor) {
-    SkelAnime_DrawFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, true);
+    SkelAnime_DrawFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, true,
+                              NULL);
 }
 #endif
 
-void SkelAnime_DrawTransformFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, Vec3s* jointTable,
-                                        OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
-                                        TransformLimbDrawOpa transformLimbDraw, Actor* actor, Mtx** mtx) {
+static void SkelAnime_DrawTransformFlexLimbOpa(PlayState* play, s32 limbIndex, void** skeleton, Vec3s* jointTable,
+                                               OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                               TransformLimbDrawOpa transformLimbDraw, Actor* actor, Mtx** mtx,
+                                               NpcFlexSkinFrame* npcSkin) {
     StandardLimb* limb;
     Gfx* newDList;
     Gfx* limbDList;
@@ -578,11 +594,9 @@ void SkelAnime_DrawTransformFlexLimbOpa(PlayState* play, s32 limbIndex, void** s
         transformLimbDraw(play, limbIndex, actor);
 
         if (newDList != NULL) {
-            Gfx* polyTemp = POLY_OPA_DISP;
-
-            gSPMatrix(&polyTemp[0], Matrix_ToMtx(*mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(&polyTemp[1], newDList);
-            POLY_OPA_DISP = &polyTemp[2];
+            Matrix_ToMtx(*mtx);
+            gSPMatrix(POLY_OPA_DISP++, *mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            NpcFlexSkin_DrawLimb(&POLY_OPA_DISP, newDList, limbDList, limbIndex, *mtx, npcSkin);
             (*mtx)++;
         } else {
             if (limbDList != NULL) {
@@ -599,14 +613,14 @@ void SkelAnime_DrawTransformFlexLimbOpa(PlayState* play, s32 limbIndex, void** s
 
     if (limb->child != LIMB_DONE) {
         SkelAnime_DrawTransformFlexLimbOpa(play, limb->child, skeleton, jointTable, overrideLimbDraw, postLimbDraw,
-                                           transformLimbDraw, actor, mtx);
+                                           transformLimbDraw, actor, mtx, npcSkin);
     }
 
     Matrix_Pop();
 
     if (limb->sibling != LIMB_DONE) {
         SkelAnime_DrawTransformFlexLimbOpa(play, limb->sibling, skeleton, jointTable, overrideLimbDraw, postLimbDraw,
-                                           transformLimbDraw, actor, mtx);
+                                           transformLimbDraw, actor, mtx, npcSkin);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);
@@ -621,9 +635,10 @@ void SkelAnime_DrawTransformFlexLimbOpa(PlayState* play, s32 limbIndex, void** s
  * coordinates.
  * Note that the `TransformLimbDraw` does not have a NULL check, so must be provided even if empty.
  */
-void SkelAnime_DrawTransformFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
-                                    OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
-                                    TransformLimbDrawOpa transformLimbDraw, Actor* actor) {
+static void SkelAnime_DrawTransformFlexOpaImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                               OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                               TransformLimbDrawOpa transformLimbDraw, Actor* actor,
+                                               NpcFlexSkinFrame* npcSkin) {
     StandardLimb* rootLimb;
     s32 pad;
     Gfx* newDList;
@@ -638,7 +653,9 @@ void SkelAnime_DrawTransformFlexOpa(PlayState* play, void** skeleton, Vec3s* joi
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    mtx = GRAPH_ALLOC(play->state.gfxCtx, dListCount * sizeof(Mtx));
+    s32 extraCount = npcSkin != NULL ? PlayerFlexSkin_MatrixCount(npcSkin->plan) : 0;
+    mtx = GRAPH_ALLOC(play->state.gfxCtx, (dListCount + extraCount) * sizeof(Mtx));
+    Mtx* matrixBase = mtx;
 
     gSPSegment(POLY_OPA_DISP++, 0x0D, mtx);
 
@@ -660,11 +677,9 @@ void SkelAnime_DrawTransformFlexOpa(PlayState* play, void** skeleton, Vec3s* joi
         transformLimbDraw(play, 1, actor);
 
         if (newDList != NULL) {
-            Gfx* polyTemp = POLY_OPA_DISP;
-
-            gSPMatrix(&polyTemp[0], Matrix_ToMtx(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(&polyTemp[1], newDList);
-            POLY_OPA_DISP = &polyTemp[2];
+            Matrix_ToMtx(mtx);
+            gSPMatrix(POLY_OPA_DISP++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            NpcFlexSkin_DrawLimb(&POLY_OPA_DISP, newDList, limbDList, 1, mtx, npcSkin);
             mtx++;
         } else {
             if (limbDList != NULL) {
@@ -680,12 +695,32 @@ void SkelAnime_DrawTransformFlexOpa(PlayState* play, void** skeleton, Vec3s* joi
 
     if (rootLimb->child != LIMB_DONE) {
         SkelAnime_DrawTransformFlexLimbOpa(play, rootLimb->child, skeleton, jointTable, overrideLimbDraw, postLimbDraw,
-                                           transformLimbDraw, actor, &mtx);
+                                           transformLimbDraw, actor, &mtx, npcSkin);
     }
 
     Matrix_Pop();
+    if (npcSkin != NULL)
+        NpcFlexSkin_ApplyMatrices(npcSkin, play, actor, matrixBase, dListCount, mtx - matrixBase);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+void SkelAnime_DrawTransformFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                    OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                    TransformLimbDrawOpa transformLimbDraw, Actor* actor) {
+    SkelAnime_DrawTransformFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw,
+                                       transformLimbDraw, actor, NULL);
+}
+
+void SkelAnime_DrawTransformFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                               OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw,
+                                               TransformLimbDrawOpa transformLimbDraw, Actor* actor,
+                                               const char* skeletonPath) {
+    NpcFlexSkinFrame frame;
+    NpcFlexSkinFrame* skin =
+        NpcFlexSkin_Begin(&frame, play, actor, skeleton, dListCount, play->state.gfxCtx->polyOpa.p, skeletonPath);
+    SkelAnime_DrawTransformFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw,
+                                       transformLimbDraw, actor, skin);
 }
 
 /**
@@ -836,9 +871,9 @@ Gfx* SkelAnime_Draw(PlayState* play, void** skeleton, Vec3s* jointTable, Overrid
 /**
  * Draw a limb of type `StandardLimb` contained within a flexible skeleton to the specified display buffer
  */
-Gfx* SkelAnime_DrawFlexLimb(PlayState* play, s32 limbIndex, void** skeleton, Vec3s* jointTable,
-                            OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, Actor* actor, Mtx** mtx,
-                            Gfx* gfx) {
+static Gfx* SkelAnime_DrawFlexLimb(PlayState* play, s32 limbIndex, void** skeleton, Vec3s* jointTable,
+                                   OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, Actor* actor,
+                                   Mtx** mtx, Gfx* gfx, NpcFlexSkinFrame* npcSkin) {
     StandardLimb* limb;
     Gfx* newDList;
     Gfx* limbDList;
@@ -860,9 +895,9 @@ Gfx* SkelAnime_DrawFlexLimb(PlayState* play, s32 limbIndex, void** skeleton, Vec
     if ((overrideLimbDraw == NULL) || !overrideLimbDraw(play, limbIndex, &newDList, &pos, &rot, actor, &gfx)) {
         Matrix_TranslateRotateZYX(&pos, &rot);
         if (newDList != NULL) {
-            gSPMatrix(&gfx[0], Matrix_ToMtx(*mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(&gfx[1], newDList);
-            gfx = &gfx[2];
+            Matrix_ToMtx(*mtx);
+            gSPMatrix(gfx++, *mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            NpcFlexSkin_DrawLimb(&gfx, newDList, limbDList, limbIndex, *mtx, npcSkin);
             (*mtx)++;
         } else {
             if (limbDList != NULL) {
@@ -878,14 +913,14 @@ Gfx* SkelAnime_DrawFlexLimb(PlayState* play, s32 limbIndex, void** skeleton, Vec
 
     if (limb->child != LIMB_DONE) {
         gfx = SkelAnime_DrawFlexLimb(play, limb->child, skeleton, jointTable, overrideLimbDraw, postLimbDraw, actor,
-                                     mtx, gfx);
+                                     mtx, gfx, npcSkin);
     }
 
     Matrix_Pop();
 
     if (limb->sibling != LIMB_DONE) {
         gfx = SkelAnime_DrawFlexLimb(play, limb->sibling, skeleton, jointTable, overrideLimbDraw, postLimbDraw, actor,
-                                     mtx, gfx);
+                                     mtx, gfx, npcSkin);
     }
 
     return gfx;
@@ -896,21 +931,23 @@ Gfx* SkelAnime_DrawFlexLimb(PlayState* play, s32 limbIndex, void** skeleton, Vec
  * Limbs in a flexible skeleton have meshes that can stretch to line up with other limbs.
  * An array of matrices is dynamically allocated so each limb can access any transform to ensure its meshes line up.
  */
-Gfx* SkelAnime_DrawFlex(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
-                        OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, Actor* actor, Gfx* gfx) {
+static Gfx* SkelAnime_DrawFlexImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                   OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, Actor* actor, Gfx* gfx,
+                                   NpcFlexSkinFrame* npcSkin) {
     StandardLimb* rootLimb;
     s32 pad;
     Gfx* newDList;
     Gfx* limbDList;
     Vec3f pos;
     Vec3s rot;
-    Mtx* mtx;
 
     if (skeleton == NULL) {
         return NULL;
     }
 
-    mtx = GRAPH_ALLOC(play->state.gfxCtx, dListCount * sizeof(Mtx));
+    s32 extraCount = npcSkin != NULL ? PlayerFlexSkin_MatrixCount(npcSkin->plan) : 0;
+    Mtx* mtx = GRAPH_ALLOC(play->state.gfxCtx, (dListCount + extraCount) * sizeof(Mtx));
+    Mtx* matrixBase = mtx;
 
     gSPSegment(gfx++, 0x0D, mtx);
 
@@ -929,9 +966,9 @@ Gfx* SkelAnime_DrawFlex(PlayState* play, void** skeleton, Vec3s* jointTable, s32
     if ((overrideLimbDraw == NULL) || !overrideLimbDraw(play, 1, &newDList, &pos, &rot, actor, &gfx)) {
         Matrix_TranslateRotateZYX(&pos, &rot);
         if (newDList != NULL) {
-            gSPMatrix(&gfx[0], Matrix_ToMtx(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-            gSPDisplayList(&gfx[1], newDList);
-            gfx = &gfx[2];
+            Matrix_ToMtx(mtx);
+            gSPMatrix(gfx++, mtx, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+            NpcFlexSkin_DrawLimb(&gfx, newDList, limbDList, 1, mtx, npcSkin);
             mtx++;
         } else {
             if (limbDList != NULL) {
@@ -947,12 +984,29 @@ Gfx* SkelAnime_DrawFlex(PlayState* play, void** skeleton, Vec3s* jointTable, s32
 
     if (rootLimb->child != LIMB_DONE) {
         gfx = SkelAnime_DrawFlexLimb(play, rootLimb->child, skeleton, jointTable, overrideLimbDraw, postLimbDraw, actor,
-                                     &mtx, gfx);
+                                     &mtx, gfx, npcSkin);
     }
 
     Matrix_Pop();
+    if (npcSkin != NULL)
+        NpcFlexSkin_ApplyMatrices(npcSkin, play, actor, matrixBase, dListCount, mtx - matrixBase);
 
     return gfx;
+}
+
+Gfx* SkelAnime_DrawFlex(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                        OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, Actor* actor, Gfx* gfx) {
+    return SkelAnime_DrawFlexImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, gfx,
+                                  NULL);
+}
+
+Gfx* SkelAnime_DrawFlexWithNpcSkin(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount,
+                                   OverrideLimbDraw overrideLimbDraw, PostLimbDraw postLimbDraw, Actor* actor, Gfx* gfx,
+                                   const char* skeletonPath) {
+    NpcFlexSkinFrame frame;
+    NpcFlexSkinFrame* skin = NpcFlexSkin_Begin(&frame, play, actor, skeleton, dListCount, gfx, skeletonPath);
+    return SkelAnime_DrawFlexImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw, actor, gfx,
+                                  skin);
 }
 
 /**

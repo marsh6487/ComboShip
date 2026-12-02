@@ -56,4 +56,5 @@ void EnGirlA_Update(Actor *, PlayState *);
 #define Actor_OfferTalk FixtureOfferTalk
 #define SkelAnime_InitFlex FixtureSkeleton
 #define SkelAnime_DrawFlexOpa(...) ((void)0)
+#define SkelAnime_DrawFlexOpaWithNpcSkin(...) ((void)0)
 #endif

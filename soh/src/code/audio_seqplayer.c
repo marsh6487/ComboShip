@@ -5,6 +5,7 @@
 
 #include "soh/Enhancements/audio/AudioEditor.h"
 #include "soh/ResourceManagerHelpers.h"
+#include "mods/transformation_masks/assets/mm_asset_loader.h"
 
 extern char** sequenceMap;
 
@@ -937,7 +938,17 @@ void AudioSeq_SetChannelPriorities(SequenceChannel* channel, u8 arg1) {
 }
 
 u8 AudioSeq_GetInstrument(SequenceChannel* channel, u8 instId, Instrument** instOut, AdsrSettings* adsr) {
-    Instrument* inst = Audio_GetInstrumentInner(channel->fontId, instId);
+    Instrument* inst = NULL;
+    SequencePlayer* sfxPlayer = &gAudioContext.seqPlayers[SEQ_PLAYER_SFX];
+    if (instOut == &channel->instrument && channel->seqPlayer == sfxPlayer && sfxPlayer->seqId == NA_BGM_GENERAL_SFX &&
+        channel == sfxPlayer->channels[SFX_CHANNEL_OCARINA] && channel->soundScriptIO[4] == (NA_SE_OC_OCARINA & 0xFF)) {
+        // The stock SFX program masks IO 7 for its eight-entry instrument table.
+        // Read the full selection here so its channel can also use the retained MM instruments.
+        inst = MmGakki_GetOcarinaInstrument(channel->soundScriptIO[7] + 1);
+    }
+    if (inst == NULL) {
+        inst = Audio_GetInstrumentInner(channel->fontId, instId);
+    }
 
     if (inst == NULL) {
         *instOut = NULL;

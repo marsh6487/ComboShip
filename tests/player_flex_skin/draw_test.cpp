@@ -18,22 +18,29 @@ static int planFlag, failure, postCount;
 static void** target;
 static bool nested, idleMode, rootMode;
 static bool springMode;
+static bool npcMode, npcTransform;
+#ifndef PLAYER_SKIN_MM
+static bool npcLegacy;
+#endif
 static int idleArmCount;
 static PlayState* activePlay;
 static void** nestedSkeleton;
 static Vec3s* activeJoints;
 static std::vector<Gfx*> commands;
 static std::vector<uintptr_t> segments;
-static Gfx rigid[1], weighted[1], equipment[1];
+static Gfx rigid[1], weighted[1], equipment[1], prop[1];
 static Gfx openAlias[1], idleRigid[1], idleWeighted[1];
 extern "C" {
 #ifdef PLAYER_SKIN_MM
 void SkelAnime_DrawFlexLodWithXlu(PlayState*, void**, Vec3s*, s32, OverrideLimbDrawFlex, PostLimbDrawFlex, Actor*, s32);
 #else
 void SkelAnime_DrawFlexLodWithXlu(PlayState*, void**, Vec3s*, s32, OverrideLimbDrawOpa, PostLimbDrawOpa, void*, s32);
-const void* NativeNpcPose_GetSkinPlan(void**, s32) { return nullptr; }
-s32 NativeNpcPose_SkinMatrixCount(const void*) { return 0; }
-void NativeNpcPose_BlendSkinMatrix(const void*, s32, const MtxF*, MtxF*) { assert(false); }
+const void* NativeNpcPose_GetSkinPlan(void**, s32) { return npcLegacy ? &npcLegacy : nullptr; }
+s32 NativeNpcPose_SkinMatrixCount(const void* plan) { return plan ? 1 : 0; }
+void NativeNpcPose_BlendSkinMatrix(const void* plan, s32 index, const MtxF* native, MtxF* out) {
+    assert(plan == &npcLegacy && index == 0);
+    *out = native[0];
+}
 float NativeNpcPose_GetDrawScale(void**) { return 1; }
 #endif
 void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void* actor, void** skeleton, Vec3s*, SeasonalIdleDraw* out) {
@@ -59,6 +66,18 @@ const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 count) {
 s32 PlayerFlexSkin_MatrixCount(const void* plan) { return plan ? 1 : 0; }
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32, Gfx* selected, Gfx* original) {
     return plan && selected && selected == original ? weighted : selected;
+}
+const void* NpcFlexSkin_GetPlan(void** skeleton, s32 count, const char* path) {
+    return npcMode && skeleton == target && count == 2 && std::strcmp(path, "objects/test/Skel") == 0
+               ? &npcMode : nullptr;
+}
+bool NpcFlexSkin_PrepareSprings(const void* plan, PlayState*, const Actor* actor, const MtxF* native, Vec3f* offsets) {
+    if (!plan || !springMode)
+        return false;
+    assert(actor && native[0].yw == 210.f && native[1].yw == 230.f);
+    assert(native[0].xw == (npcTransform ? 150.f : 100.f) && native[1].xw == 100.f);
+    offsets[0] = {0, 2, 0};
+    return true;
 }
 bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState*, const void*, const Vec3s*, const MtxF* native,
                                   Vec3f* offsets) {
@@ -173,6 +192,122 @@ static void Post(PlayState*, s32 index, Gfx**, Vec3s*, void*) {
     if (nested && index == 1)
         SkelAnime_DrawFlexLodWithXlu(activePlay, nestedSkeleton, activeJoints, 2, nullptr, nullptr, nullptr, 0);
 }
+
+#ifdef PLAYER_SKIN_MM
+using NpcDrawArg = Actor*;
+static void NpcTransform(PlayState*, s32 index, Actor*) {
+    if (index == 1)
+        current.xw += 50;
+}
+#else
+using NpcDrawArg = void*;
+#endif
+
+static void NpcPostDirect(PlayState*, s32 index, Gfx** original, Vec3s*, NpcDrawArg actor, Gfx** commands) {
+    assert(actor && *original == rigid);
+    assert(current.xw == 100.f && current.yw == (index == 1 ? 210.f : 230.f));
+    ++postCount;
+    if (index == 2)
+        gSPDisplayList((*commands)++, prop);
+}
+
+static void NpcPostOpa(PlayState* play, s32 index, Gfx** original, Vec3s* rotation, NpcDrawArg actor) {
+    NpcPostDirect(play, index, original, rotation, actor, &play->state.gfxCtx->polyOpa.p);
+}
+
+static void CheckNpcDraw() {
+    enum Case {
+        Opaque, Disabled, NoPlan, InvalidMatrix, NoRoom, Translucent, NoTranslucentRoom, Equipment,
+#ifdef PLAYER_SKIN_MM
+        Transformed,
+#else
+        LegacySkin,
+#endif
+    };
+    PlayState play{};
+    GraphicsContext gfx{};
+    alignas(16) Gfx opa[512]{}, xlu[128]{};
+    StandardLimb root{{0, 0, 0}, 1, LIMB_DONE, rigid};
+    StandardLimb child{{0, 20, 0}, LIMB_DONE, LIMB_DONE, rigid};
+    void* skeleton[2]{&root, &child};
+    Vec3s joints[3]{{0, 10, 0}, {}, {}};
+    Actor keeper{};
+    play.state.gfxCtx = &gfx;
+    target = skeleton;
+    for (Case test : { Opaque, Disabled, NoPlan, InvalidMatrix, NoRoom, Translucent, NoTranslucentRoom, Equipment,
+#ifdef PLAYER_SKIN_MM
+                       Transformed,
+#else
+                       LegacySkin,
+#endif
+                     }) {
+        current = {};
+        current.xx = current.yy = current.zz = current.ww = 1.f;
+        current.xw = 100.f;
+        current.yw = 200.f;
+        const MtxF before = current;
+        values.clear(); commands.clear(); segments.clear(); used = 0; postCount = 0;
+        gfx.polyOpa.p = opa; gfx.polyOpa.d = opa + 512;
+        gfx.polyXlu.p = xlu; gfx.polyXlu.d = xlu + 128;
+        npcMode = test != NoPlan;
+        springMode = test != Disabled;
+        failure = test == InvalidMatrix ? 1 : test == Equipment ? 3 : 0;
+        if (test == NoRoom)
+            gfx.polyOpa.d = opa + 2 * sizeof(Mtx) / sizeof(Gfx) + 8;
+        if (test == NoTranslucentRoom)
+            gfx.polyXlu.d = xlu + 8;
+#ifdef PLAYER_SKIN_MM
+        npcTransform = test == Transformed;
+#else
+        npcLegacy = test == LegacySkin;
+#endif
+        const bool direct = test == Translucent || test == NoTranslucentRoom;
+        if (direct) {
+            gfx.polyXlu.p = SkelAnime_DrawFlexWithNpcSkin(&play, skeleton, joints, 2, nullptr, NpcPostDirect, &keeper,
+                                                          gfx.polyXlu.p, "objects/test/Skel");
+#ifdef PLAYER_SKIN_MM
+        } else if (npcTransform) {
+            SkelAnime_DrawTransformFlexOpaWithNpcSkin(&play, skeleton, joints, 2, nullptr, NpcPostOpa, NpcTransform,
+                                                      &keeper, "objects/test/Skel");
+#endif
+        } else {
+            SkelAnime_DrawFlexOpaWithNpcSkin(&play, skeleton, joints, 2, Override, NpcPostOpa, &keeper,
+                                            "objects/test/Skel");
+        }
+        assert(segments.size() == 1 && postCount == 2);
+        assert(stack.empty() && std::memcmp(&current, &before, sizeof(current)) == 0);
+        auto* matrixBase = reinterpret_cast<Mtx*>(segments[0]);
+        const bool useLegacy =
+#ifdef PLAYER_SKIN_MM
+            false;
+#else
+            npcLegacy;
+#endif
+        const bool useWeighted = test != NoPlan && test != InvalidMatrix && test != NoRoom &&
+                                 test != NoTranslucentRoom && !useLegacy;
+        assert(values.size() == (useWeighted || useLegacy ? 3 : 2));
+        assert(values.at(matrixBase + 1).yw == 230.f);
+        if (useWeighted)
+            assert(values.at(matrixBase + 2).yw == (springMode ? 222.f : 220.f));
+        if (useLegacy)
+            assert(values.at(matrixBase + 2).yw == 210.f);
+        Gfx* start = direct ? xlu : opa;
+        Gfx* end = direct ? gfx.polyXlu.p : gfx.polyOpa.p;
+        int weightedCount = 0;
+        for (Gfx* draw = start; draw < end; ++draw) {
+            if (draw->words.w1 == reinterpret_cast<uintptr_t>(weighted)) {
+                Mtx* original = matrixBase + weightedCount++;
+                assert((draw + 1)->words.w1 == reinterpret_cast<uintptr_t>(original));
+            }
+        }
+        assert(weightedCount == (useWeighted ? test == Equipment ? 1 : 2 : 0));
+        assert((end - 1)->words.w1 == reinterpret_cast<uintptr_t>(prop));
+        if (useWeighted && test != Equipment)
+            assert((end - 2)->words.w1 == reinterpret_cast<uintptr_t>(matrixBase + 1));
+    }
+    std::puts("PASS NPC Standard Flex: native callbacks, prop matrix restore, direct XLU, static and guarded fallbacks");
+}
+
 int main() {
     PlayState play{}; GraphicsContext gfx{}; Gfx opa[4096]{}, xlu[128]{};
     LodLimb root{{0, 0, 0}, 1, LIMB_DONE, {rigid, rigid}};
@@ -259,4 +394,6 @@ int main() {
     }
     std::puts("PASS seasonal free idle: draw-local rotations, native/rigid hand selection, rollback, equipment priority and no remote spill");
     std::puts("PASS native player FlexLOD: palette slots, callback/pose preservation, opaque+XLU binding, arena fallback, packing rollback, nested scope");
+    idleMode = rootMode = false;
+    CheckNpcDraw();
 }

@@ -183,12 +183,20 @@ void Scale(Actor *actor, float value) {
   assert(value == BlackMarketKeeper::kScale);
   actor->scale = {value, value, value};
 }
-void RecordDraw() { ++draws; }
+void RecordDraw(const char* skeletonPath) {
+  if (expectCustom)
+    assert(skeletonPath && std::strcmp(skeletonPath,
+                       "__OTR__custom/skiejer_market/keeper/gTreasureChestShopGalSkel") == 0);
+  else
+    assert(skeletonPath == nullptr);
+  ++draws;
+}
 extern "C" void gSPSegment(void *command, int segment, uintptr_t target) {
   __gSPSegment(static_cast<Gfx *>(command), segment, target);
 }
 #define SkelAnime_InitFlex(...) RecordInit(__VA_ARGS__)
-#define SkelAnime_DrawFlexOpa(...) RecordDraw()
+#define SkelAnime_DrawFlexOpaWithNpcSkin(play, skeleton, joints, count, overrideLimb, postLimb, actor, path) \
+  RecordDraw(path)
 #define Gfx_SetupDL25_Opa(...) ((void)0)
 #define Gfx_SetupDL_25Opa(...) ((void)0)
 #undef OPEN_DISPS

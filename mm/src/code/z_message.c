@@ -4883,12 +4883,12 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                             if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_52_10)) {
                                 AudioOcarina_StartDefault(msgCtx->ocarinaAvailableSongs | 0xC0000000);
                             } else if (CHECK_EVENTINF(EVENTINF_31)) {
-                                AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                                AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                                 AudioOcarina_StartDefault(0x80800000);
                             } else {
                                 AudioOcarina_StartAtSongStartingPos((msgCtx->ocarinaAvailableSongs + 0x80000) |
                                                                     0xC0000000);
-                                AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                                AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                             }
                         } else {
                             AudioOcarina_StartDefault(msgCtx->ocarinaAvailableSongs);
@@ -4900,7 +4900,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                     if (CHECK_EVENTINF(EVENTINF_24)) {
                         AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEKU_TRUMPET);
                     } else if (!CHECK_WEEKEVENTREG(WEEKEVENTREG_41_20)) {
-                        AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                        AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                         //! FAKE:
                         (void)CUR_FORM;
                         if (gSaveContext.save.playerForm == 4) {}
@@ -4911,14 +4911,14 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                     msgCtx->stateTimer = 20;
                     msgCtx->msgMode = MSGMODE_19;
                 } else if (msgCtx->msgMode == MSGMODE_32) {
-                    AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                    AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                     AudioOcarina_StartDefault(0x80800000);
                     msgCtx->msgMode = MSGMODE_33;
                 } else { // MSGMODE_SONG_PROMPT_STARTING
                     if (CHECK_EVENTINF(EVENTINF_24)) {
                         AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEKU_TRUMPET);
                     } else {
-                        AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                        AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                     }
 
                     if ((msgCtx->ocarinaAction == OCARINA_ACTION_PROMPT_EVAN_PART1_SECOND_HALF) ||
@@ -5122,7 +5122,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                         msgCtx->msgMode = MSGMODE_OCARINA_FAIL;
                     } else {
                         AudioOcarina_SetSongStartingPos();
-                        AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                        AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                         AudioOcarina_StartAtSongStartingPos((msgCtx->ocarinaAvailableSongs + 0x80000) | 0xC0000000);
                     }
                 }
@@ -5229,10 +5229,10 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
 
                 if ((msgCtx->ocarinaAction >= OCARINA_ACTION_PROMPT_WIND_FISH_HUMAN) &&
                     (msgCtx->ocarinaAction <= OCARINA_ACTION_PROMPT_WIND_FISH_DEKU)) {
-                    AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                    AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                     AudioOcarina_SetPlaybackSong(msgCtx->ocarinaAction - OCARINA_ACTION_SCARECROW_LONG_RECORDING, 1);
                 } else {
-                    AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                    AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                     AudioOcarina_SetPlaybackSong((u8)msgCtx->songPlayed + 1, 1);
                     // Skijer's NEI: songs without a REAL MM fanfare must not play one — Zelda's Lullaby
                     // (21) + OoT warp slots (24-29) would index sOcarinaSongFanfares (17 entries) OOB,
@@ -5243,8 +5243,9 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                     if ((msgCtx->songPlayed != OCARINA_SONG_SCARECROW_SPAWN) &&
                         (msgCtx->songPlayed != OCARINA_SONG_SARIAS) &&
                         (msgCtx->songPlayed < ARRAY_COUNT(sOcarinaSongFanfares))) {
-                        Audio_PlayFanfareWithPlayerIOPort7((u16)sOcarinaSongFanfares[msgCtx->songPlayed],
-                                                           (u8)sOcarinaSongFanfareIoData[CUR_FORM]);
+                        Audio_PlayFanfareWithPlayerIOPort7(
+                            (u16)sOcarinaSongFanfares[msgCtx->songPlayed],
+                            AudioOcarina_GetFanfareInstrument((u8)sOcarinaSongFanfareIoData[CUR_FORM]));
                         AudioSfx_MuteBanks(0x20);
                     } else if ((msgCtx->songPlayed >= ARRAY_COUNT(sOcarinaSongFanfares)) ||
                                (msgCtx->songPlayed == OCARINA_SONG_SARIAS)) {
@@ -5451,7 +5452,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
 
             case MSGMODE_SCARECROW_LONG_RECORDING_START:
                 AudioOcarina_SetRecordingState(OCARINA_RECORD_SCARECROW_LONG);
-                AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+                AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
                 msgCtx->ocarinaStaff = AudioOcarina_GetRecordingStaff();
                 msgCtx->ocarinaStaff->pos = 0;
                 sOcarinaButtonIndexBufPos = 0;
@@ -5521,7 +5522,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
 
             case MSGMODE_SCARECROW_SPAWN_RECORDING_START:
                 AudioOcarina_SetRecordingState(OCARINA_RECORD_SCARECROW_SPAWN);
-                AudioOcarina_SetInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
+                AudioOcarina_SetPlayerInstrument(sPlayerFormOcarinaInstruments[CUR_FORM]);
                 msgCtx->msgMode = MSGMODE_SCARECROW_SPAWN_RECORDING_ONGOING;
                 Message_DrawText(play, &gfx);
                 break;
@@ -5563,7 +5564,7 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                 break;
 
             case MSGMODE_2F:
-                AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+                AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
                 msgCtx->ocarinaStaff = AudioOcarina_GetPlayingStaff();
                 msgCtx->ocarinaStaff->pos = 0;
                 sOcarinaButtonIndexBufPos = 0;
@@ -5586,8 +5587,8 @@ void Message_DrawMain(PlayState* play, Gfx** gfxP) {
                 break;
 
             case MSGMODE_35:
-                AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
-                AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_DEFAULT);
+                AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
+                AudioOcarina_SetPlayerInstrument(OCARINA_INSTRUMENT_DEFAULT);
                 msgCtx->ocarinaStaff = AudioOcarina_GetPlayingStaff();
                 msgCtx->ocarinaStaff->pos = 0;
                 sOcarinaButtonIndexBufPos = 0;

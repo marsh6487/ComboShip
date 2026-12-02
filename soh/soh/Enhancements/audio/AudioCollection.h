@@ -1,4 +1,9 @@
 #pragma once
+
+#define INSTRUMENT_OFFSET 0x81
+// Use high editor-only keys for form voices to preserve existing music IDs.
+#define FORM_INSTRUMENT_OFFSET 0xFF10
+
 #ifdef __cplusplus
 #include <map>
 #include <string>
@@ -22,8 +27,6 @@ enum SeqType {
     SEQ_ENDING = 1 << 9,
     SEQ_BGM_CUSTOM = SEQ_BGM_WORLD | SEQ_BGM_EVENT | SEQ_BGM_BATTLE,
 };
-
-#define INSTRUMENT_OFFSET 0x81
 
 struct SequenceInfo {
     uint16_t sequenceId;

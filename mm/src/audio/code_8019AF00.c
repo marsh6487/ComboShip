@@ -1150,6 +1150,7 @@ AmbienceDataIO sAmbienceData[20] = {
 // AudioOcarina Data
 u8 sIsOcarinaInputEnabled = false;
 s8 sOcarinaInstrumentId = OCARINA_INSTRUMENT_OFF;
+static bool sOcarinaPreviewPlaying = false;
 u8 sCurOcarinaPitch = OCARINA_PITCH_NONE;
 u8 sPrevOcarinaPitch = OCARINA_PITCH_C4;
 u8 sCurOcarinaButtonIndex = OCARINA_BTN_A;
@@ -2998,15 +2999,38 @@ void AudioOcarina_SetOcarinaDisableTimer(u8 unused, u8 timer) {
     sOcarinaUnused = unused;
 }
 
-void AudioOcarina_SetInstrument(u8 ocarinaInstrumentId) {
-    if ((sOcarinaInstrumentId != ocarinaInstrumentId) || (ocarinaInstrumentId == OCARINA_INSTRUMENT_DEFAULT)) {
-        // #region 2S2H [Port] Custom Sequnces
-        u16 sfxEditorId = ocarinaInstrumentId + 0x81;
-        u16 neSeq = AudioEditor_GetReplacementSeq(sfxEditorId);
-        if (neSeq != sfxEditorId) {
-            ocarinaInstrumentId = neSeq - 0x81;
-        }
-        // #end region
+u8 AudioOcarina_GetInstrumentFontIndex(u8 instrumentId, u8 fallback) {
+    // Soundfont 0 instrument indices for the selectable voices.
+    switch (instrumentId) {
+        case OCARINA_INSTRUMENT_DEFAULT:
+            return 0x35; // The ocarina used by song fanfares.
+        case OCARINA_INSTRUMENT_FEMALE_VOICE:
+            return 0x55;
+        case OCARINA_INSTRUMENT_WHISTLING_FLUTE:
+            return 0x52;
+        case OCARINA_INSTRUMENT_HARP:
+            return 0x59;
+        case OCARINA_INSTRUMENT_GORON_DRUMS:
+            return 0x5C;
+        case OCARINA_INSTRUMENT_ZORA_GUITAR:
+            return 0x5D;
+        case OCARINA_INSTRUMENT_DEKU_PIPES:
+            return 0x5E;
+        case OCARINA_INSTRUMENT_GRIND_ORGAN:
+            return 0x53; // Accordion, the sample used by OoT's grind organ.
+        case OCARINA_INSTRUMENT_FLUTE:
+            return 0x77;
+        default:
+            return fallback;
+    }
+}
+
+u8 AudioOcarina_GetFanfareInstrument(u8 defaultFontInstrument) {
+    return AudioOcarina_GetInstrumentFontIndex(sOcarinaInstrumentId, defaultFontInstrument);
+}
+
+static void AudioOcarina_SetInstrumentInternal(u8 ocarinaInstrumentId, bool resetInput) {
+    if (sOcarinaInstrumentId != ocarinaInstrumentId || resetInput) {
         SEQCMD_SET_CHANNEL_IO(SEQ_PLAYER_SFX, SFX_CHANNEL_OCARINA, 1, ocarinaInstrumentId);
         sOcarinaInstrumentId = ocarinaInstrumentId;
 
@@ -3024,9 +3048,44 @@ void AudioOcarina_SetInstrument(u8 ocarinaInstrumentId) {
     }
 }
 
+void AudioOcarina_StopInstrumentPreview(void) {
+    if (sOcarinaPreviewPlaying) {
+        sOcarinaPreviewPlaying = false;
+        AudioOcarina_SetInstrumentInternal(OCARINA_INSTRUMENT_OFF, false);
+    }
+}
+
+void AudioOcarina_SetInstrument(u8 ocarinaInstrumentId) {
+    AudioOcarina_StopInstrumentPreview();
+    AudioOcarina_SetInstrumentInternal(ocarinaInstrumentId, ocarinaInstrumentId == OCARINA_INSTRUMENT_DEFAULT);
+}
+
+void AudioOcarina_SetPlayerInstrument(u8 ocarinaInstrumentId) {
+    AudioOcarina_StopInstrumentPreview();
+    AudioOcarina_SetInstrumentInternal(AudioEditor_GetInstrumentReplacement(ocarinaInstrumentId),
+                                       ocarinaInstrumentId == OCARINA_INSTRUMENT_DEFAULT);
+}
+
+void AudioOcarina_PlayInstrumentPreview(u8 instrumentId) {
+    if (instrumentId == OCARINA_INSTRUMENT_OFF || instrumentId >= OCARINA_INSTRUMENT_MAX ||
+        (sOcarinaInstrumentId != OCARINA_INSTRUMENT_OFF && !sOcarinaPreviewPlaying)) {
+        return;
+    }
+
+    AudioOcarina_SetInstrument(instrumentId);
+    sOcarinaDisableTimer = 0;
+    AudioOcarina_SetPlaybackSong(OCARINA_SONG_EPONAS + 1, 1);
+    sOcarinaPreviewPlaying = true;
+}
+
+u8 AudioOcarina_GetPreviewInstrument(void) {
+    return sOcarinaPreviewPlaying ? sOcarinaInstrumentId : OCARINA_INSTRUMENT_OFF;
+}
+
 void AudioOcarina_SetPlaybackSong(s8 songIndexPlusOne, u8 playbackState) {
     u8 i = 0;
 
+    AudioOcarina_StopInstrumentPreview();
     if (songIndexPlusOne == 0) {
         sPlaybackState = 0;
         AudioSfx_StopById(NA_SE_OC_OCARINA);
@@ -3230,9 +3289,10 @@ void AudioOcarina_PlaybackSong(void) {
         }
 
         // No changes in volume, vibrato, or bend between notes
-        if ((sPlaybackSong[sPlaybackNotePos].volume == sPlaybackSong[sPlaybackNotePos - 1].volume &&
-             (sPlaybackSong[sPlaybackNotePos].vibrato == sPlaybackSong[sPlaybackNotePos - 1].vibrato) &&
-             (sPlaybackSong[sPlaybackNotePos].bend == sPlaybackSong[sPlaybackNotePos - 1].bend))) {
+        if (sPlaybackNotePos > 0 &&
+            sPlaybackSong[sPlaybackNotePos].volume == sPlaybackSong[sPlaybackNotePos - 1].volume &&
+            sPlaybackSong[sPlaybackNotePos].vibrato == sPlaybackSong[sPlaybackNotePos - 1].vibrato &&
+            sPlaybackSong[sPlaybackNotePos].bend == sPlaybackSong[sPlaybackNotePos - 1].bend) {
             sPlaybackPitch = 0xFE;
         }
 
@@ -3406,6 +3466,7 @@ void AudioOcarina_SetRecordingState(u8 recordingState) {
     }
 
     if (recordingState != OCARINA_RECORD_OFF) {
+        AudioOcarina_StopInstrumentPreview();
         sOcarinaRecordTaskStart = sOcarinaUpdateTaskStart;
         sRecordOcarinaPitch = OCARINA_PITCH_NONE;
         sRecordOcarinaVolume = 0x57;
@@ -3713,7 +3774,11 @@ void AudioOcarina_Update(void) {
         sOcarinaPlaybackTaskStart = sOcarinaUpdateTaskStart;
 
         if (sPlaybackState == 0) {
-            AudioOcarina_RecordSong();
+            if (sOcarinaPreviewPlaying) {
+                AudioOcarina_StopInstrumentPreview();
+            } else {
+                AudioOcarina_RecordSong();
+            }
         }
 
         if ((sOcarinaFlags != 0) && (sPrevOcarinaPitch != sCurOcarinaPitch)) {
@@ -3949,6 +4014,7 @@ s32 AudioOcarina_CreateCustomSequence(void) {
 }
 
 void AudioOcarina_ResetInstrument(void) {
+    sOcarinaPreviewPlaying = false;
     if (sOcarinaInstrumentId != OCARINA_INSTRUMENT_OFF) {
         SEQCMD_SET_CHANNEL_IO(SEQ_PLAYER_SFX, SFX_CHANNEL_OCARINA, 1, 0);
         sOcarinaInstrumentId = OCARINA_INSTRUMENT_OFF;

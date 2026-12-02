@@ -50,6 +50,7 @@ struct Vec3s { int16_t x, y, z; };
 struct StandardLimb { Vec3s jointPos; uint8_t child, sibling; Gfx* dList; };
 struct GraphicsContext { Gfx* opa; };
 struct PlayState { struct { GraphicsContext* gfxCtx; } state; };
+struct Actor {};
 struct SkeletonHeader { void** segment; uint8_t limbCount, skeletonType; };
 struct FlexSkeletonHeader { SkeletonHeader sh; uint8_t dListCount; };
 struct SkelAnime {
@@ -62,6 +63,7 @@ struct SkelAnime {
 using OverrideLimbDraw = s32 (*)(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, void*, Gfx**);
 using PostLimbDraw = void (*)(PlayState*, s32, Gfx**, Vec3s*, void*, Gfx**);
 struct EnViewer {
+    Actor actor;
     struct { SkelAnime skelAnime; } skin;
     struct { unsigned eyeIndex; } staticState;
 };
@@ -104,6 +106,28 @@ static void gSPDisplayList(Gfx*, Gfx*) {}
 static void Gfx_SetupDL_25Opa(GraphicsContext*) {}
 static void gDPSetEnvColor(Gfx*, int, int, int, int) {}
 static char gZelda2EyeOpenTex[8], gZelda2EyeHalfTex[8], gZelda2EyeShutTex[8], gZelda2MouthSeriousTex[8];
+static const char gZelda2Skel[] = "__OTR__objects/object_zl2/gZelda2Skel";
+struct NpcFlexSkinFrame { const void* plan; };
+static NpcFlexSkinFrame* NpcFlexSkin_Begin(NpcFlexSkinFrame*, PlayState*, Actor*, void**, s32, Gfx*,
+                                         const char* skeletonPath) {
+    REQUIRE(strcmp(skeletonPath, gZelda2Skel) == 0);
+    return nullptr;
+}
+static bool NpcFlexSkin_PrepareSprings(const void*, PlayState*, const void*, const void*, Vec3f*) {
+    REQUIRE(false);
+    return false;
+}
+static s32 PlayerFlexSkin_MatrixCount(const void*) {
+    REQUIRE(false);
+    return 0;
+}
+static void NpcFlexSkin_DrawLimb(Gfx** out, Gfx* selected, Gfx*, s32, Mtx*, NpcFlexSkinFrame* frame) {
+    REQUIRE(frame == nullptr);
+    gSPDisplayList((*out)++, selected);
+}
+static void NpcFlexSkin_ApplyMatrices(const NpcFlexSkinFrame*, PlayState*, const void*, Mtx*, s32, s32) {
+    REQUIRE(false);
+}
 static Gfx D_80116280[3];
 static s32 EnViewer_StaticAdultZeldaOverrideLimbDraw(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, void*, Gfx**) {
     return false; // Face deformation is outside the shared matrix-count contract.
@@ -225,7 +249,8 @@ def main():
     skeleton, viewer, animation = (path.read_text() for path in
                                   (args.skeleton_source, args.viewer_source, args.skelanime_source))
     production = "\n".join(function(animation, name) for name in
-                           ("SkelAnime_DrawFlexLimb", "SkelAnime_DrawFlex"))
+                           ("SkelAnime_SelectNpcSkin", "SkelAnime_DrawFlexLimb", "SkelAnime_DrawFlexImpl",
+                            "SkelAnime_DrawFlexWithNpcSkin"))
     production += "\nnamespace SOH {\n" + "\n".join(function(skeleton, name) for name in
         ("SkeletonPatcher::UpdateSkeletons", "SkeletonPatcher::UpdateCustomSkeletonFromPath")) + "\n}\n"
     # C's local identifier `this` is a C++ keyword; only rename that identifier.
