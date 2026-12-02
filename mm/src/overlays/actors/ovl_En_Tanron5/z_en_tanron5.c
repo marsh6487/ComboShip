@@ -21,6 +21,7 @@
  */
 
 #include "z_en_tanron5.h"
+#include "audio/PickupSfx.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/object_boss02/object_boss02.h"
 #include "overlays/actors/ovl_Boss_02/z_boss_02.h"
@@ -585,13 +586,15 @@ void EnTanron5_RuinFragmentItemDrop_Update(Actor* thisx, PlayState* play2) {
 
             if (SQXYZ(pos) < interactionDistSq) {
                 if (TWINMOLD_PROP_GET_TYPE(&this->actor) >= TWINMOLD_PROP_TYPE_ITEM_DROP_1) {
-                    if (this->itemDropType == TWINMOLD_PROP_ITEM_DROP_TYPE_10_ARROWS) {
-                        Item_Give(play, ITEM_ARROWS_10);
-                    } else {
-                        Item_Give(play, ITEM_MAGIC_JAR_BIG);
-                    }
-
+                    const u8 item = this->itemDropType == TWINMOLD_PROP_ITEM_DROP_TYPE_10_ARROWS ? ITEM_ARROWS_10
+                                                                                                 : ITEM_MAGIC_JAR_BIG;
+                    Item_Give(play, item);
                     Actor_Kill(&this->actor);
+#ifdef COMBO_BUILD
+                    if (PickupSfx_TryPlayReceivedItem(play, item, false)) {
+                        return;
+                    }
+#endif
                     Audio_PlaySfx(NA_SE_SY_GET_ITEM);
                 } else {
                     // Damages the player and knocks them back. Starts a 20-frame timer to prevent

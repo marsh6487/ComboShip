@@ -5497,10 +5497,19 @@ bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHi
         case ITEM_DEKU_NUT:
         case ITEM_DEKU_NUTS_5:
         case ITEM_DEKU_NUTS_10:
+        case ITEM_BOMB:
+        case ITEM_BOMBS_5:
+        case ITEM_BOMBS_10:
+        case ITEM_BOMBS_20:
+        case ITEM_BOMBS_30:
         case ITEM_ARROWS_10:
         case ITEM_ARROWS_30:
         case ITEM_ARROWS_40:
         case ITEM_ARROWS_50:
+        case ITEM_BOMBCHUS_1:
+        case ITEM_BOMBCHUS_5:
+        case ITEM_BOMBCHUS_10:
+        case ITEM_BOMBCHUS_20:
             return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
         case ITEM_MAGIC_JAR_SMALL:
         case ITEM_MAGIC_JAR_BIG:
@@ -5517,7 +5526,8 @@ static void Magic_AddFromJar(PlayState* play, s16 amount) {
 #endif
     Magic_Add(play, amount);
 #ifdef COMBO_BUILD
-    if (play != NULL && gSaveContext.magicToAdd > pending && PickupSfx_TryPlay(PICKUP_SFX_MAGIC_REFILL)) {
+    const bool hasMeter = gSaveContext.save.saveInfo.playerData.isMagicAcquired;
+    if (play != NULL && (hasMeter || gSaveContext.magicToAdd > pending) && PickupSfx_TryPlay(PICKUP_SFX_MAGIC_REFILL)) {
         sCustomJarRefill = play;
     }
 #endif

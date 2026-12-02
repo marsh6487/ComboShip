@@ -5,7 +5,9 @@
 #include "OptionalSfxMixer.h"
 #include "Pcm16Wav.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 
@@ -21,14 +23,16 @@ constexpr size_t kRupeeVoices = 3;
 using PickupMixer = ComboOptionalSfx::Mixer<PICKUP_SFX_COUNT, kFirstRupeeVoice + kRupeeVoices>;
 PickupMixer sPickupMixer;
 size_t sNextRupeeVoice = 0;
+
+#ifdef MM_BUILD_DLL
+constexpr const char* kPickupGame = "mm";
+#else
+constexpr const char* kPickupGame = "oot";
+#endif
 } // namespace
 
 void PickupSfx_Init() {
-#ifdef MM_BUILD_DLL
-    const auto archives = ComboOptionalSfx::OwnArchives("mm");
-#else
-    const auto archives = ComboOptionalSfx::OwnArchives("oot");
-#endif
+    const auto archives = ComboOptionalSfx::OwnArchives(kPickupGame);
     PickupMixer::Bank bank{};
     if (archives) {
         for (size_t cue = 0; cue < kPickupPaths.size(); ++cue) {
@@ -47,6 +51,10 @@ void PickupSfx_Init() {
             }
         }
     }
+    const auto loaded = std::count_if(bank.begin(), bank.end(), [](const auto& clip) { return !clip.empty(); });
+    SPDLOG_INFO("[PickupSfx] {} loaded {}/{} cues (ammo: {}, magic jar: {})", kPickupGame, loaded,
+                static_cast<int>(PICKUP_SFX_COUNT), !bank[PICKUP_SFX_AMMO].empty(),
+                !bank[PICKUP_SFX_MAGIC_REFILL].empty());
     sPickupMixer.SetBank(std::move(bank));
     sNextRupeeVoice = 0;
 }

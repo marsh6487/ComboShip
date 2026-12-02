@@ -940,6 +940,7 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         case ITEM00_BOMBS_A:
         case ITEM00_BOMBS_B:
             Item_Give(play, ITEM_BOMBS_5);
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
         case ITEM00_ARROWS_SINGLE:
             Item_Give(play, ITEM_BOW);
@@ -991,6 +992,7 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
             break;
         case ITEM00_BOMBCHU:
             Item_Give(play, ITEM_BOMBCHUS_5);
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
     }
 
