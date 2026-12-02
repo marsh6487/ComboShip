@@ -173,14 +173,13 @@ void Sm64Mario_DrawFireballs(PlayState* play);
 
 // Cappy (Odyssey thrown cap) — throw it (C-Left) in one of four variants,
 // advance the projectile (out/hover/orbit/return + bounce detection + stun
-// collider) each frame, draw it, and free it on suspend. `homing` locks the
-// flight onto the nearest enemy (ignored for SPIN).
+// collider) each frame, and free it on suspend. `homing` locks the flight onto
+// the nearest enemy (ignored for SPIN).
 #define SM64_CAPPY_FWD 0  // forward
 #define SM64_CAPPY_DIVE 2 // fast down-forward (air throw)
 #define SM64_CAPPY_SPIN 3 // orbits Mario (wide hit)
 void Sm64Cappy_Throw(PlayState* play, s32 mode, u8 homing);
 void Sm64Cappy_Update(PlayState* play);
-void Sm64Cappy_Draw(PlayState* play);
 void Sm64Cappy_Kill(void);
 
 // Renders the lit deku stick model (gLinkChildLinkDekuStickDL) at Mario's

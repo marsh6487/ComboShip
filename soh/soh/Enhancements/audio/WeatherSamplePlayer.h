@@ -55,6 +55,7 @@ extern "C" {
 void WeatherSamplePlayer_Init(void);
 bool WeatherSamplePlayer_Play(const char* resourcePath, float gain);
 void WeatherSamplePlayer_SetLoop(const char* resourcePath, float gain);
+void WeatherSamplePlayer_SetCicadas(bool active);
 void WeatherSamplePlayer_Mix(int16_t* interleavedStereo, size_t frameCount);
 void WeatherSamplePlayer_Reset(void);
 #ifdef __cplusplus

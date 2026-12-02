@@ -1,6 +1,7 @@
 #include "MMWeatherAudio.h"
 #include "MMWeather.h"
 #include "MMWeatherMixer.h"
+#include "../../../../combo/audio/SummerCicadas.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,7 @@ SoundFont* ResourceMgr_LoadAudioSoundFontByName(const char* path);
 namespace {
 std::mutex sMutex;
 MMWeather::Mixer sMixer;
+SummerCicadas::Mixer sCicadas;
 bool sLoadAttempted = false;
 
 MMWeather::DecodedSample LoadInstrument(const SoundFont* font, unsigned int index, unsigned int note) {
@@ -97,6 +99,11 @@ extern "C" void MMWeatherAudio_SetRain(float gain) {
     sMixer.SetRain(gain);
 }
 
+extern "C" void MMWeatherAudio_SetCicadas(bool active) {
+    std::lock_guard<std::mutex> lock(sMutex);
+    sCicadas.SetActive(active);
+}
+
 extern "C" void MMWeatherAudio_Thunder(float gain) {
     if (gain > 0.0f) {
         EnsureSamples();
@@ -111,16 +118,19 @@ extern "C" void MMWeatherAudio_Mix(int16_t* interleavedStereo, size_t frameCount
     std::lock_guard<std::mutex> lock(sMutex);
     const float thunderVolume = std::clamp(CVarGetInteger(MM_WEATHER_CVAR("ThunderVolume"), 100), 0, 100) / 100.0f;
     sMixer.Mix(interleavedStereo, frameCount, volume, thunderVolume);
+    sCicadas.Mix(interleavedStereo, frameCount, volume);
 }
 
 extern "C" void MMWeatherAudio_Reset() {
     std::lock_guard<std::mutex> lock(sMutex);
     sMixer.Reset();
+    sCicadas = {};
 }
 
 extern "C" void MMWeatherAudio_Shutdown() {
     // The audio worker is joined by the caller; next MM entry reloads its own samples.
     std::lock_guard<std::mutex> lock(sMutex);
     sMixer.SetSamples({}, {}, {});
+    sCicadas = {};
     sLoadAttempted = false;
 }

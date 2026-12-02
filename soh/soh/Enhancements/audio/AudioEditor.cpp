@@ -14,6 +14,7 @@
 #include "soh/SohGui/SohGui.hpp"
 #include "AudioCollection.h"
 #include "../../../../combo/audio/NightMusic.h"
+#include "../../../../combo/audio/SummerCicadas.h"
 #include "HyruleFieldNightMusic.h"
 #include "OotrsArchive.h"
 #include "soh/Enhancements/enhancementTypes.h"
@@ -64,7 +65,7 @@ static WidgetInfo globalOutdoorRainMode;
 static WidgetInfo globalOutdoorRainColor;
 static WidgetInfo globalOutdoorRainOvercast;
 static WidgetInfo weatherAudioDiagnostics;
-static std::array<WidgetInfo, 13> seasonWeatherWidgets;
+static std::array<WidgetInfo, 14> seasonWeatherWidgets;
 
 namespace SohGui {
 extern std::shared_ptr<SohMenu> mSohMenu;
@@ -744,9 +745,9 @@ static void DrawWeatherOptions() {
             }
         };
         drawSeason("Spring", 1, 2);
-        drawSeason("Summer", 3, 6);
-        drawSeason("Autumn", 7, 8);
-        drawSeason("Winter", 9, 12);
+        drawSeason("Summer", 3, 7);
+        drawSeason("Autumn", 8, 9);
+        drawSeason("Winter", 10, 13);
         ImGui::EndTabBar();
     }
 
@@ -1274,8 +1275,15 @@ void RegisterAudioWidgets() {
                      .DefaultValue(false)
                      .Color(THEME_COLOR)
                      .Tooltip("Soft shafts of sunlight during clear Summer days. Disabled by default."));
-    seasonWeatherWidgets[7] = { .name = "Autumn Rain", .type = WidgetType::WIDGET_CVAR_COMBOBOX };
+    seasonWeatherWidgets[7] = { .name = "Summer Cicada Sounds", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
     seasonWeatherWidgets[7]
+        .CVar(SummerCicadas::kEnabledCvar)
+        .Options(CheckboxOptions()
+                     .DefaultValue(false)
+                     .Color(THEME_COLOR)
+                     .Tooltip("Play cicadas outdoors on dry Summer days in either game."));
+    seasonWeatherWidgets[8] = { .name = "Autumn Rain", .type = WidgetType::WIDGET_CVAR_COMBOBOX };
+    seasonWeatherWidgets[8]
         .CVar(SOH_SEASON_WEATHER_CVAR("Autumn.RainMode"))
         .Options(ComboboxOptions()
                      .DefaultIndex(-1)
@@ -1283,36 +1291,36 @@ void RegisterAudioWidgets() {
                      .Tooltip("Season Default preserves the Rod's steady Autumn rain. Off clears added seasonal "
                               "rain; Persistent and Intermittent use a separate shower cycle. Scene and story "
                               "rain retain priority."));
-    seasonWeatherWidgets[8] = { .name = "Autumn Falling Leaves", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[8]
+    seasonWeatherWidgets[9] = { .name = "Autumn Falling Leaves", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[9]
         .CVar(SOH_SEASON_WEATHER_CVAR("Autumn.Leaves"))
         .Options(
             CheckboxOptions().DefaultValue(true).Color(THEME_COLOR).Tooltip("Falling leaves outdoors during Autumn."));
-    seasonWeatherWidgets[9] = { .name = "Winter Snow", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[9]
+    seasonWeatherWidgets[10] = { .name = "Winter Snow", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[10]
         .CVar(SOH_SEASON_WEATHER_CVAR("Winter.Snow"))
         .Options(CheckboxOptions()
                      .DefaultValue(true)
                      .Color(THEME_COLOR)
                      .Tooltip("Adds falling snow outdoors during Winter. Scenes with native snow keep their "
                               "existing snow."));
-    seasonWeatherWidgets[10] = { .name = "Winter Windblown Flurries", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[10]
+    seasonWeatherWidgets[11] = { .name = "Winter Windblown Flurries", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[11]
         .CVar(SOH_SEASON_WEATHER_CVAR("Winter.Flurries"))
         .Options(CheckboxOptions()
                      .DefaultValue(false)
                      .Color(THEME_COLOR)
                      .Tooltip("Adds gusts of windblown snow when Winter Snow is enabled."));
-    seasonWeatherWidgets[11] = { .name = "Winter Freezing Mist", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[11]
+    seasonWeatherWidgets[12] = { .name = "Winter Freezing Mist", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[12]
         .CVar(SOH_SEASON_WEATHER_CVAR("Winter.Mist"))
         .Options(CheckboxOptions()
                      .DefaultValue(true)
                      .Color(THEME_COLOR)
                      .Tooltip("Low, pale blue mist over outdoor terrain during Winter, day and night. "
                               "Works with Winter Snow turned off."));
-    seasonWeatherWidgets[12] = { .name = "Winter Nighttime Aurora", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
-    seasonWeatherWidgets[12]
+    seasonWeatherWidgets[13] = { .name = "Winter Nighttime Aurora", .type = WidgetType::WIDGET_CVAR_CHECKBOX };
+    seasonWeatherWidgets[13]
         .CVar(SOH_SEASON_WEATHER_CVAR("Winter.Aurora"))
         .Options(CheckboxOptions()
                      .DefaultValue(true)

@@ -216,7 +216,7 @@
     "suite": "systems",
     "origin": "gate",
     "name": "Native OoT seasonal rain PCM and Song of Storms ownership",
-    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_soh_rain_audio_tests.py --sanitize"
+    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_soh_rain_audio_tests.py --sanitize\npython3 -B tests/season_storms_preservation_test.py"
   },
   {
     "suite": "entrances",
@@ -296,6 +296,13 @@
     "native_abi": "explicit",
     "name": "Pikachu, Mario and Wolf Link mesh interpolation and native vertex layouts",
     "run": "python3 -B tests/crossover_mesh_interpolation/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Render96 Mario skin packs, cap routing and native draw layouts",
+    "run": "python3 -B tests/mario_skin/run_tests.py --sanitize"
   },
   {
     "suite": "render",

@@ -75,6 +75,8 @@ extern "C" void MMWeatherAudio_Reset() {
 }
 extern "C" void MMWeatherAudio_SetRain(float) {
 }
+extern "C" void MMWeatherAudio_SetCicadas(bool) {
+}
 extern "C" void MMWeatherAudio_Thunder(float) {
 }
 extern "C" void Audio_SetAmbienceChannelIO(u8, u8, u8) {

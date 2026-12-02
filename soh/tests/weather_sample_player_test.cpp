@@ -2,10 +2,14 @@
 #include <cstring>
 #include <cstdint>
 
+#include "../soh/Enhancements/audio/AudioSettings.h"
 #include "../soh/Enhancements/audio/WeatherSamplePlayer.h"
 #include "weather_audio_fixture.h"
 
 static int32_t sSfxVolume = 100;
+extern "C" float AudioSettings_GetMasterVolume(void) {
+    return 1.0f;
+}
 extern "C" SoundFontSample* ResourceMgr_LoadAudioSample(const char* path) {
     return WeatherAudioFixture(path);
 }

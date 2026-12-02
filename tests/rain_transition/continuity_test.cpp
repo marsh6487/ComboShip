@@ -28,6 +28,7 @@ static NeiSaveData save = {};
 NeiSaveData* Nei_Save() { return &save; }
 uint8_t Seasons_SeasonCount() { return 0; }
 uint8_t Seasons_GetSeason() { REQUIRE(false); return 0; }
+float AudioSettings_GetMasterVolume(void) { return 1.0f; }
 int32_t CVarGetInteger(const char* key, int32_t fallback) {
     auto found = settings.find(key);
     return found == settings.end() ? fallback : found->second;

@@ -11,6 +11,7 @@ extern "C" {
 #include "soh/Enhancements/audio/SeasonWeather.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRain.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRainBridge.h"
+#include "soh/Enhancements/audio/WeatherSamplePlayer.h"
 #include "overlays/actors/ovl_En_Weather_Tag/z_en_weather_tag.h"
 #include "mods/extended_inventory.h"
 #include "soh/Enhancements/Graphics/SeasonParticleState.h"
@@ -104,6 +105,8 @@ extern "C" void Audio_SetNatureAmbienceChannelIO(u8, u8, u8) {
 }
 extern "C" void WeatherSamplePlayer_SetLoop(const char* path, float gain) {
     rainGain = path ? gain : 0;
+}
+extern "C" void WeatherSamplePlayer_SetCicadas(bool) {
 }
 extern "C" void GlobalOutdoorRain_Log(const char*) {
 }

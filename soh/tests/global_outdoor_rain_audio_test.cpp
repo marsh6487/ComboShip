@@ -1,9 +1,12 @@
 #include "test_require.h"
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include "weather_audio_stubs/weather_runtime.h"
 #include "weather_audio_fixture.h"
 #include "weather_sfx_engine_fixture.h"
 #include "code/concurrent_weather_audio.h"
+#include "soh/Enhancements/audio/AudioSettings.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRain.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRainBridge.h"
 #include "soh/Enhancements/audio/WeatherSamplePlayer.h"
@@ -12,6 +15,8 @@
 static int sEnabled = 1;
 static int sMode = 0;
 static int sRainVolume = 100;
+static int sSfxVolume = 100;
+static float sMasterVolume = 1.0f;
 static int sOvercast = 1;
 static int sThunder = 1;
 static int sProbeLogs = 0;
@@ -27,6 +32,9 @@ void GlobalOutdoorRain_Log(const char*) {
 SoundFontSample* ResourceMgr_LoadAudioSample(const char* path) {
     return WeatherAudioFixture(path);
 }
+float AudioSettings_GetMasterVolume(void) {
+    return sMasterVolume;
+}
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
     if (std::strcmp(name, "gAudioEditor.GlobalOutdoorRain") == 0)
         return sEnabled;
@@ -34,6 +42,8 @@ int32_t CVarGetInteger(const char* name, int32_t fallback) {
         return sMode;
     if (std::strcmp(name, "gAudioEditor.ProximityWeatherRainVolume") == 0)
         return sRainVolume;
+    if (std::strcmp(name, "gSettings.Volume.SFX") == 0)
+        return sSfxVolume;
     if (std::strcmp(name, "gAudioEditor.GlobalOutdoorRainOvercast") == 0)
         return sOvercast;
     if (std::strcmp(name, "gAudioEditor.ProximityWeatherThunder") == 0)
@@ -99,6 +109,28 @@ static void TestSimultaneousEngineAndWeatherVoices() {
         RequireMixFrame(105);
     }
     SetNatureRain(false);
+}
+
+static void TestCicadasRespectVolumeAndReset() {
+    std::array<int16_t, 8192> buffer{};
+    const auto hasCicadas = [&]() {
+        buffer.fill(100);
+        WeatherSamplePlayer_Mix(buffer.data(), buffer.size() / 2);
+        return std::any_of(buffer.begin(), buffer.end(), [](int16_t sample) { return sample != 100; });
+    };
+
+    WeatherSamplePlayer_Reset();
+    REQUIRE(!hasCicadas());
+    WeatherSamplePlayer_SetCicadas(true);
+    REQUIRE(hasCicadas());
+    sMasterVolume = 0.0f;
+    REQUIRE(!hasCicadas());
+    sMasterVolume = 1.0f;
+    sSfxVolume = 0;
+    REQUIRE(!hasCicadas());
+    sSfxVolume = 100;
+    WeatherSamplePlayer_Reset();
+    REQUIRE(!hasCicadas());
 }
 
 static void TestDenseFlameHubDoesNotStealNaviOrThunder() {
@@ -388,6 +420,7 @@ int main() {
     // Live color changes are read during rendering and must never stack update hooks.
     REQUIRE(RegisterShipInitFunc::updatePathCount == 0);
     TestSimultaneousEngineAndWeatherVoices();
+    TestCicadasRespectVolumeAndReset();
     TestDenseFlameHubDoesNotStealNaviOrThunder();
     TestNaviEmergenceSurvivesEnvironmentBankSaturation();
     TestPlacedWeatherRainUsesPrivateLoop();
