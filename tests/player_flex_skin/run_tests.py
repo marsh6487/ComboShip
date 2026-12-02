@@ -57,7 +57,8 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
                 function(skeleton, 'size_t Skeleton::GetPointerSize') + '\n}\n')
             gal_fixture = temporary / 'gal-skin-rig'
             sanitize = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-no-pie'] if args.sanitize else []
-            run([os.environ.get('CXX', 'c++'), '-std=c++20', *flags, *sanitize, '-I' + str(temporary),
+            # CI's distro spdlog uses external fmt. Build it header-only in this fixture.
+            run([os.environ.get('CXX', 'c++'), '-std=c++20', '-DFMT_HEADER_ONLY', *flags, *sanitize, '-I' + str(temporary),
                  'tests/player_flex_skin/gal_skin_rig_test.cpp', 'soh/soh/resource/type/SkeletonLimb.cpp',
                  'libultraship/src/ship/resource/Resource.cpp', '-o', str(gal_fixture)])
             run([str(gal_fixture)])
