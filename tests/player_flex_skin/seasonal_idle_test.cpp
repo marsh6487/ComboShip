@@ -63,6 +63,7 @@ int main() {
     constexpr auto adult = "__OTR__objects/seasonal_outfits/din/adult/autumn/gLinkAdultSkel";
     constexpr auto young = "__OTR__objects/seasonal_outfits/din/child/autumn/gLinkChildSkel";
     constexpr auto spring = "__OTR__objects/seasonal_outfits/din/adult/spring/gLinkAdultSkel";
+    constexpr auto summer = "__OTR__objects/seasonal_outfits/din/adult/summer/gLinkAdultSkel";
     constexpr auto invalid = "__OTR__objects/seasonal_outfits/din/adult/winter/gLinkChildSkel";
     constexpr auto freeIdle = "__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_wait_free";
     const std::string adultRoot = "objects/seasonal_outfits/din/adult/autumn";
@@ -208,5 +209,24 @@ int main() {
     assert(!resolve().active);
     resources[adultRoot + "/Animations/FreeIdleArms"] = mesh;
     assert(!resolve().active);
+
+    // The loaded open hand must still be recognized without the optional
+    // idle payload, including in the early morph and the native stretch.
+    for (const char* route : { adult, summer }) {
+        active = routed = route;
+        for (const char* animation : { freeIdle, "__OTR__objects/gameplay_keep/gPlayerAnim_link_waitF_typeD_20f" }) {
+            anim.animation = const_cast<char*>(animation);
+            anim.morphWeight = .5f;
+            const auto data = resolve();
+            assert(!data.active && !data.rigid[0] && !data.rigid[1]);
+            assert(data.ordinary[0][2] == openLeft && data.ordinary[1][2] == openRight);
+        }
+        assert(!resolve(&remote.actor).ordinary[0][2]);
+        local.heldItemAction = -1;
+        assert(!resolve().ordinary[0][2]);
+        local.heldItemAction = PLAYER_IA_NONE;
+    }
+    active = routed = spring;
+    assert(!resolve().ordinary[0][2]);
     std::puts("PASS seasonal idle resolver: authored routes, phase, Alt Assets, missing/invalid payload, exact rig, local/gear gates");
 }

@@ -17,6 +17,7 @@ static size_t used, lastAllocation;
 static int planFlag, failure, postCount;
 static void** target;
 static bool nested, idleMode, rootMode;
+static bool sourceWristMode;
 static bool springMode;
 static bool npcMode, npcTransform;
 #ifndef PLAYER_SKIN_MM
@@ -46,11 +47,13 @@ float NativeNpcPose_GetDrawScale(void**) { return 1; }
 void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void* actor, void** skeleton, Vec3s*, SeasonalIdleDraw* out) {
     if (!idleMode || !actor || skeleton != target)
         return;
+    out->ordinary[0][2] = openAlias;
+    if (sourceWristMode)
+        return;
     out->active = true;
     out->rotations[0].x = 120;
     out->rotations[2].x = 80;
     out->rotations[5].x = -60;
-    out->ordinary[0][2] = openAlias;
     out->rigid[0] = idleRigid;
     out->weighted[0] = idleWeighted;
 }
@@ -89,7 +92,7 @@ bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState*, const void*, co
 }
 void* PlayerFlexSkin_PrepareSource(const void*, PlayState*, const void*, const Vec3s*, const MtxF*, const Vec3f*) { return nullptr; }
 Gfx* PlayerFlexSkin_SourceLimb(const void*, void*, Gfx*) { return nullptr; }
-bool PlayerFlexSkin_HasSourceWrist(const void*, s32) { return false; }
+bool PlayerFlexSkin_HasSourceWrist(const void* plan, s32 limb) { return sourceWristMode && plan && limb == 16; }
 f32 PlayerFlexSkin_SeasonalGroundOffset(struct PlayState* play, void** skeleton, const Vec3s* joints,
                                         const Vec3f* position) { return 0.0f; }
 void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF* out, const Vec3f* offsets) {
@@ -393,6 +396,21 @@ int main() {
         assert(hits == 1);
     }
     std::puts("PASS seasonal free idle: draw-local rotations, native/rigid hand selection, rollback, equipment priority and no remote spill");
+    sourceWristMode = true;
+    rootMode = false;
+    for (int test = 0; test < 4; ++test) {
+        commands.clear(); values.clear(); segments.clear(); used = 0;
+        gfx.polyOpa.p = opa; gfx.polyOpa.d = opa + 4096;
+        gfx.polyXlu.p = xlu; gfx.polyXlu.d = xlu + 128;
+        planFlag = test != 1;
+        failure = test == 2 ? 1 : test == 3 ? 3 : 0;
+        SkelAnime_DrawFlexLodWithXlu(&play, fall, fallJoints, 4, Override, nullptr, &player, 0);
+        const auto expected = test == 0 ? weighted : test == 1 ? openAlias : test == 2 ? rigid : equipment;
+        // The four queued limb draws are root, shoulder, left hand and right hand.
+        assert(commands[2]->words.w1 == reinterpret_cast<uintptr_t>(expected));
+    }
+    sourceWristMode = false;
+    std::puts("PASS seasonal wrists: open alias uses continuous skinning with rigid rollback and equipment priority");
     std::puts("PASS native player FlexLOD: palette slots, callback/pose preservation, opaque+XLU binding, arena fallback, packing rollback, nested scope");
     idleMode = rootMode = false;
     CheckNpcDraw();

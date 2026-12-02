@@ -92,4 +92,11 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
             run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, 'tests/player_flex_skin/seasonal_idle_test.cpp',
                  '-Wl,--gc-sections', '-o', str(idle)])
             run([str(idle)])
+            matrices = temporary / f'matrices-{host}-{mode}.o'
+            run([os.environ.get('CC', 'cc'), '-std=gnu2x', *native, '-Wno-incompatible-pointer-types',
+                 '-c', f'{game}/src/code/z_skin_matrix.c', '-o', str(matrices)])
+            root = temporary / f'root-{host}-{mode}'
+            run([os.environ.get('CXX', 'c++'), '-std=c++20', *native, 'tests/player_flex_skin/seasonal_root_test.cpp',
+                 str(matrices), '-Wl,--gc-sections', '-o', str(root)])
+            run([str(root)])
             print('PASS', host, mode, flush=True)
