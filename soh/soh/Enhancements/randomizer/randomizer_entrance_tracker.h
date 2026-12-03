@@ -55,7 +55,7 @@ typedef struct {
     int8_t spawn;
 } EntranceDataSceneAndSpawn;
 
-typedef struct {
+struct EntranceData {
     int16_t index;
     int16_t reverseIndex;
     std::vector<EntranceDataSceneAndSpawn> scenes;
@@ -67,7 +67,7 @@ typedef struct {
     std::string metaTag;
     uint8_t oneExit;
     bool isRetailShop = false;
-} EntranceData;
+};
 
 typedef enum {
     ENTRANCE_SOURCE_AREA,
