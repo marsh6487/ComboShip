@@ -11,6 +11,7 @@
 #include "pool_functions.hpp"
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/randomizer/randomizer_entrance.h"
+#include "soh/Enhancements/randomizer/randomizer_entrance_tracker.h"
 #include "soh/Enhancements/debugger/performanceTimer.h"
 #include "soh/util.h"
 #include "ComboGameMode.h"
@@ -242,9 +243,10 @@ void ProcessExits(Region* region, GetAccessibleLocationsStruct& gals, Randomizer
         int16_t entranceIndex = exit.GetIndex();
         bool shuffled = exit.IsShuffled();
         const RandomizerRegion destination = TrackerExitDestination(exit, gals, shuffled);
-        if (!logic->ACProcessUndiscoveredExits && logic->CalculatingAvailableChecks &&
-            (gals.checkTrackerSearch || ctx->GetOption(RSK_SHUFFLE_ENTRANCES).Get()) && shuffled &&
-            entranceIndex >= 0 && !Entrance_GetIsEntranceDiscovered(entranceIndex)) {
+        const bool checkDiscovery = logic->CalculatingAvailableChecks && shuffled && entranceIndex >= 0 &&
+                                    (gals.checkTrackerSearch || ctx->GetOption(RSK_SHUFFLE_ENTRANCES).Get());
+        const bool discovered = checkDiscovery && EntranceTracker::IsEntranceDiscovered(entranceIndex);
+        if (checkDiscovery && !discovered && !logic->ACProcessUndiscoveredExits) {
             continue;
         }
 
@@ -261,6 +263,9 @@ void ProcessExits(Region* region, GetAccessibleLocationsStruct& gals, Randomizer
         // Update Time of Day Access for the exit
         if (UpdateToDAccess(&exit, exitRegion)) {
             gals.logicUpdated = true;
+            if (gals.checkTrackerSearch && discovered) {
+                gals.trackerRegionEntrances.try_emplace(exitRegion, entranceIndex);
+            }
             if (!gals.sphereZeroComplete) {
                 if (!gals.foundTempleOfTime || !gals.validatedStartingRegion) {
                     ValidateOtherEntrance(gals);
@@ -503,6 +508,12 @@ bool AddCheckToLogic(LocationAccess& locPair, GetAccessibleLocationsStruct& gals
 
         if (locItem == RG_NONE || logic->CalculatingAvailableChecks) {
             gals.accessibleLocations.push_back(loc); // Empty location, consider for placement
+            if (gals.trackerCheckEntrances) {
+                auto entrance = gals.trackerRegionEntrances.find(parentRegion);
+                if (entrance != gals.trackerRegionEntrances.end()) {
+                    gals.trackerCheckEntrances->try_emplace(loc, entrance->second);
+                }
+            }
         }
         // A reachable reward does not become owned until it is collected. Known,
         // repeatable stock can still provide the engine's shop refill events.
@@ -626,12 +637,13 @@ static void SeedRegionAgeTime(Region* region, RandoAgeTime ageTime) {
 static std::vector<RandomizerCheck> RunReachabilitySearch(const std::vector<RandomizerCheck>& targetLocations,
                                                           RandomizerGet ignore, bool calculatingAvailableChecks,
                                                           RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
-                                                          bool checkTrackerSearch) {
+                                                          std::map<RandomizerCheck, int16_t>* trackerCheckEntrances) {
     auto ctx = Rando::Context::GetInstance();
     GetAccessibleLocationsStruct gals(0);
-    gals.checkTrackerSearch = checkTrackerSearch;
+    gals.checkTrackerSearch = trackerCheckEntrances != nullptr;
+    gals.trackerCheckEntrances = trackerCheckEntrances;
 #ifdef COMBO_BUILD
-    if (checkTrackerSearch && Combo_IsCombinedGame()) {
+    if (gals.checkTrackerSearch && Combo_IsCombinedGame()) {
         for (const auto& entrance : ctx->GetEntranceShuffler()->entranceOverrides) {
             if (!entrance.type && !entrance.index && !entrance.destination && !entrance.override &&
                 !entrance.overrideDestination)
@@ -680,11 +692,13 @@ std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerChec
                                                 RandomizerGet ignore, bool calculatingAvailableChecks,
                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime) {
     return RunReachabilitySearch(targetLocations, ignore, calculatingAvailableChecks, startingRegion, startingAgeTime,
-                                 false);
+                                 nullptr);
 }
 
 std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerCheck>& targetLocations,
-                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime) {
+                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
+                                                 std::map<RandomizerCheck, int16_t>& discoveredEntrances) {
+    discoveredEntrances.clear();
     const auto ctx = Rando::Context::GetInstance();
     const auto trackerLogic = ctx->GetLogic();
     const auto previousLogic = logic;
@@ -743,7 +757,7 @@ std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerChe
     trackerLogic->SetSaveContext(inventory.get());
     // The seed may have been generated without logic. The tracker still tests its native requirements.
     noLogic.Set(RO_GENERIC_OFF);
-    return RunReachabilitySearch(targetLocations, RG_NONE, true, startingRegion, startingAgeTime, true);
+    return RunReachabilitySearch(targetLocations, RG_NONE, true, startingRegion, startingAgeTime, &discoveredEntrances);
 }
 
 // Create the playthrough for the seed

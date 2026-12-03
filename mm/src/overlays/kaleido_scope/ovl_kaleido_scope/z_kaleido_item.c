@@ -804,8 +804,7 @@ static void GustJar_KaleidoDraw(PlayState* play) {
     elem = GustJar_GetElement();
     count = GustJar_ElementCount();
 
-    // Prev/next medallion previews + the A hint, reusing the shared wheel visuals. forceShow
-    // because the neighbours are medallion icons, never the cell's own item value.
+    // Wind previews the jar itself, so force the wheel to show that neighbor too.
     if (count > 1) {
         KaleidoScope_DrawItemCycleExtrasImpl(play, GUSTJAR_KALEIDO_CELL, true,
                                              (u8)GustJar_ElementIcon(GustJar_ElementNeighbor(elem, -1)),

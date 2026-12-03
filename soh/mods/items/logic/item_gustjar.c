@@ -30,23 +30,20 @@ void Player_InitGustJarIA(PlayState* play, Player* this) {
     Collider_SetCylinder(play, &gCustomItemState.gustJarCollider, &this->actor, &sGustJarColliderInit);
 }
 
-// Returns the medallion ITEM_* matching the gust jar's current element, or -1
-// if the element is WIND (default — no medallion overlay needed).
+u16 GustJar_ElementIcon(u8 element) {
+    static const u16 icons[GUST_ELEMENT_COUNT] = {
+        ITEM_GUST_JAR,         ITEM_MEDALLION_FIRE,   ITEM_MEDALLION_WATER,
+        ITEM_MEDALLION_SHADOW, ITEM_MEDALLION_SPIRIT, ITEM_MEDALLION_LIGHT,
+    };
+    return element < GUST_ELEMENT_COUNT ? icons[element] : ITEM_GUST_JAR;
+}
+
 s32 GustJar_GetActiveMedallionItem(void) {
-    switch (gjElement) {
-        case GUST_ELEMENT_FIRE:
-            return ITEM_MEDALLION_FIRE;
-        case GUST_ELEMENT_ICE:
-            return ITEM_MEDALLION_WATER;
-        case GUST_ELEMENT_SHADOW:
-            return ITEM_MEDALLION_SHADOW;
-        case GUST_ELEMENT_SPIRIT:
-            return ITEM_MEDALLION_SPIRIT;
-        case GUST_ELEMENT_LIGHT:
-            return ITEM_MEDALLION_LIGHT;
-        default:
-            return -1; // WIND or unknown
+    if (gjElement == GUST_ELEMENT_WIND || gjElement >= GUST_ELEMENT_COUNT ||
+        !CHECK_QUEST_ITEM(sGustMedallionMap[gjElement].questItem)) {
+        return -1;
     }
+    return GustJar_ElementIcon(gjElement);
 }
 
 static void GustJar_ClearScaleCache(void);        // Forward declaration

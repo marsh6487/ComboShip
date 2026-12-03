@@ -151,7 +151,8 @@ void CustomItem00_Update(Actor* actor, PlayState* play) {
                 enItem00->actionFunc(enItem00, play);
                 CUSTOM_ITEM_FLAGS |= CustomItem::CALLED_ACTION;
             }
-            if (!(CUSTOM_ITEM_FLAGS & CustomItem::CUSTOM_PICKUP_SFX)) {
+            if (!(CUSTOM_ITEM_FLAGS & CustomItem::CUSTOM_PICKUP_SFX) &&
+                ((CUSTOM_ITEM_FLAGS & CustomItem::USE_STOCK_PICKUP_FALLBACK) || !PickupSfx_TryPlay(PICKUP_SFX_AMMO))) {
                 Audio_PlaySfx(NA_SE_SY_GET_ITEM);
             }
             // Set the unk152 to 15, this indicates the item has been picked up and will start the overhead animation

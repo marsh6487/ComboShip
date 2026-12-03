@@ -302,6 +302,7 @@ static std::atomic<bool> availableProgressChanged{ true };
 static RandomizerRegion availableChecksStartingRegion = RR_ROOT;
 static RandoAgeTime availableChecksStartingAgeTime = RAT_NONE;
 static RandoAgeTime lastAvailableChecksAgeTime = RAT_NONE;
+static std::map<RandomizerCheck, int16_t> availableCheckEntrances;
 #ifdef COMBO_BUILD
 // ComboShip: while set, SetAreaSpoiled skips its per-area save; CheckTrackerLoadGame spoils ~18 areas in
 // a bulk loop and each save is a full .combosav container rewrite. Flushed once at the end instead.
@@ -1304,6 +1305,7 @@ void Teardown() {
 
     lastLocationChecked = RC_UNKNOWN_CHECK;
     lastAvailableChecksAgeTime = RAT_NONE;
+    availableCheckEntrances.clear();
     RecalculateAvailableChecks();
 }
 
@@ -2491,16 +2493,33 @@ void DrawLocation(RandomizerCheck rc) {
         ImGui::PopStyleColor();
     }
 
-    if (showLogicTooltip) {
+    std::string tooltip;
+    if (enableAvailableChecks && available) {
+        if (auto entry = availableCheckEntrances.find(rc); entry != availableCheckEntrances.end()) {
+            if (const auto* entrance = EntranceTracker::GetEntranceData(entry->second)) {
+                tooltip = "Enter through " + entrance->source;
+            }
+        }
+    }
+    if (showLogicTooltip && rc == RC_LH_FREESTANDING_POH) {
+        tooltip = "As adult, reach the lab roof with Scarecrow's Song and Hookshot, or ride the Magic Bean plant. "
+                  "Then climb the tower.";
+    } else if (showLogicTooltip) {
         for (auto& locationInRegion : areaTable[itemLoc->GetParentRegionKey()].locations) {
             if (locationInRegion.GetLocation() == rc) {
                 std::string conditionStr = locationInRegion.GetConditionStr();
                 if (conditionStr != "true") {
-                    UIWidgets::Tooltip(conditionStr.c_str());
+                    if (!tooltip.empty()) {
+                        tooltip += "\n";
+                    }
+                    tooltip += conditionStr;
                 }
                 break;
             }
         }
+    }
+    if (!tooltip.empty()) {
+        UIWidgets::Tooltip(tooltip.c_str());
     }
 }
 
@@ -2637,7 +2656,8 @@ bool InternalRecalculateAvailableChecks(RandomizerRegion startingRegion, RandoAg
         }
     }
 
-    const auto availableChecks = FindAvailableChecks(targetLocations, startingRegion, startingAgeTime);
+    const auto availableChecks =
+        FindAvailableChecks(targetLocations, startingRegion, startingAgeTime, availableCheckEntrances);
     for (const auto rc : availableChecks) {
         ctx->GetItemLocation(rc)->SetAvailable(true);
     }

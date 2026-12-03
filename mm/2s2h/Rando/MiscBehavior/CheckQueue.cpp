@@ -13,6 +13,7 @@
 #include "Traps.h"
 #ifdef COMBO_BUILD
 #include "2s2h/BenPort.h"
+#include "audio/PickupSfxForeign.h"
 #include "ComboExport.h"
 #include <ship/resource/CrossRMRegistry.h>
 #include <ship/resource/ResourceManagerScope.h>
@@ -65,11 +66,26 @@ const ComboRando::ForeignItem* Rando::MiscBehavior::MM_LookupForeign(RandoCheckI
     return it != g_mmForeignMap.end() ? &it->second : nullptr;
 }
 
+PickupSfxCue Rando::MiscBehavior::PickupCueForItem(RandoItemId item) {
+    switch (item) {
+        case RI_DEKU_SEEDS:
+        case RI_OOT_GS_TOKEN:
+        case RI_OOT_GORON_TUNIC:
+        case RI_OOT_ZORA_TUNIC:
+            return PICKUP_SFX_AMMO;
+        default: {
+            const auto& items = Rando::StaticData::Items;
+            auto it = items.find(item);
+            return it == items.end() ? PICKUP_SFX_COUNT : PickupSfx_ItemCue(it->second.itemId);
+        }
+    }
+}
+
 // ComboShip: deliver a foreign-marked check's real item to its home game, toast, and persist the
 // save (caller sets the obtained flags). Exposed so the shop buy path can reuse it.
-void Rando::MiscBehavior::SendForeignCheck(RandoCheckId rc) {
+bool Rando::MiscBehavior::SendForeignCheck(RandoCheckId rc, bool playPickup, bool overhead) {
     if (!Combo_IsCombinedGame())
-        return;
+        return false;
     int slot = gSaveContext.fileNum;
     if (g_mmForeignGen != g_comboRandoGen) {
         g_mmForeignMap = ComboRando::LoadForeignForGame(slot, ComboRando::GAME_MM);
@@ -79,7 +95,9 @@ void Rando::MiscBehavior::SendForeignCheck(RandoCheckId rc) {
     // dump emits and the fill/foreign array carry. Must match foreign[].checkName exactly.
     const std::string checkName = Rando::StaticData::GetCheckDisplayName(rc);
     auto it = g_mmForeignMap.find(checkName);
+    bool playedPickupSfx = false;
     if (it != g_mmForeignMap.end()) {
+        playedPickupSfx = playPickup && PickupSfx_TryPlayForeign(it->second, overhead);
         // Grant straight into the dormant target game's resident save (and persist it there), then
         // share with networked teammates. Replaces the old JSON mailbox + per-frame drain.
         if (gMMComboCrossDeliver)
@@ -98,6 +116,7 @@ void Rando::MiscBehavior::SendForeignCheck(RandoCheckId rc) {
     // Persist the obtained flags (set by the caller) straight into the save so the collected state
     // survives a transition to OOT and back.
     SaveManager_SaveCurrentForCombo();
+    return playedPickupSfx;
 }
 
 // ComboShip (bug 1): shared co-op broadcast seam, called by any grant path (CheckQueue below, MM
@@ -297,6 +316,7 @@ void Rando::MiscBehavior::CheckQueue() {
                         // deliver it cross-game instead of granting locally. Branch on the raw stored
                         // id (before ConvertItem) so the sentinel is matched directly.
                         if (randoSaveCheck.randoItemId == RI_COMBO_FOREIGN) {
+                            CUSTOM_ITEM_FLAGS |= CustomItem::USE_STOCK_PICKUP_FALLBACK;
                             RandoCheckId cid = (RandoCheckId)CUSTOM_ITEM_PARAM;
                             const ComboRando::ForeignItem* fi = Rando::MiscBehavior::MM_LookupForeign(cid);
                             // A foreign trap fires on the FINDER, like a native RI_TRAP: MM's own trap
@@ -353,7 +373,10 @@ void Rando::MiscBehavior::CheckQueue() {
                                 }
                                 SaveManager_SaveCurrentForCombo();
                             } else if (!wasObtained) {
-                                Rando::MiscBehavior::SendForeignCheck(cid); // cross-deliver + toast + save
+                                const bool overhead = (CUSTOM_ITEM_FLAGS & CustomItem::GIVE_OVERHEAD) != 0;
+                                if (Rando::MiscBehavior::SendForeignCheck(cid, !startingReward, overhead)) {
+                                    CUSTOM_ITEM_FLAGS |= CustomItem::CUSTOM_PICKUP_SFX;
+                                }
                             }
                             queued = false;
                             queuedCheck = RC_UNKNOWN;
@@ -448,15 +471,15 @@ void Rando::MiscBehavior::CheckQueue() {
                         Rando::GiveItem(randoItemId, (RandoCheckId)CUSTOM_ITEM_PARAM);
 #ifdef COMBO_BUILD
                         PickupSfx_EndCheckHeart(heart);
-                        if (!startingReward) {
-                            bool playedPickupSfx = heart.played;
-                            if (!junkReceipt) {
-                                playedPickupSfx = PickupSfx_TryPlayReceivedItem(play, receiptItem.itemId, true);
-                            } else if (randoItemId == RI_DEKU_SEEDS) {
-                                playedPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
-                            } else if (!playedPickupSfx) {
-                                playedPickupSfx = PickupSfx_TryPlayCheckReceipt(play, receiptItem.itemId);
-                            }
+                        const PickupSfxCue cue = Rando::MiscBehavior::PickupCueForItem(randoItemId);
+                        if (startingReward || randoItemId == RI_TRAP || cue != PICKUP_SFX_COUNT) {
+                            CUSTOM_ITEM_FLAGS |= CustomItem::USE_STOCK_PICKUP_FALLBACK;
+                        }
+                        if (!startingReward && cue != PICKUP_SFX_COUNT) {
+                            const bool playedPickupSfx =
+                                heart.played ||
+                                (cue == PICKUP_SFX_AMMO ? PickupSfx_TryPlay(cue)
+                                                        : PickupSfx_TryPlayCheckReceipt(play, receiptItem.itemId));
                             if (playedPickupSfx) {
                                 CUSTOM_ITEM_FLAGS |= CustomItem::CUSTOM_PICKUP_SFX;
                             }

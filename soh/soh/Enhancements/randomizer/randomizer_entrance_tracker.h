@@ -116,6 +116,7 @@ void ClearEntranceTrackingData();
 void InitEntranceTrackingData();
 s16 GetLastEntranceOverride();
 s16 GetCurrentGrottoId();
+bool IsEntranceDiscovered(s16 index);
 const EntranceData* GetEntranceData(s16);
 void LoadFromPreset(const nlohmann::json& info);
 

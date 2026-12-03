@@ -5,6 +5,7 @@
  */
 
 #include "z_en_g_switch.h"
+#include "audio/PickupSfx.h"
 #include "vt.h"
 #include "overlays/actors/ovl_En_Syateki_Itm/z_en_syateki_itm.h"
 #include "overlays/effects/ovl_Effect_Ss_Kakera/z_eff_ss_kakera.h"
@@ -247,7 +248,9 @@ void EnGSwitch_SilverRupeeIdle(EnGSwitch* this, PlayState* play) {
     if (GameInteractor_Should(VB_SILVER_COLLECT, this->actor.xyzDistToPlayerSq < 900.0f, this)) {
         Rupees_ChangeBy(5);
         sCollectedCount++;
-        Sfx_PlaySfxCentered(NA_SE_SY_GET_RUPY);
+        if (!PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER)) {
+            Sfx_PlaySfxCentered(NA_SE_SY_GET_RUPY);
+        }
         this->actor.world.pos = player->actor.world.pos;
         this->actor.world.pos.y += 40.0f;
         if (LINK_IS_ADULT) {

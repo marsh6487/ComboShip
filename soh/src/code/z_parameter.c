@@ -3414,11 +3414,21 @@ bool PickupSfx_UsingMagicRefill(const PlayState* play) {
     return play != NULL && sCustomJarRefill == play;
 }
 
-bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+PickupSfxCue PickupSfx_ItemCue(int item) {
     switch (item) {
+        case ITEM_HEART:
+        case ITEM_HEART_PIECE:
+        case ITEM_HEART_PIECE_2:
+            return PICKUP_SFX_HEART;
+        case ITEM_RUPEE_GREEN:
+            return PICKUP_SFX_RUPEE_GREEN;
+        case ITEM_RUPEE_BLUE:
+            return PICKUP_SFX_RUPEE_BLUE;
+        case ITEM_RUPEE_RED:
+            return PICKUP_SFX_RUPEE_RED;
         case ITEM_RUPEE_PURPLE:
         case ITEM_RUPEE_GOLD:
-            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+            return PICKUP_SFX_RUPEE_SILVER;
         case ITEM_STICK:
         case ITEM_STICKS_5:
         case ITEM_STICKS_10:
@@ -3438,9 +3448,27 @@ bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHi
         case ITEM_BOMBCHU:
         case ITEM_BOMBCHUS_5:
         case ITEM_BOMBCHUS_20:
-            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case ITEM_SKULL_TOKEN:
+        case ITEM_TUNIC_GORON:
+        case ITEM_TUNIC_ZORA:
+            return PICKUP_SFX_AMMO;
         case ITEM_MAGIC_SMALL:
         case ITEM_MAGIC_LARGE:
+            return PICKUP_SFX_MAGIC_REFILL;
+        default:
+            return PICKUP_SFX_COUNT;
+    }
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    switch (PickupSfx_ItemCue(item)) {
+        case PICKUP_SFX_HEART:
+            return item != ITEM_HEART && PickupSfx_TryPlay(PICKUP_SFX_HEART);
+        case PICKUP_SFX_RUPEE_SILVER:
+            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        case PICKUP_SFX_AMMO:
+            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case PICKUP_SFX_MAGIC_REFILL:
             return PickupSfx_UsingMagicRefill(play);
         default:
             return false;
@@ -5379,34 +5407,26 @@ void Interface_DrawItemIconTexture(PlayState* play, void* texture, s16 button) {
         }
     }
 
-    // Gust Jar element overlay — small medallion in the top-right corner of the
-    // C-button icon, shown when the player has selected a non-WIND element
-    // (cycled via R/L in first-person or L+R during suck). Lets the player see
-    // which element is primed without opening the kaleido. Skipped on B-button
-    // (button 0) since Gust Jar lives on a C-slot, not B. Skijer's NEI: extended to the D-pad
-    // (buttons 4-7) — a badge that only shows on C-buttons made a D-pad Gust Jar look elementless.
-    if (btnItem == ITEM_GUST_JAR && button >= 1 && button <= 7) {
+    // The badge shares the equipped jar's rectangle, scale, and fade on both button groups.
+    if (effBtnItem == ITEM_GUST_JAR && button >= 1 && button <= 7) {
         extern s32 GustJar_GetActiveMedallionItem(void);
-        extern void* ExtInv_GetItemIcon(uint16_t itemId);
-        s32 medallionItem = GustJar_GetActiveMedallionItem();
-        if (medallionItem >= 0) {
-            void* medTex = ExtInv_GetItemIcon((u16)medallionItem);
-            if (medTex != NULL) {
-                // Place the 12x12 overlay in the top-right corner of the icon.
-                s16 iconW = gItemIconWidth[button];
-                s16 overlayW = 12;
-                s32 x0 = ItemIconPos[button][0] + (iconW - overlayW);
-                s32 y0 = ItemIconPos[button][1];
-                s32 ddOverlay = 24 * 1024 / overlayW; // medallion icons are 24x24
-                gDPPipeSync(OVERLAY_DISP++);
-                gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-                gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, 255);
-                gDPLoadTextureBlock(OVERLAY_DISP++, medTex, G_IM_FMT_RGBA, G_IM_SIZ_32b, 24, 24, 0,
-                                    G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
-                                    G_TX_NOLOD, G_TX_NOLOD);
-                gSPWideTextureRectangle(OVERLAY_DISP++, x0 << 2, y0 << 2, (x0 + overlayW) << 2, (y0 + overlayW) << 2,
-                                        G_TX_RENDERTILE, 0, 0, ddOverlay, ddOverlay);
-            }
+        const s32 medallion = GustJar_GetActiveMedallionItem();
+        void* medTex = medallion >= 0 ? ExtInv_GetItemIcon((u16)medallion) : NULL;
+
+        if (medTex != NULL) {
+            const s16 width = gItemIconWidth[button];
+            const s16 size = width / 2;
+            const s16 inset = MAX(1, width / 12);
+            const s32 x = ItemIconPos[button][0] + width - size - inset;
+            const s32 y = ItemIconPos[button][1] + inset;
+            const s32 step = 24 * 1024 / size;
+
+            gDPPipeSync(OVERLAY_DISP++);
+            gDPLoadTextureBlock(OVERLAY_DISP++, medTex, G_IM_FMT_RGBA, G_IM_SIZ_32b, 24, 24, 0,
+                                G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                G_TX_NOLOD, G_TX_NOLOD);
+            gSPWideTextureRectangle(OVERLAY_DISP++, x * 4, y * 4, (x + size) * 4, (y + size) * 4, G_TX_RENDERTILE, 0, 0,
+                                    step, step);
         }
     }
 

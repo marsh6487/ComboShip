@@ -14,21 +14,35 @@ enum RandomizerRegion { RR_NONE, RR_ROOT, RR_NATIVE, RR_DISPLACED, RR_COMPOSED, 
 constexpr auto RR_GANONS_TOWER_STAIRS_1 = RR_NONE;
 enum RandomizerCheck {
     RC_UNKNOWN_CHECK, RC_REWARD, RC_NEEDS_ITEM, RC_STOCK, RC_NEEDS_STOCK, RC_NATIVE, RC_DISPLACED,
-    RC_COMPOSED, RC_FOREIGN, RC_MAX
+    RC_COMPOSED, RC_FOREIGN, RC_NEEDS_SCARECROW, RC_MAX
 };
-enum RandomizerGet { RG_NONE, RG_TRIFORCE, RG_GOLD_SKULLTULA_TOKEN, RG_REWARD, RG_REFILL };
+enum RandomizerGet {
+    RG_NONE, RG_TRIFORCE, RG_GOLD_SKULLTULA_TOKEN, RG_REWARD, RG_REFILL, RG_SCARECROWS_SONG, RG_FAIRY_OCARINA
+};
 enum RandomizerCheckQuest { RCQUEST_BOTH, RCQUEST_VANILLA, RCQUEST_MQ };
 enum RandoAgeTime { RAT_NONE, RAT_CHILD_DAY, RAT_CHILD_NIGHT, RAT_ADULT_DAY, RAT_ADULT_NIGHT };
 enum ItemType { ITEMTYPE_ITEM, ITEMTYPE_SHOP, ITEMTYPE_TOKEN };
-enum LogicVal { LV_NONE, LV_REFILL };
+enum LogicVal { LV_NONE, LV_REFILL, LOGIC_CHILD_SCARECROW, LOGIC_ADULT_SCARECROW };
 enum { RCSHOW_UNCHECKED, RCSHOW_IDENTIFIED, RCSHOW_COLLECTED };
 enum { RSK_NO_LOGIC, RSK_SHUFFLE_ENTRANCES, RSK_SHUFFLE_GANONS_TOWER_ENTRANCE,
-       RSK_SHUFFLE_DUNGEON_ENTRANCES, RSK_SHUFFLE_BOSS_ENTRANCES };
+       RSK_SHUFFLE_DUNGEON_ENTRANCES, RSK_SHUFFLE_BOSS_ENTRANCES, RSK_SHUFFLE_SCARECROWS_SONG, RSK_MAX };
 enum { RO_GENERIC_OFF, RO_GENERIC_ON };
 enum { PT_TOD_ACCESS, PT_LOCATION_LOGIC };
+constexpr int EVENTCHKINF_PLAYED_SONG_FOR_SCARECROW_AS_ADULT = 0x9C;
+constexpr int16_t ENTR_ZORAS_RIVER_WEST_EXIT = 20, ENTR_ZORAS_RIVER_3 = 21,
+                  ENTR_HYRULE_FIELD_RIVER_EXIT = 22, ENTR_HYRULE_FIELD_14 = 23;
+using s16 = int16_t;
+
+#define CVAR_ENHANCEMENT(name) name
+bool instantScarecrow = false;
+int CVarGetInteger(const char*, int) { return instantScarecrow; }
 
 struct SaveContext {
     bool ownsItem = false;
+    bool ownsOcarina = true;
+    bool ownsScarecrowSong = false;
+    bool scarecrowSpawnSongSet = false;
+    bool playedForScarecrowAsAdult = false;
 } gSaveContext;
 
 struct Region;
@@ -42,14 +56,25 @@ struct Option {
 };
 
 namespace Rando {
+struct Context;
 struct Logic {
+    Context* ctx = nullptr;
     SaveContext* save = &gSaveContext;
     bool IsChild = false, IsAdult = false, AtDay = false, AtNight = false;
     bool CalculatingAvailableChecks = false, ACProcessUndiscoveredExits = false;
     bool knowsRefill = false;
+    bool canVisitScarecrowAsBothAges = true;
     RandomizerCheck CurrentCheckKey = RC_UNKNOWN_CHECK;
     RandomizerRegion CurrentRegionKey = RR_NONE;
     void SetSaveContext(SaveContext* context) { save = context; }
+    SaveContext* GetSaveContext() { return save; }
+    bool HasItem(RandomizerGet item) const {
+        return item == RG_FAIRY_OCARINA ? save->ownsOcarina : save->ownsScarecrowSong;
+    }
+    int OcarinaButtons() const { return 2; }
+    bool Get(LogicVal) const { return canVisitScarecrowAsBothAges; }
+    bool CheckEventChkInf(int) const { return save->playedForScarecrowAsAdult; }
+    bool ScarecrowsSong();
     void Reset(bool) {
         CurrentCheckKey = RC_UNKNOWN_CHECK;
         knowsRefill = false;
@@ -62,6 +87,7 @@ struct Entrance {
     int16_t index;
     RandomizerRegion parent, connected;
     bool shuffled = false, pooled = false;
+    bool requiresItem = false;
     int16_t GetIndex() const { return index; }
     RandomizerRegion GetConnectedRegionKey() const { return connected; }
     RandomizerRegion GetOriginalConnectedRegionKey() const { return connected; }
@@ -74,7 +100,7 @@ struct Entrance {
     Entrance* GetReverse() const { return nullptr; }
     Entrance* GetReplacement() const { return nullptr; }
     bool IsDecoupled() const { return false; }
-    bool CheckConditionAtAgeTime(bool&, bool&) const { return true; }
+    bool CheckConditionAtAgeTime(bool&, bool&) const;
 };
 struct Item {
     RandomizerGet id;
@@ -105,7 +131,7 @@ struct EntranceShuffler {
 struct Context {
     std::shared_ptr<Logic> current = std::make_shared<Logic>();
     std::array<ItemLocation, RC_MAX> checks;
-    std::array<Option, 5> rules;
+    std::array<Option, RSK_MAX> rules;
     EntranceShuffler entrances;
     bool playthroughBeatable = false;
     static std::shared_ptr<Context> GetInstance() { static auto instance = std::make_shared<Context>(); return instance; }
@@ -130,6 +156,10 @@ const auto& GetItemTable() { return items; }
 }
 using namespace Rando;
 std::shared_ptr<Logic> logic = std::make_shared<Logic>();
+
+bool Entrance::CheckConditionAtAgeTime(bool&, bool&) const {
+    return !requiresItem || logic->save->ownsItem;
+}
 
 void ItemLocation::ApplyPlacedItemEffect() const {
     if (placed.id == RG_REFILL)
@@ -164,6 +194,8 @@ bool LocationAccess::ConditionsMet(Region* region, bool) const {
             return logic->save->ownsItem || Context::GetInstance()->GetOption(RSK_NO_LOGIC).Get();
         case RC_NEEDS_STOCK:
             return logic->knowsRefill;
+        case RC_NEEDS_SCARECROW:
+            return logic->ScarecrowsSong();
         default:
             return true;
     }
@@ -171,6 +203,9 @@ bool LocationAccess::ConditionsMet(Region* region, bool) const {
 
 std::set<int> discovered;
 bool Entrance_GetIsEntranceDiscovered(uint16_t entrance) { return discovered.contains(entrance); }
+namespace EntranceTracker {
+bool IsEntranceDiscovered(s16 index);
+}
 #ifdef COMBO_BUILD
 bool Combo_IsCombinedGame() { return true; }
 int Combo_SOH_GetTrackerDestination(int32_t source, int32_t nativeIndex, int* game, int32_t* index,
@@ -211,10 +246,13 @@ void ProcessRegion(Region* region, GetAccessibleLocationsStruct& search, Randomi
 
 int main() {
     auto ctx = Context::GetInstance();
+    ctx->GetLogic()->ctx = ctx.get();
+    assert(ctx->GetLogic()->ScarecrowsSong());
     auto previouslyActiveLogic = logic;
-    map[RR_ROOT].exits = { {20, RR_ROOT, RR_NATIVE, true, true}, {30, RR_ROOT, RR_DISPLACED},
+    map[RR_ROOT].exits = { {ENTR_ZORAS_RIVER_WEST_EXIT, RR_ROOT, RR_NATIVE, true, true, true},
+                           {30, RR_ROOT, RR_DISPLACED},
                            {60, RR_ROOT, RR_FOREIGN} };
-    map[RR_ROOT].checks = { {RC_REWARD}, {RC_NEEDS_ITEM}, {RC_STOCK}, {RC_NEEDS_STOCK} };
+    map[RR_ROOT].checks = { {RC_REWARD}, {RC_NEEDS_ITEM}, {RC_STOCK}, {RC_NEEDS_STOCK}, {RC_NEEDS_SCARECROW} };
     map[RR_ROOT].adultNight = true;
     map[RR_ROOT].addedToPool = true;
     map[RR_NATIVE].checks = { {RC_NATIVE} };
@@ -226,14 +264,17 @@ int main() {
     ctx->checks[RC_NEEDS_ITEM].pooled = true;
     ctx->rules[RSK_NO_LOGIC].Set(RO_GENERIC_ON);
     const std::vector<RandomizerCheck> targets = { RC_REWARD, RC_NEEDS_ITEM, RC_STOCK, RC_NEEDS_STOCK, RC_NATIVE,
-                                                   RC_DISPLACED, RC_COMPOSED, RC_FOREIGN };
+                                                   RC_DISPLACED, RC_COMPOSED, RC_FOREIGN, RC_NEEDS_SCARECROW };
+    std::map<RandomizerCheck, int16_t> discoveredAccess;
     auto search = [&] {
-        const auto results = FindAvailableChecks(targets, RR_ROOT, RAT_CHILD_DAY);
+        const auto results = FindAvailableChecks(targets, RR_ROOT, RAT_CHILD_DAY, discoveredAccess);
         return std::set(results.begin(), results.end());
     };
     auto checks = search();
     assert(checks.contains(RC_REWARD) && checks.contains(RC_STOCK));
     assert(!checks.contains(RC_NEEDS_ITEM) && !checks.contains(RC_NEEDS_STOCK) && !checks.contains(RC_NATIVE));
+    assert(!checks.contains(RC_NEEDS_SCARECROW));
+    assert(discoveredAccess.empty());
     assert(!gSaveContext.ownsItem);
     assert(ctx->rules[RSK_NO_LOGIC].Get() == RO_GENERIC_ON && logic == previouslyActiveLogic);
     assert(map[RR_ROOT].adultNight && !map[RR_ROOT].childDay && map[RR_ROOT].addedToPool &&
@@ -244,14 +285,38 @@ int main() {
     assert(checks.contains(RC_DISPLACED) && checks.contains(RC_FOREIGN));
 #endif
 
-    discovered = {20, 30, 60};
+    discovered = {ENTR_ZORAS_RIVER_3, 30, 60};
     ctx->checks[RC_STOCK].status = RCSHOW_IDENTIFIED;
+    assert(!search().contains(RC_NATIVE));
+    assert(!discoveredAccess.contains(RC_NATIVE));
     gSaveContext.ownsItem = true;
     checks = search();
     assert(checks.contains(RC_NEEDS_ITEM) && checks.contains(RC_NEEDS_STOCK) && checks.contains(RC_NATIVE));
+    assert(discoveredAccess.at(RC_NATIVE) == ENTR_ZORAS_RIVER_WEST_EXIT);
 #ifdef COMBO_BUILD
     assert(checks.contains(RC_COMPOSED) && !checks.contains(RC_DISPLACED) && !checks.contains(RC_FOREIGN));
+    assert(discoveredAccess.at(RC_COMPOSED) == 30);
 #endif
+    assert(!discoveredAccess.contains(RC_FOREIGN));
     assert(!ctx->GetLogic()->knowsRefill);
-    puts("OoT live inventory, known stock, discovery, composed local destinations and isolated search state passed.");
+
+    gSaveContext.scarecrowSpawnSongSet = true;
+    assert(!search().contains(RC_NEEDS_SCARECROW));
+    instantScarecrow = true;
+    assert(search().contains(RC_NEEDS_SCARECROW));
+    instantScarecrow = false;
+    gSaveContext.playedForScarecrowAsAdult = true;
+    ctx->GetLogic()->canVisitScarecrowAsBothAges = false;
+    assert(search().contains(RC_NEEDS_SCARECROW));
+    ctx->rules[RSK_SHUFFLE_SCARECROWS_SONG].Set(RO_GENERIC_ON);
+    assert(!search().contains(RC_NEEDS_SCARECROW));
+    gSaveContext.ownsScarecrowSong = true;
+    assert(search().contains(RC_NEEDS_SCARECROW));
+    gSaveContext.ownsOcarina = false;
+    assert(!search().contains(RC_NEEDS_SCARECROW));
+
+    discovered.clear();
+    assert(!search().contains(RC_NATIVE));
+    assert(discoveredAccess.empty());
+    puts("OoT live inventory, recorded Scarecrow's Song, discovered entrances and isolated search state passed.");
 }

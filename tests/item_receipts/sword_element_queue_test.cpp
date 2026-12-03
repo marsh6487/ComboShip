@@ -39,7 +39,7 @@ extern CustomMessage::Entry activeCustomMessage;
 #define CUSTOM_ITEM_FLAGS flags
 #define CUSTOM_ITEM_PARAM param
 #define CUSTOM_ITEM_PARAM2 param2
-namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1; }
+namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1, GIVE_OVERHEAD = 2; }
 #include "tests/pickup_sfx/receipt_stub.h"
 
 extern "C" int32_t CVarGetInteger(const char* key, int32_t fallback) {
@@ -118,7 +118,8 @@ std::string GetTrapMessage() { return "Trap"; }
 #ifdef COMBO_BUILD
 const ComboRando::ForeignItem* MM_LookupForeign(RandoCheckId) { return nullptr; }
 bool ShouldShowForeignCutscene(RandoCheckId) { return true; }
-void SendForeignCheck(RandoCheckId) { assert(false); }
+bool SendForeignCheck(RandoCheckId, bool, bool) { assert(false); return false; }
+PickupSfxCue PickupCueForItem(RandoItemId) { return PICKUP_SFX_COUNT; }
 void BroadcastCheckObtainedIfFirst(RandoCheckId, RandoItemId, bool) {}
 void OfferTrapItem() { assert(false); }
 #endif
@@ -143,7 +144,7 @@ static RandoCheckId Reset(RandoItemId id, int element, bool enabled, bool owned,
     gPlayState = &play;
     play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
     options[element] = enabled;
-    flags = overhead ? 0 : CustomItem::GIVE_ITEM_CUTSCENE;
+    flags = overhead ? CustomItem::GIVE_OVERHEAD : CustomItem::GIVE_ITEM_CUTSCENE;
     param = checkId;
     param2 = 0;
     grants = opens = notices = 0;

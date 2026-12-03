@@ -5,6 +5,7 @@
 #include "SoulShuffle.h"
 #include "RustyDoorKeys.h"
 #include "rando/CrossEntranceBoss.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 #include <spdlog/spdlog.h>
 
 #include "logic.h"
@@ -1944,8 +1945,19 @@ bool Logic::HookshotOrBoomerang() {
 }
 
 bool Logic::ScarecrowsSong() {
-    return (HasItem(RG_SCARECROWS_SONG) && HasItem(RG_FAIRY_OCARINA) && OcarinaButtons() >= 2) ||
-           (!ctx->GetOption(RSK_SHUFFLE_SCARECROWS_SONG) && Get(LOGIC_CHILD_SCARECROW) && Get(LOGIC_ADULT_SCARECROW));
+    const bool canPlayOcarina = HasItem(RG_FAIRY_OCARINA) && OcarinaButtons() >= 2;
+    if (HasItem(RG_SCARECROWS_SONG) && canPlayOcarina) {
+        return true;
+    }
+    if (ctx->GetOption(RSK_SHUFFLE_SCARECROWS_SONG)) {
+        return false;
+    }
+    if (CalculatingAvailableChecks) {
+        return canPlayOcarina && GetSaveContext()->scarecrowSpawnSongSet &&
+               (CheckEventChkInf(EVENTCHKINF_PLAYED_SONG_FOR_SCARECROW_AS_ADULT) ||
+                CVarGetInteger(CVAR_ENHANCEMENT("InstantScarecrow"), 0));
+    }
+    return Get(LOGIC_CHILD_SCARECROW) && Get(LOGIC_ADULT_SCARECROW);
 }
 
 bool Logic::BlueFire() {

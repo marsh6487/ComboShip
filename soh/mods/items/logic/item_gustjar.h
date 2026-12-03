@@ -91,7 +91,7 @@
 
 // Element types (selected from medallions)
 typedef enum {
-    GUST_ELEMENT_WIND = 0,   // Default (no medallion needed, Forest)
+    GUST_ELEMENT_WIND = 0,   // Default (no medallion needed)
     GUST_ELEMENT_FIRE = 1,   // Fire Medallion
     GUST_ELEMENT_ICE = 2,    // Water Medallion
     GUST_ELEMENT_SHADOW = 3, // Shadow Medallion
@@ -212,6 +212,8 @@ void GustJar_SpawnBlowVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element
 // or -1 when the element is WIND (no overlay needed). Used by the C-button HUD
 // draw (z_parameter.c) to show which element is currently primed on the gust jar.
 s32 GustJar_GetActiveMedallionItem(void);
+// The preview uses the jar itself for WIND and a medallion for an elemental mode.
+u16 GustJar_ElementIcon(u8 element);
 
 // Strip L/R from a player Input copy when the gust jar is the active aimable
 // item. Called from inside Player_Update (z_player.c) BEFORE sp44 is handed to

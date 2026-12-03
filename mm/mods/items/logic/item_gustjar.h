@@ -220,7 +220,7 @@ u8 GustJar_ElementAt(u8 index);
 u8 GustJar_GetElement(void);
 void GustJar_SetElement(u8 element);
 u8 GustJar_ElementNeighbor(u8 element, s32 dir);
-// Medallion ITEM_* used as this element's icon (WIND -> ITEM_MEDALLION_FOREST).
+// The preview uses the jar itself for WIND and a medallion for an elemental mode.
 u16 GustJar_ElementIcon(u8 element);
 
 // Particle spawn helpers — exposed so the Harpoon dummy update can replay the

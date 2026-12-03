@@ -4368,6 +4368,22 @@ static bool GrantOotItemByName(const char* itemName, RandomizerGet* granted, boo
     return true;
 }
 
+extern "C" COMBO_EXPORT int SOH_GetPickupSfxCue(const char* itemName) {
+    auto it = Rando::StaticData::itemNameToEnum.find(itemName);
+    if (it == Rando::StaticData::itemNameToEnum.end()) {
+        return -1;
+    }
+
+    const auto entry = Rando::StaticData::RetrieveItem(it->second).GetGIEntryUnresolved();
+    if (!entry) {
+        return -1;
+    }
+    if (entry->modIndex == MOD_NONE) {
+        return PickupSfx_ItemCue(entry->itemId);
+    }
+    return PickupSfx_RandomizedItemCue(entry->getItemId);
+}
+
 // A foreign check's item landing in its home game is a real acquisition: share it like a pickup.
 extern "C" COMBO_EXPORT void SOH_GrantCrossItem(const char* itemName) {
     ItemGrantAudit::Scope itemGrantAuditScope("SOH_GrantCrossItem");

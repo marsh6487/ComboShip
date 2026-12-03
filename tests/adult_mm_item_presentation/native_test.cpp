@@ -1,4 +1,5 @@
 #include "2s2h/CustomItem/CustomItem.h"
+#include "audio/PickupSfx.h"
 #include "global.h"
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/adult_link_render.h"
@@ -60,6 +61,7 @@ s32 Actor_OfferGetItem(Actor *, PlayState *, GetItemId item, f32, f32) {
   return 1;
 }
 void Audio_PlaySfx(u16) {}
+bool PickupSfx_TryPlay(PickupSfxCue) { return false; }
 void Actor_MoveWithGravity(Actor *) { assert(false); }
 void Actor_UpdateBgCheckInfo(PlayState *, Actor *, f32, f32, f32, u32) {
   assert(false);

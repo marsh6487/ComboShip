@@ -24,7 +24,7 @@ def main():
             game == "mm" else ("PickupSfx_GiveCheckReceipt",)
         bodies = [function(source, name) for name in
                   ("Health_ChangeBy", "PickupSfx_GiveRecoveryHeart", "PickupSfx_UsingMagicRefill",
-                   "PickupSfx_TryPlayReceivedItem", *receipt, "Magic_AddFromJar", add)]
+                   "PickupSfx_ItemCue", "PickupSfx_TryPlayReceivedItem", *receipt, "Magic_AddFromJar", add)]
         if game == "soh":
             audio = (ROOT / game / "src/code/code_800EC960.c").read_text()
             bodies.append(function(audio, "Audio_PlayFanfare_Rando"))
@@ -38,6 +38,16 @@ def main():
                             str(ROOT / "tests/pickup_sfx/native_pickup_test.c"), "-o", str(binary)], check=True)
             print(f"Testing {game} pickup audio", flush=True)
             subprocess.run([str(binary)], check=True)
+
+    foreign = (ROOT / "combo/audio/PickupSfxForeign.h").read_text()
+    compiler = shlex.split(os.environ.get("CXX", "c++"))
+    with tempfile.TemporaryDirectory(prefix="foreign-pickup-sfx-") as directory:
+        build = Path(directory)
+        (build / "foreign_pickup_production.inc").write_text(function(foreign, "PickupSfx_TryPlayForeign"))
+        binary = build / "foreign_pickup_sfx"
+        subprocess.run([*compiler, "-std=c++17", "-DCOMBO_BUILD", "-I" + str(ROOT / "combo"), "-I" + str(build),
+                        str(ROOT / "tests/pickup_sfx/foreign_pickup_test.cpp"), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
 
 
 if __name__ == "__main__":

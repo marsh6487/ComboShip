@@ -174,6 +174,15 @@ int main(void) {
         REQUIRE(sCueCalls == i + 1 && sLastCue == PICKUP_SFX_AMMO);
     }
     REQUIRE(!PickupSfx_TryPlayReceivedItem(&sPlay, ITEM_NONE, true));
+    REQUIRE(PickupSfx_TryPlayReceivedItem(&sPlay, ITEM_SKULL_TOKEN, true) && sLastCue == PICKUP_SFX_AMMO);
+    REQUIRE(PickupSfx_TryPlayReceivedItem(&sPlay, ITEM_HEART_PIECE, true) && sLastCue == PICKUP_SFX_HEART);
+    REQUIRE(PickupSfx_TryPlayReceivedItem(&sPlay, ITEM_HEART_PIECE_2, true) && sLastCue == PICKUP_SFX_HEART);
+#ifdef MM_BUILD_DLL
+    REQUIRE(PickupSfx_ItemCue(ITEM_RUPEE_SILVER) == PICKUP_SFX_RUPEE_SILVER);
+#else
+    REQUIRE(PickupSfx_TryPlayReceivedItem(&sPlay, ITEM_TUNIC_GORON, true) && sLastCue == PICKUP_SFX_AMMO);
+    REQUIRE(PickupSfx_TryPlayReceivedItem(&sPlay, ITEM_TUNIC_ZORA, true) && sLastCue == PICKUP_SFX_AMMO);
+#endif
     for (unsigned available = 0; available <= 1; ++available) {
         TestRandomizedReceipt(ITEM_RUPEE_GREEN, PICKUP_SFX_RUPEE_GREEN, available);
         TestRandomizedReceipt(ITEM_RUPEE_BLUE, PICKUP_SFX_RUPEE_BLUE, available);
