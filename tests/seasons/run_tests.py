@@ -336,7 +336,10 @@ for(auto apply:{ApplyMM,ApplyOOT}){
 
 run('shop_purchase',r'''
 #define COMBO_BUILD 1
+#define MM_BUILD_DLL 1
 #include "overlays/actors/ovl_En_GirlA/z_en_girla.h"
+#include "tests/pickup_sfx/receipt_stub.h"
+#include <map>
 SaveContext gSaveContext{};
 #define RANDO_SAVE_CHECKS gSaveContext.save.shipSaveInfo.rando.randoSaveChecks
 #define RANDO_SAVE_OPTIONS gSaveContext.save.shipSaveInfo.rando.randoSaveOptions
@@ -349,8 +352,13 @@ bool IsItemObtainable(RandoItemId,RandoCheckId){return true;}
 RandoItemId CurrentJunkItem(RandoCheckId){return RI_RUPEE_BLUE;}
 void GiveItem(RandoItemId){++grants;}
 void LatchComboForeign(RandoCheckId){}
+namespace StaticData {
+struct Item { u8 itemId; };
+const std::map<RandoItemId,Item> Items = {{RI_OOT_NEI_SEASON_WINTER, {ITEM_NONE}}};
+}
 namespace MiscBehavior {
-void SendForeignCheck(RandoCheckId){++foreign;}
+bool SendForeignCheck(RandoCheckId, bool = true, bool = false){++foreign;return false;}
+PickupSfxCue PickupCueForItem(RandoItemId){return PICKUP_SFX_COUNT;}
 void BroadcastCheckObtainedIfFirst(RandoCheckId,RandoItemId,bool wasObtained){assert(!wasObtained);++broadcasts;}
 }}
 ''',[body(shop,'CanBePurchased'),body(shop,'EnGirlA_RandoBuyFunc')],r'''

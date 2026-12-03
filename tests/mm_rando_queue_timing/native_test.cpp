@@ -173,10 +173,12 @@ const ComboRando::ForeignItem* MM_LookupForeign(RandoCheckId check) {
     };
     return check == songCheck ? &item : nullptr;
 }
-void SendForeignCheck(RandoCheckId check) {
+bool SendForeignCheck(RandoCheckId check, bool playPickup, bool) {
     assert(check == songCheck && RANDO_SAVE_CHECKS[check].obtained);
+    assert(!playPickup);
     ++notifications; // Production sends its own receipt once it persists the check.
     GiveItem(RI_COMBO_FOREIGN, check);
+    return false;
 }
 bool ShouldShowForeignCutscene(RandoCheckId) {return true;}
 void BroadcastCheckObtainedIfFirst(RandoCheckId,RandoItemId,bool) {}

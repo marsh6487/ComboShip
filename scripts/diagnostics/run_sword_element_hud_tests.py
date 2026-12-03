@@ -56,15 +56,17 @@ def main():
             subprocess.run([str(build / (host + '-legacy'))], check=True,
                            env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))
             if host == 'mm':
-                icon = functions(source, {'Interface_DrawItemIconTexture'})['Interface_DrawItemIconTexture']
+                icons = functions(source, {'Interface_DrawGustJarMedallion', 'Interface_Dpad_DrawItemIconTexture',
+                                           'Interface_DrawItemIconTexture'})
                 editor = functions((ROOT / 'mm/2s2h/BenGui/HudEditor.cpp').read_text().replace('extern "C" ', ''),
                                    {'HudEditor_ShouldOverrideDraw', 'HudEditor_SetActiveElement',
                                     'HudEditor_ModifyRectPosValuesFloat', 'HudEditor_ModifyRectPosValues',
-                                    'HudEditor_ModifyDrawValues'})
+                                    'HudEditor_ModifyDrawValues', 'HudEditor_IsActiveElementHidden'})
                 integration = '\n'.join(editor.values()) + '\n'
-                for name in ('sBCButtonXPositions', 'sBCButtonYPositions', 'sItemIconTextureScales'):
+                for name in ('sBCButtonXPositions', 'sBCButtonYPositions', 'sItemIconTextureScales',
+                             'sDpadItemIconDD', 'sDpadItemIconLeft', 'sDpadItemIconTop'):
                     integration += re.search(r's16 ' + name + r'\[\] = \{.*?\};', source, re.S)[0] + '\n'
-                (build / 'sword_badge_icon_production.inc').write_text(integration + icon)
+                (build / 'sword_badge_icon_production.inc').write_text(integration + '\n'.join(icons.values()))
                 fixture = str(ROOT / 'tests/elemental_swords/mm_hud_integration_test.c')
                 command[-3] = fixture
                 command[-1] = str(build / 'mm-integration')

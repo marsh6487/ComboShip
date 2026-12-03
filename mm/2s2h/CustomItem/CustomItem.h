@@ -22,6 +22,7 @@ enum CustomItemFlags : int16_t {
     TOSS_ON_SPAWN = 1 << 8,      // 0000 0001 0000 0000
     ABLE_TO_ZORA_RANG = 1 << 9,  // 0000 0010 0000 0000
     CUSTOM_PICKUP_SFX = 1 << 10,
+    USE_STOCK_PICKUP_FALLBACK = 1 << 11,
 };
 void RegisterHooks();
 EnItem00* Spawn(f32 posX, f32 posY, f32 posZ, s16 rot, s16 flags, s16 params, ActorFunc actionFunc = NULL,

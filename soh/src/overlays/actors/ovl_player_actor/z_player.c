@@ -9014,8 +9014,13 @@ void func_8083E4C4(PlayState* play, Player* this, GetItemEntry* giEntry) {
         Item_Give(play, giEntry->itemId);
     }
 #ifdef COMBO_BUILD
-    if (ordinaryReceipt && PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, (giEntry->field & 0x80) != 0)) {
-        return;
+    if (ordinaryReceipt) {
+        const bool directGrant = (giEntry->field & 0x80) != 0;
+        if (PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, directGrant) ||
+            (directGrant && PickupSfx_ItemCue(giEntry->itemId) == PICKUP_SFX_COUNT &&
+             PickupSfx_TryPlay(PICKUP_SFX_AMMO))) {
+            return;
+        }
     }
 #endif
     Sfx_PlaySfxCentered((this->getItemId < 0 || this->getItemEntry.getItemId < 0) ? NA_SE_SY_GET_BOXITEM
@@ -16674,8 +16679,11 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
             SwordElement_MessageAppend(play, swordElementTutorial);
 
 #ifdef COMBO_BUILD
-        if (!startupReceipt && giEntry.modIndex == MOD_NONE &&
-            (randomizedJunkReceipt ? playedCheckSfx : PickupSfx_TryPlayReceivedItem(play, giEntry.itemId, true))) {
+        if (!startupReceipt &&
+            ((giEntry.modIndex == MOD_NONE &&
+              (randomizedJunkReceipt ? playedCheckSfx : PickupSfx_TryPlayReceivedItem(play, giEntry.itemId, true))) ||
+             (giEntry.modIndex == MOD_RANDOMIZER &&
+              PickupSfx_TryPlayRandomizedItem(giEntry.getItemId, giEntry.comboForeignCheck, false)))) {
             return 0;
         }
 #endif

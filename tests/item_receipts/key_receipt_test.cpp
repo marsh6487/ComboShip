@@ -77,7 +77,7 @@ extern "C" uint8_t Wand_RandoMode(void) { return 0; }
 // Mirror stump delivery has its own grant fixture; key receipts must never call it.
 extern "C" bool MagicMirror_CommitStumpRewardToken(void) { assert(false); return false; }
 namespace Notification { struct Info { const char* itemIcon; std::string message, suffix; }; void Emit(Info) { assert(false); } }
-namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1; }
+namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1, GIVE_OVERHEAD = 2; }
 #include "tests/pickup_sfx/receipt_stub.h"
 static int flags = 1, param = RC_UNKNOWN, param2 = 0;
 #define CUSTOM_ITEM_FLAGS flags
@@ -107,7 +107,8 @@ static RandoCheckId queuedCheck = RC_UNKNOWN;
 std::string BankRewardSourceSuffix(RandoCheckId) { return " (Bank reward)"; }
 bool ShouldShowForeignCutscene(RandoCheckId) { return true; }
 void OfferTrapItem() { assert(false); }
-void SendForeignCheck(RandoCheckId) { assert(presenting); ++crossGrants; }
+bool SendForeignCheck(RandoCheckId, bool, bool) { assert(presenting); ++crossGrants; return false; }
+PickupSfxCue PickupCueForItem(RandoItemId) { return PICKUP_SFX_COUNT; }
 void BroadcastCheckObtainedIfFirst(RandoCheckId, RandoItemId, bool) {}
 std::string GetTrapMessage() { return "trap"; }
 /* QUEUE_RECEIVE */

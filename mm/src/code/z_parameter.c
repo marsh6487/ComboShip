@@ -5502,12 +5502,23 @@ bool PickupSfx_UsingMagicRefill(const PlayState* play) {
     return play != NULL && sCustomJarRefill == play;
 }
 
-bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+PickupSfxCue PickupSfx_ItemCue(int item) {
     switch (item) {
+        case ITEM_RECOVERY_HEART:
+        case ITEM_HEART_PIECE:
+        case ITEM_HEART_PIECE_2:
+            return PICKUP_SFX_HEART;
+        case ITEM_RUPEE_GREEN:
+            return PICKUP_SFX_RUPEE_GREEN;
+        case ITEM_RUPEE_10:
+        case ITEM_RUPEE_BLUE:
+            return PICKUP_SFX_RUPEE_BLUE;
+        case ITEM_RUPEE_RED:
+            return PICKUP_SFX_RUPEE_RED;
         case ITEM_RUPEE_PURPLE:
         case ITEM_RUPEE_SILVER:
         case ITEM_RUPEE_HUGE:
-            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+            return PICKUP_SFX_RUPEE_SILVER;
         case ITEM_DEKU_STICK:
         case ITEM_DEKU_STICKS_5:
         case ITEM_DEKU_STICKS_10:
@@ -5527,9 +5538,25 @@ bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHi
         case ITEM_BOMBCHUS_5:
         case ITEM_BOMBCHUS_10:
         case ITEM_BOMBCHUS_20:
-            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case ITEM_SKULL_TOKEN:
+            return PICKUP_SFX_AMMO;
         case ITEM_MAGIC_JAR_SMALL:
         case ITEM_MAGIC_JAR_BIG:
+            return PICKUP_SFX_MAGIC_REFILL;
+        default:
+            return PICKUP_SFX_COUNT;
+    }
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+    switch (PickupSfx_ItemCue(item)) {
+        case PICKUP_SFX_HEART:
+            return item != ITEM_RECOVERY_HEART && PickupSfx_TryPlay(PICKUP_SFX_HEART);
+        case PICKUP_SFX_RUPEE_SILVER:
+            return allowHighRupee && PickupSfx_TryPlay(PICKUP_SFX_RUPEE_SILVER);
+        case PICKUP_SFX_AMMO:
+            return PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+        case PICKUP_SFX_MAGIC_REFILL:
             return PickupSfx_UsingMagicRefill(play);
         default:
             return false;
@@ -5540,6 +5567,7 @@ bool PickupSfx_TryPlayCheckReceipt(const PlayState* play, int item) {
     switch (item) {
         case ITEM_RUPEE_GREEN:
             return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_GREEN);
+        case ITEM_RUPEE_10:
         case ITEM_RUPEE_BLUE:
             return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_BLUE);
         case ITEM_RUPEE_RED:
@@ -6495,6 +6523,37 @@ s16 sDpadItemIconTop[] = {
     47, // EQUIP_SLOT_D_UP
 };
 
+static Gfx* Interface_DrawGustJarMedallion(Gfx* gfx, s16 left, s16 top, s16 width, s16 height, bool wide) {
+    extern s32 GustJar_GetActiveMedallionItem(void);
+    extern void* ExtInv_GetItemIcon(u16 itemId);
+
+    if (width < 2 || height < 2) {
+        return gfx;
+    }
+
+    const s32 medallion = GustJar_GetActiveMedallionItem();
+    TexturePtr texture = medallion >= 0 ? (TexturePtr)ExtInv_GetItemIcon((u16)medallion) : NULL;
+    if (texture == NULL) {
+        return gfx;
+    }
+
+    // Use the drawn icon's rectangle and inherit its combine mode and alpha.
+    const s16 size = MIN(width, height) / 2;
+    const s16 x = left + width - size - MAX(1, width / 12);
+    const s16 y = top + MAX(1, height / 12);
+    const s32 step = 24 * 1024 / size;
+
+    gDPPipeSync(gfx++);
+    gDPLoadTextureBlock(gfx++, texture, G_IM_FMT_RGBA, G_IM_SIZ_32b, 24, 24, 0, G_TX_NOMIRROR | G_TX_WRAP,
+                        G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    if (wide) {
+        gSPWideTextureRectangle(gfx++, x * 4, y * 4, (x + size) * 4, (y + size) * 4, G_TX_RENDERTILE, 0, 0, step, step);
+    } else {
+        gSPTextureRectangle(gfx++, x * 4, y * 4, (x + size) * 4, (y + size) * 4, G_TX_RENDERTILE, 0, 0, step, step);
+    }
+    return gfx;
+}
+
 void Interface_Dpad_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16 button) {
     static s16 sDpadItemIconWidth[] = { 16, 16, 16, 16 };
     // Skijer's NEI: 24x24 quest-icon items (SW97 medallions / spiritual stones) — see
@@ -6516,7 +6575,7 @@ void Interface_Dpad_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16
     // Skijer's NEI: badges on the D-pad too, for EVERY item that has one — a weapon whose element
     // only showed on a C-button read as elementless the moment you moved it here. Drawn as an
     // underlay before the item icon (the medallion behind, half alpha) for the SW97 elements, and as
-    // a corner mark after it for Bomb Arrows. The Gust Jar's element rides the same underlay.
+    // a corner mark after it for Bomb Arrows.
     {
         u8 dpadIsSling = Sw97_IsSlingItem(dpadBtnItem);
         u8 dpadElem =
@@ -6525,10 +6584,6 @@ void Interface_Dpad_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16
 
         if ((dpadElem >= SW97_ELEM_FIRE) && (dpadElem <= SW97_ELEM_WIND)) {
             underlayItem = Sw97_ElementIcon(dpadElem);
-        } else if (dpadBtnItem == ITEM_GUST_JAR) {
-            extern uint8_t GustJar_GetElement(void);
-            extern uint16_t GustJar_ElementIcon(uint8_t element);
-            underlayItem = GustJar_ElementIcon(GustJar_GetElement());
         }
 
         if (underlayItem != ITEM_NONE) {
@@ -6554,31 +6609,32 @@ void Interface_Dpad_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
                         G_TX_NOLOD);
 
+    s16 rectLeft = sDpadItemIconLeft[button];
+    s16 rectTop = sDpadItemIconTop[button];
+    s16 rectWidth = sDpadItemIconWidth[button];
+    s16 rectHeight = rectWidth;
+    s16 dsdx = texScale;
+    s16 dtdy = texScale;
+
     HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_D_PAD);
-    if (HudEditor_ShouldOverrideDraw()) {
-        if (CVarGetInteger(hudEditorElements[hudEditorActiveElement].modeCvar, HUD_EDITOR_ELEMENT_MODE_VANILLA) ==
-            HUD_EDITOR_ELEMENT_MODE_HIDDEN) {
-            hudEditorActiveElement = HUD_EDITOR_ELEMENT_NONE;
+    const bool wide = HudEditor_ShouldOverrideDraw();
+    const bool hidden = HudEditor_IsActiveElementHidden();
+    if (wide && !hidden) {
+        HudEditor_ModifyDrawValues(&rectLeft, &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
+    }
+    hudEditorActiveElement = HUD_EDITOR_ELEMENT_NONE;
+
+    if (!hidden) {
+        if (wide) {
+            gSPWideTextureRectangle(OVERLAY_DISP++, rectLeft * 4, rectTop * 4, (rectLeft + rectWidth) * 4,
+                                    (rectTop + rectHeight) * 4, G_TX_RENDERTILE, 0, 0, dsdx << 1, dtdy << 1);
         } else {
-            s16 rectLeft = sDpadItemIconLeft[button];
-            s16 rectTop = sDpadItemIconTop[button];
-            s16 rectWidth = sDpadItemIconWidth[button];
-            s16 rectHeight = sDpadItemIconWidth[button];
-            s16 dsdx = texScale; // Skijer's NEI: honors 24x24 quest-icon items
-            s16 dtdy = texScale;
-
-            HudEditor_ModifyDrawValues(&rectLeft, &rectTop, &rectWidth, &rectHeight, &dsdx, &dtdy);
-
-            hudEditorActiveElement = HUD_EDITOR_ELEMENT_NONE;
-
-            gSPWideTextureRectangle(OVERLAY_DISP++, rectLeft << 2, rectTop << 2, (rectLeft + rectWidth) << 2,
-                                    (rectTop + rectHeight) << 2, G_TX_RENDERTILE, 0, 0, dsdx << 1, dtdy << 1);
+            gSPTextureRectangle(OVERLAY_DISP++, rectLeft * 4, rectTop * 4, (rectLeft + rectWidth) * 4,
+                                (rectTop + rectHeight) * 4, G_TX_RENDERTILE, 0, 0, dsdx << 1, dtdy << 1);
         }
-    } else {
-        gSPTextureRectangle(OVERLAY_DISP++, sDpadItemIconLeft[button] << 2, sDpadItemIconTop[button] << 2,
-                            (sDpadItemIconLeft[button] + sDpadItemIconWidth[button]) << 2,
-                            (sDpadItemIconTop[button] + sDpadItemIconWidth[button]) << 2, G_TX_RENDERTILE, 0, 0,
-                            texScale << 1, texScale << 1); // Skijer's NEI: honors 24x24 quest-icon items
+        if (dpadBtnItem == ITEM_GUST_JAR) {
+            OVERLAY_DISP = Interface_DrawGustJarMedallion(OVERLAY_DISP, rectLeft, rectTop, rectWidth, rectHeight, wide);
+        }
     }
 
     // Bomb Arrows corner mark (Skijer's NEI) — the C-button twin of this lives at the end of
@@ -6786,10 +6842,11 @@ void Interface_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16 butt
     s16 btnAlpha = -1;  // -1 = leave the caller's prim color untouched (single vanilla layer)
     s16 grayAlpha = -1; // >= 0: draw the icon GRAY at this alpha (Switch Hook 2-minute depletion)
     s32 layer;
-    s16 swordIconLeft = 0;
-    s16 swordIconTop = 0;
-    s16 swordIconWidth = 0;
-    s16 swordIconHeight = 0;
+    s16 iconLeft = 0;
+    s16 iconTop = 0;
+    s16 iconWidth = 0;
+    s16 iconHeight = 0;
+    bool iconWide = false;
 
     if ((button >= EQUIP_SLOT_B) && (button <= EQUIP_SLOT_C_RIGHT)) {
         u8 btnItem = GET_CUR_FORM_BTN_ITEM(button);
@@ -6894,25 +6951,30 @@ void Interface_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16 butt
 
                 hudEditorActiveElement = HUD_EDITOR_ELEMENT_NONE;
 
-                swordIconLeft = rectLeft;
-                swordIconTop = rectTop;
-                swordIconWidth = rectWidth;
-                swordIconHeight = rectHeight;
+                iconLeft = rectLeft;
+                iconTop = rectTop;
+                iconWidth = rectWidth;
+                iconHeight = rectHeight;
+                iconWide = true;
                 gSPWideTextureRectangle(OVERLAY_DISP++, rectLeft << 2, rectTop << 2, (rectLeft + rectWidth) << 2,
                                         (rectTop + rectHeight) << 2, G_TX_RENDERTILE, 0, 0, dsdx << 1, dtdy << 1);
             }
             // #endregion
         } else {
-            swordIconLeft = sBCButtonXPositions[button];
-            swordIconTop = sBCButtonYPositions[button];
-            swordIconWidth = sItemIconTextureDimensions[button];
-            swordIconHeight = sItemIconTextureDimensions[button];
+            iconLeft = sBCButtonXPositions[button];
+            iconTop = sBCButtonYPositions[button];
+            iconWidth = sItemIconTextureDimensions[button];
+            iconHeight = sItemIconTextureDimensions[button];
             gSPTextureRectangle(OVERLAY_DISP++, sBCButtonXPositions[button] << 2, sBCButtonYPositions[button] << 2,
                                 (sBCButtonXPositions[button] + sItemIconTextureDimensions[button]) << 2,
                                 (sBCButtonYPositions[button] + sItemIconTextureDimensions[button]) << 2,
                                 G_TX_RENDERTILE, 0, 0, texScale << 1,
                                 texScale << 1); // Skijer's NEI: honors 24x24 quest-icon items
         }
+    }
+
+    if (button >= EQUIP_SLOT_C_LEFT && button <= EQUIP_SLOT_C_RIGHT && GET_CUR_FORM_BTN_ITEM(button) == ITEM_GUST_JAR) {
+        OVERLAY_DISP = Interface_DrawGustJarMedallion(OVERLAY_DISP, iconLeft, iconTop, iconWidth, iconHeight, iconWide);
     }
 
     // Skijer's NEI — Ultrashot: Light-medallion marker on the equipped button's TOP-RIGHT corner
@@ -7003,8 +7065,8 @@ void Interface_DrawItemIconTexture(PlayState* play, TexturePtr texture, s16 butt
     }
 
     if (button == EQUIP_SLOT_B) {
-        Interface_DrawSwordElementBadge(play, GET_CUR_FORM_BTN_ITEM(button), button, swordIconLeft, swordIconTop,
-                                        swordIconWidth, swordIconHeight);
+        Interface_DrawSwordElementBadge(play, GET_CUR_FORM_BTN_ITEM(button), button, iconLeft, iconTop, iconWidth,
+                                        iconHeight);
     }
 
     if ((btnAlpha >= 0) || (grayAlpha >= 0)) {

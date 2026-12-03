@@ -1346,14 +1346,7 @@ static s16 sGustHoldTimer = 0;
 // Press-A element selector (Roc's Feather style — mirrors lantern selector).
 // Coexists with the hold-C wheel below; either trigger cycles elements.
 static u8 sGustPressASelectorActive = 0;
-static const u16 sGustElemToMedallion[6] = {
-    ITEM_MEDALLION_FOREST, // WIND
-    ITEM_MEDALLION_FIRE,   // FIRE
-    ITEM_MEDALLION_WATER,  // ICE
-    ITEM_MEDALLION_SHADOW, // SHADOW
-    ITEM_MEDALLION_SPIRIT, // SPIRIT
-    ITEM_MEDALLION_LIGHT,  // LIGHT
-};
+extern u16 GustJar_ElementIcon(u8 element);
 
 static void GustJar_Cycle(PlayState* play, s32 dir) {
     sGustElemCursor =
@@ -1387,24 +1380,16 @@ static void GustJar_DrawPressASelector(PlayState* play) {
     if (sGustAvailCount <= 1)
         return;
 
-    // Prev/next medallion icons relative to the current element.
-    u8 cur = gCustomItemState.gustJarElement;
-    u8 prevElem = cur, nextElem = cur;
-    for (u8 i = 0; i < sGustAvailCount; i++) {
-        if (sGustAvailElems[i] == cur) {
-            prevElem = sGustAvailElems[(i + sGustAvailCount - 1) % sGustAvailCount];
-            nextElem = sGustAvailElems[(i + 1) % sGustAvailCount];
-            break;
-        }
-    }
+    const u8 prev = (sGustElemCursor + sGustAvailCount - 1) % sGustAvailCount;
+    const u8 next = (sGustElemCursor + 1) % sGustAvailCount;
+    const u16 leftItem = GustJar_ElementIcon(sGustAvailElems[prev]);
+    const u16 rightItem = GustJar_ElementIcon(sGustAvailElems[next]);
+    void* leftTex = ExtInv_GetItemIcon(leftItem);
+    void* rightTex = ExtInv_GetItemIcon(rightItem);
 
-    void* leftTex = ExtInv_GetItemIcon(sGustElemToMedallion[prevElem]);
-    void* rightTex = ExtInv_GetItemIcon(sGustElemToMedallion[nextElem]);
-
-    // Quest medallion icons are 24x24 (z_kaleido_collect.c:450).
     KaleidoCycle_DrawRocStyle(play, pauseCtx->cursorSlot[PAUSE_ITEM], sGustPressASelectorActive, leftTex != NULL,
-                              rightTex != NULL, leftTex, rightTex, NULL, NULL,
-                              /*leftSize=*/24, /*rightSize=*/24);
+                              rightTex != NULL, leftTex, rightTex, NULL, NULL, leftItem == ITEM_GUST_JAR ? 32 : 24,
+                              rightItem == ITEM_GUST_JAR ? 32 : 24);
 }
 
 static void GustJar_HandleElementCycle(PlayState* play) {
@@ -1493,7 +1478,7 @@ static void GustJar_DrawElementCycle(PlayState* play) {
     // Always draw selected medallion at half-alpha behind the Gust Jar icon
     // (same pattern as SW97 elemental arrows in z_kaleido_collect.c:440-465)
     if (curElem != 0) { // Not wind (default)
-        void* medallionTex = ExtInv_GetItemIcon(sGustElemToMedallion[curElem]);
+        void* medallionTex = ExtInv_GetItemIcon(GustJar_ElementIcon(curElem));
         if (medallionTex != NULL) {
             // Medallion at 50% alpha (behind)
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha >> 1);
@@ -1521,22 +1506,22 @@ static void GustJar_DrawElementCycle(PlayState* play) {
 
         for (u8 i = 0; i < sGustAvailCount; i++) {
             u8 elem = sGustAvailElems[i];
-            void* tex = ExtInv_GetItemIcon(sGustElemToMedallion[elem]);
+            const u16 item = GustJar_ElementIcon(elem);
+            const s32 size = item == ITEM_GUST_JAR ? 32 : 24;
+            void* tex = ExtInv_GetItemIcon(item);
             if (tex == NULL)
                 continue;
 
             u8 alpha = (i == sGustElemCursor) ? pauseCtx->alpha : (pauseCtx->alpha >> 1);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, alpha);
 
-            // Create offset vertices for this medallion
-            Vtx* elemVtx = (Vtx*)Graph_Alloc(play->state.gfxCtx, 4 * sizeof(Vtx));
+            Vtx* elemVtx = KaleidoScope_AllocRemappedQuad(play->state.gfxCtx, &pauseCtx->itemVtx[vtxIdx], size);
             for (s32 vi = 0; vi < 4; vi++) {
-                elemVtx[vi] = pauseCtx->itemVtx[vtxIdx + vi];
                 elemVtx[vi].v.ob[0] += offsetX[elem];
                 elemVtx[vi].v.ob[1] += offsetY[elem];
             }
             gSPVertex(POLY_OPA_DISP++, elemVtx, 4, 0);
-            KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, tex, 24, 24, 0);
+            KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, tex, size, size, 0);
         }
     }
 

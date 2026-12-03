@@ -3,6 +3,7 @@
 
 #include "Rando/Rando.h"
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "rando/CrossForeign.h" // ComboShip: for MM_LookupForeign return type
 #endif
 
@@ -34,7 +35,8 @@ inline std::string BankRewardSourceSuffix(RandoCheckId rc) {
 // or nullptr if the check is not foreign. Keyed by Checks[].name (RC_*), NOT CheckNames[rc].
 const ComboRando::ForeignItem* MM_LookupForeign(RandoCheckId rc);
 // ComboShip: deliver a foreign check's item to its home game + persist (caller sets obtained flags).
-void SendForeignCheck(RandoCheckId rc);
+bool SendForeignCheck(RandoCheckId rc, bool playPickup = true, bool overhead = false);
+PickupSfxCue PickupCueForItem(RandoItemId item);
 // ComboShip: whether a foreign check plays the get-item cutscene, mirroring the foreign item's
 // home-game importance against the skip-get-item-cutscene setting.
 bool ShouldShowForeignCutscene(RandoCheckId rc);

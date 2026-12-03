@@ -10582,7 +10582,9 @@ void func_8083D168(PlayState* play, Player* this, GetItemEntry* giEntry) {
 
     Item_Give(play, giEntry->itemId);
 #ifdef COMBO_BUILD
-    if (ordinaryReceipt && PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, true)) {
+    if (ordinaryReceipt &&
+        (PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, true) ||
+         (PickupSfx_ItemCue(giEntry->itemId) == PICKUP_SFX_COUNT && PickupSfx_TryPlay(PICKUP_SFX_AMMO)))) {
         return;
     }
 #endif

@@ -5766,6 +5766,17 @@ static bool GrantMmItemByName(const char* itemName, RandoItemId* granted, bool a
     return true;
 }
 
+extern "C" COMBO_EXPORT int MM_GetPickupSfxCue(const char* itemName) {
+    const auto& nameToId = Combo_MM_SpoilerNameToItemId();
+    auto it = nameToId.find(itemName);
+    if (it == nameToId.end()) {
+        return -1;
+    }
+
+    const RandoItemId item = it->second == RI_JUNK ? RI_RUPEE_RED : it->second;
+    return Rando::MiscBehavior::PickupCueForItem(item);
+}
+
 // A foreign check's item landing in its home game is a real acquisition: share it like a pickup.
 extern "C" COMBO_EXPORT void MM_GrantCrossItem(const char* itemName) {
     ItemGrantAudit::Scope itemGrantAuditScope("MM_GrantCrossItem");

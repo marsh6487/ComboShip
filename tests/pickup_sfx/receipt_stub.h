@@ -1,51 +1,69 @@
 #pragma once
 
-#include <stdint.h>
-
 #ifdef COMBO_BUILD
-static inline bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
+#include "../../combo/audio/PickupSfx.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool PickupSfx_TryPlay(PickupSfxCue cue) {
+    (void)cue;
+    return false;
+}
+
+PickupSfxCue PickupSfx_ItemCue(int item) {
+    (void)item;
+    return PICKUP_SFX_COUNT;
+}
+
+bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHighRupee) {
     (void)play;
     (void)item;
     (void)allowHighRupee;
     return false;
 }
-#if defined(MM_BUILD_DLL) || defined(PICKUP_SFX_MM_FIXTURE)
+#if defined(MM_BUILD_DLL)
 #ifdef __cplusplus
-enum { PICKUP_SFX_AMMO };
-
-struct PickupSfxCheckHeart {
-    bool played = false;
-};
-
-static inline PickupSfxCheckHeart PickupSfx_BeginCheckHeart(PlayState*, int) {
+PickupSfxCheckHeart PickupSfx_BeginCheckHeart(PlayState*, int) {
     return {};
 }
 
-static inline void PickupSfx_EndCheckHeart(PickupSfxCheckHeart) {
+void PickupSfx_EndCheckHeart(PickupSfxCheckHeart) {
 }
 
-static inline bool PickupSfx_TryPlayCheckReceipt(const PlayState*, int) {
+bool PickupSfx_TryPlayCheckReceipt(const PlayState*, int) {
     return false;
-}
-
-static inline bool PickupSfx_TryPlay(int) {
-    return false;
-}
-
-namespace CustomItem {
-inline constexpr int CUSTOM_PICKUP_SFX = 1 << 10;
 }
 #else
-static inline bool PickupSfx_UsingHeldReceipt(const PlayState* play, const Actor* player) {
+bool PickupSfx_UsingHeldReceipt(const PlayState* play, const Actor* player) {
     (void)play;
     (void)player;
     return false;
 }
 #endif
 #else
-static inline bool PickupSfx_GiveCheckReceipt(PlayState* play, uint8_t item) {
+bool PickupSfx_GiveCheckReceipt(PlayState* play, uint8_t item) {
     Item_Give(play, item);
     return false;
 }
+
+bool PickupSfx_TryPlayRandomizedItem(int item, int check, bool overhead) {
+    (void)item;
+    (void)check;
+    (void)overhead;
+    return false;
+}
+#endif
+
+#ifdef __cplusplus
+}
+
+#ifdef MM_BUILD_DLL
+namespace CustomItem {
+inline constexpr int CUSTOM_PICKUP_SFX = 1 << 10;
+inline constexpr int USE_STOCK_PICKUP_FALLBACK = 1 << 11;
+}
+#endif
 #endif
 #endif

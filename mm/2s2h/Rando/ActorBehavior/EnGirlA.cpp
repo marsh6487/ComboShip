@@ -120,6 +120,12 @@ void EnGirlA_RandoBuyFunc(PlayState* play, EnGirlA* enGirlA) {
     }
     Rando::GiveItem(randoItemId);
 #ifdef COMBO_BUILD
+    const auto& item = Rando::StaticData::Items.at(randoItemId);
+    if (Rando::MiscBehavior::PickupCueForItem(randoItemId) == PICKUP_SFX_AMMO) {
+        PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+    } else {
+        PickupSfx_TryPlayCheckReceipt(play, item.itemId);
+    }
     Rando::MiscBehavior::BroadcastCheckObtainedIfFirst((RandoCheckId)enGirlA->actor.world.rot.z,
                                                        randoSaveCheck.randoItemId, wasObtained);
 #endif

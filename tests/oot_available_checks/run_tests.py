@@ -28,6 +28,12 @@ def main():
         "std::vector<RandomizerCheck> FindAvailableChecks(",
     ):
         definitions += block_from(source, source.index(prefix)) + "\n"
+    logic = (fill.parent.parent / "logic.cpp").read_text()
+    definitions += block_from(logic, logic.index("bool Logic::ScarecrowsSong(")) + "\n"
+    entrances = (fill.parent.parent / "randomizer_entrance_tracker.cpp").read_text()
+    definitions += "namespace EntranceTracker {\n" + block_from(
+        entrances, entrances.index("bool IsEntranceDiscovered(")
+    ) + "\n}\n"
 
     fixture = Path(__file__).with_name("native_test.cpp")
     with tempfile.TemporaryDirectory(prefix="oot-available-checks-") as directory:

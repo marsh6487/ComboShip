@@ -3,10 +3,8 @@
 #include "../location_access.h"
 #include "../entrance.h"
 
-#include <vector>
-#ifdef COMBO_BUILD
 #include <map>
-#endif
+#include <vector>
 
 // RANDOTODO merge into Logic once Logic is a class passed to logic funtions
 struct GetAccessibleLocationsStruct {
@@ -37,6 +35,8 @@ struct GetAccessibleLocationsStruct {
     std::list<Rando::Entrance*> entranceSphere;
 
     bool checkTrackerSearch = false;
+    std::map<const Region*, int16_t> trackerRegionEntrances;
+    std::map<RandomizerCheck, int16_t>* trackerCheckEntrances = nullptr;
 #ifdef COMBO_BUILD
     std::map<int16_t, int16_t> trackerNativeOverrides;
 #endif
@@ -81,7 +81,8 @@ std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerChec
                                                 RandomizerRegion startingRegion = RR_ROOT,
                                                 RandoAgeTime startingAgeTime = RAT_NONE);
 std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerCheck>& allowedLocations,
-                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime);
+                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
+                                                 std::map<RandomizerCheck, int16_t>& discoveredEntrances);
 
 std::vector<RandomizerCheck> GeneratePlaythrough();
 

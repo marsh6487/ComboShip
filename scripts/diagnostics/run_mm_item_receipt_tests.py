@@ -57,8 +57,7 @@ extern "C" { int gComboGameMode = COMBO_GAME_BOTH; }
 #include <iostream>
 #include "mm/2s2h/Rando/Types.h"
 struct Actor {}; struct PlayState {};
-namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE=1; }
-#define PICKUP_SFX_MM_FIXTURE
+namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE=1, GIVE_OVERHEAD=2; }
 #include "tests/pickup_sfx/receipt_stub.h"
 int flags=1, param=RC_UNKNOWN, param2=0;
 #define CUSTOM_ITEM_FLAGS flags
@@ -135,7 +134,8 @@ std::string BankRewardSourceSuffix(RandoCheckId){return " (Bank reward)";}
 const ComboRando::ForeignItem* MM_LookupForeign(RandoCheckId){return &foreign;}
 bool ShouldShowForeignCutscene(RandoCheckId){return showCutscene;}
 void OfferTrapItem(){}
-void SendForeignCheck(RandoCheckId){++delivered;}
+bool SendForeignCheck(RandoCheckId, bool playPickup, bool){++delivered; return playPickup;}
+PickupSfxCue PickupCueForItem(RandoItemId){return PICKUP_SFX_COUNT;}
 void BroadcastCheckObtainedIfFirst(RandoCheckId,RandoItemId,bool){}
 std::string GetTrapMessage(){return "A trap!";}
 }
@@ -168,7 +168,10 @@ int main(int argc,char** argv) {
  param=RC_UNKNOWN;flags=1;checks[param]={RI_COMBO_FOREIGN};
  Apply(&actor,&play);
  assert(CustomMessage::shown.msg.find("glide")!=std::string::npos && "foreign OoT item lost its description");
- assert(delivered==1 && granted==1);
+ assert(delivered==1 && granted==1 && (flags & CustomItem::CUSTOM_PICKUP_SFX));
+ param=RC_UNKNOWN; flags=1;
+ Apply(&actor,&play);
+ assert(delivered==1 && !(flags & CustomItem::CUSTOM_PICKUP_SFX));
  param=RC_UNKNOWN;flags=1;checks[param]={RI_COMBO_FOREIGN};foreign.trap=true;
  Apply(&actor,&play);
  assert(CustomMessage::shown.msg.find("glide")==std::string::npos && "trap revealed its disguise description");
@@ -225,6 +228,7 @@ int main(int argc,char** argv) {
  param=RC_STARTING_ITEM_SONG_OF_HEALING;checks[param]={RI_COMBO_FOREIGN};
  Apply(&actor,&play);
  assert(delivered==beforeStartingDelivery+1 && checks[RC_STARTING_ITEM_SONG_OF_HEALING].obtained);
+ assert(!(flags & CustomItem::CUSTOM_PICKUP_SFX));
  assert(CustomMessage::shownCount==beforeStartingText);
  std::cout<<"queued native/foreign receipts, icons, bank attribution, grants, traps and remains persistence passed\n";
 }
@@ -338,7 +342,8 @@ with tempfile.TemporaryDirectory(prefix='mm-item-receipts-') as tmp:
                   '\nnamespace Rando::MiscBehavior { void Apply(Actor* actor,PlayState* play) ' + give +
                   '\n}\nusing Rando::MiscBehavior::Apply;\n' + checks_source)
     exe = tmp / 'queue'
-    subprocess.run([compiler, '-std=c++20', '-DCOMBO_BUILD', '-I', str(ROOT), *extra, str(tu), '-o', str(exe)], check=True)
+    subprocess.run([compiler, '-std=c++20', '-DCOMBO_BUILD', '-DMM_BUILD_DLL', '-I', str(ROOT), *extra,
+                    str(tu), '-o', str(exe)], check=True)
     native_fallback, foreign_fallback = tmp / 'native-cape.bin', tmp / 'foreign-cape.bin'
     subprocess.run([str(exe), str(native_fallback), str(foreign_fallback)], check=True)
 

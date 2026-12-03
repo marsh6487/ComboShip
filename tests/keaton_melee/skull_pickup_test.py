@@ -31,6 +31,7 @@ def main():
 #include <cstring>
 #include <cstdlib>
 #include <climits>
+#include "audio/PickupSfx.h"
 using u8=uint8_t; using u16=uint16_t; using s32=int; using f32=float;
 struct Vec3f { float x{},y{},z{}; };
 struct Actor {
@@ -165,7 +166,7 @@ int main() {
     with tempfile.TemporaryDirectory(prefix="skull-pickup-") as directory:
         path = Path(directory)
         (path / "test.cpp").write_text(source)
-        flags=["-std=c++20","-O1","-g"]
+        flags=["-std=c++20","-O1","-g","-I"+str(ROOT/"combo")]
         if args.sanitize:
             flags += ["-fsanitize=address,undefined","-fno-omit-frame-pointer","-no-pie"]
         subprocess.run([os.environ.get("CXX","g++"),*flags,str(path/"test.cpp"),"-o",str(path/"test")],check=True)

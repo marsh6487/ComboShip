@@ -1,5 +1,8 @@
 #include "../../../../combo/ComboGameMode.h"
 #include "audio/PickupSfx.h"
+#ifdef COMBO_BUILD
+#include "audio/PickupSfxForeign.h"
+#endif
 #include "rando/CrossEntranceBoss.h"
 #include "soh/OTRGlobals.h"
 
@@ -673,6 +676,32 @@ RandomizerCheck OOT_GetQueuedDrawCheck() {
 // from Randomizer_Item_Give so the foreign item first flows through the normal get-item presentation
 // (real model + name + held-up animation); the caller then skips the local grant. The check is
 // marked collected by RandomizerOnItemReceiveHandler like any other item.
+PickupSfxCue PickupSfx_RandomizedItemCue(int item) {
+    if (item == RG_MM_GS_TOKEN_SWAMP || item == RG_MM_GS_TOKEN_OCEAN) {
+        return PICKUP_SFX_AMMO;
+    }
+    const auto& silverRupees = Rando::StaticData::silverRupees;
+    if (std::find(silverRupees.begin(), silverRupees.end(), static_cast<RandomizerGet>(item)) != silverRupees.end()) {
+        return PICKUP_SFX_RUPEE_SILVER;
+    }
+    return PICKUP_SFX_COUNT;
+}
+
+bool PickupSfx_TryPlayRandomizedItem(int item, int check, bool overhead) {
+    if (item == RG_COMBO_FOREIGN) {
+        if (check == RC_UNKNOWN_CHECK) {
+            return false;
+        }
+        const auto* foreign = OOT_LookupForeignByCheck(static_cast<RandomizerCheck>(check));
+        return foreign && PickupSfx_TryPlayForeign(*foreign, overhead);
+    }
+    PickupSfxCue cue = PickupSfx_RandomizedItemCue(item);
+    if (cue == PICKUP_SFX_COUNT && overhead && item != RG_ICE_TRAP) {
+        cue = PICKUP_SFX_AMMO;
+    }
+    return cue != PICKUP_SFX_COUNT && PickupSfx_TryPlay(cue);
+}
+
 void OOT_DeliverForeign(RandomizerCheck rc) {
     if (rc == RC_UNKNOWN_CHECK) {
         // Defensive: a sentinel entry not produced by GetFinalGIEntry carries no check identity
@@ -1868,12 +1897,23 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
 #endif
                     {
                         Item_Give(gPlayState, static_cast<uint8_t>(item00->itemEntry.itemId));
+#ifdef COMBO_BUILD
+                        const auto cue = PickupSfx_ItemCue(item00->itemEntry.itemId);
+                        playedPickupSfx =
+                            cue == PICKUP_SFX_COUNT
+                                ? PickupSfx_TryPlay(PICKUP_SFX_AMMO)
+                                : PickupSfx_TryPlayReceivedItem(gPlayState, item00->itemEntry.itemId, true);
+#endif
                     }
                 } else if (item00->itemEntry.modIndex == MOD_RANDOMIZER) {
                     if (item00->itemEntry.getItemId == RG_ICE_TRAP) {
                         gSaveContext.ship.pendingIceTrapCount++;
                     } else {
                         Randomizer_Item_Give(gPlayState, item00->itemEntry);
+#ifdef COMBO_BUILD
+                        playedPickupSfx = PickupSfx_TryPlayRandomizedItem(item00->itemEntry.getItemId,
+                                                                          item00->itemEntry.comboForeignCheck, true);
+#endif
                     }
                 }
 

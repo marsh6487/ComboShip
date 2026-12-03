@@ -55,6 +55,9 @@ def run_lifecycle():
     while depth:
         depth+=(queue[end]=='{')-(queue[end]=='}');end+=1
     fixture=(ROOT/'tests/mm_presentation/scale_lifecycle_test.cpp').read_text()
+    item_header=(ROOT/'mm/2s2h/CustomItem/CustomItem.h').read_text()
+    item_flags=re.search(r'^enum CustomItemFlags : int16_t \{.*?^\};',item_header,re.M|re.S).group(0)
+    fixture=fixture.replace('/* CUSTOM_ITEM_FLAGS */',item_flags)
     save_body=function(saves,'SaveManager_SaveCurrentForCombo')
     if 'bool preservePortalSession' in save_body:
         # Portal capture/restore is an engine-state boundary for this narrow

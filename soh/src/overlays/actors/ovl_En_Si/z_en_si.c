@@ -5,6 +5,7 @@
  */
 
 #include "z_en_si.h"
+#include "audio/PickupSfx.h"
 #include "soh/Enhancements/custom-message/CustomMessageTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
@@ -122,7 +123,9 @@ void func_80AFB768(EnSi* this, PlayState* play) {
                         player->actor.freezeTimer = 10;
                     }
                     Message_StartTextbox(play, TEXT_GS_NO_FREEZE, NULL);
-                    Audio_PlayFanfare(NA_BGM_SMALL_ITEM_GET);
+                    if (!PickupSfx_TryPlay(PICKUP_SFX_AMMO)) {
+                        Audio_PlayFanfare(NA_BGM_SMALL_ITEM_GET);
+                    }
                 }
                 this->actionFunc = func_80AFB950;
             } else {
@@ -151,7 +154,9 @@ void func_80AFB89C(EnSi* this, PlayState* play) {
                 player->actor.freezeTimer = 10;
             }
             Message_StartTextbox(play, TEXT_GS_NO_FREEZE, NULL);
-            Audio_PlayFanfare(NA_BGM_SMALL_ITEM_GET);
+            if (!PickupSfx_TryPlay(PICKUP_SFX_AMMO)) {
+                Audio_PlayFanfare(NA_BGM_SMALL_ITEM_GET);
+            }
         }
         this->actionFunc = func_80AFB950;
     }

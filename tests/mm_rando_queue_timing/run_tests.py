@@ -43,9 +43,10 @@ production += '\n' + items[start:items.index('// #endregion', start)]
 production += '\n' + '\n'.join(function(items, name) for name in (
     'EnItem00* CustomItem::Spawn(', 'void CustomItem00_Init(',
     'void CustomItem00_ItemTouched(', 'void CustomItem00_Update('))
-production += '\n#ifdef COMBO_BUILD\n' + '\n'.join(function(pickup, name) for name in (
+production += '\n#ifdef COMBO_BUILD\n' + function(queue, 'PickupSfxCue Rando::MiscBehavior::PickupCueForItem(')
+production += '\n' + '\n'.join(function(pickup, name) for name in (
     'PickupSfxCheckHeart PickupSfx_BeginCheckHeart(', 'void PickupSfx_EndCheckHeart(',
-    'bool PickupSfx_TryPlayReceivedItem(', 'bool PickupSfx_TryPlayCheckReceipt('))
+    'PickupSfxCue PickupSfx_ItemCue(', 'bool PickupSfx_TryPlayReceivedItem(', 'bool PickupSfx_TryPlayCheckReceipt('))
 production += '\n' + function(items, 'extern "C" bool PickupSfx_UsingHeldReceipt(') + '\n#endif\n'
 production += function(player, 'typedef struct GetItemEntry {') + ' GetItemEntry;\n'
 production += 'static GetItemEntry sGetItemTable[GI_MAX - 1];\n'

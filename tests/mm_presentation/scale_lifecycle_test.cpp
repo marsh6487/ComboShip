@@ -191,6 +191,9 @@ std::map<std::string, ForeignItem> LoadForeignForGame(int, int) {
   return {{"chest", {}}};
 }
 } // namespace ComboRando
+bool PickupSfx_TryPlayForeign(const ComboRando::ForeignItem &, bool) {
+  return false; // This save/persistence fixture has no custom audio archive.
+}
 std::map<std::string, ComboRando::ForeignItem> g_mmForeignMap = {{"chest", {}}};
 uint64_t g_mmForeignGen = 0, g_comboRandoGen = 0;
 void (*gMMComboCrossDeliver)(int, const char *, const char *) =
@@ -204,10 +207,11 @@ struct Toast {
 namespace Notification {
 void Emit(Toast) {}
 } // namespace Notification
-int CUSTOM_ITEM_PARAM = 0, CUSTOM_ITEM_PARAM2 = 0, CUSTOM_ITEM_FLAGS = 1;
 namespace CustomItem {
-constexpr int GIVE_ITEM_CUTSCENE = 1;
+/* CUSTOM_ITEM_FLAGS */
 }
+int CUSTOM_ITEM_PARAM = 0, CUSTOM_ITEM_PARAM2 = 0;
+int CUSTOM_ITEM_FLAGS = CustomItem::GIVE_ITEM_CUTSCENE;
 namespace CustomMessage {
 struct Entry {
   int textboxType;
@@ -241,7 +245,7 @@ const ComboRando::ForeignItem *MM_LookupForeign(int) {
 }
 bool ShouldShowForeignCutscene(int) { return true; }
 void OfferTrapItem() {}
-void SendForeignCheck(int);
+bool SendForeignCheck(int, bool playPickup, bool overhead);
 } // namespace MiscBehavior
 void LatchComboForeign(int) {
   ++latches;
