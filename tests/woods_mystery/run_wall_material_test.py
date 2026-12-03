@@ -74,7 +74,8 @@ def main():
     metadata = re.search(r"struct RawTexMetadata \{.*?\n\};", header, re.S).group(0)
     rdp = header[header.index("struct RDP {"):header.index("    uint8_t first_tile_index;")] + "};\n"
     names = ["GetEffectiveLineSize", "GetTileSizeFromCoordinates", "IsPyramidLike",
-             "Interpreter::GfxDpSetTile", "Interpreter::GfxDpLoadBlock", "Interpreter::ImportTextureRgba16"]
+             "Interpreter::GfxDpSetTile", "Interpreter::GfxDpLoadBlock", "Interpreter::GfxDpLoadTile",
+             "Interpreter::ImportTextureRgba16"]
     with tempfile.TemporaryDirectory(prefix="woods-wall-material-") as directory:
         build = Path(directory)
         (build / "wall_layout.inc").write_text(metadata + "\n" + rdp)

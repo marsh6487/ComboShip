@@ -863,6 +863,45 @@ void Interpreter::ImportTextureRgba16(int tile, bool importReplacement) {
         fullImageLineSizeBytes = width * 2;
     }
 
+    // Mod display lists can request a larger tile than the replacement resource contains.
+    // Check the actual strided read, including the source offset of a LoadTile.
+    const auto& resource = metadata->resource;
+    if (!importReplacement && resource && width > 0 && height > 0) {
+        const uintptr_t base = reinterpret_cast<uintptr_t>(resource->ImageData);
+        const uintptr_t source = reinterpret_cast<uintptr_t>(addr);
+        size_t payloadBytes = resource->ImageDataSize;
+        if (resource->mImageBuffer) {
+            const uintptr_t buffer = reinterpret_cast<uintptr_t>(resource->mImageBuffer->data());
+            const size_t bufferSize = resource->mImageBuffer->size();
+            payloadBytes = base >= buffer && base - buffer <= bufferSize
+                               ? std::min(payloadBytes, bufferSize - (base - buffer))
+                               : 0;
+        }
+        const uint64_t neededBytes =
+            static_cast<uint64_t>(height - 1) * (fullImageLineSizeBytes & ~1u) + static_cast<uint64_t>(width) * 2;
+        if (base == 0 || source < base || source - base > payloadBytes ||
+            neededBytes > payloadBytes - (source - base)) {
+            const auto initData = resource->GetInitData();
+            SPDLOG_WARN("ImportTextureRgba16: '{}' requested {}x{} with stride {} from a {}x{} texture ({} bytes)",
+                        initData ? initData->Path.c_str() : "<runtime>", width, height, fullImageLineSizeBytes,
+                        resource->Width, resource->Height, payloadBytes);
+
+            // When the command starts at the image origin, use the complete native image.
+            // A partial load with an invalid offset cannot be mapped back safely.
+            const uint64_t nativeBytes = static_cast<uint64_t>(resource->Width) * resource->Height * 2;
+            if (source == base && resource->Type == Fast::TextureType::RGBA16bpp && nativeBytes > 0 &&
+                nativeBytes <= payloadBytes) {
+                width = resource->Width;
+                height = resource->Height;
+                fullImageLineSizeBytes = width * 2;
+            } else {
+                static constexpr uint8_t transparentPixel[4] = {};
+                UploadTextureMeasured(transparentPixel, 1, 1);
+                return;
+            }
+        }
+    }
+
     uint32_t i = 0;
 
     for (uint32_t y = 0; y < height; y++) {
