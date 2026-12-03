@@ -8,6 +8,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <unordered_set>
 #include "2s2h/Rando/NeiArticulatedPresentation.h"
 #include "2s2h/Rando/NeiLanternPresentation.h"
 extern "C" {
@@ -15,6 +16,7 @@ extern "C" {
 #include "din_fire_sword.h"
 #include "din_fire_shield.h"
 #include "mods/forms/custom_forms.h"
+#include "mods/items/logic/adult_link_render.h"
 #include "mods/items/logic/weapon_upgrades.h"
 }
 
@@ -23,6 +25,7 @@ extern "C" {
 } } while (0)
 #define ALB(sym) "__OTR__objects/object_link_boy/" sym
 #define ADULT_LINK_LIMB_COUNT 21
+#define ADULT_LINK_SCALE_DEFAULT 0.01f
 #define SPDLOG_INFO(...) ((void)0)
 #define SPDLOG_WARN(...) ((void)0)
 #define SPDLOG_ERROR(...) ((void)0)
@@ -72,14 +75,18 @@ extern "C" Gfx* PlayerFlexSkin_SelectLimb(const void*, s32, Gfx* selected, Gfx*)
 
 static FlexSkeletonHeader* sSkel;
 static u8 sReady, sSetupFailedPermanently, sIsMod, sIsForm, sIsChildRig,
-    sIsSeasonalRig;
-static std::string sRigBase, sModEyePath[PLAYER_EYES_MAX], sModMouthPath[PLAYER_MOUTH_MAX];
+    sIsSeasonalRig, sGaroReady;
+static std::string sRigBase;
 static void* sModEye[PLAYER_EYES_MAX];
 static void* sModMouth[PLAYER_MOUTH_MAX];
 static const char* sOotEyeName[PLAYER_EYES_MAX] = {};
 static const char* sOotMouthName[PLAYER_MOUTH_MAX] = {};
 static const char* sOotChildEyeName[PLAYER_EYES_MAX] = {};
 static const char* sOotChildMouthName[PLAYER_MOUTH_MAX] = {};
+static constexpr char kFixtureEye[] = "gLinkAdultEyesOpenTex";
+static constexpr char kFixtureMouth[] = "gLinkAdultMouth1Tex";
+alignas(8) static u8 sStockEyePixels[32] = { 0xFC };
+alignas(8) static u8 sStockMouthPixels[32] = { 0xAB };
 
 static std::string Clean(const char* path) {
     if (std::strncmp(path, "__OTR__", 7) == 0) path += 7;
@@ -100,6 +107,10 @@ static Gfx* Mesh(const char* path) {
 extern "C" {
 SaveContext gSaveContext;
 s32 sPlayerLod;
+s32 D_801F59E0;
+Gfx gCullBackDList[1] = {};
+TexturePtr sPlayerEyesTextures[PLAYER_FORM_MAX][PLAYER_EYES_MAX];
+TexturePtr sPlayerMouthTextures[PLAYER_FORM_MAX][PLAYER_MOUTH_MAX];
 u16 gEquipMasks[] = { 0xF, 0xF0, 0xF00, 0xF000 };
 u8 gEquipShifts[] = { 0, 4, 8, 12 };
 extern MtxF* sMatrixStack;
@@ -110,7 +121,8 @@ bool ResourceMgr_IsAltAssetsEnabled(void) { return sAlt; }
 u8 ResourceMgr_FileExists(const char* path) {
     if (!sMod || std::strstr(path, "alt/") == nullptr) return 0;
     const std::string clean = Clean(path);
-    return clean == "objects/object_link_boy/gLinkAdultSkel" || sMeshes.find(clean) != sMeshes.end();
+    return clean == "objects/object_link_boy/gLinkAdultSkel" || clean.ends_with(kFixtureEye) ||
+           clean.ends_with(kFixtureMouth) || sMeshes.find(clean) != sMeshes.end();
 }
 Gfx* ResourceMgr_LoadGfxByName(const char* path) { return Mesh(path); }
 char* ResourceMgr_LoadTexOrDListByName(const char*) { return nullptr; }
@@ -120,12 +132,16 @@ SkeletonHeader* ResourceMgr_LoadSkeletonByName(const char* path, SkelAnime*) {
     return sMod && Clean(path) == "objects/object_link_boy/gLinkAdultSkel" ? &sArchiveSkeleton.sh : nullptr;
 }
 void* MmAssets_LoadFromOotArchive(const char* path, size_t*) {
-    return Clean(path) == "objects/object_link_boy/gLinkAdultSkel" ? &sArchiveSkeleton : nullptr;
+    const std::string clean = Clean(path);
+    if (clean.ends_with(kFixtureEye)) return sStockEyePixels;
+    if (clean.ends_with(kFixtureMouth)) return sStockMouthPixels;
+    return clean == "objects/object_link_boy/gLinkAdultSkel" ? &sArchiveSkeleton : nullptr;
 }
 void* OotAssets_LoadGfxDirect(const char* path) { return Mesh(path); }
 s32 CVarGetInteger(const char* path, s32 value) {
     return std::strcmp(path, "gEnhancements.HideBackEquipment") == 0 ? sHideBack : value;
 }
+f32 CVarGetFloat(const char*, f32 value) { return value; }
 s32 CustomForms_ActiveForm(void) { return CUSTOM_FORM_NONE; }
 const char* CustomForms_BasePath(void) { return nullptr; }
 f32 CustomForms_RootScale(void) { return 1.0f; }
@@ -157,6 +173,11 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState*, s32, Gfx**, Vec3f*, Vec3s
     return 0;
 }
 void* Lib_SegmentedToVirtual(void* ptr) { return ptr; }
+void Ship_HandleConsoleCrashAsReset() { CHECK(false); }
+s32 Player_IsCustomLinkModel(Player*) { return 0; }
+void Gfx_SetupDL25_Opa(GraphicsContext*) {}
+void Math_Vec3f_Copy(Vec3f* dest, Vec3f* src) { *dest = *src; }
+s32 CustomItems_OverrideDraw(Player*, PlayState*) { return 0; }
 f32 Math_SinS(s16 angle) { return std::sin(angle * 3.14159265358979323846f / 32768.0f); }
 f32 Math_CosS(s16 angle) { return std::cos(angle * 3.14159265358979323846f / 32768.0f); }
 void FrameInterpolation_RecordOpenChild(const void*, int) {}
@@ -165,6 +186,9 @@ void FrameInterpolation_RecordMatrixPush(void) {}
 void FrameInterpolation_RecordMatrixPop(void) {}
 void FrameInterpolation_RecordMatrixPut(MtxF*) {}
 void FrameInterpolation_RecordMatrixTranslateRotateZYX(Vec3f*, Vec3s*) {}
+void FrameInterpolation_RecordMatrixTranslate(f32, f32, f32, u8) {}
+void FrameInterpolation_RecordMatrixScale(f32, f32, f32, u8) {}
+void FrameInterpolation_RecordMatrixRotate1Coord(u32, f32, u8) {}
 void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char*, s32) {
     sMatrixWriters[dest] = sActiveLimb;
     ++sMatrixConversions;
@@ -172,6 +196,13 @@ void FrameInterpolation_RecordMatrixToMtx(Mtx* dest, char*, s32) {
 }
 bool NeiArticulated_ApplySwitchHookHand(PlayState*, Player*, Gfx**, Gfx*) { return false; }
 bool NeiLantern_UsesGrip(const Player*) { return false; }
+
+static void AdultLink_DrawGaro(PlayState*, Player*) { CHECK(false); }
+static void AdultLink_PostLimb(PlayState*, s32, Gfx**, Gfx**, Vec3s*, Actor*) {}
+static s32 AdultLink_OverrideFirstPerson(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, Actor*) {
+    CHECK(false);
+    return 0;
+}
 
 #include "adult_production.inc"
 
@@ -185,9 +216,7 @@ static s32 DrawLimb(PlayState* play, s32 index, Gfx** dl, Vec3f* pos, Vec3s* rot
 }
 
 static void ResetModel(void) {
-    sSkel = nullptr;
-    sReady = sSetupFailedPermanently = sIsMod = sIsForm = sIsChildRig = 0;
-    sRigBase.clear();
+    AdultLink_OnFormChanged();
     sMeshes.clear();
     sMissingMeshLoads = 0;
     for (const char* path : kArchiveDisplayLists) {
@@ -214,14 +243,75 @@ static void ResetModel(void) {
         sLimbPointers[index] = &sLimbs[index];
     }
     sArchiveSkeleton = { { sLimbPointers, 21 }, kArchiveMatrixCount };
-    // Setup dereferences canonical eye/mouth name tables even if textures are
-    // absent. No texture pixels or texture lookup behavior is tested here.
     for (unsigned index = 0; index < PLAYER_EYES_MAX; ++index)
         sOotEyeName[index] = sOotChildEyeName[index] = "unused-eye";
     for (unsigned index = 0; index < PLAYER_MOUTH_MAX; ++index)
         sOotMouthName[index] = sOotChildMouthName[index] = "unused-mouth";
+    sOotEyeName[PLAYER_EYES_OPEN] = kFixtureEye;
+    sOotMouthName[PLAYER_MOUTH_CLOSED] = kFixtureMouth;
     CHECK(AdultLink_Setup());
     CHECK(sMissingMeshLoads == 0);
+}
+
+static std::array<const char*, 2> CaptureFaceSegments() {
+    alignas(16) std::array<Gfx, 4096> opa{}, xlu{};
+    Gfx overlay[64] = {};
+    GraphicsContext gfx = {};
+    gfx.polyOpa.p = opa.data();
+    gfx.polyOpa.d = opa.data() + opa.size();
+    gfx.polyXlu.p = xlu.data();
+    gfx.polyXlu.d = xlu.data() + xlu.size();
+    gfx.overlay.p = overlay;
+    PlayState play = {};
+    play.state.gfxCtx = &gfx;
+    Player player = {};
+    player.transformation = PLAYER_FORM_HUMAN;
+    Vec3s joints[22] = {};
+    player.skelAnime.jointTable = joints;
+    MtxF stack[32] = {};
+    guMtxIdentF(stack[0].mf);
+    sMatrixStack = sCurrentMatrix = stack;
+    sHideBack = false;
+    AdultLink_Draw(&play, &player);
+    CHECK(!sPlayerEyesTextures[PLAYER_FORM_HUMAN][PLAYER_EYES_OPEN]);
+    CHECK(!sPlayerMouthTextures[PLAYER_FORM_HUMAN][PLAYER_MOUTH_CLOSED]);
+
+    std::array<const char*, 2> segments{};
+    for (const Gfx* cmd = opa.data(); cmd < gfx.polyOpa.p; ++cmd) {
+        const uintptr_t w0 = cmd->words.w0;
+        if ((w0 >> 24) != G_MOVEWORD || ((w0 >> 16) & 0xFF) != G_MW_SEGMENT) continue;
+        const uintptr_t segment = (w0 & 0xFFFF) / 4;
+        if (segment == 8 || segment == 9) {
+            CHECK(!segments[segment - 8]);
+            segments[segment - 8] = reinterpret_cast<const char*>(cmd->words.w1);
+        }
+    }
+    CHECK(segments[0] && segments[1]);
+    return segments;
+}
+
+static void RunFaceTextureLifetime() {
+    sAlt = sMod = true;
+    ResetModel();
+    const auto mod = CaptureFaceSegments();
+    CHECK(std::strcmp(mod[0], ALB("gLinkAdultEyesOpenTex")) == 0);
+    CHECK(std::strcmp(mod[1], ALB("gLinkAdultMouth1Tex")) == 0);
+
+    // The interpreter can consume these commands after the form invalidates.
+    AdultLink_OnFormChanged();
+    CHECK(std::strcmp(mod[0], ALB("gLinkAdultEyesOpenTex")) == 0);
+    CHECK(std::strcmp(mod[1], ALB("gLinkAdultMouth1Tex")) == 0);
+    sAlt = sMod = false;
+    ResetModel();
+    const auto vanilla = CaptureFaceSegments();
+    CHECK(vanilla[0] == reinterpret_cast<const char*>(sStockEyePixels));
+    CHECK(vanilla[1] == reinterpret_cast<const char*>(sStockMouthPixels));
+    CHECK(std::strcmp(mod[0], ALB("gLinkAdultEyesOpenTex")) == 0);
+    CHECK(std::strcmp(mod[1], ALB("gLinkAdultMouth1Tex")) == 0);
+    sAlt = sMod = true;
+    ResetModel();
+    CHECK(CaptureFaceSegments() == mod);
+    std::puts("PASS deferred adult face texture paths remain readable across model reset and vanilla fallback");
 }
 
 static bool RunFrame(bool hidden, s32 sword, s32 hand, s32 shield, bool mirror, s32 lod) {
@@ -293,6 +383,7 @@ static bool RunFrame(bool hidden, s32 sword, s32 hand, s32 shield, bool mirror, 
 
 int main(void) {
     static_assert(sizeof(Mtx) == 64);
+    RunFaceTextureLifetime();
     bool passed = true;
     unsigned cases = 0;
     for (bool alt : { false, true }) for (bool mod : { false, true }) {

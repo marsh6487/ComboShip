@@ -1771,9 +1771,33 @@ void BenMenu::AddEnhancements() {
             "Use layered flames and embers for enemy deaths and burning webs."));
     AddWidget(path, "Recovery Pickup Effects", WIDGET_CVAR_CHECKBOX)
         .CVar(RecoveryPickupEffect::kEnabledCvar)
+        .Callback([](WidgetInfo& info) {
+            using namespace RecoveryPickupEffect;
+            const int style = CVarGetInteger(kStyleCvar, kRemakeGlow);
+            const int activeStyle = style == kEnergyStrands ? kEnergyStrands : kRemakeGlow;
+            CVarSetInteger(kStyleCvar, CVarGetInteger(info.cVar, kEnabledByDefault) ? activeStyle : kOff);
+        })
         .Options(CheckboxOptions()
                      .DefaultValue(RecoveryPickupEffect::kEnabledByDefault)
                      .Tooltip(RecoveryPickupEffect::kTooltip));
+    static const std::vector<const char*> recoveryPickupStyles = {
+        RecoveryPickupEffect::kRemakeGlowLabel,
+        RecoveryPickupEffect::kEnergyStrandsLabel,
+        "Off",
+    };
+    AddWidget(path, "Recovery Pickup Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(RecoveryPickupEffect::kStyleCvar)
+        .Callback([](WidgetInfo& info) {
+            using namespace RecoveryPickupEffect;
+            CVarSetInteger(kEnabledCvar, CVarGetInteger(info.cVar, kRemakeGlow) != kOff);
+        })
+        .Options(ComboboxOptions()
+                     .DefaultIndex(
+                         CVarGetInteger(RecoveryPickupEffect::kEnabledCvar, RecoveryPickupEffect::kEnabledByDefault)
+                             ? RecoveryPickupEffect::kRemakeGlow
+                             : RecoveryPickupEffect::kOff)
+                     .ComboVec(&recoveryPickupStyles)
+                     .Tooltip(RecoveryPickupEffect::kStyleTooltip));
     AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
         .CVar(RAG_DOLL_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

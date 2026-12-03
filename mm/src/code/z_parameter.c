@@ -5391,6 +5391,23 @@ bool PickupSfx_GiveRecoveryHeart(PlayState* play) {
     sCustomHeartPickup = previous;
     return played;
 }
+
+PickupSfxCheckHeart PickupSfx_BeginCheckHeart(PlayState* play, int item) {
+    if (item != ITEM_RECOVERY_HEART || !PickupSfx_TryPlay(PICKUP_SFX_HEART)) {
+        return (PickupSfxCheckHeart){ 0 };
+    }
+
+    const PickupSfxCheckHeart heart = { .previous = sCustomHeartPickup, .played = true };
+    // Rando::GiveItem grants the native heart synchronously, including its heal sound.
+    sCustomHeartPickup = play;
+    return heart;
+}
+
+void PickupSfx_EndCheckHeart(PickupSfxCheckHeart heart) {
+    if (heart.played) {
+        sCustomHeartPickup = heart.previous;
+    }
+}
 #endif
 
 /**
@@ -5516,6 +5533,19 @@ bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHi
             return PickupSfx_UsingMagicRefill(play);
         default:
             return false;
+    }
+}
+
+bool PickupSfx_TryPlayCheckReceipt(const PlayState* play, int item) {
+    switch (item) {
+        case ITEM_RUPEE_GREEN:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_GREEN);
+        case ITEM_RUPEE_BLUE:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_BLUE);
+        case ITEM_RUPEE_RED:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_RED);
+        default:
+            return PickupSfx_TryPlayReceivedItem(play, item, true);
     }
 }
 #endif

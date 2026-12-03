@@ -5604,8 +5604,9 @@ s16 func_80832754(Player* this, s32 arg1) {
  * `PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS` can be set. This flag being set will trigger `Player_UpdateCamAndSeqModes`
  * to make the camera focus on the current focus actor.
  */
-void Player_UpdateZTargeting(Player* this, PlayState* play) {
+bool Player_UpdateZTargeting(Player* this, PlayState* play) {
     s32 ignoreLeash = false;
+    bool targetCameraCuePlayed = false;
     Actor* nextLockOnActor;
     s32 zButtonHeld = CHECK_BTN_ALL(sPlayerControlInput->cur.button, BTN_Z);
     s32 isTalking;
@@ -5707,7 +5708,7 @@ void Player_UpdateZTargeting(Player* this, PlayState* play) {
                         (Player_Action_95 != this->actionFunc)) {
                         Player_SetParallel(this);
                         if (this == GET_PLAYER(play) && this->focusActor == NULL && this->autoLockOnActor == NULL) {
-                            MMTwilightPrincessTargeting_PlayCamera();
+                            targetCameraCuePlayed = MMTwilightPrincessTargeting_TryPlayCamera();
                         }
                     }
                 }
@@ -5750,6 +5751,7 @@ void Player_UpdateZTargeting(Player* this, PlayState* play) {
     } else {
         Player_ClearZTargeting(this);
     }
+    return targetCameraCuePlayed;
 }
 
 /**
@@ -13267,7 +13269,7 @@ void Player_ProcessSceneCollision(PlayState* play, Player* this) {
     }
 }
 
-void Player_UpdateCamAndSeqModes(PlayState* play, Player* this) {
+void Player_UpdateCamAndSeqModes(PlayState* play, Player* this, bool targetCameraCuePlayed) {
     u8 seqMode;
     s32 pad[2];
     Camera* camera;
@@ -13364,7 +13366,8 @@ void Player_UpdateCamAndSeqModes(PlayState* play, Player* this) {
                 }
             }
 
-            Camera_ChangeMode(camera, camMode);
+            // The empty-target press may already have played its replacement cue.
+            Camera_ChangeModeWithAttentionSfx(camera, camMode, !targetCameraCuePlayed || this->focusActor != NULL);
         }
 
         if (play->actorCtx.attention.bgmEnemy != NULL) {
@@ -13825,7 +13828,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         Math_StepToF(&this->unk_B10[0], var_v0, D_8085D3FC[var_v0]);
     }
 
-    Player_UpdateZTargeting(this, play);
+    bool targetCameraCuePlayed = Player_UpdateZTargeting(this, play);
 
     if (play->roomCtx.curRoom.enablePosLights) {
         Lights_PointSetColorAndRadius(&this->lightInfo, 255, 255, 255, 60);
@@ -14106,7 +14109,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             Player_UpdateInterface(play, this);
         }
 
-        Player_UpdateCamAndSeqModes(play, this);
+        Player_UpdateCamAndSeqModes(play, this, targetCameraCuePlayed);
 
         if (this->skelAnime.movementFlags & ANIM_FLAG_ENABLE_MOVEMENT) {
             AnimTaskQueue_AddActorMovement(play, &this->actor, &this->skelAnime,
@@ -15714,7 +15717,8 @@ s32 func_808482E0(PlayState* play, Player* this) {
         SwordElement_MessageAppend(play, swordElementTutorial);
 
 #ifdef COMBO_BUILD
-        if (PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, true)) {
+        if (PickupSfx_TryPlayReceivedItem(play, giEntry->itemId, true) ||
+            (this->getItemId == GI_SHIP && PickupSfx_UsingHeldReceipt(play, &this->actor))) {
             return false;
         }
 #endif

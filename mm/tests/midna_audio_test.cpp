@@ -100,6 +100,12 @@ static void optionalOneShots() {
     REQUIRE(clip.size() == 16 && clip[0] == 112 && clip[1] == -128);
     REQUIRE(ComboOptionalSfx::Decode({ raw.begin(), raw.end() - 1 }).empty());
 
+    auto cameraCue = ComboOptionalSfx::Resample16kTo32k(clip);
+    REQUIRE(cameraCue.size() == 32);
+    REQUIRE(cameraCue[0] == 112 && cameraCue[1] == -8 && cameraCue[2] == -128);
+    REQUIRE(cameraCue.back() == clip.back());
+    REQUIRE(ComboOptionalSfx::Resample16kTo32k({}).empty());
+
     ComboOptionalSfx::Mixer<3, 2> mixer;
     mixer.SetBank({ clip, clip, {} });
     REQUIRE(!mixer.Play(2, 0)); // Missing optional asset leaves the cue unavailable.

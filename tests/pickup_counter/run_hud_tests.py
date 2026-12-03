@@ -97,6 +97,8 @@ with tempfile.TemporaryDirectory(prefix="pickup-hud-") as directory:
             hostflags += ['-D' + key + '="' + value + '"' for key, value in re.findall(
                 r'set\((CVAR_PREFIX_\w+) "([^"\n]+)"\)', (ROOT / "CMake/soh-cvars.cmake").read_text())
                           if key != "CVAR_PREFIX_ENHANCEMENT"]
+        else:
+            hostflags.append("-DMM_BUILD_DLL")
         for combo in (False, True):
             mode = ["-DCOMBO_BUILD"] if combo else []
             subprocess.run([*compiler, "-std=gnu11", *hostflags, *mode,

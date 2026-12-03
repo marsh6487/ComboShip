@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Run the native OoT search over a small live tracker graph."""
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/diagnostics"))
+from run_time_pedestal_tests import block_from
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sanitize", action="store_true")
+    options = parser.parse_args()
+    fill = ROOT / "soh/soh/Enhancements/randomizer/3drando/fill"
+    source = fill.with_suffix(".cpp").read_text()
+    header = fill.with_suffix(".hpp").read_text()
+    definitions = block_from(header, header.index("struct GetAccessibleLocationsStruct")) + ";\n"
+    for prefix in (
+        "static bool UpdateToDAccess(", "static RandomizerRegion TrackerExitDestination(", "void ProcessExits(",
+        "void ResetLogic(", "void ApplyOrStoreItem(", "static bool TrackerKnowsStock(", "bool AddCheckToLogic(",
+        "static void SeedRegionAgeTime(", "static std::vector<RandomizerCheck> RunReachabilitySearch(",
+        "std::vector<RandomizerCheck> FindAvailableChecks(",
+    ):
+        definitions += block_from(source, source.index(prefix)) + "\n"
+
+    fixture = Path(__file__).with_name("native_test.cpp")
+    with tempfile.TemporaryDirectory(prefix="oot-available-checks-") as directory:
+        build = Path(directory)
+        (build / "production.inc").write_text(definitions)
+        flags = ["-std=c++20", "-g", "-I" + str(build)]
+        if options.sanitize:
+            flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-no-pie"]
+        for port in ("original", "combo"):
+            binary = build / port
+            port_flags = ["-DCOMBO_BUILD"] if port == "combo" else []
+            subprocess.run([os.environ.get("CXX", "c++"), *flags, *port_flags, str(fixture), "-o", str(binary)],
+                           check=True)
+            subprocess.run([str(binary)], env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"), check=True)
+
+
+if __name__ == "__main__":
+    main()

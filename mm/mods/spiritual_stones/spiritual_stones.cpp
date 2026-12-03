@@ -43,6 +43,7 @@
 
 #include "spiritual_stones.h"
 
+#include "gameplay/FaroresWindLocation.h"
 #include <libultraship/bridge.h> // CVarGetInteger
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -224,12 +225,17 @@ void OpenWarpPrompt(PlayState* play, Player* player, int stone) {
     if (player != nullptr) {
         player->stateFlags1 |= PLAYER_STATE1_20000000; // freeze during the prompt (OoT IN_CUTSCENE analog)
     }
-    // OCTAL control codes (a \x hex escape greedily eats following hex letters):
-    //   \002 = CTRL_COLOR_GREEN, \021 = CTRL_NEWLINE (0x11), \302 = CTRL_TWO_CHOICE (0xC2).
-    // The first option after the choice code is choiceIndex 0 (Yes).
-    std::string body = std::string("Warp to your ") + StoneNameEnglish(stone) + " waypoint?\002\021\302Yes\021No";
+    const SpiritualStoneWarpSave& warp = State().warp[stone];
+    const std::string heading = FaroresWind::MmSavedPointHeading(warp.sceneId, warp.entranceId);
     CustomMessage::Entry entry;
-    entry.textboxType = 0;
+    std::string body;
+    if (heading.empty()) {
+        body = std::string("Warp to your ") + StoneNameEnglish(stone) + " waypoint?\002\021\302Yes\021No";
+    } else {
+        // Keep the two choices on their own rows and display the fitted name verbatim.
+        entry.autoFormat = false;
+        body = std::string("Recall ") + StoneNameEnglish(stone) + "?\021" + heading + "\002\021\302Yes\021No\277";
+    }
     CustomMessage::StartTextbox(body, entry);
 }
 

@@ -32,7 +32,8 @@ inline std::vector<int16_t> ReadCameraCue(const std::shared_ptr<Ship::ArchiveMan
         // so a normal lock-on sound or another pack cannot stand in for it.
         const auto owner = archives->GetArchiveFromFile(cue);
         if (owner && owner->HasFile(samplePath)) {
-            return ReadClip(owner->LoadFile(samplePath));
+            // The two Z Target aliases share a 16 kHz clip, while the mixer runs at 32 kHz.
+            return Resample16kTo32k(ReadClip(owner->LoadFile(samplePath)));
         }
     }
     return {};

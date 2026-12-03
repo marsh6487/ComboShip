@@ -5,6 +5,7 @@ reimplemented. --source permits the exact same regression to run on the parent.
 """
 from pathlib import Path
 import argparse
+import re
 import subprocess
 import tempfile
 import json
@@ -84,10 +85,16 @@ def main():
     native = (source / 'mm/src/code/z_player_lib.c').read_text()
     production = adult[adult.index('static Gfx* sDL_LHOpen;'):adult.index('// A MOD head mesh')]
     production = ''.join(line + '\n' for line in adult.splitlines() if line.startswith('#define ALC(')) + production
+    # Use the selected revision's cache type for the deferred face texture paths.
+    face_paths = re.findall(r'^static [^;\n]* sMod(?:Eye|Mouth)Path\[[^\n]*;', adult, re.M)
+    if len(face_paths) != 2:
+        raise ValueError('Expected production eye and mouth path cache declarations')
+    production += '\n'.join(face_paths) + '\n'
     seasonal_equipment = 'static Gfx* AdultLink_SeasonalNativeEquipment('
     if seasonal_equipment not in adult:
         seasonal_equipment = 'static Gfx* AdultLink_SeasonalChildEquipment('
-    for signature in ('static Gfx* AdultLink_LoadDL(', 'static Gfx* AdultLink_LoadModelDL(',
+    for signature in ('static const char* AdultLink_InternFacePath(',
+                      'static Gfx* AdultLink_LoadDL(', 'static Gfx* AdultLink_LoadModelDL(',
                       seasonal_equipment,
                       'static s32 AdultLink_Setup(', 'static void AdultLink_ApplyNeiHeldHand(',
                       'static void AdultLink_ApplyRootTransform(',

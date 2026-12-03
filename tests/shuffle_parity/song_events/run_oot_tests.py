@@ -75,7 +75,7 @@ void ProcessRegion(Region*, GetAccessibleLocationsStruct&, RandomizerGet, bool, 
     fill=(ROOT/'soh/soh/Enhancements/randomizer/3drando/fill.cpp').read_text()
     code += '\n' + function(fill, 'static void SeedRegionAgeTime(') + '\n'
     code += function(fill, 'static void PropagateTimeTravel(') + '\n'
-    search = function(fill, 'std::vector<RandomizerCheck> ReachabilitySearch(')
+    search = function(fill, 'static std::vector<RandomizerCheck> RunReachabilitySearch(')
     code += 'void NativeTrackerSeedRoot(RandoAgeTime startingAgeTime){' + function(
         search, 'if (startingAgeTime != RAT_NONE)') + '}\n'
     process = function(fill, 'void ProcessRegion(Region* region')

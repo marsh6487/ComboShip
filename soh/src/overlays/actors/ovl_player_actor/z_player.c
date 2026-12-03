@@ -4669,8 +4669,9 @@ s32 func_80836AB8(Player* this, s32 arg1) {
  * `PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS` can be set. This flag being set will trigger `Player_UpdateCamAndSeqModes`
  * to make the camera focus on the current focus actor.
  */
-void Player_UpdateZTargeting(Player* this, PlayState* play) {
+bool Player_UpdateZTargeting(Player* this, PlayState* play) {
     s32 ignoreLeash = false;
+    bool targetCameraCuePlayed = false;
     // SM64 Mario: vanilla Z-targeting is driven by R (Z is Mario's crouch). Read R
     // from the RAW input (play->state.input[0]) — the sControlInput copy (sp44) gets
     // filtered/zeroed for transformed players, which would drop R. Everything else
@@ -4778,7 +4779,7 @@ void Player_UpdateZTargeting(Player* this, PlayState* play) {
                     if (!(this->stateFlags1 & (PLAYER_STATE1_PARALLEL | PLAYER_STATE1_LOCK_ON_FORCED_TO_RELEASE))) {
                         Player_SetParallel(this);
                         if (this == GET_PLAYER(play) && this->focusActor == NULL && this->autoLockOnActor == NULL) {
-                            SOHTwilightPrincessTargeting_PlayCamera();
+                            targetCameraCuePlayed = SOHTwilightPrincessTargeting_TryPlayCamera();
                         }
                     }
                 }
@@ -4823,6 +4824,7 @@ void Player_UpdateZTargeting(Player* this, PlayState* play) {
     } else {
         Player_ClearZTargeting(this);
     }
+    return targetCameraCuePlayed;
 }
 
 /**
@@ -13472,7 +13474,7 @@ void Player_ProcessSceneCollision(PlayState* play, Player* this) {
     GameInteractor_Should(VB_AFTER_PROCESS_SCENE_COLLISION, true);
 }
 
-void Player_UpdateCamAndSeqModes(PlayState* play, Player* this) {
+void Player_UpdateCamAndSeqModes(PlayState* play, Player* this, bool targetCameraCuePlayed) {
     u8 seqMode;
     s32 pad;
     Actor* focusActor;
@@ -13556,7 +13558,9 @@ void Player_UpdateCamAndSeqModes(PlayState* play, Player* this) {
                 }
             }
 
-            Camera_RequestMode(Play_GetCamera(play, CAM_ID_MAIN), camMode);
+            // The empty-target press may already have played its replacement cue.
+            Camera_RequestModeWithAttentionSfx(Play_GetCamera(play, CAM_ID_MAIN), camMode,
+                                               !targetCameraCuePlayed || this->focusActor != NULL);
         } else {
             // First person mode
             seqMode = SEQ_MODE_STILL;
@@ -13841,7 +13845,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     }
 
     Player_UpdateInterface(play, this);
-    Player_UpdateZTargeting(this, play);
+    bool targetCameraCuePlayed = Player_UpdateZTargeting(this, play);
 
     if (this->heldItemAction == PLAYER_IA_DEKU_STICK &&
         GameInteractor_Should(VB_DEKU_STICK_BE_ON_FIRE, this->unk_860 != 0)) {
@@ -14162,7 +14166,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             this->actionFunc(this, play);
         }
 
-        Player_UpdateCamAndSeqModes(play, this);
+        Player_UpdateCamAndSeqModes(play, this, targetCameraCuePlayed);
 
         if (this->skelAnime.movementFlags & 8) {
             f32 movementYScale = (this->skelAnime.movementFlags & 4) ? 1.0f : this->ageProperties->unk_08;
@@ -16621,6 +16625,11 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
             giEntry = this->getItemEntry;
         }
         this->av1.actionVar1 = 1;
+#ifdef COMBO_BUILD
+        const bool randomizedJunkReceipt =
+            IS_RANDO && giEntry.modIndex == MOD_NONE && giEntry.getItemCategory == ITEM_CATEGORY_JUNK;
+        bool playedCheckSfx = false;
+#endif
         equipItem = giEntry.itemId;
         equipNow = !startupReceipt && CVarGetInteger(CVAR_ENHANCEMENT("AskToEquip"), 0) &&
                    giEntry.modIndex == MOD_NONE && equipItem >= ITEM_SWORD_KOKIRI && equipItem <= ITEM_TUNIC_ZORA &&
@@ -16646,8 +16655,16 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
                 }
 
                 // Prevent OOB Items from crashing game.
-                if (giEntry.itemId != ITEM_NONE)
-                    Item_Give(play, giEntry.itemId);
+                if (giEntry.itemId != ITEM_NONE) {
+#ifdef COMBO_BUILD
+                    if (randomizedJunkReceipt) {
+                        playedCheckSfx = PickupSfx_GiveCheckReceipt(play, giEntry.itemId);
+                    } else
+#endif
+                    {
+                        Item_Give(play, giEntry.itemId);
+                    }
+                }
             } else {
                 Randomizer_Item_Give(play, giEntry);
             }
@@ -16658,7 +16675,7 @@ s32 func_8084DFF4(PlayState* play, Player* this) {
 
 #ifdef COMBO_BUILD
         if (!startupReceipt && giEntry.modIndex == MOD_NONE &&
-            PickupSfx_TryPlayReceivedItem(play, giEntry.itemId, true)) {
+            (randomizedJunkReceipt ? playedCheckSfx : PickupSfx_TryPlayReceivedItem(play, giEntry.itemId, true))) {
             return 0;
         }
 #endif

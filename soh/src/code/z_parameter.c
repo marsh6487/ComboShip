@@ -3446,6 +3446,24 @@ bool PickupSfx_TryPlayReceivedItem(const PlayState* play, int item, bool allowHi
             return false;
     }
 }
+
+bool PickupSfx_GiveCheckReceipt(PlayState* play, uint8_t item) {
+    if (item == ITEM_HEART) {
+        return PickupSfx_GiveRecoveryHeart(play);
+    }
+
+    Item_Give(play, item);
+    switch (item) {
+        case ITEM_RUPEE_GREEN:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_GREEN);
+        case ITEM_RUPEE_BLUE:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_BLUE);
+        case ITEM_RUPEE_RED:
+            return PickupSfx_TryPlay(PICKUP_SFX_RUPEE_RED);
+        default:
+            return PickupSfx_TryPlayReceivedItem(play, item, true);
+    }
+}
 #endif
 
 static void Magic_AddFromJar(PlayState* play, s16 amount) {

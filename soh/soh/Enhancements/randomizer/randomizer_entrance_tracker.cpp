@@ -35,6 +35,8 @@ extern PlayState* gPlayState;
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "entrance.h"
+#include "rando/CrossEntranceOotShops.h"
+#include "rando/EntranceTrackerFilter.h"
 #include "soh/SohGui/UIWidgets.hpp"
 #ifdef COMBO_BUILD
 #include "ComboMenuSharedContext.h"
@@ -47,6 +49,9 @@ using namespace UIWidgets;
 #define COLOR_GRAY IM_COL32(155, 155, 155, 255)
 
 namespace EntranceTracker {
+namespace CategoryFilter = ComboRando::EntranceTrackerFilter;
+using CategoryFilter::Category;
+
 EntranceOverride srcListSortedByArea[ENTRANCE_OVERRIDES_MAX_COUNT] = { 0 };
 EntranceOverride destListSortedByArea[ENTRANCE_OVERRIDES_MAX_COUNT] = { 0 };
 EntranceOverride srcListSortedByType[ENTRANCE_OVERRIDES_MAX_COUNT] = { 0 };
@@ -505,7 +510,38 @@ const EntranceData* GetEntranceData(s16 index) {
     return nullptr;
 }
 
+static Category ClassifyEntrance(const EntranceData& entrance) {
+    if (entrance.type == ENTRANCE_TYPE_DUNGEON)
+        return Category::Dungeon;
+    if (entrance.isRetailShop)
+        return Category::Shop;
 #ifdef COMBO_BUILD
+    if (entrance.dstGroup == ENTRANCE_GROUP_MM) {
+        // Older seeds included retail doors in the MM interior pool.
+        if (entrance.type == ENTRANCE_TYPE_INTERIOR) {
+            static const auto isShop =
+                reinterpret_cast<int (*)(int32_t)>(Combo_ResolveSym("2ship", "MM_IsEntranceTrackerShop"));
+            if (isShop && isShop(static_cast<uint16_t>(entrance.index)))
+                return Category::Shop;
+        }
+        return Category::None;
+    }
+#endif
+    using ComboRando::CrossDungeon::IsOotRetailShopEntrance;
+    return IsOotRetailShopEntrance(entrance.index) || IsOotRetailShopEntrance(entrance.reverseIndex) ||
+                   entrance.index == ENTR_HAPPY_MASK_SHOP_0 || entrance.reverseIndex == ENTR_HAPPY_MASK_SHOP_0
+               ? Category::Shop
+               : Category::None;
+}
+
+#ifdef COMBO_BUILD
+extern "C" COMBO_EXPORT int SOH_GetEntranceTrackerCategory(int32_t entrance) {
+    if (entrance < 0 || entrance > INT16_MAX)
+        return static_cast<int>(Category::None);
+    const auto* data = GetEntranceData(static_cast<s16>(entrance));
+    return static_cast<int>(data ? ClassifyEntrance(*data) : Category::None);
+}
+
 extern "C" COMBO_EXPORT const char* SOH_GetEntranceTrackerDestinationLabel(int32_t entrance) {
     if (entrance < 0 || entrance > INT16_MAX)
         return nullptr;
@@ -580,6 +616,9 @@ static const EntranceData* GetDestinationData(const EntranceOverride& entrance) 
             data.type = ENTRANCE_TYPE_GROTTO;
         else if (pool == 2 || pool == 4 || pool == 5)
             data.type = ENTRANCE_TYPE_INTERIOR;
+#ifdef COMBO_BUILD
+        data.isRetailShop = pool == static_cast<int>(ComboRando::CrossDungeon::Pool::Shop);
+#endif
     } else {
         data.destination = (game == 1 ? "MM unknown entrance " : "OoT unknown entrance ") + std::to_string(index);
     }
@@ -1144,6 +1183,7 @@ static void DrawOotRoutes(bool available) {
     }
 
     static ImGuiTextFilter locationSearch;
+    static int selectedCategory = 0;
 
     uint8_t nextTreeState = 0;
     if (Button(
@@ -1167,6 +1207,11 @@ static void DrawOotRoutes(bool available) {
         nextTreeState = 2;
     }
     PopStyleCombobox();
+
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    if (ImGui::Combo("Filter", &selectedCategory, CategoryFilter::Labels, IM_ARRAYSIZE(CategoryFilter::Labels)))
+        nextTreeState = 2;
+    const auto category = static_cast<Category>(selectedCategory);
 
     bool destToggle = CVarGetInteger(CVAR_TRACKER_ENTRANCE("SortBy"), 0) != 0;
     bool groupToggle = CVarGetInteger(CVAR_TRACKER_ENTRANCE("GroupBy"), 0) != 0;
@@ -1205,6 +1250,7 @@ static void DrawOotRoutes(bool available) {
     bool highlightAvailable = CVarGetInteger(CVAR_TRACKER_ENTRANCE("HighlightAvailable"), 0);
     bool hideReverse = CVarGetInteger(CVAR_TRACKER_ENTRANCE("HideReverseEntrances"), 1);
     bool autoScrollArea = CVarGetInteger(CVAR_TRACKER_ENTRANCE("AutoScroll"), 0);
+    bool hasMatches = false;
     for (size_t i = 0; i < groupCount; i++) {
         std::string groupName = groupNames[i];
 
@@ -1247,6 +1293,11 @@ static void DrawOotRoutes(bool available) {
 
             bool showOverride = (!destToggle ? showTo : showFrom) || isDiscovered;
             bool showOriginal = (!destToggle ? showFrom : showTo) || isDiscovered;
+            if (category != Category::None &&
+                !CategoryFilter::Matches(category, showOriginal ? ClassifyEntrance(*original) : Category::None,
+                                         showOverride ? ClassifyEntrance(*override) : Category::None)) {
+                continue;
+            }
 
             const char* origSrcAreaName = spoilerEntranceGroupNames[original->srcGroup].c_str();
             const char* origTypeName = groupTypeNames[original->type].c_str();
@@ -1280,6 +1331,7 @@ static void DrawOotRoutes(bool available) {
 
         // Then display the entrances in groups
         if (displayEntrances.size() != 0 || (!locationSearch.IsActive() && undiscovered > 0)) {
+            hasMatches = true;
             // Handle opening/closing trees based on auto scroll or collapse/expand buttons
             if (nextTreeState == 1) {
                 ImGui::SetNextItemOpen(false, ImGuiCond_None);
@@ -1345,6 +1397,8 @@ static void DrawOotRoutes(bool available) {
             }
         }
     }
+    if (!hasMatches)
+        ImGui::TextUnformatted("No matching entrances.");
     ImGui::EndChild();
 }
 

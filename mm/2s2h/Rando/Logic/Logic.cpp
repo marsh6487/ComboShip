@@ -182,15 +182,28 @@ void EnsureRegionTimeState(std::unordered_map<RandoRegionId, RegionTimeState>& r
     }
 }
 
-// Time expansion during region traversal with stay restrictions
-// Time expansion semantics: if canStayOverTime, sequentially test each future time slice
-// Stop permanently if any timeStayRestrictions check fails
-void FindReachableRegions(RandoRegionId currentRegion, std::set<RandoRegionId>& reachableRegions,
-                          std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates) {
-    // Ensure current region has time state
-    EnsureRegionTimeState(regionTimeStates, currentRegion);
+static s32 ResolveNativeLogicExit(s32 index, [[maybe_unused]] RandoRegionId currentRegion) {
+#ifdef COMBO_BUILD
+    if (Combo_IsCombinedGame()) {
+        return Combo_MM_CrossDungeonEntranceFromRegion(index, currentRegion);
+    }
+    if (gComboGameMode == COMBO_GAME_MM) {
+        return Rando::SoloEntrances::ResolveEntrance(index, currentRegion);
+    }
+#endif
+    return index;
+}
 
-    auto& sourceRegion = Regions[currentRegion];
+void FindReachableRegionsWithExits(RandoRegionId currentRegion, std::set<RandoRegionId>& reachableRegions,
+                                   std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates,
+                                   const ResolveLogicExit& resolveExit) {
+    const auto source = Regions.find(currentRegion);
+    if (source == Regions.end()) {
+        return;
+    }
+
+    EnsureRegionTimeState(regionTimeStates, currentRegion);
+    const auto& sourceRegion = source->second;
     auto& sourceTimeState = regionTimeStates[currentRegion];
 
     // Expand time if player can wait in this region
@@ -200,72 +213,48 @@ void FindReachableRegions(RandoRegionId currentRegion, std::set<RandoRegionId>& 
         sourceTimeState.timeSlices = currentTime;
     }
 
-    // Explore connections
-    for (auto& [connectedRegionId, condition] : sourceRegion.connections) {
+    const auto visit = [&](RandoRegionId region, const std::function<bool()>& condition) {
+        const auto target = Regions.find(region);
+        if (target == Regions.end()) {
+            return;
+        }
         // Set global time for check evaluation
         gCurrentRegionTime = currentTime;
+        if (!condition()) {
+            return;
+        }
 
-        if (condition.first()) {
-            auto& targetRegion = Regions[connectedRegionId];
-            RegionTimeState incomingState = { .timeSlices = currentTime,
-                                              .canStayOverTime = targetRegion.canStayOverTime };
+        const RegionTimeState incoming = { .timeSlices = currentTime,
+                                           .canStayOverTime = target->second.canStayOverTime };
+        auto [existing, inserted] = regionTimeStates.try_emplace(region, incoming);
+        if (inserted) {
+            reachableRegions.insert(region);
+        } else if (TimeStateCovers(existing->second, incoming)) {
+            return;
+        } else {
+            existing->second = MergeTimeStates(existing->second, incoming);
+        }
+        FindReachableRegionsWithExits(region, reachableRegions, regionTimeStates, resolveExit);
+    };
 
-            auto existingIt = regionTimeStates.find(connectedRegionId);
-            if (existingIt != regionTimeStates.end()) {
-                // Region already visited - check if we have new time to add
-                if (TimeStateCovers(existingIt->second, incomingState)) {
-                    continue; // Skip - existing state already covers incoming
-                }
-                // Merge time states for re-exploration
-                existingIt->second = MergeTimeStates(existingIt->second, incomingState);
-            } else {
-                // First visit to this region
-                reachableRegions.insert(connectedRegionId);
-                regionTimeStates[connectedRegionId] = incomingState;
-            }
-
-            FindReachableRegions(connectedRegionId, reachableRegions, regionTimeStates);
+    for (const auto& [region, condition] : sourceRegion.connections) {
+        visit(region, condition.first);
+    }
+    for (const auto& [index, exit] : sourceRegion.exits) {
+        const s32 destination = resolveExit(index, currentRegion);
+        if (destination < 0) {
+            continue;
+        }
+        const auto region = GetRegionIdFromEntrance(destination);
+        if (region != RR_MAX) {
+            visit(region, exit.condition);
         }
     }
+}
 
-    // Explore exits
-    for (auto& [exitId, regionExit] : sourceRegion.exits) {
-        // Set global time for check evaluation
-        gCurrentRegionTime = currentTime;
-
-        s32 destination = exitId;
-#ifdef COMBO_BUILD
-        if (Combo_IsCombinedGame()) {
-            destination = Combo_MM_CrossDungeonEntranceFromRegion(exitId, currentRegion);
-            if (destination < 0)
-                continue;
-        } else if (gComboGameMode == COMBO_GAME_MM) {
-            destination = Rando::SoloEntrances::ResolveEntrance(exitId, currentRegion);
-        }
-#endif
-        RandoRegionId connectedRegionId = GetRegionIdFromEntrance(destination);
-        if (connectedRegionId != RR_MAX && regionExit.condition()) {
-            auto& targetRegion = Regions[connectedRegionId];
-            RegionTimeState incomingState = { .timeSlices = currentTime,
-                                              .canStayOverTime = targetRegion.canStayOverTime };
-
-            auto existingIt = regionTimeStates.find(connectedRegionId);
-            if (existingIt != regionTimeStates.end()) {
-                // Region already visited - check if we have new time to add
-                if (TimeStateCovers(existingIt->second, incomingState)) {
-                    continue; // Skip - existing state already covers incoming
-                }
-                // Merge time states for re-exploration
-                existingIt->second = MergeTimeStates(existingIt->second, incomingState);
-            } else {
-                // First visit to this region
-                reachableRegions.insert(connectedRegionId);
-                regionTimeStates[connectedRegionId] = incomingState;
-            }
-
-            FindReachableRegions(connectedRegionId, reachableRegions, regionTimeStates);
-        }
-    }
+void FindReachableRegions(RandoRegionId currentRegion, std::set<RandoRegionId>& reachableRegions,
+                          std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates) {
+    FindReachableRegionsWithExits(currentRegion, reachableRegions, regionTimeStates, ResolveNativeLogicExit);
 }
 
 // clang-format off

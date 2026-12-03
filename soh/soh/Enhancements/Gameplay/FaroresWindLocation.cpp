@@ -14,30 +14,37 @@ extern "C" f32 sFontWidths[144];
 namespace {
 constexpr uint16_t kFaroresWindTextId = 0x003B;
 
+const char* GetSceneLocationName(int32_t scene) {
+    return SceneDB_IsValid(scene) ? SohUtils::GetSceneName(scene).c_str() : nullptr;
+}
+
 const char* GetLocationName(int32_t entrance) {
     if (!EntranceDB_IsIndexValid(entrance, 0))
         return nullptr;
-    const int32_t scene = gEntranceTable[entrance].scene;
-    return SceneDB_IsValid(scene) ? SohUtils::GetSceneName(scene).c_str() : nullptr;
+    return GetSceneLocationName(gEntranceTable[entrance].scene);
+}
+
+std::string_view ReturnPointPrefix() {
+    if (gSaveContext.language == LANGUAGE_GER)
+        return "Zielpunkt: ";
+    if (gSaveContext.language == LANGUAGE_FRA)
+        return "Point de retour : ";
+    return "Return point: ";
+}
+
+bool FitsHeading(std::string_view text) {
+    float width = 0.0f;
+    for (unsigned char character : text)
+        width += sFontWidths[character - ' '] * 0.75f;
+    return width <= 216.0f;
 }
 
 void ShowDestination(uint16_t* textId, bool* loadFromMessageTable) {
     if (!*loadFromMessageTable)
         return;
 
-    std::string_view prefix = "Return point: ";
-    if (gSaveContext.language == LANGUAGE_GER)
-        prefix = "Zielpunkt: ";
-    else if (gSaveContext.language == LANGUAGE_FRA)
-        prefix = "Point de retour : ";
-
     const std::string heading = FaroresWind::Heading(0, gSaveContext.fw.set ? gSaveContext.fw.entranceIndex : -1,
-                                                     prefix, GetLocationName, [](const std::string& text) {
-                                                         float width = 0.0f;
-                                                         for (unsigned char character : text)
-                                                             width += sFontWidths[character - ' '] * 0.75f;
-                                                         return width <= 216.0f;
-                                                     });
+                                                     ReturnPointPrefix(), GetLocationName, FitsHeading);
     if (heading.empty())
         return;
 
@@ -61,6 +68,10 @@ void Register() {
 
 RegisterShipInitFunc init(Register);
 } // namespace
+
+std::string FaroresWind::SohSavedPointHeading(int32_t scene, int32_t entrance) {
+    return LocalPointHeading(scene, entrance, ReturnPointPrefix(), GetSceneLocationName, GetLocationName, FitsHeading);
+}
 
 #ifdef COMBO_BUILD
 extern "C" COMBO_EXPORT const char* SOH_GetFwLocationName(int32_t entrance) {

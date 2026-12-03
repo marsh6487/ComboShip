@@ -18,6 +18,7 @@
  */
 
 #include "spiritual_stones.h"
+#include "gameplay/FaroresWindLocation.h"
 #include "mods/ext_buttons/ext_buttons.h"
 
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
@@ -234,15 +235,23 @@ void SpawnStatuesForCurrentScene() {
 // ============================================================================
 
 void BuildWarpMessage(int stone, uint16_t* textId, bool* loadFromMessageTable) {
-    // Format uses the friendly AutoFormat tokens:
-    //   %g / %w  → color escape pair
-    //   &        → NEWLINE
-    //   \x1B     → TWO_WAY_CHOICE — everything after this is the y/n options.
-    // The first option after \x1B is the "Yes" slot (choiceIndex == 0).
-    std::string body = std::string("Warp to your %g") + StoneNameEnglish(stone) + "%w waypoint?\x1B%gOK&No%w";
-    CustomMessage msg(body);
-    msg.AutoFormat();
-    msg.LoadIntoFont();
+    const StoneWarp& warp = gState.warp[stone];
+    const std::string heading = FaroresWind::SohSavedPointHeading(warp.sceneId, warp.entranceId);
+    if (heading.empty()) {
+        CustomMessage msg(std::string("Warp to your %g") + StoneNameEnglish(stone) + "%w waypoint?\x1B%gOK&No%w");
+        msg.AutoFormat();
+        msg.LoadIntoFont();
+    } else {
+        // The heading is already fitted. Emit native control bytes directly so
+        // characters in a custom scene name are displayed as literal text.
+        const std::string green = CustomMessage::COLOR(QM_GREEN);
+        const std::string white = CustomMessage::COLOR(std::string(1, '\0'));
+        const std::string newline = CustomMessage::NEWLINE();
+        const std::string body = "Recall " + green + StoneNameEnglish(stone) + white + "?" + newline + heading +
+                                 newline + CustomMessage::TWO_WAY_CHOICE() + green + "OK" + newline + "No" + white +
+                                 CustomMessage::MESSAGE_END();
+        CustomMessage(body).LoadIntoFont();
+    }
     *loadFromMessageTable = false;
 }
 

@@ -59,6 +59,7 @@ inline constexpr Entry kControls[]{
     { "gEnhancements.PickupCounterHideHudRupees", Kind::New,
       "Hide the regular rupee HUD outside shops while keeping the floating pickup counter." },
     { RecoveryPickupEffect::kEnabledCvar, Kind::New, RecoveryPickupEffect::kTooltip },
+    { RecoveryPickupEffect::kStyleCvar, Kind::New, RecoveryPickupEffect::kStyleTooltip },
     { "gRandoSettings.ShuffleRitoMask", Kind::New,
       "Rito Mask: optional shared reward with authored get-item model and flight in both games. Choose it in the "
       "existing mask wheel in Combo or OoT; solo MM cycles its independently owned Rito and Bremen masks. Defaults "

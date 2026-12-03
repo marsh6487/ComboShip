@@ -24,6 +24,10 @@ struct PlayState;
 #define PickupSfx_GiveRecoveryHeart MM_PickupSfx_GiveRecoveryHeart
 #define PickupSfx_UsingMagicRefill MM_PickupSfx_UsingMagicRefill
 #define PickupSfx_TryPlayReceivedItem MM_PickupSfx_TryPlayReceivedItem
+#define PickupSfx_BeginCheckHeart MM_PickupSfx_BeginCheckHeart
+#define PickupSfx_EndCheckHeart MM_PickupSfx_EndCheckHeart
+#define PickupSfx_TryPlayCheckReceipt MM_PickupSfx_TryPlayCheckReceipt
+#define PickupSfx_UsingHeldReceipt MM_PickupSfx_UsingHeldReceipt
 #define PickupSfx_Init MM_PickupSfx_Init
 #define PickupSfx_Mix MM_PickupSfx_Mix
 #define PickupSfx_Reset MM_PickupSfx_Reset
@@ -32,6 +36,7 @@ struct PlayState;
 #define PickupSfx_GiveRecoveryHeart OOT_PickupSfx_GiveRecoveryHeart
 #define PickupSfx_UsingMagicRefill OOT_PickupSfx_UsingMagicRefill
 #define PickupSfx_TryPlayReceivedItem OOT_PickupSfx_TryPlayReceivedItem
+#define PickupSfx_GiveCheckReceipt OOT_PickupSfx_GiveCheckReceipt
 #define PickupSfx_Init OOT_PickupSfx_Init
 #define PickupSfx_Mix OOT_PickupSfx_Mix
 #define PickupSfx_Reset OOT_PickupSfx_Reset
@@ -45,6 +50,22 @@ bool PickupSfx_TryPlay(PickupSfxCue cue);
 bool PickupSfx_GiveRecoveryHeart(struct PlayState* play);
 bool PickupSfx_UsingMagicRefill(const struct PlayState* play);
 bool PickupSfx_TryPlayReceivedItem(const struct PlayState* play, int item, bool allowHighRupee);
+
+#ifdef MM_BUILD_DLL
+struct Actor;
+
+typedef struct {
+    struct PlayState* previous;
+    bool played;
+} PickupSfxCheckHeart;
+
+PickupSfxCheckHeart PickupSfx_BeginCheckHeart(struct PlayState* play, int item);
+void PickupSfx_EndCheckHeart(PickupSfxCheckHeart heart);
+bool PickupSfx_TryPlayCheckReceipt(const struct PlayState* play, int item);
+bool PickupSfx_UsingHeldReceipt(const struct PlayState* play, const struct Actor* player);
+#else
+bool PickupSfx_GiveCheckReceipt(struct PlayState* play, uint8_t item);
+#endif
 
 #ifdef __cplusplus
 }

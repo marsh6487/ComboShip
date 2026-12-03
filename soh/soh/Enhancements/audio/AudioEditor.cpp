@@ -528,9 +528,27 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
             !AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(initialValue));
         const int displayedValue = unavailableInstrument ? defaultValue : initialValue;
         if (ImGui::BeginCombo(hiddenKey.c_str(), map.at(displayedValue).label.c_str())) {
+            // ImGui reuses combo popup windows, so scope each filter to its audio row.
+            ImGui::PushID(hiddenKey.c_str());
+            static std::map<ImGuiID, ImGuiTextFilter> replacementFilters;
+            constexpr char searchId[] = "##replacementSearch";
+            auto& replacementSearch = replacementFilters[ImGui::GetID(searchId)];
+            if (ImGui::IsWindowAppearing()) {
+                ImGui::SetKeyboardFocusHere();
+            }
+            UIWidgets::PushStyleInput(THEME_COLOR);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::InputTextWithHint(searchId, "Search replacements", replacementSearch.InputBuf,
+                                         sizeof(replacementSearch.InputBuf))) {
+                replacementSearch.Build();
+            }
+            UIWidgets::PopStyleInput();
+            ImGui::Separator();
+
             for (const auto& [value, seqData] : map) {
-                if (IsBgmEntry(value))
+                if (IsBgmEntry(value) || !replacementSearch.PassFilter(seqData.label.c_str())) {
                     continue;
+                }
                 if (type == SEQ_INSTRUMENT && seqData.category == SEQ_INSTRUMENT &&
                     !AudioOcarina_IsInstrumentAvailable(AudioOcarina_GetEditorInstrumentId(value))) {
                     ImGui::Selectable(seqData.label.c_str(), false, ImGuiSelectableFlags_Disabled);
@@ -547,19 +565,16 @@ void Draw_SfxTab(const std::string& tabId, SeqType type, const std::string& tabN
                 }
 
                 ImGui::PushID(value);
-                const bool selected = ImGui::Selectable(seqData.label.c_str());
+                const bool selected = ImGui::Selectable(seqData.label.c_str(), currentValue == value);
                 ImGui::PopID();
                 if (selected) {
                     CVarSetInteger(cvarKey.c_str(), value);
                     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
                     UpdateCurrentBGM(defaultValue, type);
                 }
-
-                if (currentValue == value) {
-                    ImGui::SetItemDefaultFocus();
-                }
             }
 
+            ImGui::PopID();
             ImGui::EndCombo();
         }
         UIWidgets::PopStyleCombobox();

@@ -6,8 +6,6 @@
 #include "audio/OptionalSfxMixer.h"
 #include "audio/TwilightPrincessTargeting.h"
 
-#include <algorithm>
-
 namespace {
 enum Clip {
     CameraCue,
@@ -30,13 +28,7 @@ std::vector<int16_t> ReadNaviCue(const std::shared_ptr<Ship::ArchiveManager>& mm
             const auto clip = ComboOptionalSfx::ReadClip(archives->LoadFile(path));
             if (!clip.empty()) {
                 // OoT soundfont 0 tunes Navi's voices to 0.5 (16 kHz). Convert once for the 32 kHz mixer.
-                std::vector<int16_t> pcm(clip.size() * 2);
-                for (size_t i = 0; i < clip.size(); ++i) {
-                    const int32_t next = clip[std::min(i + 1, clip.size() - 1)];
-                    pcm[2 * i] = clip[i];
-                    pcm[2 * i + 1] = static_cast<int16_t>((clip[i] + next) / 2);
-                }
-                return pcm;
+                return ComboOptionalSfx::Resample16kTo32k(clip);
             }
         }
     }
@@ -61,8 +53,8 @@ void MMOptionalSfx_Init() {
     });
 }
 
-extern "C" void MMTwilightPrincessTargeting_PlayCamera(void) {
-    sMixer.Play(CameraCue, CameraVoice);
+extern "C" bool MMTwilightPrincessTargeting_TryPlayCamera(void) {
+    return sMixer.Play(CameraCue, CameraVoice);
 }
 
 extern "C" bool MMCompanionAudio_TryPlay(MMMidnaAudioEvent event) {

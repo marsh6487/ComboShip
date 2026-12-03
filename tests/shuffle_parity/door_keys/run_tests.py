@@ -31,7 +31,9 @@ with tempfile.TemporaryDirectory(prefix='mm-native-rusty-keys-') as td:
     source = (ROOT / 'mm/2s2h/Rando/MiscBehavior/OnCycleSave.cpp').read_text()
     logic=(ROOT/'mm/2s2h/Rando/Logic/Logic.cpp').read_text()
     time=(ROOT/'mm/2s2h/Rando/Logic/TimeLogic.cpp').read_text()
-    (build/'traversal.inc').write_text('namespace TimeLogic {\n'+'\n'.join(function(time,n) for n in ('ExpandTimeForward','GetOwnedTimeSlices'))+'\n}\n'+'\n'.join(function(logic,n) for n in ('GetRegionIdFromEntrance','EnsureRegionTimeState','FindReachableRegions')))
+    (build/'traversal.inc').write_text('namespace TimeLogic {\n'+'\n'.join(function(time,n) for n in ('ExpandTimeForward','GetOwnedTimeSlices'))+'\n}\n'+'\n'.join(function(logic,n) for n in (
+        'GetRegionIdFromEntrance', 'EnsureRegionTimeState', 'ResolveNativeLogicExit',
+        'FindReachableRegionsWithExits', 'FindReachableRegions')))
     connections=[]
     for filename in ('Central','East','MilkRoad'):
         graph=(ROOT/f'mm/2s2h/Rando/Logic/Regions/{filename}.cpp').read_text()

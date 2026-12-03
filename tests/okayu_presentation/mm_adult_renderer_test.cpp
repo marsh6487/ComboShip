@@ -4,6 +4,7 @@
 #include <string>
 #include <map>
 #include <set>
+#include <unordered_set>
 #include <array>
 #include <vector>
 #include "2s2h/Rando/NeiArticulatedPresentation.h"
@@ -27,7 +28,6 @@ extern "C" {
 #define SPDLOG_ERROR(...) ((void)0)
 static const char* sLimbNearDL[21]{};
 static u8 sReady, sSetupFailedPermanently;
-static std::string sModEyePath[PLAYER_EYES_MAX], sModMouthPath[PLAYER_MOUTH_MAX];
 static void* sModEye[PLAYER_EYES_MAX];
 static void* sModMouth[PLAYER_MOUTH_MAX];
 static const char* sOotEyeName[PLAYER_EYES_MAX];

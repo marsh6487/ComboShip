@@ -74,16 +74,29 @@ for game in ("soh", "mm"):
         native_path = "mm/src/code/z_message_nes.c"
         widths = "sNESFontWidths"
         message_name = "OotSpells_OpenFwTextbox"
+        heading_name = "FaroresWind::MmSavedPointHeading"
+        location_names = ()
+        stone_names = ("State", "StoneNameEnglish", "OpenWarpPrompt")
+        stone_state = "s32 sPendingWarpStone = -1;\n"
     else:
         message_path = "soh/soh/Enhancements/Gameplay/FaroresWindLocation.cpp"
         native_path = "soh/src/code/z_message_PAL.c"
         widths = "sFontWidths"
         message_name = "ShowDestination"
+        heading_name = "FaroresWind::SohSavedPointHeading"
+        location_names = ("ReturnPointPrefix",)
+        stone_names = ("StoneNameEnglish", "BuildWarpMessage")
+        stones = (ROOT / "soh/mods/spiritual_stones/spiritual_stones.cpp").read_text()
+        stone_state = "\n".join(block_from(stones, stones.index("struct " + name)) + ";" for name in
+                                ("StoneWarp", "StonesState")) + "\nStonesState gState{};\n"
     native = (ROOT / native_path).read_text()
     font_widths = re.search(r"f32 " + widths + r"\[\d+\] = \{.*?^\};", native, re.M | re.S).group()
     location_test = font_widths + "\n" + (ROOT / "tests/farores_wind/location_test.inc").read_text()
     location_test = location_test.replace("// NATIVE_FW_LOCATION_MESSAGE", "\n".join(
-        body(message_path, name) for name in ("GetLocationName", message_name)))
+        body(message_path, name) for name in ("GetSceneLocationName", "GetLocationName", "FitsHeading",
+                                              *location_names, message_name, heading_name)))
+    location_test = location_test.replace("// NATIVE_WAYSTONE_MESSAGE", stone_state + "\n".join(
+        body(game + "/mods/spiritual_stones/spiritual_stones.cpp", name) for name in stone_names))
     source = source.replace("// NATIVE_FW_LOCATION_TEST", location_test)
     if sys.platform.startswith("linux"):
         flags += ["-rdynamic"]

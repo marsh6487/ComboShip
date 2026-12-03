@@ -47,9 +47,13 @@ with tempfile.TemporaryDirectory(prefix="solo-mm-runtime-") as directory:
     tracker = (ROOT / "mm/2s2h/Rando/EntranceTracker.cpp").read_text()
     # Compile the tracker data used by the fixture without its ImGui draw helpers.
     rows = "namespace Rando::EntranceTracker {\nnamespace {\nusing namespace ComboRando::CrossDungeon;\n"
+    rows += "using ComboRando::EntranceTrackerFilter::Category;\n"
     rows += block(tracker, "struct Row {") + ";\n"
     rows += block(tracker, "std::string MmArrivalName(") + "\n"
     rows += block(tracker, "std::string ArrivalName(") + "\n"
+    rows += block(tracker, "bool IsMmRetailShop(") + "\n"
+    rows += block(tracker, "Category ClassifyPortal(") + "\n"
+    rows += block(tracker, "Category ArrivalCategory(") + "\n"
     rows += block(tracker, "std::vector<Row> BuildRows(") + "\n"
     (temporary / "native_tracker_rows.inc").write_text(rows + "}\n}\n")
     bridge = (ROOT / "mm/2s2h/GameInteractor/GameInteractor.cpp").read_text()

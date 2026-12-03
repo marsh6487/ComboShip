@@ -1,5 +1,6 @@
 #include "EnemyFirstDrops.h"
 #include <array>
+#include <atomic>
 #include <string>
 #include <sstream>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "entrance.h"
 #include "fishsanity.h"
 #include "location_access.h"
+#include "randomizer_grotto.h"
 #include "3drando/fill.hpp"
 #include "soh/Enhancements/debugger/performanceTimer.h"
 #include "soh/Enhancements/randomizer/randomizer.h"
@@ -296,8 +298,10 @@ Color_RGBA8 Color_Saved_Extra = { 0, 185, 0, 255 };               // Green
 
 static ImGuiTextFilter checkSearch;
 static bool recalculateAvailable = false;
+static std::atomic<bool> availableProgressChanged{ true };
 static RandomizerRegion availableChecksStartingRegion = RR_ROOT;
 static RandoAgeTime availableChecksStartingAgeTime = RAT_NONE;
+static RandoAgeTime lastAvailableChecksAgeTime = RAT_NONE;
 #ifdef COMBO_BUILD
 // ComboShip: while set, SetAreaSpoiled skips its per-area save; CheckTrackerLoadGame spoils ~18 areas in
 // a bulk loop and each save is a full .combosav container rewrite. Flushed once at the end instead.
@@ -364,7 +368,7 @@ void RecalculateAreaTotals(RandomizerCheckArea rcArea) {
             areaChecksGotten[rcArea]++;
         }
 
-        if (itemLoc->IsAvailable() && !IsCheckHidden(rc)) {
+        if (itemLoc->IsAvailable() && !itemLoc->HasObtained() && !itemLoc->GetIsSkipped() && !IsCheckHidden(rc)) {
             areaChecksAvailable[rcArea]++;
         }
     }
@@ -924,7 +928,7 @@ void CheckTrackerLoadGame(int32_t fileNum) {
 
     Rando::Context::GetInstance()->GetEntranceShuffler()->ApplyEntranceOverrides();
 
-    recalculateAvailable = true;
+    RecalculateAvailableChecks();
 #ifdef COMBO_BUILD
     sSuppressSpoilSave = false; // flush the batched area spoils in a single container write
     SaveManager::Instance->SaveSection(gSaveContext.fileNum, sectionId, true);
@@ -952,6 +956,7 @@ void CheckTrackerTransition(uint32_t sceneNum) {
     if (!GameInteractor::IsSaveLoaded()) {
         return;
     }
+    availableProgressChanged = true;
     doAreaScroll = true;
     previousArea = currentArea;
     currentArea = GetCheckArea();
@@ -974,8 +979,12 @@ void CheckTrackerTransition(uint32_t sceneNum) {
 }
 
 void CheckTrackerItemReceive(GetItemEntry giEntry) {
-    if (!GameInteractor::IsSaveLoaded() || std::find(std::begin(skipScenes), std::end(skipScenes),
-                                                     (SceneID)gPlayState->sceneNum) != std::end(skipScenes)) {
+    if (!GameInteractor::IsSaveLoaded() || !gPlayState) {
+        return;
+    }
+    availableProgressChanged = true;
+    if (std::find(std::begin(skipScenes), std::end(skipScenes), (SceneID)gPlayState->sceneNum) !=
+        std::end(skipScenes)) {
         return;
     }
     auto scene = static_cast<SceneID>(gPlayState->sceneNum);
@@ -1083,6 +1092,7 @@ void CheckTrackerSceneFlagSet(int16_t sceneNum, int16_t flagType, int32_t flag) 
 }
 
 void CheckTrackerFlagSet(int16_t flagType, int32_t flag) {
+    availableProgressChanged = true;
     if (IS_RANDO) {
         return;
     }
@@ -1293,6 +1303,8 @@ void Teardown() {
     filterChecksHidden = { 0 };
 
     lastLocationChecked = RC_UNKNOWN_CHECK;
+    lastAvailableChecksAgeTime = RAT_NONE;
+    RecalculateAvailableChecks();
 }
 
 bool IsAreaSpoiled(RandomizerCheckArea rcArea) {
@@ -1316,6 +1328,12 @@ void SetAreaSpoiled(RandomizerCheckArea rcArea) {
 }
 
 bool InternalRecalculateAvailableChecks(RandomizerRegion startingRegion, RandoAgeTime startingAgeTime);
+
+static RandoAgeTime CurrentAgeTime() {
+    if (LINK_IS_CHILD)
+        return IS_NIGHT ? RAT_CHILD_NIGHT : RAT_CHILD_DAY;
+    return IS_NIGHT ? RAT_ADULT_NIGHT : RAT_ADULT_DAY;
+}
 
 void CheckTrackerWindow::DrawElement() {
     Color_Background = CVarGetColor(CVAR_TRACKER_CHECK("BgColor.Value"), Color_Bg_Default);
@@ -1350,8 +1368,9 @@ void CheckTrackerWindow::DrawElement() {
     showHidden = CVarGetInteger(CVAR_TRACKER_CHECK("ShowHidden"), 0);
     mystery = CVarGetInteger(CVAR_RANDOMIZER_ENHANCEMENT("MysteriousShuffle"), 0);
     showLogicTooltip = CVarGetInteger(CVAR_TRACKER_CHECK("ShowLogic"), 0);
-    enableAvailableChecks = CVarGetInteger(CVAR_TRACKER_CHECK("EnableAvailableChecks"), 0);
+    const bool previouslyEnabled = enableAvailableChecks;
     onlyShowAvailable = CVarGetInteger(CVAR_TRACKER_CHECK("OnlyShowAvailable"), 0);
+    enableAvailableChecks = onlyShowAvailable || CVarGetInteger(CVAR_TRACKER_CHECK("EnableAvailableChecks"), 0);
 
     hideShopUnshuffledChecks = CVarGetInteger(CVAR_TRACKER_CHECK("HideUnshuffledShopChecks"), 0);
     alwaysShowGS = CVarGetInteger(CVAR_TRACKER_CHECK("AlwaysShowGSLocs"), 0);
@@ -1403,9 +1422,15 @@ comboSkipDisplayGates:;
 
         // Only consume the request if the recalc actually ran, otherwise it is silently lost and the
         // counts/logic glyphs freeze until something else happens to request another one.
+        const auto ageTime = CurrentAgeTime();
+        const bool progressChanged = enableAvailableChecks && availableProgressChanged.exchange(false);
+        if (enableAvailableChecks && (!previouslyEnabled || progressChanged || lastAvailableChecksAgeTime != ageTime)) {
+            recalculateAvailable = true;
+        }
         if (recalculateAvailable &&
             InternalRecalculateAvailableChecks(availableChecksStartingRegion, availableChecksStartingAgeTime)) {
             recalculateAvailable = false;
+            lastAvailableChecksAgeTime = ageTime;
             availableChecksStartingRegion = RR_ROOT;
             availableChecksStartingAgeTime = RAT_NONE;
         }
@@ -1436,11 +1461,19 @@ comboSkipDisplayGates:;
             showHidden = CVarGetInteger(CVAR_TRACKER_CHECK("ShowHidden"), 0);
             RecalculateAllAreaTotals();
         }
-        if (enableAvailableChecks && CVarGetInteger(CVAR_TRACKER_CHECK("AvailableChecksToggleVisible"), 1)) {
+        if (CVarGetInteger(CVAR_TRACKER_CHECK("AvailableChecksToggleVisible"), 1)) {
             if (UIWidgets::CVarCheckbox(
                     "Only Show Available Checks", CVAR_TRACKER_CHECK("OnlyShowAvailable"),
-                    UIWidgets::CheckboxOptions({ { .tooltip = "When active, unavailable checks will be hidden." } })
+                    UIWidgets::CheckboxOptions(
+                        { { .tooltip =
+                                "Show unfinished checks you can reach with your items and discovered entrances." } })
                         .Color(THEME_COLOR))) {
+                onlyShowAvailable = CVarGetInteger(CVAR_TRACKER_CHECK("OnlyShowAvailable"), 0);
+                if (onlyShowAvailable && !enableAvailableChecks) {
+                    CVarSetInteger(CVAR_TRACKER_CHECK("EnableAvailableChecks"), 1);
+                    enableAvailableChecks = true;
+                    RecalculateAvailableChecks();
+                }
                 doAreaScroll = true;
                 RecalculateAllAreaTotals();
             }
@@ -1495,12 +1528,11 @@ comboSkipDisplayGates:;
             ImGui::Text("%s", totalChecksSS.str().c_str());
         }
 
-        bool headerPresent =
-            CVarGetInteger(CVAR_TRACKER_CHECK("HiddenItemsToggleVisible"), 1) ||
-            (enableAvailableChecks && CVarGetInteger(CVAR_TRACKER_CHECK("AvailableChecksToggleVisible"), 1)) ||
-            CVarGetInteger(CVAR_TRACKER_CHECK("ExpandCollapseButtonsVisible"), 0) ||
-            CVarGetInteger(CVAR_TRACKER_CHECK("SearchInputVisible"), 1) ||
-            CVarGetInteger(CVAR_TRACKER_CHECK("CheckTotalsVisible"), 1);
+        bool headerPresent = CVarGetInteger(CVAR_TRACKER_CHECK("HiddenItemsToggleVisible"), 1) ||
+                             CVarGetInteger(CVAR_TRACKER_CHECK("AvailableChecksToggleVisible"), 1) ||
+                             CVarGetInteger(CVAR_TRACKER_CHECK("ExpandCollapseButtonsVisible"), 0) ||
+                             CVarGetInteger(CVAR_TRACKER_CHECK("SearchInputVisible"), 1) ||
+                             CVarGetInteger(CVAR_TRACKER_CHECK("CheckTotalsVisible"), 1);
         if (headerPresent) {
             ImGui::Separator();
         }
@@ -2234,7 +2266,7 @@ void DrawLocation(RandomizerCheck rc) {
     bool skipped = itemLoc->GetIsSkipped();
     bool available = itemLoc->IsAvailable();
 
-    if (enableAvailableChecks && onlyShowAvailable && !available) {
+    if (enableAvailableChecks && onlyShowAvailable && (!available || skipped || itemLoc->HasObtained())) {
         return;
     }
 
@@ -2561,14 +2593,26 @@ bool InternalRecalculateAvailableChecks(RandomizerRegion startingRegion, RandoAg
     StartPerformanceTimer(PT_RECALCULATE_AVAILABLE_CHECKS);
 
     const auto& ctx = Rando::Context::GetInstance();
-    logic = ctx->GetLogic();
 
     int16_t entranceIndex = gSaveContext.entranceIndex;
     if (startingRegion == RR_ROOT && entranceIndex >= 0 && entranceIndex < ENTR_MAX) {
+        const int16_t scene = gEntranceTable[entranceIndex].scene;
+        if (scene == SCENE_GROTTOS) {
+            const int16_t returnEntrance = gSaveContext.respawn[RESPAWN_MODE_RETURN].entranceIndex;
+            if (returnEntrance >= 0 && returnEntrance < ENTR_MAX) {
+                const int grotto = Grotto_CurrentGrotto();
+                if (grotto >= 0 && grotto < NUM_GROTTOS) {
+                    if (const auto* entrance =
+                            Rando::EntranceShuffler::GetEntranceByIndex(ENTRANCE_GROTTO_LOAD_START + grotto)) {
+                        startingRegion = entrance->GetOriginalConnectedRegionKey();
+                    }
+                }
+            }
+        }
         // Try to find a mapped entrance
         // e.g. ENTR_DEKU_TREE_0_1 (index 1) is not mapped, but ENTR_DEKU_TREE_ENTRANCE (index 0) is mapped
-        const int16_t scene = gEntranceTable[entranceIndex].scene; // SOH [Unbound] int8_t -> int16_t
-        for (; entranceIndex >= 0 && gEntranceTable[entranceIndex].scene == scene; entranceIndex--) {
+        for (; startingRegion == RR_ROOT && entranceIndex >= 0 && gEntranceTable[entranceIndex].scene == scene;
+             entranceIndex--) {
             const auto entrance = Rando::EntranceShuffler::GetEntranceByIndex(entranceIndex);
             if (entrance != nullptr) {
                 startingRegion = entrance->GetOriginalConnectedRegionKey();
@@ -2578,33 +2622,24 @@ bool InternalRecalculateAvailableChecks(RandomizerRegion startingRegion, RandoAg
     }
 
     if (startingAgeTime == RAT_NONE) {
-        if (LINK_IS_CHILD && IS_DAY) {
-            startingAgeTime = RAT_CHILD_DAY;
-        } else if (LINK_IS_CHILD && IS_NIGHT) {
-            startingAgeTime = RAT_CHILD_NIGHT;
-        } else if (LINK_IS_ADULT && IS_DAY) {
-            startingAgeTime = RAT_ADULT_DAY;
-        } else if (LINK_IS_ADULT && IS_NIGHT) {
-            startingAgeTime = RAT_ADULT_NIGHT;
-        }
+        startingAgeTime = CurrentAgeTime();
     }
 
     std::vector<RandomizerCheck> targetLocations;
     targetLocations.reserve(RC_MAX);
-    for (auto& location : Rando::StaticData::GetLocationTable()) {
-        RandomizerCheck rc = location.GetRandomizerCheck();
-        Rando::ItemLocation* itemLocation = ctx->GetItemLocation(rc);
-        itemLocation->SetAvailable(false);
-        if (!itemLocation->HasObtained()) {
-            targetLocations.emplace_back(rc);
+    for (const auto& [_, locations] : checksByArea) {
+        for (const auto rc : locations) {
+            auto* itemLocation = ctx->GetItemLocation(rc);
+            itemLocation->SetAvailable(false);
+            if (IsVisibleInCheckTracker(rc) && !itemLocation->HasObtained() && !itemLocation->GetIsSkipped()) {
+                targetLocations.push_back(rc);
+            }
         }
     }
 
-    std::vector<RandomizerCheck> availableChecks =
-        ReachabilitySearch(targetLocations, RG_NONE, true, startingRegion, startingAgeTime);
-    for (auto& rc : availableChecks) {
-        const auto& itemLocation = ctx->GetItemLocation(rc);
-        itemLocation->SetAvailable(true);
+    const auto availableChecks = FindAvailableChecks(targetLocations, startingRegion, startingAgeTime);
+    for (const auto rc : availableChecks) {
+        ctx->GetItemLocation(rc)->SetAvailable(true);
     }
 
     totalChecksAvailable = 0;
@@ -2612,7 +2647,7 @@ bool InternalRecalculateAvailableChecks(RandomizerRegion startingRegion, RandoAg
         areaChecksAvailable[rcArea] = 0;
         for (auto& rc : vec) {
             Rando::ItemLocation* itemLocation = ctx->GetItemLocation(rc);
-            if (itemLocation->IsAvailable() && IsVisibleInCheckTracker(rc) && !IsCheckHidden(rc)) {
+            if (itemLocation->IsAvailable() && !IsCheckHidden(rc)) {
                 areaChecksAvailable[rcArea]++;
             }
         }
@@ -2805,6 +2840,17 @@ void CheckTrackerWindow::InitElement() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnFlagSet>(CheckTrackerFlagSet);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnDialogMessage>(CheckTrackerDialogMessage);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnRandoHintRevealed>(CheckTrackerHintRevealed);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnRandoEntranceDiscovered>(
+        [](u16, u8) { availableProgressChanged = true; });
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnRandoSetCheckStatus>(
+        [](RandomizerCheck, RandomizerCheckStatus) { availableProgressChanged = true; });
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnRandoSetIsSkipped>(
+        [](RandomizerCheck, bool) { availableProgressChanged = true; });
+    // Cross-game grants can write the native save without running an item-receive hook.
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveFile>([](int32_t, int32_t section) {
+        if (section == SECTION_ID_BASE)
+            availableProgressChanged = true;
+    });
 }
 
 void CheckTrackerWindow::UpdateElement() {
@@ -2874,8 +2920,12 @@ void RegisterCheckTrackerWidgets() {
                               "with your current progress."))
         .Callback([&](WidgetInfo& info) {
             enableAvailableChecks = CVarGetInteger(CVAR_TRACKER_CHECK("EnableAvailableChecks"), 0);
+            if (!enableAvailableChecks)
+                CVarSetInteger(CVAR_TRACKER_CHECK("OnlyShowAvailable"), 0);
             RecalculateAvailableChecks();
         });
+    SohGui::GetSohMenu()->AddSearchWidget(
+        { checkAvailabilityWidget, "Randomizer", "Check Tracker", "General Settings" });
 }
 
 static RegisterMenuInitFunc menuInitFunc(RegisterCheckTrackerWidgets);

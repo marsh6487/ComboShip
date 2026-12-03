@@ -27,6 +27,7 @@ selectors = (ROOT/'mm/2s2h/Rando/StaticData/Items.cpp').read_text()
 initial = (ROOT/'mm/2s2h/Rando/Logic/SeedGeneration.cpp').read_text()
 producer = (ROOT/'mm/2s2h/Rando/MiscBehavior/OnFileCreate.cpp').read_text()
 player = (ROOT/'mm/src/overlays/actors/ovl_player_actor/z_player.c').read_text()
+pickup = (ROOT/'mm/src/code/z_parameter.c').read_text()
 production = 'static bool queued=false; static RandoCheckId queuedCheck=RC_UNKNOWN; static ActorFunc sCheckQueueGive=nullptr;\n'
 production += '\n'.join(function(queue, name) for name in ('void Rando::MiscBehavior::CheckQueue()',
                                                           'void Rando::MiscBehavior::CheckQueueReset()'))
@@ -42,6 +43,13 @@ production += '\n' + items[start:items.index('// #endregion', start)]
 production += '\n' + '\n'.join(function(items, name) for name in (
     'EnItem00* CustomItem::Spawn(', 'void CustomItem00_Init(',
     'void CustomItem00_ItemTouched(', 'void CustomItem00_Update('))
+production += '\n#ifdef COMBO_BUILD\n' + '\n'.join(function(pickup, name) for name in (
+    'PickupSfxCheckHeart PickupSfx_BeginCheckHeart(', 'void PickupSfx_EndCheckHeart(',
+    'bool PickupSfx_TryPlayReceivedItem(', 'bool PickupSfx_TryPlayCheckReceipt('))
+production += '\n' + function(items, 'extern "C" bool PickupSfx_UsingHeldReceipt(') + '\n#endif\n'
+production += function(player, 'typedef struct GetItemEntry {') + ' GetItemEntry;\n'
+production += 'static GetItemEntry sGetItemTable[GI_MAX - 1];\n'
+production += function(player, 's32 func_808482E0(').replace('this', 'self') + '\n'
 
 with tempfile.TemporaryDirectory(prefix='mm-rando-timing-') as directory:
     output = Path(directory)
@@ -49,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix='mm-rando-timing-') as directory:
     includes = ('', 'mm','mm/include','mm/include/PR','mm/2s2h','mm/src','mm/assets',
                 'libultraship/include','combo','combo/menu')
     binary = output/'timing'
-    command = [*shlex.split(os.environ.get('CXX','c++')), '-std=c++20','-w','-DF3DEX_GBI_2',
+    command = [*shlex.split(os.environ.get('CXX','c++')), '-std=c++20','-w','-DF3DEX_GBI_2','-DMM_BUILD_DLL',
                '-ffunction-sections','-fdata-sections','-Wl,--gc-sections',
                *['-I'+str(ROOT/path) for path in includes], '-I'+str(output)]
     if '--sanitize' in sys.argv:

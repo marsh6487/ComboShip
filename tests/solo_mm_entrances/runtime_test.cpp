@@ -3,6 +3,7 @@
 #include "entrances/SoloForest.h"
 #include "combo/rando/CrossDungeonTracker.h"
 #include "combo/rando/CrossEntranceMmCatalogue.h"
+#include "combo/rando/EntranceTrackerFilter.h"
 #include "combo/rando/SoloEntranceMmOverworld.h"
 #include "tests/test_require.h"
 #include <cstdio>
@@ -188,6 +189,11 @@ static void TestEntranceTrackerRows() {
         const auto rows = BuildRows(runtime, HasDecoupledExits());
         const auto bomb = std::find_if(rows.begin(), rows.end(), [](const auto& row) { return row.source == "Bomb Shop"; });
         REQUIRE(bomb != rows.end() && bomb->destination == "Zora Hall Shop");
+        REQUIRE(bomb->sourceCategory == Category::Shop && bomb->destinationCategory == Category::Shop);
+        REQUIRE(ArrivalCategory({ 1, tradingPostReturn }, runtime.Catalogue()) == Category::Shop);
+        Dungeon legacyShop{ "mm:interior:bomb_shop:0", { 1, bombShop }, { 1, tradingPostReturn } };
+        legacyShop.pool = Pool::Interior;
+        REQUIRE(ClassifyPortal(legacyShop) == Category::Shop);
         const auto firstShopExit = std::find_if(rows.begin(), rows.end(), [](const auto& row) {
             return row.pool == Pool::Shop && row.exit;
         });
@@ -203,6 +209,7 @@ static void TestEntranceTrackerRows() {
             return row.source == "Great Bay Temple's boss door (blue warp)";
         });
         REQUIRE(greatBayWarp != rows.end() && greatBayWarp->indices.size() == 2);
+        REQUIRE(greatBayWarp->sourceCategory == Category::Dungeon);
         for (const uint16_t arrival : { ENTRANCE(ZORA_CAPE, 8), ENTRANCE(ZORA_CAPE, 9) })
             REQUIRE(greatBayWarp->IsDiscovered(std::span(&arrival, 1)));
     }

@@ -46,10 +46,11 @@ int enabled=0, stars=0, draws=0, palette=-1;
 bool gray=false;
 int tintedDraws=0;
 std::array<int,4> tint{};
-const std::array<int,4> selectedYellow={242, 207, 41, 255};
+std::array<int,4> selectedYellow={242, 207, 41, 255};
 std::vector<uintptr_t> submitted, renderOrder;
 enum RenderCommand { SetPrimitive=1, SetEnvironment };
 std::vector<std::array<int,4>> prim, env;
+std::vector<int> lod;
 const void* lastTexture=nullptr;
 #ifdef COMBO_COLLECTIBLE_SHIMMER_HOST_MM
 const char* missingModel=nullptr;
@@ -78,7 +79,7 @@ Color_RGB8 CVarGetColor24(const char*,Color_RGB8 c) { return c; }
 #define MATRIX_FINALIZE_AND_LOAD(p,ctx) ((void)(p))
 #define gSPMatrix(p,m,f) ((void)(p))
 #define MIN(x,y) std::min((x),(y))
-#define gDPSetPrimColor(p,m,l,r,g,b,a) ((void)(p),renderOrder.push_back(SetPrimitive),prim.push_back({(r),(g),(b),(a)}))
+#define gDPSetPrimColor(p,m,l,r,g,b,a) ((void)(p),renderOrder.push_back(SetPrimitive),prim.push_back({(r),(g),(b),(a)}),lod.push_back(l))
 #define gDPSetEnvColor(p,r,g,b,a) ((void)(p),renderOrder.push_back(SetEnvironment),env.push_back({(r),(g),(b),(a)}))
 #define gDPSetGrayscaleColor(p,r,g,b,a) ((void)(p),tint={(r),(g),(b),(a)})
 #define gSPGrayscale(p,e) ((void)(p),gray=(e))
@@ -160,22 +161,29 @@ int main() {
     sDrawItemTable[GID_RUPEE_BLUE]={{40,41,42,43},{40,41,42,43}};
     const std::vector<uintptr_t> blueModel={41,40,43,42};
     const std::vector<uintptr_t> yellowCommands={41,SetPrimitive,SetEnvironment,40,43,SetPrimitive,SetEnvironment,42};
-    for(int on : {0,1}) {
-        enabled=on; matrix=25.f; stars=tintedDraws=0;
-        submitted.clear(); renderOrder.clear(); prim.clear(); env.clear();
-        '''+yellow_draw+r'''(&play);
-        assert(submitted==blueModel && renderOrder==yellowCommands);
-        assert(stars==on && palette==CW_COLLECTIBLE_YELLOW);
-        // The mod's nested geometry keeps control of its white shine material.
-        assert(!gray && tintedDraws==0);
-        assert((prim==std::vector<std::array<int,4>>{{242,207,41,255},{255,255,141,255}}));
-        assert((env==std::vector<std::array<int,4>>{{48,41,8,255},{181,155,30,255}}));
-        assert(stack.empty()); near(matrix,25.f);
-        if(on) near(starMatrix,25.f);
+    const std::array<std::array<int,4>,3> colors = {{{COMBO_YELLOW_RUPEE_DEFAULT_RGB,255}, {18,1,56,255}, {0,0,0,255}}};
+    for(const auto& color : colors) {
+        selectedYellow=color;
+        for(int on : {0,1}) {
+            enabled=on; matrix=25.f; stars=tintedDraws=0;
+            submitted.clear(); renderOrder.clear(); prim.clear(); env.clear(); lod.clear();
+            '''+yellow_draw+r'''(&play);
+            assert(submitted==blueModel && renderOrder==yellowCommands);
+            assert(stars==on && palette==CW_COLLECTIBLE_YELLOW);
+            // Preserve Kin's separate white shine; its colored passes get only the chosen RGB.
+            assert(!gray && tintedDraws==0);
+            assert((lod==std::vector<int>{0,0}));
+            assert((prim==std::vector<std::array<int,4>>{color,color}));
+            assert((env==std::vector<std::array<int,4>>{
+                {color[0]/2,color[1]/2,color[2]/2,255},
+                {color[0]*3/4,color[1]*3/4,color[2]*3/4,255}}));
+            assert(stack.empty()); near(matrix,25.f);
+            if(on) near(starMatrix,25.f);
+        }
     }
-    submitted.clear(); renderOrder.clear(); prim.clear(); env.clear();
+    submitted.clear(); renderOrder.clear(); prim.clear(); env.clear(); lod.clear();
     GetItem_DrawSmallRupee(&play,GID_RUPEE_BLUE);
-    assert(submitted==blueModel && renderOrder==blueModel && prim.empty() && env.empty());
+    assert(submitted==blueModel && renderOrder==blueModel && prim.empty() && env.empty() && lod.empty());
 '''
     if mm: code+=r'''
     missingModel=(const char*)sDrawItemTable[GID_RUPEE_BLUE].drawResources[0];

@@ -16,13 +16,19 @@ logic=(ROOT/'mm/2s2h/Rando/Logic/Logic.cpp').read_text()
 boss=(ROOT/'combo/rando/CrossEntranceMmBoss.inc.h').read_text()
 assert 'MM_DumpCrossDungeonCatalogueForOptions' in oracle, 'MM options catalogue export missing'
 assert 'MM_CanEnterCrossEntrance' in oracle, 'MM native time admission gate missing'
-assert 'Combo_MM_CrossDungeonEntranceFromRegion(exitId, currentRegion)' in logic, 'MM traversal lacks source region context'
 
 def block(text, marker):
     start=text.index(marker);opening=text.index('{',start);depth=1;end=opening+1
     while depth:
         depth+=(text[end]=='{')-(text[end]=='}');end+=1
     return text[start:end]
+
+native_resolver = block(logic, 'static s32 ResolveNativeLogicExit(')
+walker = block(logic, 'void FindReachableRegionsWithExits(')
+entry_point = block(logic, 'void FindReachableRegions(')
+assert 'Combo_MM_CrossDungeonEntranceFromRegion(index, currentRegion)' in native_resolver, 'MM native resolver lacks source region context'
+assert 'resolveExit(index, currentRegion)' in walker, 'MM traversal must pass the source region to its resolver'
+assert 'FindReachableRegionsWithExits(currentRegion, reachableRegions, regionTimeStates, ResolveNativeLogicExit)' in entry_point, 'MM seed traversal must use the native exit resolver'
 
 # Reuse native enum/respawn boundary declarations, without executing the other runner.
 base=ROOT/'tests/cross_dungeon/mm_catalogue_behavior_test.py'
