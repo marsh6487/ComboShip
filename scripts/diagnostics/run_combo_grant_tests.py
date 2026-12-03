@@ -31,12 +31,16 @@ def between(text, start, end):
     return text[text.index(start):text.index(end, text.index(start))]
 
 
+def definition(text, signature):
+    return between(text, signature, '\n}') + '\n}\n'
+
+
 oot_path = 'soh/soh/OTRGlobals.cpp'
 mm_path = 'mm/2s2h/BenPort.cpp'
 helper_ref = 'cac526a8b9dc08c83f4c2ad7fece0113d284513d' if args.control else None
 tier_ref = '94eb185e4abcc2d568aa8241fa02c43cdd86c439' if args.control else None
-oot_helper = between(source(oot_path, helper_ref), 'static bool GrantOotItemByName', '// A foreign check')
-mm_helper = between(source(mm_path, helper_ref), 'static bool GrantMmItemByName', '// A foreign check')
+oot_helper = definition(source(oot_path, helper_ref), 'static bool GrantOotItemByName(')
+mm_helper = definition(source(mm_path, helper_ref), 'static bool GrantMmItemByName(')
 oot_raise = between(source(oot_path, tier_ref), 'extern "C" COMBO_EXPORT void SOH_RaiseSharedTier', '// Shared Items pokes')
 mm_raise = between(source(mm_path, tier_ref), 'extern "C" COMBO_EXPORT void MM_RaiseSharedTier', '// Shared Items pokes')
 production = oot_helper + mm_helper + oot_raise + mm_raise
