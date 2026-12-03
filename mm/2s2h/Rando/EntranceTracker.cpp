@@ -10,6 +10,8 @@
 #include "combo/ComboGameMode.h"
 #include "combo/ComboResolve.h"
 #include "combo/rando/CrossDungeonTracker.h"
+#include "combo/rando/CrossEntranceMmCatalogue.h"
+#include "combo/rando/EntranceTrackerFilter.h"
 #include "combo/rando/SoloEntranceMmRuntime.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
@@ -21,6 +23,8 @@
 namespace Rando::EntranceTracker {
 namespace {
 using namespace ComboRando::CrossDungeon;
+namespace CategoryFilter = ComboRando::EntranceTrackerFilter;
+using CategoryFilter::Category;
 
 struct Row {
     std::vector<int32_t> indices;
@@ -28,6 +32,8 @@ struct Row {
     bool exit;
     std::string source;
     std::string destination;
+    Category sourceCategory;
+    Category destinationCategory;
 
     bool IsDiscovered(std::span<const uint16_t> discovered) const {
         return std::any_of(indices.begin(), indices.end(), [&](int32_t index) {
@@ -73,6 +79,38 @@ std::string ArrivalName(Endpoint endpoint, const std::vector<Dungeon>& catalogue
     if (auto name = MmArrivalName(endpoint, catalogue); !name.empty())
         return name;
     return fmt::format("Entrance {:#06x}", endpoint.index);
+}
+
+bool IsMmRetailShop(int32_t index) {
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    return std::any_of(interiors.begin(), interiors.end(), [index](const auto& interior) {
+        return (interior.kind == InteriorKind::ShopDoor || interior.kind == InteriorKind::ShopPassage) &&
+               (interior.entrance == index || interior.exit == index);
+    });
+}
+
+Category ClassifyPortal(const Dungeon& portal) {
+    if (portal.pool == Pool::Dungeon || portal.pool == Pool::Boss)
+        return Category::Dungeon;
+    if (portal.pool == Pool::Shop ||
+        (portal.pool == Pool::Interior && portal.entrance.game == 1 && IsMmRetailShop(portal.entrance.index))) {
+        return Category::Shop;
+    }
+    return Category::None;
+}
+
+Category ArrivalCategory(Endpoint endpoint, const std::vector<Dungeon>& catalogue) {
+    if (const auto* portal = FindTrackerPortal(catalogue, endpoint)) {
+        if (const auto category = ClassifyPortal(*portal); category != Category::None)
+            return category;
+    }
+    if (endpoint.game == 0) {
+        static const auto lookup =
+            reinterpret_cast<int (*)(int32_t)>(Combo_ResolveSym("soh", "SOH_GetEntranceTrackerCategory"));
+        if (lookup)
+            return static_cast<Category>(lookup(endpoint.index));
+    }
+    return endpoint.game == 1 && IsMmRetailShop(endpoint.index) ? Category::Shop : Category::None;
 }
 
 std::vector<Row> BuildRows(const RuntimeState& runtime, bool showExits) {
@@ -121,7 +159,13 @@ std::vector<Row> BuildRows(const RuntimeState& runtime, bool showExits) {
             source = ArrivalName(portal->entrance, catalogue);
         if (exit)
             source += portal->pool == Pool::Boss ? " (blue warp)" : " (exit)";
-        result.push_back({ { index }, portal->pool, exit, std::move(source), ArrivalName(route->to, catalogue) });
+        result.push_back({ { index },
+                           portal->pool,
+                           exit,
+                           std::move(source),
+                           ArrivalName(route->to, catalogue),
+                           ClassifyPortal(*portal),
+                           ArrivalCategory(route->to, catalogue) });
     }
     std::sort(result.begin(), result.end(), [](const Row& a, const Row& b) {
         return std::tie(a.pool, a.exit, a.source, a.indices.front()) <
@@ -130,7 +174,8 @@ std::vector<Row> BuildRows(const RuntimeState& runtime, bool showExits) {
     return result;
 }
 
-bool DrawIncomingFromOot(int slot, bool reveal, const ImGuiTextFilter& search, const std::vector<Dungeon>& catalogue) {
+bool DrawIncomingFromOot(int slot, bool reveal, const ImGuiTextFilter& search, const std::vector<Dungeon>& catalogue,
+                         Category category, bool expandMatches) {
     static const auto read =
         reinterpret_cast<ReadMmTrackerArrivals>(Combo_ResolveSym("soh", "SOH_ReadMmEntranceTrackerArrivals"));
     if (!read || !Combo_IsCombinedGame())
@@ -139,18 +184,22 @@ bool DrawIncomingFromOot(int slot, bool reveal, const ImGuiTextFilter& search, c
     struct Incoming {
         const ImGuiTextFilter& search;
         const std::vector<Dungeon>& catalogue;
+        Category category;
         std::vector<std::pair<std::string, std::string>> matches;
-    } incoming{ search, catalogue, {} };
+    } incoming{ search, catalogue, category, {} };
     const auto append = [](void* context, const char* source, int32_t index) {
         auto& data = *static_cast<Incoming*>(context);
-        auto destination = ArrivalName({ 1, index }, data.catalogue);
+        const Endpoint arrival{ 1, index };
+        if (data.category != Category::None && data.category != ArrivalCategory(arrival, data.catalogue))
+            return;
+        auto destination = ArrivalName(arrival, data.catalogue);
         if (data.search.PassFilter(source) || data.search.PassFilter(destination.c_str()))
             data.matches.emplace_back(source, std::move(destination));
     };
     read(slot, reveal, append, &incoming);
     if (incoming.matches.empty())
         return false;
-    if (search.IsActive())
+    if (expandMatches)
         ImGui::SetNextItemOpen(true, ImGuiCond_Always);
     if (ImGui::TreeNode("Entrances from OoT")) {
         for (const auto& [source, destination] : incoming.matches)
@@ -177,6 +226,7 @@ void DrawRoutes(int expectedSlot, bool foreground) {
     static uint64_t previousRevision = UINT64_MAX;
     static std::vector<Row> rows;
     static ImGuiTextFilter search;
+    static int selectedCategory = 0;
     if (previousRevision != revision) {
         rows = BuildRows(runtime, HasDecoupledExits());
         previousRevision = revision;
@@ -185,6 +235,11 @@ void DrawRoutes(int expectedSlot, bool foreground) {
     const bool allowReveal = !CVarGetInteger("gSettings.DisableChanges", 0);
     bool reveal = allowReveal && CVarGetInteger(revealCvar, 0);
     search.Draw("Search entrances");
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    const bool categoryChanged =
+        ImGui::Combo("Filter", &selectedCategory, CategoryFilter::Labels, IM_ARRAYSIZE(CategoryFilter::Labels));
+    const auto category = static_cast<Category>(selectedCategory);
+    const bool expandMatches = search.IsActive() || categoryChanged;
     ImGui::BeginDisabled(!allowReveal);
     if (ImGui::Checkbox("Reveal undiscovered destinations", &reveal)) {
         CVarSetInteger(revealCvar, reveal);
@@ -196,21 +251,24 @@ void DrawRoutes(int expectedSlot, bool foreground) {
     const auto discovered = Discovered(gSaveContext.save.shipSaveInfo.rando);
     ImGui::BeginChild("MM Entrance Tracker Routes");
     auto group = rows.begin();
-    bool hasMatches = DrawIncomingFromOot(expectedSlot, reveal, search, runtime.Catalogue());
+    bool hasMatches = DrawIncomingFromOot(expectedSlot, reveal, search, runtime.Catalogue(), category, expandMatches);
     while (group != rows.end()) {
         const auto pool = group->pool;
         const auto end = std::find_if(group, rows.end(), [pool](const Row& row) { return row.pool != pool; });
         std::vector<std::pair<const Row*, bool>> matches;
         for (auto row = group; row != end; ++row) {
             const bool visited = row->IsDiscovered(discovered);
-            if (search.PassFilter(row->source.c_str()) ||
-                ((visited || reveal) && search.PassFilter(row->destination.c_str()))) {
+            const bool showDestination = visited || reveal;
+            if (CategoryFilter::Matches(category, row->sourceCategory,
+                                        showDestination ? row->destinationCategory : Category::None) &&
+                (search.PassFilter(row->source.c_str()) ||
+                 (showDestination && search.PassFilter(row->destination.c_str())))) {
                 matches.emplace_back(&*row, visited);
             }
         }
         if (!matches.empty()) {
             hasMatches = true;
-            ImGui::SetNextItemOpen(true, search.IsActive() ? ImGuiCond_Always : ImGuiCond_Once);
+            ImGui::SetNextItemOpen(true, expandMatches ? ImGuiCond_Always : ImGuiCond_Once);
             if (ImGui::TreeNode(pools[static_cast<size_t>(pool)])) {
                 for (const auto& [row, visited] : matches)
                     ImGui::TextWrapped("%s -> %s", row->source.c_str(),
@@ -243,5 +301,9 @@ extern "C" COMBO_EXPORT const char* MM_GetEntranceTrackerDestinationLabel(int32_
     static std::string label;
     label = MmArrivalName({ 1, entrance }, runtime.Catalogue());
     return label.empty() ? nullptr : label.c_str();
+}
+
+extern "C" COMBO_EXPORT int MM_IsEntranceTrackerShop(int32_t entrance) {
+    return Rando::EntranceTracker::IsMmRetailShop(entrance);
 }
 #endif

@@ -75,7 +75,8 @@ typedef struct EnSob1 {
     /* 0x3BA */ u8 wasTalkedToWhileWalking;
     /* 0x3BC */ EnSob1XZRange posXZRange;
     /* 0x3CC */ s16 shopType;
-} EnSob1; // size = 0x3D0
+    void* nayruWalkResource;
+} EnSob1;
 
 typedef enum EnSob1ShopType {
     /* 0 */ ZORA_SHOP,

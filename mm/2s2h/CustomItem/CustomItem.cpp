@@ -1,4 +1,5 @@
 #include "CustomItem.h"
+#include "audio/PickupSfx.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "mods/items/logic/adult_link_render.h"
@@ -287,6 +288,20 @@ void CustomItem00_Update(Actor* actor, PlayState* play) {
         CollisionCheck_SetAC(play, &play->colChkCtx, &enItem00->collider.base);
     }
 }
+
+#ifdef COMBO_BUILD
+extern "C" bool PickupSfx_UsingHeldReceipt(const PlayState* play, const Actor* player) {
+    const int flags = CustomItem::GIVE_ITEM_CUTSCENE | CustomItem::CUSTOM_PICKUP_SFX;
+    // The native GI_SHIP textbox uses a generic item ID. The parented actor keeps the grant's audio result.
+    for (const Actor* actor = play->actorCtx.actorLists[ACTORCAT_MISC].first; actor != nullptr; actor = actor->next) {
+        if (actor->id == ACTOR_EN_ITEM00 && actor->params == ITEM00_NOTHING && actor->parent == player &&
+            actor->update != nullptr && (CUSTOM_ITEM_FLAGS & flags) == flags) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
 
 void CustomItem00_Destroy(Actor* actor, PlayState* play) {
     EnItem00* enItem00 = (EnItem00*)actor;

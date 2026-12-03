@@ -10,6 +10,9 @@
 namespace FaroresWind {
 using FindLocationName = const char* (*)(int32_t entrance);
 
+std::string SohSavedPointHeading(int32_t scene, int32_t entrance);
+std::string MmSavedPointHeading(int32_t scene, int32_t entrance);
+
 struct Destination {
     int game;
     int32_t entrance;
@@ -55,6 +58,23 @@ std::string FitHeading(std::string_view name, std::string_view prefix, std::stri
     while (!safeName.empty() && !fits(safeName + tail))
         safeName.pop_back();
     return safeName.empty() ? std::string{} : safeName + tail;
+}
+
+template <typename Fits>
+std::string LocalPointHeading(int32_t scene, int32_t entrance, std::string_view prefix, FindLocationName sceneLookup,
+                              FindLocationName entranceLookup, Fits fits) {
+    if (entrance < 0)
+        return {};
+
+    // Waystones store the physical scene. Use the entrance for older points
+    // with no scene name, since a current shuffled entrance can differ.
+    if (const char* name = sceneLookup(scene)) {
+        std::string heading = FitHeading(name, prefix, {}, fits);
+        if (!heading.empty())
+            return heading;
+    }
+    const char* name = entranceLookup(entrance);
+    return name ? FitHeading(name, prefix, {}, fits) : std::string{};
 }
 
 template <typename Fits>

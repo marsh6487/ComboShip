@@ -29,6 +29,7 @@
 #include <string>
 #include <cstring>
 #include <cstdlib>
+#include <unordered_set>
 
 extern "C" {
 #include "macros.h"
@@ -209,16 +210,16 @@ static const char* sOotChildMouthName[PLAYER_MOUTH_MAX] = {
     "gLinkChildMouth3Tex",
     "gLinkChildMouth4Tex",
 };
-// sPlayerEyesTextures holds OTR PATH STRINGS (e.g. "__OTR__objects/.../gLinkHumanEyesOpenTex"), which
-// the gfx interpreter resolves at draw time — NOT raw pixel pointers. So we store the mod eye/mouth
-// PATHS (with the __OTR__ prefix) and hand those to Player_DrawImpl, letting it resolve the mod texture.
-static std::string sModEyePath[PLAYER_EYES_MAX];
-static std::string sModMouthPath[PLAYER_MOUTH_MAX];
-// RAW pixel pointers for the mod eye/mouth. We bind these directly on segments 0x08/0x09 instead of a
-// path string: MM's own eye PATHS resolve only because their base is indexed; a mod's texture exists
-// ONLY as alt/... (no indexed base), and the interpreter's GetBaseTexturePath strips the "alt/" ->
-// un-indexed base -> fails. Raw pixels (gfx_check_image_signature sees non-__OTR__ data) bypass all of
-// that — exactly how a zobj/ML64 swap feeds the eye texels from the object.
+// Deferred segment commands retain these addresses. Keep each selected name
+// valid through form and seasonal changes, which reset the current slots.
+static const char* AdultLink_InternFacePath(const std::string& path) {
+    static std::unordered_set<std::string> paths;
+    return paths.insert(path).first->c_str();
+}
+
+static const char* sModEyePath[PLAYER_EYES_MAX];
+static const char* sModMouthPath[PLAYER_MOUTH_MAX];
+// Raw fallback for stock textures loaded directly from the OoT archive.
 static void* sModEye[PLAYER_EYES_MAX];
 static void* sModMouth[PLAYER_MOUTH_MAX];
 
@@ -310,11 +311,11 @@ extern "C" void AdultLink_OnFormChanged(void) {
     sRigBase.clear();
     sGaroReady = 0;
     for (int i = 0; i < PLAYER_EYES_MAX; i++) {
-        sModEyePath[i].clear();
+        sModEyePath[i] = nullptr;
         sModEye[i] = NULL;
     }
     for (int i = 0; i < PLAYER_MOUTH_MAX; i++) {
-        sModMouthPath[i].clear();
+        sModMouthPath[i] = nullptr;
         sModMouth[i] = NULL;
     }
 }
@@ -464,7 +465,7 @@ static s32 AdultLink_Setup(void) {
         for (int i = 0; i < PLAYER_EYES_MAX; i++) {
             std::string probe = probeBase + eyeNames[i];
             if (ResourceMgr_FileExists(probe.c_str())) {
-                sModEyePath[i] = bindBase + eyeNames[i];
+                sModEyePath[i] = AdultLink_InternFacePath(bindBase + eyeNames[i]);
                 if (firstEye < 0) {
                     firstEye = i;
                 }
@@ -477,7 +478,7 @@ static s32 AdultLink_Setup(void) {
         for (int i = 0; i < PLAYER_MOUTH_MAX; i++) {
             std::string probe = probeBase + mouthNames[i];
             if (ResourceMgr_FileExists(probe.c_str())) {
-                sModMouthPath[i] = bindBase + mouthNames[i];
+                sModMouthPath[i] = AdultLink_InternFacePath(bindBase + mouthNames[i]);
                 if (firstMouth < 0) {
                     firstMouth = i;
                 }
@@ -490,14 +491,14 @@ static s32 AdultLink_Setup(void) {
         // so no eye/mouth index can ever fall through to the MM-child texture.
         if (firstEye >= 0) {
             for (int i = 0; i < PLAYER_EYES_MAX; i++) {
-                if (sModEyePath[i].empty() && sModEye[i] == NULL) {
+                if (sModEyePath[i] == nullptr && sModEye[i] == NULL) {
                     sModEyePath[i] = sModEyePath[firstEye];
                 }
             }
         }
         if (firstMouth >= 0) {
             for (int i = 0; i < PLAYER_MOUTH_MAX; i++) {
-                if (sModMouthPath[i].empty() && sModMouth[i] == NULL) {
+                if (sModMouthPath[i] == nullptr && sModMouth[i] == NULL) {
                     sModMouthPath[i] = sModMouthPath[firstMouth];
                 }
             }
@@ -1109,16 +1110,16 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
     // adult head never keeps MM's child eye/mouth.
     for (int i = 0; i < PLAYER_EYES_MAX; i++) {
         savedEyes[i] = sPlayerEyesTextures[PLAYER_FORM_HUMAN][i];
-        if (!sModEyePath[i].empty()) {
-            sPlayerEyesTextures[PLAYER_FORM_HUMAN][i] = (TexturePtr)sModEyePath[i].c_str(); // mod eye OTR path
+        if (sModEyePath[i] != nullptr) {
+            sPlayerEyesTextures[PLAYER_FORM_HUMAN][i] = (TexturePtr)sModEyePath[i];
         } else if (sModEye[i] != NULL) {
             sPlayerEyesTextures[PLAYER_FORM_HUMAN][i] = (TexturePtr)sModEye[i]; // oot.o2r base / raw texels
         }
     }
     for (int i = 0; i < PLAYER_MOUTH_MAX; i++) {
         savedMouth[i] = sPlayerMouthTextures[PLAYER_FORM_HUMAN][i];
-        if (!sModMouthPath[i].empty()) {
-            sPlayerMouthTextures[PLAYER_FORM_HUMAN][i] = (TexturePtr)sModMouthPath[i].c_str();
+        if (sModMouthPath[i] != nullptr) {
+            sPlayerMouthTextures[PLAYER_FORM_HUMAN][i] = (TexturePtr)sModMouthPath[i];
         } else if (sModMouth[i] != NULL) {
             sPlayerMouthTextures[PLAYER_FORM_HUMAN][i] = (TexturePtr)sModMouth[i];
         }
@@ -1137,7 +1138,7 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
                 ei = 0;
             }
             SPDLOG_INFO("[AdultLink] FACE bind (mod={}): eyeIndex={} eyePath='{}' rawPtr={} headLimbDL={}", (int)sIsMod,
-                        ei, sModEyePath[ei].empty() ? "(none)" : sModEyePath[ei].c_str(), sModEye[ei],
+                        ei, sModEyePath[ei] ? sModEyePath[ei] : "(none)", sModEye[ei],
                         (void*)((LodLimb*)sSkel->sh.segment[10])->dLists[0]);
         }
     }

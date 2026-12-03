@@ -735,6 +735,7 @@ s16 Camera_ChangeStatus(Camera* camera, s16 status);
 Vec3s Camera_Update(Camera* camera);
 void Camera_Finish(Camera* camera);
 s32 Camera_RequestMode(Camera* camera, s16 mode);
+s32 Camera_RequestModeWithAttentionSfx(Camera* camera, s16 mode, bool playAttentionSfx);
 // Compatibility for preserved cor mods using the pre-9.3 API name.
 #define Camera_ChangeMode Camera_RequestMode
 s32 Camera_CheckValidMode(Camera* camera, s16 mode);

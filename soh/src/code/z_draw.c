@@ -1490,8 +1490,9 @@ static void GetItem_DrawSmallRupeeWithColor(PlayState* play, s16 drawId, const u
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPDisplayList(POLY_OPA_DISP++, sDrawItemTable[drawId].dlists[1]);
     if (color != NULL) {
-        gDPSetPrimColor(POLY_OPA_DISP++, 0, 128, color[0], color[1], color[2], 255);
-        gDPSetEnvColor(POLY_OPA_DISP++, color[0] / 5, color[1] / 5, color[2] / 5, 255);
+        // Both the native shell and Kin's replacement mix these colors with the intensity texture.
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, color[0], color[1], color[2], 255);
+        gDPSetEnvColor(POLY_OPA_DISP++, color[0] / 2, color[1] / 2, color[2] / 2, 255);
     }
     gSPDisplayList(POLY_OPA_DISP++, sDrawItemTable[drawId].dlists[0]);
 
@@ -1499,8 +1500,7 @@ static void GetItem_DrawSmallRupeeWithColor(PlayState* play, s16 drawId, const u
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
     gSPDisplayList(POLY_XLU_DISP++, sDrawItemTable[drawId].dlists[3]);
     if (color != NULL) {
-        gDPSetPrimColor(POLY_XLU_DISP++, 0, 128, MIN(color[0] + 100, 255), MIN(color[1] + 100, 255),
-                        MIN(color[2] + 100, 255), 255);
+        gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, color[0], color[1], color[2], 255);
         gDPSetEnvColor(POLY_XLU_DISP++, color[0] * 3 / 4, color[1] * 3 / 4, color[2] * 3 / 4, 255);
     }
     gSPDisplayList(POLY_XLU_DISP++, sDrawItemTable[drawId].dlists[2]);

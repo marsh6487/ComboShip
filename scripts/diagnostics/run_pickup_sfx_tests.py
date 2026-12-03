@@ -1,4 +1,4 @@
-"""Exercise the production pickup and magic cue routing with each game's headers."""
+"""Exercise production pickup and randomizer receipt sounds with each game's headers."""
 import os
 import shlex
 import subprocess
@@ -20,12 +20,18 @@ def main():
     compiler = shlex.split(os.environ.get("CC", "cc"))
     for game, flags, add in (("soh", oot_flags(), "Magic_RequestChange"), ("mm", mm_flags, "Magic_Add")):
         source = (ROOT / game / "src/code/z_parameter.c").read_text()
+        receipt = ("PickupSfx_BeginCheckHeart", "PickupSfx_EndCheckHeart", "PickupSfx_TryPlayCheckReceipt") if \
+            game == "mm" else ("PickupSfx_GiveCheckReceipt",)
         bodies = [function(source, name) for name in
-                  ("PickupSfx_UsingMagicRefill", "PickupSfx_TryPlayReceivedItem", "Magic_AddFromJar", add)]
+                  ("Health_ChangeBy", "PickupSfx_GiveRecoveryHeart", "PickupSfx_UsingMagicRefill",
+                   "PickupSfx_TryPlayReceivedItem", *receipt, "Magic_AddFromJar", add)]
+        if game == "soh":
+            audio = (ROOT / game / "src/code/code_800EC960.c").read_text()
+            bodies.append(function(audio, "Audio_PlayFanfare_Rando"))
         with tempfile.TemporaryDirectory(prefix=f"{game}-pickup-sfx-") as directory:
             build = Path(directory)
-            (build / "pickup_sfx_production.inc").write_text("static const PlayState* sCustomJarRefill;\n" +
-                                                            "\n".join(bodies))
+            (build / "pickup_sfx_production.inc").write_text(
+                "static PlayState* sCustomHeartPickup;\nstatic const PlayState* sCustomJarRefill;\n" + "\n".join(bodies))
             binary = build / "pickup_sfx"
             subprocess.run([*compiler, *flags, "-DCOMBO_BUILD", "-Werror=implicit-function-declaration",
                             "-I" + str(ROOT / "combo"), "-I" + str(ROOT), "-I" + str(build),

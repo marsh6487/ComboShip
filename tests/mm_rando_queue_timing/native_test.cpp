@@ -24,6 +24,15 @@ static int skipLevel=0;
 static int frame, offers, grantCount, grantFrame, receiptMessages, notifications, firstVisible=-1;
 static std::vector<std::unique_ptr<EnItem00>> actors;
 static std::vector<RandoCheckId> granted;
+static unsigned sStockPickupCalls, sStockHealCalls, sFanfareCalls, sPlayingCues;
+static GetItemId sOfferedItem;
+static u16 sLastFanfare;
+static RandoItemId sLastGrantedItem;
+#ifdef COMBO_BUILD
+static PlayState* sCustomHeartPickup;
+static PickupSfxCue sLastCue;
+static bool sCueAvailable;
+#endif
 static constexpr auto firstCheck=RC_CLOCK_TOWN_SOUTH_CHEST_LOWER;
 static constexpr auto secondCheck=RC_CLOCK_TOWN_SOUTH_CHEST_UPPER;
 static constexpr auto dekuCheck=RC_STARTING_ITEM_DEKU_MASK;
@@ -48,9 +57,30 @@ void Math_Vec3f_Copy(Vec3f* to,Vec3f* from) {*to=*from;}
 f32 Math_SinS(s16 x) {return std::sin(x*3.141592653589793/32768);}
 f32 Math_CosS(s16 x) {return std::cos(x*3.141592653589793/32768);}
 f32 Rand_ZeroOne() {return 0.5f;}
-void Audio_PlaySfx(u16) {}
+void Audio_PlaySfx(u16 id) {
+    if (id == NA_SE_SY_GET_ITEM) {
+        ++sStockPickupCalls;
+    } else if (id == NA_SE_SY_HP_RECOVER) {
+        ++sStockHealCalls;
+    }
+}
+void Audio_PlayFanfare(u16 id) {
+    sLastFanfare = id;
+    ++sFanfareCalls;
+}
+void Message_StartTextbox(PlayState*, u16, Actor*) {}
+u8 Message_GetState(MessageContext*) { return TEXT_STATE_NONE; }
+u8 Item_Give(PlayState*, u8 item) { return item; }
+bool GameInteractor_Should(GIVanillaBehavior, uint32_t value, ...) { return value; }
 #ifdef COMBO_BUILD
-bool PickupSfx_TryPlayReceivedItem(const PlayState*, int, bool) { return false; }
+bool PickupSfx_TryPlay(PickupSfxCue cue) {
+    if (sCueAvailable) {
+        sLastCue = cue;
+        ++sPlayingCues;
+    }
+    return sCueAvailable;
+}
+bool PickupSfx_UsingMagicRefill(const PlayState*) { return false; }
 #endif
 void Actor_ProcessInitChain(Actor*,InitChainEntry*) {}
 s32 Collider_InitAndSetCylinder(PlayState*,ColliderCylinder*,Actor*,ColliderCylinderInit*) {return 1;}
@@ -59,17 +89,21 @@ s32 CollisionCheck_SetAC(PlayState*,CollisionCheckContext*,Collider*) {return 1;
 void Actor_MoveWithGravity(Actor*) {}
 void Actor_UpdateBgCheckInfo(PlayState*,Actor*,f32,f32,f32,u32) {}
 s32 Actor_HasParent(Actor* a,PlayState*) {return a->parent!=nullptr;}
-s32 Actor_OfferGetItem(Actor*,PlayState*,GetItemId,f32,f32) {++offers;return 1;}
+s32 Actor_OfferGetItem(Actor*,PlayState*,GetItemId id,f32,f32) {++offers;sOfferedItem=id;return 1;}
 PlayerExplosive Player_GetExplosiveHeld(Player*) {return PLAYER_EXPLOSIVE_NONE;}
 void Matrix_Scale(f32,f32,f32,MatrixMode) {}
 Actor* Actor_Spawn(ActorContext*,PlayState* p,s16 id,f32 x,f32 y,f32 z,s16 rx,s16 ry,s16 rz,s32 params) {
     auto item=std::make_unique<EnItem00>(); auto* actor=&item->actor;
     actor->id=id; actor->world.pos={x,y,z}; actor->home.rot={rx,ry,rz}; actor->params=params;
     actor->update=CustomItem00_Update;
+    auto& list = p->actorCtx.actorLists[ACTORCAT_MISC];
+    actor->next = list.first;
+    list.first = actor;
     CustomItem00_Init(actor,p);
     actors.push_back(std::move(item));
     return actor;
 }
+s32 Player_TryCsAction(PlayState*, Player*, PlayerCsAction) { return false; }
 s32 AdultLink_UsesAdultItemPresentation(const Player*) {return 0;}
 f32 AdultLink_GetItemPresentationHeight() {return 68;}
 f32 AdultLink_GetItemPresentationYOffset() {return 0;}
@@ -85,7 +119,21 @@ RandoItemId CurrentJunkItem(RandoCheckId) {return RI_RUPEE_GREEN;}
 void DrawResolvedItem(RandoItemId,RandoCheckId,Actor*) {}
 bool ApplyItemReceiptText(RandoItemId,CustomMessage::Entry&) {return false;}
 void AppendReceiptSource(CustomMessage::Entry&,const std::string&) {}
-void GiveItem(RandoItemId,RandoCheckId check) {++grantCount;grantFrame=frame;granted.push_back(check);}
+void GiveItem(RandoItemId item, RandoCheckId check) {
+    ++grantCount;
+    grantFrame = frame;
+    granted.push_back(check);
+    sLastGrantedItem = item;
+#ifdef COMBO_BUILD
+    if (item == RI_RECOVERY_HEART) {
+        if (sCustomHeartPickup == gPlayState) {
+            sCustomHeartPickup = nullptr;
+        } else {
+            Audio_PlaySfx(NA_SE_SY_HP_RECOVER);
+        }
+    }
+#endif
+}
 namespace StaticData {
 std::map<RandoCheckId,RandoStaticCheck> Checks;
 std::map<RandoItemId,RandoStaticItem> Items;
@@ -156,11 +204,19 @@ static void require(bool condition,const char* label) {
 static void reset() {
     play={};player={};gSaveContext={};actors.clear();granted.clear();
     frame=offers=grantCount=receiptMessages=notifications=0;grantFrame=firstVisible=-1;skipLevel=0;
+    sStockPickupCalls = sStockHealCalls = sFanfareCalls = sPlayingCues = 0;
+    sOfferedItem = GI_NONE;
+#ifdef COMBO_BUILD
+    sCueAvailable = false;
+    sCustomHeartPickup = nullptr;
+#endif
     gPlayState=&play;play.actorCtx.actorLists[ACTORCAT_PLAYER].first=&player.actor;
     gSaveContext.save.playerForm=PLAYER_FORM_HUMAN;
     Rando::MiscBehavior::CheckQueueReset();
     Rando::StaticData::Checks={{firstCheck,{}},{secondCheck,{}}};
+    Rando::StaticData::Items[RI_JUNK].randoItemType = RITYPE_JUNK;
     Rando::StaticData::Items[RI_RUPEE_GREEN].randoItemType=RITYPE_JUNK;
+    Rando::StaticData::Items[RI_RUPEE_GREEN].itemId = ITEM_RUPEE_GREEN;
     RANDO_SAVE_CHECKS[firstCheck].randoItemId=RI_RUPEE_GREEN;
     RANDO_SAVE_CHECKS[secondCheck].randoItemId=RI_RUPEE_GREEN;
     RANDO_SAVE_CHECKS[firstCheck].eligible=true;
@@ -171,6 +227,46 @@ static void tickItem(EnItem00* item) {
     if(item->actor.update) item->actor.update(&item->actor,&play);
     if(firstVisible<0 && item->actor.scale.x>0) firstVisible=frame;
 }
+#ifdef COMBO_BUILD
+static void TestPickupSound(RandoItemId placed, RandoItemId resolved, ItemId nativeItem, PickupSfxCue cue,
+                            bool available, bool overhead) {
+    reset();
+    sCueAvailable = available;
+    skipLevel = overhead ? 1 : 0;
+    auto& receipt = Rando::StaticData::Items[resolved];
+    const bool major = resolved == RI_BOMB_BAG_20;
+    const bool customSound = available && !major;
+    receipt.randoItemType = major ? RITYPE_MAJOR : RITYPE_JUNK;
+    receipt.itemId = nativeItem;
+    RANDO_SAVE_CHECKS[firstCheck].randoItemId = placed;
+    queueAndProcess();
+    auto* item = actors.back().get();
+    if (overhead) {
+        tickItem(item);
+    } else {
+        tickItem(item);
+        require(sOfferedItem == GI_SHIP && grantCount == 0, "the held check offers the real GI_SHIP receipt");
+        item->actor.parent = &player.actor;
+        player.stateFlags1 |= PLAYER_STATE1_400;
+        for (int tick = 0; tick < 21; ++tick) {
+            tickItem(item);
+        }
+        player.getItemId = sOfferedItem;
+        sGetItemTable[GI_SHIP - 1].itemId = ITEM_SHIP;
+        func_808482E0(&play, &player);
+    }
+    require(grantCount == 1 && sLastGrantedItem == resolved, "the queued randomized check grants its resolved item");
+    require(sPlayingCues == (customSound ? 1u : 0u) && (!customSound || sLastCue == cue),
+            "the resolved item plays exactly one matching authored cue when available");
+    require(sStockHealCalls == (resolved == RI_RECOVERY_HEART && !available ? 1u : 0u) && !sCustomHeartPickup,
+            "the scoped heart grant suppresses only the matching native heal sound");
+    require(sStockPickupCalls == (overhead && !customSound ? 1u : 0u) &&
+                sFanfareCalls == (!overhead && !customSound ? 1u : 0u),
+            "only the correct stock receipt sound plays on fallback");
+    require(!sFanfareCalls || sLastFanfare == NA_BGM_GET_ITEM, "held fallback and major items retain their fanfare");
+}
+#endif
+
 int main() {
     GameInteractor interactor;GameInteractor::Instance=&interactor;
     reset();
@@ -282,4 +378,17 @@ int main() {
     reset();skipLevel=1;queueAndProcess();item=actors.back().get();tickItem(item);
     require(grantCount==1 && firstVisible==1 && item->unk152==14,"overhead path grants+shows on first in-range update, then14 counter remains");
     std::puts("PASS: overhead control has no cutscene20 hold; production pacing unchanged");
+#ifdef COMBO_BUILD
+    for (bool overhead : { false, true }) {
+        for (bool available : { false, true }) {
+            TestPickupSound(RI_RUPEE_RED, RI_RUPEE_RED, ITEM_RUPEE_RED, PICKUP_SFX_RUPEE_RED, available, overhead);
+            TestPickupSound(RI_JUNK, RI_RUPEE_GREEN, ITEM_RUPEE_GREEN, PICKUP_SFX_RUPEE_GREEN, available, overhead);
+            TestPickupSound(RI_RECOVERY_HEART, RI_RECOVERY_HEART, ITEM_RECOVERY_HEART, PICKUP_SFX_HEART, available,
+                            overhead);
+            TestPickupSound(RI_DEKU_SEEDS, RI_DEKU_SEEDS, ITEM_NONE, PICKUP_SFX_AMMO, available, overhead);
+        }
+    }
+    TestPickupSound(RI_BOMB_BAG_20, RI_BOMB_BAG_20, ITEM_BOMB_BAG_20, PICKUP_SFX_COUNT, true, false);
+    std::puts("PASS: randomized overhead and held receipts use one authored sound, with stock and major-item fallback");
+#endif
 }

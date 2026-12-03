@@ -2,6 +2,7 @@
 
 #include "AdpcmSample.h"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -53,6 +54,16 @@ inline std::vector<int16_t> Decode(const std::vector<char>& raw) {
         decoded.pcm.resize(end);
     }
     return std::move(decoded.pcm);
+}
+
+inline std::vector<int16_t> Resample16kTo32k(const std::vector<int16_t>& clip) {
+    std::vector<int16_t> pcm(clip.size() * 2);
+    for (size_t i = 0; i < clip.size(); ++i) {
+        const int32_t next = clip[std::min(i + 1, clip.size() - 1)];
+        pcm[2 * i] = clip[i];
+        pcm[2 * i + 1] = static_cast<int16_t>((clip[i] + next) / 2);
+    }
+    return pcm;
 }
 
 } // namespace ComboOptionalSfx

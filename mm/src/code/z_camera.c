@@ -7775,7 +7775,7 @@ s32 func_800DF498(Camera* camera) {
 #define CAM_CHANGE_MODE_4 (1 << 4)
 #define CAM_CHANGE_MODE_FIRST_PERSON (1 << 5)
 
-s32 Camera_ChangeModeFlags(Camera* camera, s16 mode, u8 forceChange) {
+s32 Camera_ChangeModeFlags(Camera* camera, s16 mode, u8 forceChange, bool playAttentionSfx) {
     static s32 sModeChangeFlags = 0;
 
     if ((camera->setting == CAM_SET_TELESCOPE) && ((mode == CAM_MODE_FIRSTPERSON) || (mode == CAM_MODE_DEKUHIDE))) {
@@ -7911,6 +7911,9 @@ s32 Camera_ChangeModeFlags(Camera* camera, s16 mode, u8 forceChange) {
                 break;
 
             case CAM_CHANGE_MODE_1:
+                if (!playAttentionSfx) {
+                    break;
+                }
                 if (camera->play->roomCtx.curRoom.type == ROOM_TYPE_DUNGEON) {
                     Audio_PlaySfx(NA_SE_SY_ATTENTION_URGENCY);
                 } else {
@@ -7940,7 +7943,11 @@ s32 Camera_ChangeModeFlags(Camera* camera, s16 mode, u8 forceChange) {
 }
 
 s32 Camera_ChangeMode(Camera* camera, s16 mode) {
-    return Camera_ChangeModeFlags(camera, mode, false);
+    return Camera_ChangeModeFlags(camera, mode, false, true);
+}
+
+s32 Camera_ChangeModeWithAttentionSfx(Camera* camera, s16 mode, bool playAttentionSfx) {
+    return Camera_ChangeModeFlags(camera, mode, false, playAttentionSfx);
 }
 
 s32 Camera_CheckValidMode(Camera* camera, s16 mode) {
@@ -8011,7 +8018,7 @@ s16 Camera_ChangeSettingFlags(Camera* camera, s16 setting, s16 flags) {
 
     GameInteractor_ExecuteOnCameraChangeSettingsFlags(camera);
 
-    if (Camera_ChangeModeFlags(camera, camera->mode, true) >= 0) {
+    if (Camera_ChangeModeFlags(camera, camera->mode, true, true) >= 0) {
         Camera_ResetActionFuncState(camera, camera->mode);
     }
 

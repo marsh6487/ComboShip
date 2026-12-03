@@ -14,8 +14,8 @@ void SOHTwilightPrincessTargeting_Init() {
     });
 }
 
-extern "C" void SOHTwilightPrincessTargeting_PlayCamera(void) {
-    sCameraCue.Play(0, 0);
+extern "C" bool SOHTwilightPrincessTargeting_TryPlayCamera(void) {
+    return sCameraCue.Play(0, 0);
 }
 
 void SOHTwilightPrincessTargeting_Mix(int16_t* output, size_t frames) {

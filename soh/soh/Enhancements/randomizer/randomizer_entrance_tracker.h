@@ -66,6 +66,7 @@ typedef struct {
     TrackerEntranceType type;
     std::string metaTag;
     uint8_t oneExit;
+    bool isRetailShop = false;
 } EntranceData;
 
 typedef enum {

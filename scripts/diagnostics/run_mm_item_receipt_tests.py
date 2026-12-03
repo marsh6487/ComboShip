@@ -58,6 +58,7 @@ extern "C" { int gComboGameMode = COMBO_GAME_BOTH; }
 #include "mm/2s2h/Rando/Types.h"
 struct Actor {}; struct PlayState {};
 namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE=1; }
+#define PICKUP_SFX_MM_FIXTURE
 #include "tests/pickup_sfx/receipt_stub.h"
 int flags=1, param=RC_UNKNOWN, param2=0;
 #define CUSTOM_ITEM_FLAGS flags

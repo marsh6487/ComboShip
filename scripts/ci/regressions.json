@@ -14,6 +14,13 @@
     "run": "python3 -B tests/pickup_counter/run_tests.py --sanitize\npython3 -B tests/pickup_counter/run_native_tests.py --sanitize\npython3 -B tests/pickup_counter/run_hud_tests.py"
   },
   {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Recovery pickup glow: tint, fade and native vertex precision",
+    "run": "c++ -std=c++20 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . tests/recovery_pickup_effect/glow_test.cpp -o \"$RUNNER_TEMP/recovery_pickup_glow\"\n\"$RUNNER_TEMP/recovery_pickup_glow\""
+  },
+  {
     "suite": "equipment",
     "origin": "gate",
     "native_abi": "explicit",
@@ -236,6 +243,13 @@
     "origin": "gate",
     "name": "Fast entrance compile and linkage preflight",
     "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/cross_dungeon/jabu_fish_cutscene_test.py --sanitize\npython3 -B tests/cross_dungeon/oot_blue_warp_hook_test.py\npython3 -B tests/cross_dungeon/oot_entrance_metadata_test.py\npython3 -B tests/cross_dungeon/generation_reset_behavior_test.py\npython3 -B tests/lost_woods_entrance/renderer_linkage_test.py"
+  },
+  {
+    "suite": "entrances",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Live available checks from inventory and discovered entrances in both games",
+    "run": "python3 -B tests/available_checks/run_mm_logic_test.py --sanitize\npython3 -B tests/oot_available_checks/run_tests.py --sanitize"
   },
   {
     "suite": "equipment",

@@ -144,6 +144,12 @@ inline void SetCurrentRegionTime(const std::unordered_map<RandoRegionId, RegionT
 
 void FindReachableRegions(RandoRegionId currentRegion, std::set<RandoRegionId>& reachableRegions,
                           std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates);
+using ResolveLogicExit = std::function<s32(s32, RandoRegionId)>;
+void FindReachableRegionsWithExits(RandoRegionId currentRegion, std::set<RandoRegionId>& reachableRegions,
+                                   std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates,
+                                   const ResolveLogicExit& resolveExit);
+// Live inventory and discovered routes, with no item collection or save edits.
+std::set<RandoCheckId> GetAvailableChecks();
 RandoRegionId GetRegionIdFromEntrance(s32 entrance);
 // UI previews compute the same pools without replacing saved/imported oracle song mappings.
 void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool, std::vector<RandoItemId>& itemPool,

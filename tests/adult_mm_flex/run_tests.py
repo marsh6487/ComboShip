@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise adult setup/override, native MM flex slots, and OoT DL matrix reads.
+"""Exercise adult setup/override, native MM flex slots, and deferred face texture bindings.
 
 No ROM geometry is embedded: the fixture contains skeleton topology and matrix
 command addresses only. --oot-archive verifies/re-derives that metadata from the
@@ -153,9 +153,10 @@ def main():
     production = re.search(r"^#define ALC\(.*$", adult, re.M)[0] + "\n"
     production += re.search(r"static const char\* sLimbNearDL\[.*?\n};", adult, re.S)[0] + "\n"
     production += "\n".join(re.findall(r"^static Gfx\* sDL_\w+;[^\n]*", adult, re.M)) + "\n"
-    for name in ("AdultLink_LoadDL", "AdultLink_LoadModelDL", "AdultLink_SeasonalNativeEquipment",
-                 "AdultLink_Setup", "AdultLink_ApplyNeiHeldHand",
-                 "AdultLink_ApplyRootTransform", "AdultLink_OverrideLimb"):
+    production += "\n".join(re.findall(r"^static [^;\n]* sMod(?:Eye|Mouth)Path\[[^\n]*;", adult, re.M)) + "\n"
+    for name in ("AdultLink_InternFacePath", "AdultLink_LoadDL", "AdultLink_LoadModelDL", "AdultLink_SeasonalNativeEquipment",
+                 "AdultLink_OnFormChanged", "AdultLink_Setup", "AdultLink_ApplyNeiHeldHand",
+                 "AdultLink_ApplyRootTransform", "AdultLink_OverrideLimb", "AdultLink_Draw"):
         production += function(adult, name) + "\n"
     production += 'extern "C" {\n'
     for name in ("Player_ShouldHideBackEquipment", "Player_ApplyBackEquipmentVisibility"):
@@ -165,18 +166,31 @@ def main():
     for name in ("gSPDisplayList", "gSPSegment"):
         production += function(graphics, name) + "\n"
     production += "}\n"
+    player_draw = '''#include "global.h"
+extern s32 D_801F59E0, sPlayerLod;
+extern TexturePtr sPlayerEyesTextures[PLAYER_FORM_MAX][PLAYER_EYES_MAX];
+extern TexturePtr sPlayerMouthTextures[PLAYER_FORM_MAX][PLAYER_MOUTH_MAX];
+extern u8 Trident_GoldenArmor(void);
+extern void Ship_HandleConsoleCrashAsReset(void);
+extern s32 Player_IsCustomLinkModel(Player* player);
+'''
+    player_draw += re.search(r"^PlayerFaceIndices sPlayerFaces\[.*?\n};", player, re.M | re.S)[0] + "\n"
+    player_draw += function(player, "Player_DrawImpl") + "\n"
     compiler = os.environ.get("CC", "cc")
     cxx = os.environ.get("CXX", "c++")
     with tempfile.TemporaryDirectory(prefix="adult-mm-flex-") as directory:
         build = Path(directory)
         write_fixture(metadata, build / "archive_fixture.inc")
         (build / "adult_production.inc").write_text(production)
+        player_draw_source = build / "player_draw.c"
+        player_draw_source.write_text(player_draw)
         objects = []
         native_flags = [*flags(), "-O0", "-g", "-ffunction-sections", "-fdata-sections", "-w",
                         "-Wno-int-conversion", "-Wno-incompatible-pointer-types"]
-        for path in ("mm/src/code/z_skelanime.c", "mm/src/code/sys_matrix.c", "mm/2s2h/gu_pc.c"):
-            output = build / (Path(path).stem + ".o")
-            subprocess.run([compiler, "-std=gnu2x", *native_flags, "-c", str(ROOT / path),
+        for path in (ROOT / "mm/src/code/z_skelanime.c", ROOT / "mm/src/code/sys_matrix.c",
+                     ROOT / "mm/src/code/z_skin_matrix.c", ROOT / "mm/2s2h/gu_pc.c", player_draw_source):
+            output = build / (path.stem + ".o")
+            subprocess.run([compiler, "-std=gnu2x", *native_flags, "-c", str(path),
                             "-o", str(output)], check=True)
             objects.append(output)
         binary = build / "native_flex_test"

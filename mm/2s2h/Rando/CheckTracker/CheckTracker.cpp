@@ -7,6 +7,7 @@
 #include "2s2h/Rando/StaticData/StaticData.h"
 #include "2s2h/BenPort.h"
 #include <cstring>
+#include <optional>
 #ifdef COMBO_BUILD
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h" // ComboShip: MM_LookupForeign
 #include "ComboMenuSharedContext.h"               // ComboShip: per-DLL ImGui context helper (combo-owned)
@@ -93,6 +94,7 @@ static bool sCheckTrackerBtnState = false;
 #define CVAR_NAME_SHOW_CURRENT_SCENE "gRando.CheckTracker.ShowCurrentScene"
 #define CVAR_NAME_SHOW_CHECK_TYPE_FILTER "gRando.CheckTracker.ShowCheckTypeFilter"
 #define CVAR_NAME_SHOW_SEARCH "gRando.CheckTracker.ShowSearch"
+#define CVAR_NAME_ONLY_SHOW_AVAILABLE "gRando.CheckTracker.OnlyShowAvailable"
 #define CVAR_SHOW_CHECK_TRACKER CVarGetInteger(CVAR_NAME_SHOW_CHECK_TRACKER, 0)
 #define CVAR_VISIBILITY_MODE CVarGetInteger(CVAR_NAME_VISIBILITY_MODE, CHECK_TRACKER_VISIBILITY_MODE_ALWAYS)
 #define CVAR_VISIBILITY_BTN CVarGetInteger(CVAR_NAME_VISIBILITY_BTN, BTN_CUSTOM_MODIFIER1)
@@ -281,99 +283,44 @@ bool CheckTrackerIsFiltered(RandoCheckId randoCheckId) {
     return filterCheck;
 }
 
-std::unordered_map<RandoCheckId, bool> checksInLogic;
-static u32 lastFrame = 0;
+static std::set<RandoCheckId> checksInLogic;
+static std::optional<u32> sLastCheckLogicRefresh;
 
-void RefreshChecksInLogic() {
-#ifdef COMBO_BUILD
-    // ComboShip dormant peek: gGameState is gone/frozen while MM is backgrounded, so the frame
-    // throttle below would suppress the refresh forever — throttle on ImGui frames instead.
-    if (!Combo_MmIsForeground()) {
-        if (CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_NORMAL) {
-            return;
+static bool DrawAvailableChecksFilter() {
+    const bool combined = Combo_IsCombinedGame();
+    const char* filterCvar = combined ? "gTrackers.CheckTracker.OnlyShowAvailable" : CVAR_NAME_ONLY_SHOW_AVAILABLE;
+    const bool changed = UIWidgets::CVarCheckbox(
+        "Only Show Available Checks", filterCvar,
+        UIWidgets::CheckboxOptions().Tooltip("Use your current inventory and discovered shuffled entrances."));
+    const bool enabled = CVarGetInteger(filterCvar, 0);
+    if (changed && enabled) {
+        sLastCheckLogicRefresh.reset();
+        if (combined) {
+            CVarSetInteger("gTrackers.CheckTracker.EnableAvailableChecks", 1);
         }
-        static uint32_t sLastPeekFrame = 0;
-        uint32_t frame = (uint32_t)ImGui::GetFrameCount();
-        if (frame - sLastPeekFrame < 20) {
-            return;
-        }
-        sLastPeekFrame = frame;
-        goto comboPeekRefresh;
     }
-#endif
-    if (gGameState == NULL || gGameState->frames - lastFrame < 20 || CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_NORMAL) {
+    return enabled;
+}
+
+static void RefreshChecksInLogic(bool onlyShowAvailable) {
+    if (!onlyShowAvailable && CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_NORMAL) {
+        sLastCheckLogicRefresh.reset();
         return;
     }
 
-    lastFrame = gGameState->frames;
-#ifdef COMBO_BUILD
-comboPeekRefresh:;
-#endif
-    checksInLogic.clear();
-
-    // Clear all events so they're re-evaluated fresh each refresh
-    for (int i = 0; i < RE_MAX; i++) {
-        RANDO_EVENTS[i] = 0;
+    // ImGui keeps ticking while MM's tracker is visible in the background of Combo.
+    const u32 frame = ImGui::GetFrameCount();
+    if (sLastCheckLogicRefresh && frame - *sLastCheckLogicRefresh < 20) {
+        return;
     }
 
-    std::set<RandoRegionId> reachableRegions = {
-        RR_MAX,
-        Rando::Logic::GetRegionIdFromEntrance(gSaveContext.save.entrance),
-    };
-    // Initialize time states using shared function
-    std::unordered_map<RandoRegionId, Rando::Logic::RegionTimeState> regionTimeStates =
-        Rando::Logic::InitializeRegionTimeStates(RR_MAX);
-
-    std::set<std::pair<RandoEvent, std::function<bool()>>*> appliedEvents;
-
-    // Iteratively explore until no new regions/events discovered
-    bool changed = true;
-    while (changed) {
-        changed = false;
-        auto prevSize = reachableRegions.size();
-
-        // Explore from all currently reachable regions
-        std::set<RandoRegionId> regionsToExplore = reachableRegions;
-        for (RandoRegionId regionId : regionsToExplore) {
-            Rando::Logic::FindReachableRegions(regionId, reachableRegions, regionTimeStates);
-        }
-
-        // Trigger events for newly discovered regions
-        for (RandoRegionId regionId : reachableRegions) {
-            auto& randoRegion = Rando::Logic::Regions[regionId];
-            Rando::Logic::SetCurrentRegionTime(regionTimeStates, regionId);
-
-            for (auto& event : randoRegion.events) {
-                if (!appliedEvents.contains(&event) && event.second()) {
-                    RANDO_EVENTS[event.first]++;
-                    appliedEvents.insert(&event);
-                    changed = true;
-                }
-            }
-        }
-
-        if (reachableRegions.size() != prevSize) {
-            changed = true;
-        }
-    }
-
-    // Evaluate checks for all reachable regions
-    for (RandoRegionId regionId : reachableRegions) {
-        auto& randoRegion = Rando::Logic::Regions[regionId];
-        Rando::Logic::SetCurrentRegionTime(regionTimeStates, regionId);
-
-        for (auto& [randoCheckId, accessLogicFunc] : randoRegion.checks) {
-            auto& randoStaticCheck = Rando::StaticData::Checks[randoCheckId];
-            auto& randoSaveCheck = RANDO_SAVE_CHECKS[randoCheckId];
-            if (randoSaveCheck.shuffled && !randoSaveCheck.obtained && accessLogicFunc.first()) {
-                checksInLogic.insert({ randoCheckId, true });
-            }
-        }
-    }
+    checksInLogic = Rando::Logic::GetAvailableChecks();
+    sLastCheckLogicRefresh = frame;
 }
 
-void CheckTrackerDrawNonLogicalList() {
-    RefreshChecksInLogic();
+static void DrawChecks(bool onlyShowAvailable) {
+    RefreshChecksInLogic(onlyShowAvailable);
+    bool hasVisibleChecks = false;
 
     for (auto& sceneId : sortedSceneIds) {
         if (sceneId == SCENE_MAX) {
@@ -385,17 +332,22 @@ void CheckTrackerDrawNonLogicalList() {
         uint32_t obtainedCheckSum = 0;
 
         for (auto& checkId : unfilteredChecks) {
-            if (RANDO_SAVE_CHECKS[checkId].obtained) {
+            const auto& savedCheck = RANDO_SAVE_CHECKS[checkId];
+            const bool available = checksInLogic.contains(checkId);
+            if (onlyShowAvailable && (savedCheck.obtained || savedCheck.skipped || !available)) {
+                continue;
+            }
+            if (savedCheck.obtained) {
                 obtainedCheckSum++;
                 if (CVAR_COLLECTED_MODE == CHECK_MODE_HIDDEN) {
                     continue;
                 }
-            } else if (RANDO_SAVE_CHECKS[checkId].skipped) {
+            } else if (savedCheck.skipped) {
                 obtainedCheckSum++;
                 if (CVAR_SKIPPED_MODE == CHECK_MODE_HIDDEN) {
                     continue;
                 }
-            } else if (CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_HIDDEN && !checksInLogic.contains(checkId)) {
+            } else if (CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_HIDDEN && !available) {
                 continue;
             }
 
@@ -422,6 +374,7 @@ void CheckTrackerDrawNonLogicalList() {
         if (checks.size() == 0) {
             continue;
         }
+        hasVisibleChecks = true;
 
         ImGui::PushID(sceneId);
         ImGui::Separator();
@@ -434,7 +387,12 @@ void CheckTrackerDrawNonLogicalList() {
         }
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
         std::string headerText = GetCheckTrackerSceneName(sceneId);
-        headerText += " (" + std::to_string(obtainedCheckSum) + "/" + std::to_string(unfilteredChecks.size()) + ")";
+        if (onlyShowAvailable) {
+            headerText += " (" + std::to_string(checks.size()) + " available)";
+        } else {
+            headerText += " (" + std::to_string(obtainedCheckSum) + "/" + std::to_string(unfilteredChecks.size()) + ")";
+        }
+        headerText += "###SceneChecks";
 
         ImGui::PushStyleColor(ImGuiCol_Text, obtainedCheckSum == unfilteredChecks.size()
                                                  ? UIWidgets::ColorValues.at(UIWidgets::Colors::Green)
@@ -531,6 +489,10 @@ void CheckTrackerDrawNonLogicalList() {
         ImGui::PopStyleColor(2);
         ImGui::PopID();
     }
+
+    if (onlyShowAvailable && !hasVisibleChecks) {
+        ImGui::TextDisabled("No available checks match the current filters.");
+    }
 }
 
 namespace Rando {
@@ -588,10 +550,18 @@ comboSkipVisibilityGates:;
         ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
     }
     // ComboShip: distinct ImGui identity (##MM) so OOT's and MM's check trackers can show together.
-    ImGui::Begin("Check Tracker##MM", nullptr, comboWinFlags);
+    const bool drawContents = ImGui::Begin("Check Tracker##MM", nullptr, comboWinFlags);
 #else
-    ImGui::Begin("Check Tracker", nullptr, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    const bool drawContents =
+        ImGui::Begin("Check Tracker", nullptr, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
 #endif
+
+    if (!drawContents) {
+        ImGui::End();
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(1);
+        return;
+    }
 
     trackerBG.w = ImGui::IsWindowDocked() ? 1.0f : CVAR_TRACKER_OPACITY;
     ImGui::SetWindowFontScale(trackerScale);
@@ -609,6 +579,7 @@ comboSkipVisibilityGates:;
     }
 #endif
     if (!gPlayState || !IS_RANDO) {
+        sLastCheckLogicRefresh.reset();
         ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize("No Rando Save Loaded").x) / 2);
         ImGui::SetCursorPosY(ImGui::GetWindowHeight() / 2 - 10.0f);
         ImGui::TextColored(UIWidgets::ColorValues.at(UIWidgets::Colors::Gray), "No Rando Save Loaded");
@@ -715,8 +686,9 @@ comboSkipSaveGate:;
         }
     }
 
+    const bool onlyShowAvailable = DrawAvailableChecksFilter();
     ImGui::BeginChild("Checks");
-    CheckTrackerDrawNonLogicalList();
+    DrawChecks(onlyShowAvailable);
     sExpandedHeadersState = sExpandedHeadersToggle;
     ImGui::EndChild();
 
@@ -829,6 +801,7 @@ void Init() {
         }
     }
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s8 sceneId, s8 spawnNum) {
+        sLastCheckLogicRefresh.reset();
         if (CVAR_SCROLL_TO_SCENE) {
             sScrollToTargetScene = GetScrollTargetScene(sceneId);
             sScrollToTargetEntrance = gSaveContext.save.entrance;
@@ -861,6 +834,7 @@ static RegisterShipInitFunc initFunc(
     { CVAR_NAME_VISIBILITY_MODE });
 
 void OnFileLoad() {
+    sLastCheckLogicRefresh.reset();
     if (!IS_RANDO) {
         return;
     }

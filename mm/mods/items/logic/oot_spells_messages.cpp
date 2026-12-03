@@ -15,6 +15,16 @@ extern SceneEntranceTableEntry sSceneEntranceTable[];
 }
 
 namespace {
+const char* GetSceneLocationName(int32_t scene) {
+    if (scene < 0 || scene > INT16_MAX)
+        return nullptr;
+#ifdef COMBO_BUILD
+    if (scene == COMBO_BLACK_MARKET_SCENE)
+        return "Skiejer's Black Market";
+#endif
+    return Ship_GetSceneName(scene);
+}
+
 const char* GetLocationName(int32_t entrance) {
     if (entrance < 0 || entrance > UINT16_MAX)
         return nullptr;
@@ -28,14 +38,20 @@ const char* GetLocationName(int32_t entrance) {
 
     // Use the ordinary scene entry. Layer-specific arrays can be shorter than
     // the four-bit cutscene selector and share the same destination name.
-    const int scene = ABS_ALT(sceneTable.table[spawn][0].sceneId);
-#ifdef COMBO_BUILD
-    if (scene == COMBO_BLACK_MARKET_SCENE)
-        return "Skiejer's Black Market";
-#endif
-    return Ship_GetSceneName(scene);
+    return GetSceneLocationName(ABS_ALT(sceneTable.table[spawn][0].sceneId));
+}
+
+bool FitsHeading(std::string_view text) {
+    float width = 0.0f;
+    for (unsigned char character : text)
+        width += Ship_GetCharFontWidthNES(character);
+    return width <= 300.0f;
 }
 } // namespace
+
+std::string FaroresWind::MmSavedPointHeading(int32_t scene, int32_t entrance) {
+    return LocalPointHeading(scene, entrance, "Return point: ", GetSceneLocationName, GetLocationName, FitsHeading);
+}
 
 #ifdef COMBO_BUILD
 extern "C" COMBO_EXPORT const char* MM_GetFwLocationName(int32_t entrance) {
@@ -45,13 +61,8 @@ extern "C" COMBO_EXPORT const char* MM_GetFwLocationName(int32_t entrance) {
 
 extern "C" void OotSpells_OpenFwTextbox(void) {
     const auto* fw = Nei_Save();
-    const std::string heading = FaroresWind::Heading(1, fw->fwSet ? fw->fwEntrance : -1,
-                                                     "Return point: ", GetLocationName, [](const std::string& text) {
-                                                         float width = 0.0f;
-                                                         for (unsigned char character : text)
-                                                             width += Ship_GetCharFontWidthNES(character);
-                                                         return width <= 300.0f;
-                                                     });
+    const std::string heading =
+        FaroresWind::Heading(1, fw->fwSet ? fw->fwEntrance : -1, "Return point: ", GetLocationName, FitsHeading);
 
     CustomMessage::Entry entry;
     entry.autoFormat = false;

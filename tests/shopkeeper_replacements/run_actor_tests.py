@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run both production Bomb Shop actor selectors without ROMs or archives."""
+"""Run the shopkeeper selectors, 2Ship blink, and walk-to-sit actions without ROMs or archives."""
 
 import os
 from pathlib import Path
@@ -23,12 +23,44 @@ def production_source(host):
         pattern = r"^#define NAYRU_BOMBCHU_\w+ [^\n]+|^static const ALIGN_ASSET\(2\) char sNayruBombchu[^;]+;"
     else:
         path = "ovl_En_Sob1/z_en_sob1.c"
-        names = ("EnSob1_BombShopkeeper_Init",)
-        pattern = r"^static const char sNayruBombShopkeeperSkeleton\[\][^;]+;"
+        names = ("EnSob1_ChangeAnim", "EnSob1_SetupAction", "EnSob1_GetDistSqAndOrient", "EnSob1_TurnToCounter",
+                 "EnSob1_SetupIdle", "EnSob1_NayruSettle", "EnSob1_EndWalk", "EnSob1_Walk", "EnSob1_SetupWalk",
+                 "EnSob1_Destroy", "EnSob1_WaitForBlink", "EnSob1_Blink", "EnSob1_BombShopkeeper_Init",
+                 "EnSob1_BombShopkeeper_DrawImpl", "EnSob1_BombShopkeeper_Draw",
+                 "EnSob1_BombShopkeeper_DrawNayru", "EnSob1_BombShopkeeper_DrawBlinkingNayru")
+        pattern = r"^#define NAYRU_BOMB_SHOP_PATH [^\n]+|^static const (?:ALIGN_ASSET\(2\) )?char sNayru[^;]+;"
     source = (ROOT / host / "src/overlays/actors" / path).read_text()
     declarations = re.findall(pattern, source, re.M)
+    if host == "mm":
+        start = source.index("typedef enum BombShopkeeperAnimation")
+        declarations.append(source[start:source.index("ActorProfile En_Sob1_Profile")])
     bodies = functions(source, names)
     return "\n".join(declarations) + "\n", "\n\n".join(bodies[name] for name in names) + "\n"
+
+
+def native_motion_source():
+    code = ROOT / "mm/src/code"
+    sequence = (
+        ("z_skelanime.c", ("SkelAnime_GetFrameData", "Animation_GetLength", "Animation_GetLastFrame",
+                           "SkelAnime_CopyFrameTable", "SkelAnime_InterpFrameTable", "SkelAnime_SetUpdate",
+                           "SkelAnime_Update", "SkelAnime_Morph", "SkelAnime_MorphTaper", "SkelAnime_AnimateFrame",
+                           "SkelAnime_LoopFull", "SkelAnime_LoopPartial", "SkelAnime_Once", "Animation_ChangeImpl",
+                           "Animation_Change", "Animation_PlayLoop", "Animation_MorphToPlayOnce")),
+        ("stubs.c", ("sins", "coss")),
+        ("sys_math_atan.c", ("Math_GetAtan2Tbl", "Math_Atan2S", "Math_Atan2F", "Math_Atan2F_XY")),
+        ("z_lib.c", ("Math_ApproachF", "Math_SmoothStepToS", "Math_SinS", "Math_CosS")),
+        ("z_actor.c", ("Actor_UpdatePos", "Actor_UpdateVelocityWithGravity", "Actor_MoveWithGravity")),
+    )
+    native = ["#define ANIM_INTERP 1"]
+    for filename, names in sequence:
+        source = (code / filename).read_text()
+        for table in ("sintable", "sATan2Tbl"):
+            declaration = re.search(r"^[^\n]+ " + table + r"\[[^\]]*\] = \{.*?^\};", source, re.M | re.S)
+            if declaration:
+                native.append(declaration.group())
+        bodies = functions(source, names)
+        native.extend(bodies[name] for name in names)
+    return "\n\n".join(native) + "\n"
 
 
 def main():
@@ -37,6 +69,7 @@ def main():
     environment = {**os.environ, "ASAN_OPTIONS": os.environ.get("ASAN_OPTIONS", "detect_leaks=0")}
     with tempfile.TemporaryDirectory(prefix="shopkeeper-actors-") as temporary:
         build = Path(temporary)
+        (build / "shopkeeper_native_motion.inc").write_text(native_motion_source())
         for host, fixture in (("soh", "oot"), ("mm", "mm")):
             declarations, bodies = production_source(host)
             (build / "shopkeeper_paths.inc").write_text(declarations)

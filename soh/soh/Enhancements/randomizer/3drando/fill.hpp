@@ -4,6 +4,9 @@
 #include "../entrance.h"
 
 #include <vector>
+#ifdef COMBO_BUILD
+#include <map>
+#endif
 
 // RANDOTODO merge into Logic once Logic is a class passed to logic funtions
 struct GetAccessibleLocationsStruct {
@@ -33,7 +36,10 @@ struct GetAccessibleLocationsStruct {
     std::vector<RandomizerCheck> itemSphere;
     std::list<Rando::Entrance*> entranceSphere;
 
-    bool calculatingAvailableChecks = false;
+    bool checkTrackerSearch = false;
+#ifdef COMBO_BUILD
+    std::map<int16_t, int16_t> trackerNativeOverrides;
+#endif
 
     GetAccessibleLocationsStruct(int _maxGsCount) {
         regionPool = { RR_ROOT };
@@ -74,6 +80,8 @@ std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerChec
                                                 RandomizerGet ignore = RG_NONE, bool calculatingAvailableChecks = false,
                                                 RandomizerRegion startingRegion = RR_ROOT,
                                                 RandoAgeTime startingAgeTime = RAT_NONE);
+std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerCheck>& allowedLocations,
+                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime);
 
 std::vector<RandomizerCheck> GeneratePlaythrough();
 

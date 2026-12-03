@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -7,8 +8,8 @@
 extern "C" {
 #endif
 
-void SOHTwilightPrincessTargeting_PlayCamera(void);
-void MMTwilightPrincessTargeting_PlayCamera(void);
+bool SOHTwilightPrincessTargeting_TryPlayCamera(void);
+bool MMTwilightPrincessTargeting_TryPlayCamera(void);
 
 #ifdef __cplusplus
 }

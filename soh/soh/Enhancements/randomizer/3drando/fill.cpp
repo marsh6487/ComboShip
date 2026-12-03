@@ -10,18 +10,28 @@
 #include "shops.hpp"
 #include "pool_functions.hpp"
 #include "soh/Enhancements/randomizer/static_data.h"
+#include "soh/Enhancements/randomizer/randomizer_entrance.h"
 #include "soh/Enhancements/debugger/performanceTimer.h"
 #include "soh/util.h"
+#include "ComboGameMode.h"
+#include "variables.h"
 
 #include <vector>
 #include <list>
 #include <set>
+#include <functional>
+#include <memory>
 #include <stdexcept>
 #include <spdlog/spdlog.h>
 
 using namespace Rando;
 
 static bool placementFailure = false;
+
+#ifdef COMBO_BUILD
+extern "C" int Combo_SOH_GetTrackerDestination(int32_t source, int32_t nativeOverride, int* game, int32_t* index,
+                                               const char** id, int* pool, int32_t* reverse, int* ingress);
+#endif
 
 PriceSettingsStruct shopsanityPrices = {
     RSK_SHOPSANITY_PRICES,
@@ -200,19 +210,45 @@ static void ValidateSphereZero(GetAccessibleLocationsStruct& gals) {
     }
 }
 
+static RandomizerRegion TrackerExitDestination(const Entrance& exit, const GetAccessibleLocationsStruct& gals,
+                                               bool& shuffled) {
+    const auto nativeRegion = exit.GetConnectedRegionKey();
+#ifdef COMBO_BUILD
+    const int16_t source = exit.GetIndex();
+    if (gals.checkTrackerSearch && Combo_IsCombinedGame() && source >= 0) {
+        const auto override = gals.trackerNativeOverrides.find(source);
+        const int16_t nativeIndex = override != gals.trackerNativeOverrides.end() ? override->second : source;
+        int game, pool, ingress;
+        int32_t destination, reverse;
+        const char* id;
+        if (Combo_SOH_GetTrackerDestination(source, nativeIndex, &game, &destination, &id, &pool, &reverse, &ingress) &&
+            (game != 0 || destination != nativeIndex)) {
+            shuffled = true;
+            if (game != 0)
+                return RR_NONE;
+            const auto* target = EntranceShuffler::GetEntranceByIndex(destination);
+            return target ? target->GetOriginalConnectedRegionKey() : RR_NONE;
+        }
+    }
+#endif
+    return nativeRegion;
+}
+
 // This function handles each possible exit
 void ProcessExits(Region* region, GetAccessibleLocationsStruct& gals, RandomizerGet ignore = RG_NONE,
                   bool stopOnBeatable = false, bool addToPlaythrough = false) {
     auto ctx = Rando::Context::GetInstance();
     for (auto& exit : region->exits) {
         int16_t entranceIndex = exit.GetIndex();
+        bool shuffled = exit.IsShuffled();
+        const RandomizerRegion destination = TrackerExitDestination(exit, gals, shuffled);
         if (!logic->ACProcessUndiscoveredExits && logic->CalculatingAvailableChecks &&
-            ctx->GetOption(RSK_SHUFFLE_ENTRANCES).Get() && exit.IsShuffled() && entranceIndex != -1 &&
-            !Entrance_GetIsEntranceDiscovered(entranceIndex)) {
+            (gals.checkTrackerSearch || ctx->GetOption(RSK_SHUFFLE_ENTRANCES).Get()) && shuffled &&
+            entranceIndex >= 0 && !Entrance_GetIsEntranceDiscovered(entranceIndex)) {
             continue;
         }
 
-        Region* exitRegion = exit.GetConnectedRegion();
+        Region* exitRegion = RegionTable(destination);
         // An exit can point at no region at all — RR_NONE is the placeholder every unassigned exit
         // carries, and Root alone has dozens of them. UpdateToDAccess dereferences this immediately,
         // so walking the graph outside the fill's own lifetime (the combo's cross-game playthrough
@@ -236,7 +272,7 @@ void ProcessExits(Region* region, GetAccessibleLocationsStruct& gals, Randomizer
             // are processing the new region immediately. Maybe a reverse for loop in ProcessRegion?
             if (!exitRegion->addedToPool) {
                 exitRegion->addedToPool = true;
-                gals.regionPool.push_back(exit.GetConnectedRegionKey());
+                gals.regionPool.push_back(destination);
             }
 
             // process the region we just expanded to, to reduce looping
@@ -437,29 +473,41 @@ void ApplyOrStoreItem(Rando::ItemLocation* loc, GetAccessibleLocationsStruct& ga
     gals.logicUpdated = true;
 }
 
+static bool TrackerKnowsStock(Rando::ItemLocation* location) {
+    return location->GetCheckStatus() == RCSHOW_IDENTIFIED || location->HasObtained();
+}
+
 // Adds the contents of a location to the current progression and optionally playthrough
 bool AddCheckToLogic(LocationAccess& locPair, GetAccessibleLocationsStruct& gals, RandomizerGet ignore,
                      bool stopOnBeatable, Region* parentRegion, bool addToPlaythrough = false) {
     logic->CurrentCheckKey = locPair.GetLocation();
 
     auto ctx = Rando::Context::GetInstance();
-    StartPerformanceTimer(PT_LOCATION_LOGIC);
     RandomizerCheck loc = locPair.GetLocation();
     Rando::ItemLocation* location = ctx->GetItemLocation(loc);
-    RandomizerGet locItem = location->GetPlacedRandomizerGet();
+    if (gals.checkTrackerSearch && !ctx->IsQuestOfLocationActive(loc)) {
+        logic->CurrentCheckKey = RC_UNKNOWN_CHECK;
+        return false;
+    }
+    StartPerformanceTimer(PT_LOCATION_LOGIC);
+    const bool unknownStock = gals.checkTrackerSearch && !TrackerKnowsStock(location);
+    const RandomizerGet locItem = unknownStock ? RG_NONE : location->GetPlacedRandomizerGet();
     RandomizerCheckQuest quest = Rando::StaticData::GetLocation(loc)->GetQuest();
     assert(ctx->GetOption(RSK_NO_LOGIC).Is(RO_GENERIC_ON) || quest == RCQUEST_BOTH ||
            (quest == RCQUEST_VANILLA && ctx->GetDungeonFromScene(parentRegion->scene)->IsVanilla()) ||
            (quest == RCQUEST_MQ && ctx->GetDungeonFromScene(parentRegion->scene)->IsMQ()));
 
     if (!location->IsAddedToPool() && locPair.ConditionsMet(parentRegion, logic->CalculatingAvailableChecks) &&
-        !logic->ShopItemNotForSale(loc)) {
+        (unknownStock || !logic->ShopItemNotForSale(loc))) {
         location->AddToPool();
 
         if (locItem == RG_NONE || logic->CalculatingAvailableChecks) {
             gals.accessibleLocations.push_back(loc); // Empty location, consider for placement
         }
-        if (locItem != RG_NONE) {
+        // A reachable reward does not become owned until it is collected. Known,
+        // repeatable stock can still provide the engine's shop refill events.
+        if (locItem != RG_NONE &&
+            (!gals.checkTrackerSearch || location->GetPlacedItem().GetItemType() == ITEMTYPE_SHOP)) {
             // If ignore has a value, we want to check if the item location should be considered or not
             // This is necessary due to the below preprocessing for playthrough generation
             if (ignore != RG_NONE) {
@@ -575,13 +623,23 @@ static void SeedRegionAgeTime(Region* region, RandoAgeTime ageTime) {
 }
 
 // Return any of the targetLocations that are accessible in logic
-std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerCheck>& targetLocations,
-                                                RandomizerGet ignore /* = RG_NONE*/,
-                                                bool calculatingAvailableChecks /* = false */,
-                                                RandomizerRegion startingRegion /* = RR_ROOT */,
-                                                RandoAgeTime startingAgeTime /* = RAT_NONE*/) {
+static std::vector<RandomizerCheck> RunReachabilitySearch(const std::vector<RandomizerCheck>& targetLocations,
+                                                          RandomizerGet ignore, bool calculatingAvailableChecks,
+                                                          RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
+                                                          bool checkTrackerSearch) {
     auto ctx = Rando::Context::GetInstance();
     GetAccessibleLocationsStruct gals(0);
+    gals.checkTrackerSearch = checkTrackerSearch;
+#ifdef COMBO_BUILD
+    if (checkTrackerSearch && Combo_IsCombinedGame()) {
+        for (const auto& entrance : ctx->GetEntranceShuffler()->entranceOverrides) {
+            if (!entrance.type && !entrance.index && !entrance.destination && !entrance.override &&
+                !entrance.overrideDestination)
+                continue;
+            gals.trackerNativeOverrides.emplace(entrance.index, entrance.override);
+        }
+    }
+#endif
     ResetLogic(ctx, gals, !calculatingAvailableChecks);
     if (calculatingAvailableChecks) {
         logic->Reset(false);
@@ -616,6 +674,76 @@ std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerChec
         return true;
     });
     return gals.accessibleLocations;
+}
+
+std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerCheck>& targetLocations,
+                                                RandomizerGet ignore, bool calculatingAvailableChecks,
+                                                RandomizerRegion startingRegion, RandoAgeTime startingAgeTime) {
+    return RunReachabilitySearch(targetLocations, ignore, calculatingAvailableChecks, startingRegion, startingAgeTime,
+                                 false);
+}
+
+std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerCheck>& targetLocations,
+                                                 RandomizerRegion startingRegion, RandoAgeTime startingAgeTime) {
+    const auto ctx = Rando::Context::GetInstance();
+    const auto trackerLogic = ctx->GetLogic();
+    const auto previousLogic = logic;
+    auto savedLogic = *trackerLogic;
+    auto inventory = std::make_unique<SaveContext>(gSaveContext);
+
+    struct RegionAccess {
+        Region* region;
+        bool childDay, childNight, adultDay, adultNight, pooled;
+    };
+    std::vector<RegionAccess> regions;
+    std::vector<Entrance*> pooledEntrances;
+    std::vector<Rando::ItemLocation*> pooledChecks;
+    for (int i = RR_NONE + 1; i < RR_MAX; i++) {
+        auto* region = RegionTable(static_cast<RandomizerRegion>(i));
+        regions.push_back({ region, region->childDay, region->childNight, region->adultDay, region->adultNight,
+                            region->addedToPool });
+        for (auto& exit : region->exits) {
+            if (exit.IsAddedToPool())
+                pooledEntrances.push_back(&exit);
+        }
+    }
+    for (int i = 0; i < RC_MAX; i++) {
+        auto* check = ctx->GetItemLocation(static_cast<RandomizerCheck>(i));
+        if (check->IsAddedToPool())
+            pooledChecks.push_back(check);
+    }
+
+    auto& noLogic = ctx->GetOption(RSK_NO_LOGIC);
+    const auto savedNoLogic = noLogic.Get();
+    struct Restore {
+        std::function<void()> reset;
+        ~Restore() {
+            reset();
+        }
+    } restore{ [&] {
+        *trackerLogic = std::move(savedLogic);
+        logic = previousLogic;
+        noLogic.Set(savedNoLogic);
+        for (const auto& state : regions) {
+            state.region->ResetVariables();
+            state.region->childDay = state.childDay;
+            state.region->childNight = state.childNight;
+            state.region->adultDay = state.adultDay;
+            state.region->adultNight = state.adultNight;
+            state.region->addedToPool = state.pooled;
+        }
+        for (auto* entrance : pooledEntrances)
+            entrance->AddToPool();
+        ctx->LocationReset();
+        for (auto* check : pooledChecks)
+            check->AddToPool();
+    } };
+
+    logic = trackerLogic;
+    trackerLogic->SetSaveContext(inventory.get());
+    // The seed may have been generated without logic. The tracker still tests its native requirements.
+    noLogic.Set(RO_GENERIC_OFF);
+    return RunReachabilitySearch(targetLocations, RG_NONE, true, startingRegion, startingAgeTime, true);
 }
 
 // Create the playthrough for the seed

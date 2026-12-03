@@ -1,5 +1,6 @@
 #include "RecoveryPickupEffectPolicy.h"
 #include "RecoveryPickupEffectSettings.h"
+#include "RecoveryPickupGlow.h"
 #include "../../soh/soh/Enhancements/randomizer/NeiGiRender.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -9,6 +10,7 @@ static struct {
     PlayState* play;
     uint32_t frame;
     Kind kind;
+    bool remakeGlow;
 } sPulse{};
 
 static void Reset() {
@@ -21,7 +23,11 @@ static bool InPlay(PlayState* play) {
 }
 
 static bool Enabled() {
-    return CVarGetInteger(kEnabledCvar, kEnabledByDefault) != 0;
+    return CVarGetInteger(kEnabledCvar, kEnabledByDefault) && CVarGetInteger(kStyleCvar, kRemakeGlow) != kOff;
+}
+
+static uint32_t Duration(bool remakeGlow) {
+    return remakeGlow ? Glow::kDuration : kDuration;
 }
 
 static void Start(PlayState* play, Kind kind) {
@@ -30,10 +36,12 @@ static void Start(PlayState* play, Kind kind) {
 
     const uint32_t now = play->gameplayFrames;
     const uint32_t age = now - sPulse.frame;
+    const bool remakeGlow = CVarGetInteger(kStyleCvar, kRemakeGlow) != kEnergyStrands;
     // Several hearts picked up in a row sustain one pulse at most.
-    const uint32_t keepAge =
-        sPulse.play == play && sPulse.kind == kind && age < kDuration ? std::min(age, kPeakFrame) : 0u;
-    sPulse = { play, now - keepAge, kind };
+    const bool samePulse = sPulse.play == play && sPulse.kind == kind && sPulse.remakeGlow == remakeGlow &&
+                           age < Duration(remakeGlow);
+    const uint32_t keepAge = samePulse ? std::min(age, kPeakFrame) : 0u;
+    sPulse = { play, now - keepAge, kind, remakeGlow };
 }
 
 static void Draw(PlayState* play) {
@@ -41,7 +49,7 @@ static void Draw(PlayState* play) {
         return;
 
     const uint32_t age = play->gameplayFrames - sPulse.frame;
-    if (!InPlay(play) || age >= kDuration || !Enabled()) {
+    if (!InPlay(play) || age >= Duration(sPulse.remakeGlow) || !Enabled()) {
         Reset();
         return;
     }
@@ -64,7 +72,10 @@ static void Draw(PlayState* play) {
     FrameInterpolation_RecordOpenChild(&sPulse, static_cast<int>(sPulse.kind));
     Matrix_Push();
     Matrix_Translate(pos.x, pos.y + yOffset, pos.z, MTXMODE_NEW);
-    NeiGi_DrawWorldParticles(play, Sample(age, height, rgb, NeiGi_CameraBasis(play)));
+    const auto camera = NeiGi_CameraBasis(play);
+    const auto mesh =
+        sPulse.remakeGlow ? Glow::Sample(float(age), height, rgb, camera) : Sample(age, height, rgb, camera);
+    NeiGi_DrawWorldParticles(play, mesh);
     Matrix_Pop();
     FrameInterpolation_RecordCloseChild();
 }

@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT / 'mm/2s2h/Rando/Logic/Logic.cpp').read_text()
-start = source.index('void FindReachableRegions(')
+start = source.index('static s32 ResolveNativeLogicExit(')
 end = source.index('// clang-format off', start)
 walker = source[start:end]
 fixture = r'''
@@ -35,6 +35,7 @@ int Combo_MM_CrossDungeonEntranceFromRegion(int index, int) {
 }
 namespace Rando::Logic {
 struct RegionTimeState { uint64_t timeSlices = 1; bool canStayOverTime = false; };
+using ResolveLogicExit = std::function<s32(s32, RandoRegionId)>;
 struct RegionExit { std::function<bool()> condition; };
 struct Region {
     bool canStayOverTime = false;
@@ -44,7 +45,7 @@ struct Region {
 std::map<int, Region> Regions;
 uint64_t gCurrentRegionTime = 1;
 namespace TimeLogic {
-uint64_t ExpandTimeForward(uint64_t time, Region&) { return time; }
+uint64_t ExpandTimeForward(uint64_t time, const Region&) { return time; }
 }
 void EnsureRegionTimeState(std::unordered_map<int, RegionTimeState>& states, int region) {
     states.try_emplace(region);

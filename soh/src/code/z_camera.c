@@ -12,7 +12,7 @@
 #include "soh/Enhancements/savestate_serialize.h"
 
 s16 Camera_ChangeSettingFlags(Camera* camera, s16 setting, s16 flags);
-s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange);
+s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange, bool playAttentionSfx);
 s32 Camera_QRegInit(void);
 s32 Camera_UpdateWater(Camera* camera);
 
@@ -5706,7 +5706,7 @@ s32 Camera_Unique9(Camera* camera) {
             // Change the parent camera (or default)'s mode to normal
             s32 camIdx = camera->parentCamIdx <= SUBCAM_NONE ? CAM_ID_MAIN : camera->parentCamIdx;
 
-            Camera_RequestModeImpl(camera->play->cameraPtrs[camIdx], CAM_MODE_NORMAL, true);
+            Camera_RequestModeImpl(camera->play->cameraPtrs[camIdx], CAM_MODE_NORMAL, true, true);
         }
         case 18: {
             // copy the current camera to the parent (or default)'s camera.
@@ -7902,7 +7902,7 @@ s32 func_8005A02C(Camera* camera) {
     return true;
 }
 
-s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange) {
+s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange, bool playAttentionSfx) {
     static s32 sModeRequestFlags = 0;
 
     if (QREG(89)) {
@@ -8008,6 +8008,9 @@ s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange
                     Sfx_PlaySfxCentered(0);
                     break;
                 case 2:
+                    if (!playAttentionSfx) {
+                        break;
+                    }
                     if (camera->play->roomCtx.curRoom.behaviorType1 == ROOM_BEHAVIOR_TYPE1_1) {
                         Sfx_PlaySfxCentered(NA_SE_SY_ATTENTION_URGENCY);
                     } else {
@@ -8038,7 +8041,11 @@ s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange
 }
 
 s32 Camera_RequestMode(Camera* camera, s16 mode) {
-    return Camera_RequestModeImpl(camera, mode, false);
+    return Camera_RequestModeImpl(camera, mode, false, true);
+}
+
+s32 Camera_RequestModeWithAttentionSfx(Camera* camera, s16 mode, bool playAttentionSfx) {
+    return Camera_RequestModeImpl(camera, mode, false, playAttentionSfx);
 }
 
 s32 Camera_CheckValidMode(Camera* camera, s16 mode) {
@@ -8107,7 +8114,7 @@ s16 Camera_ChangeSettingFlags(Camera* camera, s16 setting, s16 flags) {
 
     camera->setting = setting;
 
-    if (Camera_RequestModeImpl(camera, camera->mode, true) >= 0) {
+    if (Camera_RequestModeImpl(camera, camera->mode, true, true) >= 0) {
         Camera_CopyDataToRegs(camera, camera->mode);
     }
 

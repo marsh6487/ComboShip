@@ -25,9 +25,17 @@ void EnSob1_ZoraShopkeeper_Draw(Actor* thisx, PlayState* play);
 void EnSob1_GoronShopkeeper_Draw(Actor* thisx, PlayState* play);
 void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play);
 static void EnSob1_BombShopkeeper_DrawNayru(Actor* thisx, PlayState* play);
+static void EnSob1_BombShopkeeper_DrawBlinkingNayru(Actor* thisx, PlayState* play);
 
 extern FlexSkeletonHeader* EnSob1_LoadNayruSkeleton(const char* path);
-static const char sNayruBombShopkeeperSkeleton[] = "alt/objects/object_rsn/NayruShopkeeper/Skel";
+extern AnimationHeader* EnSob1_LoadNayruWalk(void** owner);
+extern void EnSob1_ReleaseNayruWalk(void* owner);
+#define NAYRU_BOMB_SHOP_PATH "alt/objects/object_rsn/NayruShopkeeper/"
+static const char sNayruBombShopkeeperSkeleton[] = NAYRU_BOMB_SHOP_PATH "Skel";
+static const char sNayruBlinkingBombShopkeeperSkeleton[] = NAYRU_BOMB_SHOP_PATH "Blink/Skel";
+static const ALIGN_ASSET(2) char sNayruEyeOpen[] = "__OTR__" NAYRU_BOMB_SHOP_PATH "Blink/Textures/Diffuse";
+static const ALIGN_ASSET(2) char sNayruEyeHalf[] = "__OTR__" NAYRU_BOMB_SHOP_PATH "Blink/Textures/DiffuseHalf";
+static const ALIGN_ASSET(2) char sNayruEyeClosed[] = "__OTR__" NAYRU_BOMB_SHOP_PATH "Blink/Textures/DiffuseClosed";
 
 void EnSob1_ZoraShopkeeper_Init(EnSob1* this, PlayState* play);
 void EnSob1_GoronShopkeeper_Init(EnSob1* this, PlayState* play);
@@ -420,6 +428,7 @@ void EnSob1_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     s16* objectIds;
 
+    this->nayruWalkResource = NULL;
     switch (ENSOB1_GET_SHOPTYPE(thisx)) {
         case ZORA_SHOP:
             this->shopType = ZORA_SHOP;
@@ -459,6 +468,7 @@ void EnSob1_Init(Actor* thisx, PlayState* play) {
 void EnSob1_Destroy(Actor* thisx, PlayState* play) {
     EnSob1* this = (EnSob1*)thisx;
 
+    EnSob1_ReleaseNayruWalk(this->nayruWalkResource);
     Collider_DestroyCylinder(play, &this->collider);
 }
 
@@ -757,19 +767,46 @@ void EnSob1_LookToShopkeeperFromShelf(EnSob1* this, PlayState* play) {
     }
 }
 
-void EnSob1_EndWalk(EnSob1* this, PlayState* play) {
-    s32 pad;
+static f32 EnSob1_TurnToCounter(EnSob1* this) {
     f32 distSq;
-    s16 curFrame = this->skelAnime.curFrame / this->skelAnime.playSpeed;
-    s16 endFrame = Animation_GetLastFrame(&gBombShopkeeperWalkAnim) / TRUNCF_BINANG(this->skelAnime.playSpeed);
 
     Math_SmoothStepToS(&this->actor.world.rot.y,
                        EnSob1_GetDistSqAndOrient(this->path, this->waypoint - 1, &this->actor.world.pos, &distSq), 4,
                        0x3E8, 1);
     this->actor.shape.rot.y = this->actor.world.rot.y;
+    return distSq;
+}
+
+static void EnSob1_NayruSettle(EnSob1* this, PlayState* play) {
+    if (this->skelAnime.morphWeight == 0.0f) {
+        EnSob1_SetupAction(this, EnSob1_SetupIdle);
+        EnSob1_SetupIdle(this, play);
+        return;
+    }
+    EnSob1_TurnToCounter(this);
+    EnSob1_Walking(this, play);
+}
+
+void EnSob1_EndWalk(EnSob1* this, PlayState* play) {
+    f32 distSq = EnSob1_TurnToCounter(this);
+
     Math_ApproachF(&this->actor.speed, 0.5f, 0.2f, 1.0f);
     if (distSq < 12.0f) {
         this->actor.speed = 0.0f;
+    }
+    if (this->nayruWalkResource != NULL) {
+        if (this->actor.speed == 0.0f) {
+            // Settle from the last moving pose and keep the existing sit animation and dialogue.
+            Animation_MorphToPlayOnce(&this->skelAnime, (AnimationHeader*)gBombShopkeeperSitAtCounterStartAnim, 6.0f);
+            EnSob1_SetupAction(this, EnSob1_NayruSettle);
+        } else {
+            this->skelAnime.playSpeed = this->actor.speed;
+        }
+    } else if (distSq < 12.0f) {
+        s16 curFrame = this->skelAnime.curFrame / this->skelAnime.playSpeed;
+        s16 endFrame = Animation_GetLastFrame((AnimationHeader*)gBombShopkeeperWalkAnim) /
+                       TRUNCF_BINANG(this->skelAnime.playSpeed);
+
         if (endFrame == curFrame) {
             EnSob1_ChangeAnim(&this->skelAnime, sAnimationInfo, BOMB_SHOPKEEPER_ANIM_SIT_AT_COUNTER_START);
             EnSob1_SetupAction(this, EnSob1_SetupIdle);
@@ -780,7 +817,7 @@ void EnSob1_EndWalk(EnSob1* this, PlayState* play) {
 
 void EnSob1_SetupIdle(EnSob1* this, PlayState* play) {
     s16 curFrame = this->skelAnime.curFrame;
-    s16 endFrame = Animation_GetLastFrame(&gBombShopkeeperSitAtCounterStartAnim);
+    s16 endFrame = Animation_GetLastFrame((AnimationHeader*)gBombShopkeeperSitAtCounterStartAnim);
 
     if (endFrame == curFrame) {
         EnSob1_ChangeAnim(&this->skelAnime, sAnimationInfo, BOMB_SHOPKEEPER_ANIM_SIT_AT_COUNTER_LOOP);
@@ -814,6 +851,9 @@ void EnSob1_Walk(EnSob1* this, PlayState* play) {
                 EnSob1_SetupAction(this, EnSob1_EndWalk);
             }
         }
+    }
+    if (this->nayruWalkResource != NULL) {
+        this->skelAnime.playSpeed = this->actor.speed;
     }
     Actor_MoveWithGravity(&this->actor);
     EnSob1_Walking(this, play);
@@ -1404,16 +1444,37 @@ void EnSob1_GoronShopkeeper_Init(EnSob1* this, PlayState* play) {
 
 void EnSob1_BombShopkeeper_Init(EnSob1* this, PlayState* play) {
     FlexSkeletonHeader* nayru = NULL;
+    AnimationHeader* walk = NULL;
+    ActorFunc draw = EnSob1_BombShopkeeper_Draw;
 
-    if (play->sceneId == SCENE_BOMYA && ResourceMgr_IsAltAssetsEnabled() &&
-        ResourceMgr_FileExists(sNayruBombShopkeeperSkeleton)) {
-        nayru = EnSob1_LoadNayruSkeleton(sNayruBombShopkeeperSkeleton);
+    if (play->sceneId == SCENE_BOMYA && ResourceMgr_IsAltAssetsEnabled()) {
+        if (ResourceMgr_FileExists(sNayruBlinkingBombShopkeeperSkeleton)) {
+            nayru = EnSob1_LoadNayruSkeleton(sNayruBlinkingBombShopkeeperSkeleton);
+            if (nayru != NULL) {
+                draw = EnSob1_BombShopkeeper_DrawBlinkingNayru;
+                if (ENSOB1_GET_PATH_INDEX(&this->actor) == 0) {
+                    walk = EnSob1_LoadNayruWalk(&this->nayruWalkResource);
+                }
+            }
+        }
+        if (nayru == NULL && ResourceMgr_FileExists(sNayruBombShopkeeperSkeleton)) {
+            nayru = EnSob1_LoadNayruSkeleton(sNayruBombShopkeeperSkeleton);
+            if (nayru != NULL) {
+                draw = EnSob1_BombShopkeeper_DrawNayru;
+            }
+        }
     }
     SkelAnime_InitFlex(play, &this->skelAnime, nayru != NULL ? nayru : (FlexSkeletonHeader*)gBombShopkeeperSkel,
-                       &gBombShopkeeperWalkAnim, this->jointTable, this->morphTable, BOMB_SHOPKEEPER_LIMB_MAX);
-    this->actor.draw = nayru != NULL ? EnSob1_BombShopkeeper_DrawNayru : EnSob1_BombShopkeeper_Draw;
+                       walk == NULL ? (AnimationHeader*)gBombShopkeeperWalkAnim : NULL, this->jointTable,
+                       this->morphTable, BOMB_SHOPKEEPER_LIMB_MAX);
+    this->actor.draw = draw;
     this->changeObjectFunc = NULL;
-    this->skelAnime.playSpeed = 2.0f;
+    if (walk != NULL) {
+        // Wait at the first contact until the player triggers the walk. The route drives the gait from there.
+        Animation_Change(&this->skelAnime, walk, 0.0f, 0.0f, Animation_GetLastFrame(walk), ANIMMODE_LOOP_INTERP, 0.0f);
+    } else {
+        this->skelAnime.playSpeed = 2.0f;
+    }
 }
 
 void EnSob1_InitShop(EnSob1* this, PlayState* play) {
@@ -1759,7 +1820,8 @@ void EnSob1_GoronShopkeeper_Draw(Actor* thisx, PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-static void EnSob1_BombShopkeeper_DrawImpl(Actor* thisx, PlayState* play, bool nayru) {
+static void EnSob1_BombShopkeeper_DrawImpl(Actor* thisx, PlayState* play, const char* skeletonPath,
+                                           const char* eyeTexture) {
     EnSob1* this = (EnSob1*)thisx;
     s32 pad;
     u32 frames;
@@ -1768,12 +1830,11 @@ static void EnSob1_BombShopkeeper_DrawImpl(Actor* thisx, PlayState* play, bool n
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
-    gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(gBombShopkeeperEyeTex));
-    if (nayru) {
+    gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)Lib_SegmentedToVirtual((void*)eyeTexture));
+    if (skeletonPath != NULL) {
         SkelAnime_DrawFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
                                          this->skelAnime.dListCount, EnSob1_BombShopkeeper_OverrideLimbDraw,
-                                         EnSob1_BombShopkeeper_PostLimbDraw, &this->actor,
-                                         sNayruBombShopkeeperSkeleton);
+                                         EnSob1_BombShopkeeper_PostLimbDraw, &this->actor, skeletonPath);
     } else {
         SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
                               EnSob1_BombShopkeeper_OverrideLimbDraw, EnSob1_BombShopkeeper_PostLimbDraw, &this->actor);
@@ -1790,8 +1851,9 @@ static void EnSob1_BombShopkeeper_DrawImpl(Actor* thisx, PlayState* play, bool n
     Matrix_ReplaceRotation(&play->billboardMtxF);
     Matrix_Scale(1.0f, 1.0f, 1.0f, MTXMODE_APPLY);
     MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx);
-    gSPSegment(POLY_XLU_DISP++, 0x08,
-               Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, 0, 32, 64, 1, 0, -frames * 20, 32, 128, 0, 0, 0, -20));
+    gSPSegment(
+        POLY_XLU_DISP++, 0x08,
+        (uintptr_t)Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, 0, 32, 64, 1, 0, -frames * 20, 32, 128, 0, 0, 0, -20));
     gDPSetPrimColor(POLY_XLU_DISP++, 128, 128, 255, 255, 0, 255);
     gDPSetEnvColor(POLY_XLU_DISP++, 255, 0, 0, 0);
 
@@ -1799,11 +1861,18 @@ static void EnSob1_BombShopkeeper_DrawImpl(Actor* thisx, PlayState* play, bool n
 }
 
 void EnSob1_BombShopkeeper_Draw(Actor* thisx, PlayState* play) {
-    EnSob1_BombShopkeeper_DrawImpl(thisx, play, false);
+    EnSob1_BombShopkeeper_DrawImpl(thisx, play, NULL, gBombShopkeeperEyeTex);
 }
 
 static void EnSob1_BombShopkeeper_DrawNayru(Actor* thisx, PlayState* play) {
-    EnSob1_BombShopkeeper_DrawImpl(thisx, play, true);
+    EnSob1_BombShopkeeper_DrawImpl(thisx, play, sNayruBombShopkeeperSkeleton, gBombShopkeeperEyeTex);
+}
+
+static void EnSob1_BombShopkeeper_DrawBlinkingNayru(Actor* thisx, PlayState* play) {
+    static const char* const eyeTextures[] = { sNayruEyeOpen, sNayruEyeHalf, sNayruEyeClosed };
+    const s16 eye = ((EnSob1*)thisx)->eyeTexIndex;
+    const char* texture = (u16)eye < ARRAY_COUNT(eyeTextures) ? eyeTextures[eye] : sNayruEyeOpen;
+    EnSob1_BombShopkeeper_DrawImpl(thisx, play, sNayruBlinkingBombShopkeeperSkeleton, texture);
 }
 
 void EnSob1_Reset(void) {

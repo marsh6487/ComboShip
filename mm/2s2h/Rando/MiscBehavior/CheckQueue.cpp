@@ -440,12 +440,26 @@ void Rando::MiscBehavior::CheckQueue() {
                         // still happens every time; only the teammate broadcast is gated so a re-collect
                         // doesn't re-share an already-permanent check.
                         bool wasObtained = randoSaveCheck.obtained;
+                        const auto& receiptItem = Rando::StaticData::Items[randoItemId];
+                        const bool junkReceipt = !startingReward && receiptItem.randoItemType == RITYPE_JUNK;
+                        const auto heart =
+                            junkReceipt ? PickupSfx_BeginCheckHeart(play, receiptItem.itemId) : PickupSfxCheckHeart{};
 #endif
                         Rando::GiveItem(randoItemId, (RandoCheckId)CUSTOM_ITEM_PARAM);
 #ifdef COMBO_BUILD
-                        if (!startingReward &&
-                            PickupSfx_TryPlayReceivedItem(play, Rando::StaticData::Items[randoItemId].itemId, true)) {
-                            CUSTOM_ITEM_FLAGS |= CustomItem::CUSTOM_PICKUP_SFX;
+                        PickupSfx_EndCheckHeart(heart);
+                        if (!startingReward) {
+                            bool playedPickupSfx = heart.played;
+                            if (!junkReceipt) {
+                                playedPickupSfx = PickupSfx_TryPlayReceivedItem(play, receiptItem.itemId, true);
+                            } else if (randoItemId == RI_DEKU_SEEDS) {
+                                playedPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+                            } else if (!playedPickupSfx) {
+                                playedPickupSfx = PickupSfx_TryPlayCheckReceipt(play, receiptItem.itemId);
+                            }
+                            if (playedPickupSfx) {
+                                CUSTOM_ITEM_FLAGS |= CustomItem::CUSTOM_PICKUP_SFX;
+                            }
                         }
 #endif
                         // Overhead receipts opened above precede the grant. Their

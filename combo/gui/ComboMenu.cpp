@@ -765,8 +765,7 @@ void DrawTrackerSharedPanel() {
     }
 }
 
-// Shared > Check Tracker: master visibility + shared window type, then both games' own
-// check-tracker settings inline (colors/filters stay per game).
+// Shared > Check Tracker options followed by each game's tracker settings.
 void DrawCheckTrackerSharedPanel() {
     const ImVec4 theme = ComboRando::ComboMenu_ThemeColor();
     bool changed = false;
@@ -777,6 +776,20 @@ void DrawCheckTrackerSharedPanel() {
         ImGui::TableSetColumnIndex(0);
 
         changed |= DrawTrackerMasterHead(ComboTracker::kSwapCheck, "Toggle Check Tracker", theme);
+
+        bool onlyAvailable = CVarGetInteger("gTrackers.CheckTracker.OnlyShowAvailable", 0) != 0;
+        ComboRando::ComboMenu_PushCheckbox(theme);
+        if (ImGui::Checkbox("Only Show Available Checks", &onlyAvailable)) {
+            CVarSetInteger("gTrackers.CheckTracker.OnlyShowAvailable", onlyAvailable);
+            if (onlyAvailable) {
+                CVarSetInteger("gTrackers.CheckTracker.EnableAvailableChecks", 1);
+            }
+            changed = true;
+        }
+        ComboRando::ComboMenu_PopCheckbox();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+            ImGui::SetTooltip("Use your current inventory and discovered shuffled entrances.");
+        }
 
         ImGui::SeparatorText("Appearance (both games)");
         const char* kWindowTypes[] = { "Floating (overlay)", "Window" };

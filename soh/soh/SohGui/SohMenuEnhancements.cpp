@@ -1020,9 +1020,31 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Recovery Pickup Effects", WIDGET_CVAR_CHECKBOX)
         .CVar(RecoveryPickupEffect::kEnabledCvar)
         .RaceDisable(false)
+        .Callback([](WidgetInfo& info) {
+            using namespace RecoveryPickupEffect;
+            const int style = CVarGetInteger(kStyleCvar, kRemakeGlow);
+            const int activeStyle = style == kEnergyStrands ? kEnergyStrands : kRemakeGlow;
+            CVarSetInteger(kStyleCvar, CVarGetInteger(info.cVar, kEnabledByDefault) ? activeStyle : kOff);
+        })
         .Options(CheckboxOptions()
                      .DefaultValue(RecoveryPickupEffect::kEnabledByDefault)
                      .Tooltip(RecoveryPickupEffect::kTooltip));
+    AddWidget(path, "Recovery Pickup Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(RecoveryPickupEffect::kStyleCvar)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo& info) {
+            using namespace RecoveryPickupEffect;
+            CVarSetInteger(kEnabledCvar, CVarGetInteger(info.cVar, kRemakeGlow) != kOff);
+        })
+        .Options(ComboboxOptions()
+                     .DefaultIndex(
+                         CVarGetInteger(RecoveryPickupEffect::kEnabledCvar, RecoveryPickupEffect::kEnabledByDefault)
+                             ? RecoveryPickupEffect::kRemakeGlow
+                             : RecoveryPickupEffect::kOff)
+                     .ComboMap({ { RecoveryPickupEffect::kRemakeGlow, RecoveryPickupEffect::kRemakeGlowLabel },
+                                 { RecoveryPickupEffect::kEnergyStrands, RecoveryPickupEffect::kEnergyStrandsLabel },
+                                 { RecoveryPickupEffect::kOff, "Off" } })
+                     .Tooltip(RecoveryPickupEffect::kStyleTooltip));
     AddWidget(path, "Rag Doll", WIDGET_CVAR_CHECKBOX)
         .CVar(RAG_DOLL_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

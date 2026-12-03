@@ -13,7 +13,7 @@
 #define IS_RANDO (gSaveContext.save.shipSaveInfo.saveType == SAVETYPE_RANDO)
 #define RANDO_SAVE_CHECKS gSaveContext.save.shipSaveInfo.rando.randoSaveChecks
 #define RANDO_SAVE_OPTIONS gSaveContext.save.shipSaveInfo.rando.randoSaveOptions
-#define RANDO_EVENTS gSaveContext.save.shipSaveInfo.rando.randoEvents
+#define RANDO_EVENTS (::Rando::Logic::CurrentEventFlags())
 
 // Sheikah Sensor rune: the five wished-for items, consulted in slot order. Each CVar holds a
 // RandoItemId outright, so the menu writes exactly what the rune reads.
@@ -21,6 +21,15 @@
 #define CVAR_SENSOR_DESIRE_PREFIX "gNei.SensorDesire"
 
 namespace Rando {
+
+namespace Logic {
+using EventFlags = u8[RE_MAX];
+inline thread_local EventFlags* eventFlagsOverride = nullptr;
+
+inline EventFlags& CurrentEventFlags() {
+    return eventFlagsOverride ? *eventFlagsOverride : gSaveContext.save.shipSaveInfo.rando.randoEvents;
+}
+} // namespace Logic
 
 inline constexpr bool IsStartingRewardCheck(RandoCheckId check) {
     return check == RC_STARTING_ITEM_DEKU_MASK || check == RC_STARTING_ITEM_SONG_OF_HEALING;

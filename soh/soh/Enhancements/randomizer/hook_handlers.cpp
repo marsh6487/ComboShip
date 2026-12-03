@@ -1,4 +1,5 @@
 #include "../../../../combo/ComboGameMode.h"
+#include "audio/PickupSfx.h"
 #include "rando/CrossEntranceBoss.h"
 #include "soh/OTRGlobals.h"
 
@@ -1835,8 +1836,7 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
                 Actor_Kill(&item00->actor);
                 *should = false;
             } else if (item00->actor.params == ITEM00_SOH_GIVE_ITEM_ENTRY) {
-                Audio_PlaySfxGeneral(NA_SE_SY_GET_ITEM, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                bool playedPickupSfx = false;
 #ifdef COMBO_BUILD
                 // ComboShip: a foreign (MM-bound) sentinel that dropped as a collectible is granted
                 // via the MOD_RANDOMIZER branch below (Randomizer_Item_Give diverts it cross-game).
@@ -1860,13 +1860,26 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
                     if (item00->itemEntry.getItemId == GI_SWORD_BGS) {
                         gSaveContext.bgsFlag = true;
                     }
-                    Item_Give(gPlayState, static_cast<uint8_t>(item00->itemEntry.itemId));
+#ifdef COMBO_BUILD
+                    if (item00->itemEntry.getItemCategory == ITEM_CATEGORY_JUNK) {
+                        playedPickupSfx =
+                            PickupSfx_GiveCheckReceipt(gPlayState, static_cast<uint8_t>(item00->itemEntry.itemId));
+                    } else
+#endif
+                    {
+                        Item_Give(gPlayState, static_cast<uint8_t>(item00->itemEntry.itemId));
+                    }
                 } else if (item00->itemEntry.modIndex == MOD_RANDOMIZER) {
                     if (item00->itemEntry.getItemId == RG_ICE_TRAP) {
                         gSaveContext.ship.pendingIceTrapCount++;
                     } else {
                         Randomizer_Item_Give(gPlayState, item00->itemEntry);
                     }
+                }
+
+                if (!playedPickupSfx) {
+                    Audio_PlaySfxGeneral(NA_SE_SY_GET_ITEM, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
                 }
 
                 if (item00->itemEntry.modIndex == MOD_NONE) {
