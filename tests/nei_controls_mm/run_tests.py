@@ -49,10 +49,11 @@ extern "C" void ItemGrantAudit_End() {}
 extern "C" s32 TradeAdult_OwnedCount() { return 0; }
 extern "C" u8 TradeAdult_CellItem() { return ITEM_NONE; }
 static int cIcons, dIcons, errors, dpadEnabled = 1;
-static bool pacci,riding,cryonis;
+static bool pacci,riding,cryonis,sm64MarioReady;
 extern "C" u8 Pacci_UltrahandModeActive(){return pacci;}
 extern "C" u8 MasterCycle_IsRiding(){return riding;}
 extern "C" u8 Cryonis_ModeActive(){return cryonis;}
+extern "C" u8 Sm64Mario_IsReady() { return sm64MarioReady; }
 extern "C" u8 ItemInput_ButtonIsClaimed(u16);
 extern "C" void Interface_LoadItemIconImpl(PlayState*, u8) { ++cIcons; }
 extern "C" void Interface_Dpad_LoadItemIconImpl(PlayState*, u8) { ++dIcons; }
@@ -86,6 +87,7 @@ static void Reset() {
     memset(gSaveContext.save.saveInfo.inventory.items,ITEM_NONE,sizeof(gSaveContext.save.saveInfo.inventory.items));
     for(auto& item:nei.ownedItems)item=ITEM_NONE;
     cIcons=dIcons=errors=0;dpadEnabled=1;owned=true;pacci=riding=cryonis=false;page=0;gCurrentItemCyclingSlot=-1;
+    sm64MarioReady = false;
 }
 '''
 
@@ -237,6 +239,27 @@ int main(int argc,char** argv) {
       assert(ExtButton_EquipItem(&play,PAUSE_EQUIP_C_LEFT,item,79));
       assert(ExtButton_GetItem(0,EQUIP_SLOT_C_LEFT)==item && "custom feather/cape are not temporary magic arrows");
     }
+  } else if (!strcmp(argv[1], "mario_cap_input")) {
+    Reset();
+    gPlayState = &play;
+    const u16 dpadButtons[] = { BTN_DRIGHT, BTN_DLEFT, BTN_DDOWN, BTN_DUP };
+    const u16 item = EXT_ITEM_PHANTOM_HOURGLASS;
+    ExtButton_SetItem(0, EQUIP_SLOT_C_DOWN, item);
+    for (s32 slot = EQUIP_SLOT_D_RIGHT; slot <= EQUIP_SLOT_D_UP; ++slot) {
+      const u16 direction = dpadButtons[slot];
+      ExtButton_SetDpadItem(0, slot, item);
+      assert(ExtButton_GetInputMask(item) == (BTN_CDOWN | direction));
+
+      sm64MarioReady = true;
+      Input& input = play.state.input[0];
+      input.press.button = input.cur.button = direction;
+      assert(ExtButton_GetInputMask(item) == BTN_CDOWN && "Mario cap input must leave the C duplicate usable");
+      assert(input.press.button == direction && input.cur.button == direction);
+
+      sm64MarioReady = false;
+      assert(ExtButton_GetInputMask(item) == (BTN_CDOWN | direction) && "Link regains the same D-pad equip");
+      ExtButton_SetDpadItem(0, slot, ITEM_NONE);
+    }
   } else assert(false);
   printf("PASS MM %s\n",argv[1]);
 }
@@ -271,7 +294,9 @@ def main():
         path=Path(td);source=path/'test.cpp';binary=path/'test';source.write_text(code)
         sanitize=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie'] if args.sanitize else []
         subprocess.run([os.environ.get('CXX','c++'),'-std=c++20',*flags(),*([] if args.solo else ['-DCOMBO_BUILD']),*sanitize,str(source),'-o',str(binary)],check=True)
-        results=[subprocess.run([str(binary),case],env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0',UBSAN_OPTIONS='halt_on_error=1')).returncode for case in ('independent','equipment','wheel_name','arrow_alias','families','relocate')]
+        cases = ('independent', 'equipment', 'wheel_name', 'arrow_alias', 'families', 'relocate', 'mario_cap_input')
+        test_env = dict(os.environ, ASAN_OPTIONS='detect_leaks=0', UBSAN_OPTIONS='halt_on_error=1')
+        results = [subprocess.run([str(binary), case], env=test_env).returncode for case in cases]
         return int(any(results))
 
 if __name__=='__main__':raise SystemExit(main())

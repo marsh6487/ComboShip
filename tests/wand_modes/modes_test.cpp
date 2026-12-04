@@ -71,6 +71,7 @@ u8 ExtEquip_CapeOwned() { return capeOwned; }
 void ExtEquip_ToggleFromCButton(u16) { assert(false && "Wand frame dispatched unrelated equipment"); }
 u8 Pacci_UltrahandModeActive() { return 0; }
 u8 Cryonis_ModeActive() { return 0; }
+u8 Sm64Mario_IsReady(void) { return 0; }
 u8 Sw97_IsBowItem(u8) { return 0; }
 u8 Sw97_IsSlingItem(u8) { return 0; }
 u8 Sw97_EffectiveElement(u8) { return 0; }

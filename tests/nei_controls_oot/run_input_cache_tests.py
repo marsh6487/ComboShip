@@ -25,10 +25,12 @@ prefix=r'''
 SaveContext gSaveContext{};
 PlayState* gPlayState = nullptr;
 static int dpad=1, claimed;
+static bool mario;
 extern "C" int32_t CVarGetInteger(const char*,int32_t) {return dpad;}
 extern "C" u8 Pacci_UltrahandModeActive() {return claimed;}
 extern "C" u8 MasterCycle_IsRiding() {return 0;}
 extern "C" u8 Cryonis_ModeActive() {return 0;}
+extern "C" u8 Sm64Mario_IsReady(void) {return mario;}
 extern "C" uint8_t Sw97_IsBowItem(uint16_t) {return 0;}
 extern "C" uint8_t Sw97_EffectiveElement(uint8_t) {return 0;}
 '''
@@ -75,7 +77,38 @@ int main() {
   assert(ExtButton_GetInputMask(EXT_ITEM_PHANTOM_HOURGLASS)==direction);
   gSaveContext.equips.buttonItems[slot]=ITEM_NONE;
  }
- puts("PASS OoT native-width NEI input cache: C/D union, claimed/disabled D-pad and gameplay button statuses");
+ gSaveContext.buttonStatus[1]=BTN_ENABLED;
+ ExtButton_SetItem(2,EXT_ITEM_PHANTOM_HOURGLASS);
+ for (int slot=4;slot<8;++slot) {
+  const u16 direction=sButtonMasks[slot];
+  auto& raw=play.state.input[0];
+  raw.press.button=raw.cur.button=direction;
+  gSaveContext.equips.buttonItems[slot]=ITEM_WHIP;
+  ++play.gameplayFrames;
+  assert(ItemInput_GetEquippedButton(ITEM_WHIP,&play)==(BTN_CLEFT|direction));
+  mario=true;
+  const Input marioInput=raw;
+  ItemInput_Update(&input,ITEM_WHIP,&player,&play);
+  assert(input.equippedButton==BTN_CLEFT && !input.isPressed && !input.isHeld);
+  assert(!memcmp(&marioInput,&raw,sizeof(Input)));
+  ++play.gameplayFrames;
+  raw.press.button=raw.cur.button=BTN_CLEFT|direction;
+  ItemInput_Update(&input,ITEM_WHIP,&player,&play);
+  assert(input.equippedButton==BTN_CLEFT && input.isPressed && input.isHeld);
+  mario=false;
+  raw.press.button=raw.cur.button=direction;
+  ItemInput_Update(&input,ITEM_WHIP,&player,&play);
+  assert(input.equippedButton==(BTN_CLEFT|direction) && input.isPressed && input.isHeld);
+
+  ExtButton_SetItem(slot,EXT_ITEM_PHANTOM_HOURGLASS);
+  assert(ExtButton_GetInputMask(EXT_ITEM_PHANTOM_HOURGLASS)==(BTN_CDOWN|direction));
+  mario=true;
+  assert(ExtButton_GetInputMask(EXT_ITEM_PHANTOM_HOURGLASS)==BTN_CDOWN);
+  mario=false;
+  assert(ExtButton_GetInputMask(EXT_ITEM_PHANTOM_HOURGLASS)==(BTN_CDOWN|direction));
+  gSaveContext.equips.buttonItems[slot]=ITEM_NONE;
+ }
+ puts("PASS OoT NEI input cache: C/D duplicates, ocarina and Mario ownership, gameplay button statuses");
 }
 '''
 includes=["-I"+str(ROOT/p) for p in ("soh","soh/include","soh/include/PR","soh/src","soh/assets","soh/soh","libultraship/include","combo","combo/menu")]

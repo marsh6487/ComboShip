@@ -21,7 +21,7 @@ def run(name,prefix,parts,checks):
    prefix += '\nNeiSaveData* Nei_Save(){return &gSaveContext.save.shipSaveInfo.nei;}\n'
   if not re.search(r'\bCVarGetInteger\([^;]*\)\s*\{',prefix):
    prefix += '\nextern "C" int32_t CVarGetInteger(const char*,int32_t fallback){return fallback;}\n'
-  for mode in ('MasterCycle_IsRiding','Pacci_UltrahandModeActive','Cryonis_ModeActive'):
+  for mode in ('MasterCycle_IsRiding','Pacci_UltrahandModeActive','Cryonis_ModeActive','Sm64Mario_IsReady'):
    if not re.search(r'\b'+mode+r'\([^;]*\)\s*\{',prefix):
     prefix += '\nu8 '+mode+'(){return 0;}\n'
   parts.insert(0,body('mm/mods/items/helpers/equip_helper.c','ItemInput_ButtonIsClaimed'))

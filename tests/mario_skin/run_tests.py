@@ -28,20 +28,26 @@ VARIANTS = (
 
 
 def make_mesh(triangles, rigid):
-    vertex_count = triangles + 2
-    header = struct.pack("<4sIIIII", b"MSKN", 1, 1, 1, vertex_count, triangles)
     material = struct.pack("<II", 4, 4)
-    batch = struct.pack("<IIIHH", 0, 0, 0, vertex_count, triangles)
+    batches = bytearray()
     vertices = bytearray()
-    for index in range(vertex_count):
-        joint = 0 if rigid or index < 2 else 3
-        vertices.extend(struct.pack(
-            "<hhhhhBBBB", 16 * index, 16 if index else 0, 8 * (index % 2),
-            4 * index, 0, joint, 255, 255, 255,
-        ))
-    faces = bytes(component for index in range(triangles) for component in (0, index + 1, index + 2))
+    faces = bytearray()
+    # Split a triangle fan into batches with shared vertices at their boundaries.
+    chunk_size = min(30, (triangles + 1) // 2)
+    for start in range(0, triangles, chunk_size):
+        count = min(chunk_size, triangles - start)
+        batches.extend(struct.pack("<IIIHH", 0, len(vertices) // 14, start, count + 2, count))
+        for index in (0, *range(start + 1, start + count + 2)):
+            joint = 0 if rigid or index < 2 else 3
+            vertices.extend(struct.pack(
+                "<hhhhhBBBB", 16 * index, 16 if index else 0, 8 * (index % 2),
+                4 * index, 0, joint, 255, 255, 255,
+            ))
+        for index in range(count):
+            faces.extend((0, index + 1, index + 2))
+    header = struct.pack("<4sIIIII", b"MSKN", 1, 1, len(batches) // 16, len(vertices) // 14, triangles)
     pixels = bytes((triangles, 64, 128, 255)) * 16
-    return header + material + batch + vertices + faces + pixels
+    return header + material + batches + vertices + faces + pixels
 
 
 def write_archive(path, entries):
@@ -89,7 +95,8 @@ def main():
         poc1 = temporary / "poc1.o2r"
         poc2 = temporary / "poc2.o2r"
         write_archive(poc1, ((VARIANTS[0], 1),))
-        write_archive(poc2, ((name, index + 2) for index, name in enumerate(VARIANTS)))
+        # The regular body also spans more than one 64-vertex draw batch.
+        write_archive(poc2, ((name, 100 if index == 0 else index + 2) for index, name in enumerate(VARIANTS)))
 
         for test in ("pack", "animation"):
             binary = temporary / test

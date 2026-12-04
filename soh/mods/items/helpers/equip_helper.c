@@ -7,6 +7,7 @@
 #include "soh/Enhancements/randomizer/NeiHeldPresentation.h"
 #include <string.h>
 #include "../custom_items.h"
+#include "expansions/sm64/sm64_mario.h"
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
@@ -95,8 +96,8 @@ u8 ItemInput_ButtonIsClaimed(u16 button) {
     if (!(button & OCARINA_ITEM_DPAD)) {
         return 0;
     }
-    return OcarinaItemInput_Active(gPlayState) || Pacci_UltrahandModeActive() || MasterCycle_IsRiding() ||
-           Cryonis_ModeActive();
+    return Sm64Mario_IsReady() || OcarinaItemInput_Active(gPlayState) || Pacci_UltrahandModeActive() ||
+           MasterCycle_IsRiding() || Cryonis_ModeActive();
 }
 
 void ItemInput_Update(ItemInputState* out, u8 itemId, Player* player, PlayState* play) {

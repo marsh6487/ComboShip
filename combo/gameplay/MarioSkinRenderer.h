@@ -13,19 +13,45 @@
 #include "CrossoverAssetPath.h"
 #include "MarioSkinAnimation.h"
 #include "MarioSkinPack.h"
+#include "MarioSkinRoot.h"
 
 #define MARIO_SKIN_ARCHIVE "mario-skins/Render96_Mario_Mode.o2r"
 #define MARIO_SKIN_MATRIX_SEGMENT 0x0D
 #define MARIO_SKIN_ROM_SIZE (8u * 1024u * 1024u)
 #define MARIO_SKIN_DRAW_COMMANDS 20
 
+enum {
+    // Fast3D's F3DEX2 interpreter exposes 64 loaded vertex slots.
+    MARIO_SKIN_VERTEX_CACHE_SIZE = 64,
+    MARIO_SKIN_PELVIS_JOINT = 1,
+    MARIO_SKIN_RIGHT_HAND_JOINT = 11,
+    MARIO_SKIN_ACT_IDLE = 0x0C400201,
+    MARIO_SKIN_ACT_WALKING = 0x04000440,
+    MARIO_SKIN_ACT_FINISH_TURNING_AROUND = 0x00000444,
+    MARIO_SKIN_ACT_SIDE_FLIP = 0x01000887,
+    MARIO_SKIN_ACT_SIDE_FLIP_LAND = 0x04000473,
+    MARIO_SKIN_ACT_SIDE_FLIP_LAND_STOP = 0x0C000233,
+    MARIO_SKIN_ANIM_PUT_CAP_ON = 0x36,
+    MARIO_SKIN_ANIM_TURNING_PART2 = 0xBD,
+    MARIO_SKIN_ANIM_SIDE_FLIP_LAND = 0xBE,
+    MARIO_SKIN_ANIM_SIDE_FLIP = 0xBF,
+};
+
 typedef struct MarioSkinAppearance {
     bool capOnHead;
+    bool capInHand;
     bool metal;
     bool wing;
     bool fire;
     bool vanish;
 } MarioSkinAppearance;
+
+typedef enum MarioSkinPoseMode {
+    MARIO_SKIN_UNSUPPORTED,
+    MARIO_SKIN_MOVEMENT_YAW,
+    MARIO_SKIN_PREFER_GRAPHICS_ROOT,
+    MARIO_SKIN_REQUIRE_GRAPHICS_ROOT,
+} MarioSkinPoseMode;
 
 typedef enum MarioSkinVariant {
     MARIO_SKIN_REGULAR,
@@ -67,11 +93,18 @@ typedef struct MarioSkinGeometry {
     bool checked;
 } MarioSkinGeometry;
 
+typedef struct MarioSkinDrawBatch {
+    uint32_t vertexCount;
+    uint32_t triangleCount;
+    uint32_t vertices[MARIO_SKIN_VERTEX_CACHE_SIZE];
+    MarioSkinTriangle triangles[MARIO_SKIN_PACK_MAX_BATCH_TRIANGLES];
+} MarioSkinDrawBatch;
+
 static MarioSkinGeometry sMarioSkinGeometry[MARIO_SKIN_VARIANT_COUNT];
 static bool sMarioSkinArchiveMissing;
 
 static MarioSkinVariant MarioSkin_SelectBody(const MarioSkinAppearance* appearance) {
-    if (!appearance->capOnHead) {
+    if (!appearance->capOnHead || appearance->capInHand) {
         if (appearance->metal) {
             return MARIO_SKIN_METAL_CAPLESS;
         }
@@ -86,16 +119,23 @@ static MarioSkinVariant MarioSkin_SelectBody(const MarioSkinAppearance* appearan
     return appearance->fire ? MARIO_SKIN_FIRE : MARIO_SKIN_REGULAR;
 }
 
-static bool MarioSkin_SupportsAction(uint32_t action, int32_t animation, const MarioSkinAppearance* appearance) {
-    // These poses use the animation bank with ordinary world translation and
-    // yaw. Full flight, for example, also needs the DLL's graphics pitch and bank.
-    if (animation == 0x36) { // MARIO_ANIM_PUT_CAP_ON can end in ACT_IDLE.
-        return false;
-    }
+static MarioSkinPoseMode MarioSkin_GetPoseMode(uint32_t action, int32_t animation,
+                                               const MarioSkinAppearance* appearance) {
     switch (action) {
-        case 0x0C400201: // ACT_IDLE
-        case 0x04000440: // ACT_WALKING (including running)
+        case MARIO_SKIN_ACT_IDLE:
+            // A completed cap-on or side flip can report idle before its final pose is replaced.
+            if (animation == MARIO_SKIN_ANIM_PUT_CAP_ON || animation == MARIO_SKIN_ANIM_SIDE_FLIP_LAND) {
+                return MARIO_SKIN_PREFER_GRAPHICS_ROOT;
+            }
+            return MARIO_SKIN_MOVEMENT_YAW;
+        case MARIO_SKIN_ACT_WALKING:
+            return animation == MARIO_SKIN_ANIM_TURNING_PART2 ? MARIO_SKIN_PREFER_GRAPHICS_ROOT
+                                                              : MARIO_SKIN_MOVEMENT_YAW;
+        case 0x00000443: // ACT_TURNING_AROUND
+        case MARIO_SKIN_ACT_FINISH_TURNING_AROUND:
+            return MARIO_SKIN_PREFER_GRAPHICS_ROOT;
         case 0x04000445: // ACT_BRAKING
+        case 0x0C00023D: // ACT_BRAKING_STOP
         case 0x03000880: // ACT_JUMP
         case 0x03000881: // ACT_DOUBLE_JUMP
         case 0x01000882: // ACT_TRIPLE_JUMP
@@ -110,28 +150,117 @@ static bool MarioSkin_SupportsAction(uint32_t action, int32_t animation, const M
         case 0x0800023A: // ACT_TRIPLE_JUMP_LAND_STOP
         case 0x00800380: // ACT_PUNCHING
         case 0x00800457: // ACT_MOVE_PUNCHING
-            return true;
+            return MARIO_SKIN_MOVEMENT_YAW;
+
+        // Ground movement, braking out of specialty jumps, and climbing.
+        case 0x0400044A: // ACT_DECELERATING
+        case 0x01000883: // ACT_BACKFLIP
+        case 0x0400047A: // ACT_BACKFLIP_LAND
+        case 0x0800022F: // ACT_BACKFLIP_LAND_STOP
+        case MARIO_SKIN_ACT_SIDE_FLIP:
+        case MARIO_SKIN_ACT_SIDE_FLIP_LAND:
+        case MARIO_SKIN_ACT_SIDE_FLIP_LAND_STOP:
+        case 0x03000888: // ACT_LONG_JUMP
+        case 0x00000479: // ACT_LONG_JUMP_LAND
+        case 0x0800023B: // ACT_LONG_JUMP_LAND_STOP
+        case 0x03000886: // ACT_WALL_KICK_AIR
+        case 0x000008A7: // ACT_AIR_HIT_WALL
+        case 0x0C400209: // ACT_STANDING_AGAINST_WALL
+        case 0x0C008220: // ACT_CROUCHING
+        case 0x0C008221: // ACT_START_CROUCHING
+        case 0x0C008222: // ACT_STOP_CROUCHING
+        case 0x0C008223: // ACT_START_CRAWLING
+        case 0x0C008224: // ACT_STOP_CRAWLING
+        case 0x04008448: // ACT_CRAWLING
+        case 0x08100340: // ACT_HOLDING_POLE
+        case 0x00100341: // ACT_GRAB_POLE_SLOW
+        case 0x00100342: // ACT_GRAB_POLE_FAST
+        case 0x00100343: // ACT_CLIMBING_POLE
+        case 0x00100344: // ACT_TOP_OF_POLE_TRANSITION
+        case 0x00100345: // ACT_TOP_OF_POLE
+        case 0x0300088D: // ACT_TOP_OF_POLE_JUMP
+        case 0x0800034B: // ACT_LEDGE_GRAB
+        case 0x0000054C: // ACT_LEDGE_CLIMB_SLOW_1
+        case 0x0000054D: // ACT_LEDGE_CLIMB_SLOW_2
+        case 0x0000054E: // ACT_LEDGE_CLIMB_DOWN
+        case 0x0000054F: // ACT_LEDGE_CLIMB_FAST
+        // Slides, attacks and their recovery poses.
+        case 0x04808459: // ACT_CROUCH_SLIDE
+        case 0x0188088A: // ACT_DIVE
+        case 0x00880456: // ACT_DIVE_SLIDE
+        case 0x00000386: // ACT_STOMACH_SLIDE_STOP
+        case 0x00840452: // ACT_BUTT_SLIDE
+        case 0x008C0453: // ACT_STOMACH_SLIDE
+        case 0x0300088E: // ACT_BUTT_SLIDE_AIR
+        case 0x0C00023E: // ACT_BUTT_SLIDE_STOP
+        case 0x010008A6: // ACT_FORWARD_ROLLOUT
+        case 0x010008AD: // ACT_BACKWARD_ROLLOUT
+        case 0x008008A9: // ACT_GROUND_POUND
+        case 0x0080023C: // ACT_GROUND_POUND_LAND
+        case 0x018008AA: // ACT_SLIDE_KICK
+        case 0x018008AC: // ACT_JUMP_KICK
+        case 0x0080045A: // ACT_SLIDE_KICK_SLIDE
+        case 0x08000225: // ACT_SLIDE_KICK_SLIDE_STOP
+        case 0x010208B0: // ACT_BACKWARD_AIR_KB
+        case 0x010208B1: // ACT_FORWARD_AIR_KB
+        case 0x00020462: // ACT_BACKWARD_GROUND_KB
+        case 0x00020463: // ACT_FORWARD_GROUND_KB
+        case 0x010208B6: // ACT_SOFT_BONK
+        // Sleep, interaction and the ComboShip additions to libsm64.
+        case 0x0C400202: // ACT_START_SLEEPING
+        case 0x0C000203: // ACT_SLEEPING
+        case 0x0C000204: // ACT_WAKING_UP
+        case 0x08000207: // ACT_HOLD_IDLE
+        case 0x00000442: // ACT_HOLD_WALKING
+        case 0x0000044B: // ACT_HOLD_DECELERATING
+        case 0x00000383: // ACT_PICKING_UP
+        case 0x00000385: // ACT_DIVE_PICKING_UP
+        case 0x00000387: // ACT_PLACING_DOWN
+        case 0x80000588: // ACT_THROWING
+        case 0x830008AB: // ACT_AIR_THROW
+        case 0x030008A0: // ACT_HOLD_JUMP
+        case 0x010008A1: // ACT_HOLD_FREEFALL
+        case 0x00000474: // ACT_HOLD_JUMP_LAND
+        case 0x00000475: // ACT_HOLD_FREEFALL_LAND
+        case 0x08000234: // ACT_HOLD_JUMP_LAND_STOP
+        case 0x08000235: // ACT_HOLD_FREEFALL_LAND_STOP
+        case 0x0000133D: // ACT_PUTTING_ON_CAP
+        case 0x8000058A: // SM64_ACT_CAP_THROW
+        case 0x03000884: // SM64_ACT_CAP_BOUNCE
+        case 0x00808441: // SM64_ACT_ROLL
+        case 0x01000889: // ACT_WATER_JUMP
+            return MARIO_SKIN_PREFER_GRAPHICS_ROOT;
+
+        // These poses depend on procedural pitch, bank or spin in the graphics node.
+        case 0x108008A4: // ACT_TWIRLING
+        case 0x18800238: // ACT_TWIRL_LAND
+        case 0x380022C0: // ACT_WATER_IDLE
+        case 0x300022C2: // ACT_WATER_ACTION_END
+        case 0x300024D0: // ACT_BREASTSTROKE
+        case 0x300024D1: // ACT_SWIMMING_END
+        case 0x300024D2: // ACT_FLUTTER_KICK
+        case 0x300022E2: // ACT_WATER_PLUNGE
+            return MARIO_SKIN_REQUIRE_GRAPHICS_ROOT;
+        case 0x10880899: // ACT_FLYING
+            return appearance->wing ? MARIO_SKIN_REQUIRE_GRAPHICS_ROOT : MARIO_SKIN_UNSUPPORTED;
         case 0x03000894: // ACT_FLYING_TRIPLE_JUMP
-            return animation == 0xD0 || animation == 0x6F;
+            return animation == 0xD0 || animation == 0x6F ? MARIO_SKIN_MOVEMENT_YAW : MARIO_SKIN_UNSUPPORTED;
     }
-    if (!appearance->metal || !appearance->capOnHead) {
-        return false;
+    if (!appearance->metal) {
+        return MARIO_SKIN_UNSUPPORTED;
     }
-    // Metal can use regular poses on the floor underwater. Require the
-    // matching clip to avoid the last swimming or sinking frame at transitions.
+
+    // Metal's underwater actions can retain the previous clip for a frame at each landing.
     switch (action) {
         case 0x080042F0: // ACT_METAL_WATER_STANDING
-            return animation == 0xC3 || animation == 0xC4 || animation == 0xC5;
         case 0x000044F2: // ACT_METAL_WATER_WALKING
-            return animation == 0x48;
+        case 0x000042F4: // ACT_METAL_WATER_FALLING
         case 0x000044F8: // ACT_METAL_WATER_JUMP
-            return animation == 0x4D;
         case 0x000044FA: // ACT_METAL_WATER_JUMP_LAND
-            return animation == 0x4D || animation == 0x4E;
         case 0x000042F6: // ACT_METAL_WATER_FALL_LAND
-            return animation == 0x57;
+            return MARIO_SKIN_PREFER_GRAPHICS_ROOT;
         default:
-            return false;
+            return MARIO_SKIN_UNSUPPORTED;
     }
 }
 
@@ -233,6 +362,96 @@ static Gfx* MarioSkin_EmitMaterial(Gfx* gfx, MarioSkinMaterial material, const u
     return gfx;
 }
 
+static bool MarioSkin_AppendBatch(const MarioSkinPack* pack, const MarioSkinBatch* source, MarioSkinDrawBatch* batch) {
+    if (batch->triangleCount + source->triangleCount > MARIO_SKIN_PACK_MAX_BATCH_TRIANGLES) {
+        return false;
+    }
+
+    // Keep vertex identities exact, including the joint, UVs and baked color.
+    // Commit the counts only once the complete source batch fits.
+    uint8_t slots[MARIO_SKIN_PACK_MAX_BATCH_VERTICES];
+    uint32_t vertexCount = batch->vertexCount;
+    for (uint32_t i = 0; i < source->vertexCount; ++i) {
+        const uint32_t vertex = source->vertexOffset + i;
+        const uint8_t* bytes = pack->vertices + vertex * MARIO_SKIN_PACK_VERTEX_SIZE;
+        uint32_t slot = 0;
+        while (slot < vertexCount) {
+            const uint8_t* candidate = pack->vertices + batch->vertices[slot] * MARIO_SKIN_PACK_VERTEX_SIZE;
+            if (memcmp(bytes, candidate, MARIO_SKIN_PACK_VERTEX_SIZE) == 0) {
+                break;
+            }
+            ++slot;
+        }
+        if (slot == vertexCount) {
+            if (vertexCount == MARIO_SKIN_VERTEX_CACHE_SIZE) {
+                return false;
+            }
+            batch->vertices[vertexCount++] = vertex;
+        }
+        slots[i] = slot;
+    }
+
+    batch->vertexCount = vertexCount;
+    for (uint32_t i = 0; i < source->triangleCount; ++i) {
+        const MarioSkinTriangle face = MarioSkin_GetTriangle(pack, source->triangleOffset + i);
+        batch->triangles[batch->triangleCount++] =
+            (MarioSkinTriangle){ { slots[face.index[0]], slots[face.index[1]], slots[face.index[2]] } };
+    }
+    return true;
+}
+
+static Gfx* MarioSkin_EmitBatch(Gfx* gfx, const MarioSkinPack* pack, const MarioSkinDrawBatch* batch, Vtx* vertices,
+                                uint32_t* activeJoint) {
+    // Lay out each joint's vertices contiguously while retaining the face order.
+    MarioSkinVertex source[MARIO_SKIN_VERTEX_CACHE_SIZE];
+    uint32_t jointEnds[MARIO_SKIN_JOINT_COUNT] = { 0 };
+    for (uint32_t i = 0; i < batch->vertexCount; ++i) {
+        source[i] = MarioSkin_GetVertex(pack, batch->vertices[i]);
+        ++jointEnds[source[i].joint];
+    }
+    for (uint32_t joint = 0, offset = 0; joint < MARIO_SKIN_JOINT_COUNT; ++joint) {
+        const uint32_t count = jointEnds[joint];
+        jointEnds[joint] = offset;
+        offset += count;
+    }
+
+    uint8_t slots[MARIO_SKIN_VERTEX_CACHE_SIZE];
+    for (uint32_t i = 0; i < batch->vertexCount; ++i) {
+        const MarioSkinVertex vertex = source[i];
+        const uint32_t slot = jointEnds[vertex.joint]++;
+        slots[i] = slot;
+        vertices[slot].v = (Vtx_t){
+            { vertex.x, vertex.y, vertex.z }, 0, { vertex.s, vertex.t }, { vertex.red, vertex.green, vertex.blue, 255 }
+        };
+    }
+    for (uint32_t joint = 0, first = 0; joint < MARIO_SKIN_JOINT_COUNT; ++joint) {
+        const uint32_t end = jointEnds[joint];
+        if (end == first) {
+            continue;
+        }
+        if (joint != *activeJoint) {
+            const uintptr_t matrix = ((uintptr_t)MARIO_SKIN_MATRIX_SEGMENT << 24) | (joint * sizeof(Mtx)) | 1;
+            gSPMatrix(gfx++, (Mtx*)matrix, G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
+            *activeJoint = joint;
+        }
+        __gSPVertex(gfx++, vertices + first, end - first, first);
+        first = end;
+    }
+
+    uint32_t i = 0;
+    for (; i + 1 < batch->triangleCount; i += 2) {
+        const MarioSkinTriangle a = batch->triangles[i];
+        const MarioSkinTriangle b = batch->triangles[i + 1];
+        gSP2Triangles(gfx++, slots[a.index[0]], slots[a.index[1]], slots[a.index[2]], 0, slots[b.index[0]],
+                      slots[b.index[1]], slots[b.index[2]], 0);
+    }
+    if (i < batch->triangleCount) {
+        const MarioSkinTriangle face = batch->triangles[i];
+        gSP1Triangle(gfx++, slots[face.index[0]], slots[face.index[1]], slots[face.index[2]], 0);
+    }
+    return gfx;
+}
+
 static void MarioSkin_CreateGeometry(const MarioSkinPack* pack, MarioSkinGeometry* geometry, uint32_t jointCount) {
     if (jointCount < MARIO_SKIN_JOINT_COUNT) {
         for (uint32_t i = 0; i < pack->vertexCount; ++i) {
@@ -282,51 +501,34 @@ static void MarioSkin_CreateGeometry(const MarioSkinPack* pack, MarioSkinGeometr
         pixelOffset += size + 8;
     }
 
-    for (uint32_t i = 0; i < pack->vertexCount; ++i) {
-        MarioSkinVertex source = MarioSkin_GetVertex(pack, i);
-        Vtx* dest = &vertices[i];
-        dest->v.ob[0] = source.x;
-        dest->v.ob[1] = source.y;
-        dest->v.ob[2] = source.z;
-        dest->v.flag = 0;
-        dest->v.tc[0] = source.s;
-        dest->v.tc[1] = source.t;
-        dest->v.cn[0] = source.red;
-        dest->v.cn[1] = source.green;
-        dest->v.cn[2] = source.blue;
-        dest->v.cn[3] = 255;
-    }
-
     Gfx* gfx = displayList;
     uint32_t materialIndex = UINT32_MAX;
-    for (uint32_t batchIndex = 0; batchIndex < pack->batchCount; ++batchIndex) {
-        MarioSkinBatch batch = MarioSkin_GetBatch(pack, batchIndex);
-        if (batch.materialIndex != materialIndex) {
-            materialIndex = batch.materialIndex;
+    uint32_t activeJoint = UINT32_MAX;
+    Vtx* dest = vertices;
+    for (uint32_t i = 0; i < pack->batchCount;) {
+        MarioSkinBatch next = MarioSkin_GetBatch(pack, i);
+        if (next.materialIndex != materialIndex) {
+            materialIndex = next.materialIndex;
             gfx =
                 MarioSkin_EmitMaterial(gfx, MarioSkin_GetMaterial(pack, materialIndex), materialPixels[materialIndex]);
         }
-        for (uint32_t first = 0; first < batch.vertexCount;) {
-            uint32_t joint = MarioSkin_GetVertex(pack, batch.vertexOffset + first).joint;
-            uint32_t end = first + 1;
-            while (end < batch.vertexCount && MarioSkin_GetVertex(pack, batch.vertexOffset + end).joint == joint) {
-                ++end;
+        // Every validated archive batch fits an empty draw batch. Merge adjacent
+        // batches for the same material into the larger Fast3D vertex cache.
+        MarioSkinDrawBatch batch;
+        batch.vertexCount = 0;
+        batch.triangleCount = 0;
+        do {
+            if (!MarioSkin_AppendBatch(pack, &next, &batch)) {
+                break;
             }
-            uintptr_t matrix = ((uintptr_t)MARIO_SKIN_MATRIX_SEGMENT << 24) | (joint * sizeof(Mtx)) | 1;
-            gSPMatrix(gfx++, (Mtx*)matrix, G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_NOPUSH);
-            __gSPVertex(gfx++, vertices + batch.vertexOffset + first, end - first, first);
-            first = end;
-        }
-        uint32_t face = 0;
-        for (; face + 1 < batch.triangleCount; face += 2) {
-            MarioSkinTriangle a = MarioSkin_GetTriangle(pack, batch.triangleOffset + face);
-            MarioSkinTriangle b = MarioSkin_GetTriangle(pack, batch.triangleOffset + face + 1);
-            gSP2Triangles(gfx++, a.index[0], a.index[1], a.index[2], 0, b.index[0], b.index[1], b.index[2], 0);
-        }
-        if (face < batch.triangleCount) {
-            MarioSkinTriangle a = MarioSkin_GetTriangle(pack, batch.triangleOffset + face);
-            gSP1Triangle(gfx++, a.index[0], a.index[1], a.index[2], 0);
-        }
+            ++i;
+            if (i == pack->batchCount) {
+                break;
+            }
+            next = MarioSkin_GetBatch(pack, i);
+        } while (next.materialIndex == materialIndex);
+        gfx = MarioSkin_EmitBatch(gfx, pack, &batch, dest, &activeJoint);
+        dest += batch.vertexCount;
     }
     gSPEndDisplayList(gfx++);
     geometry->vertices = vertices;
@@ -366,11 +568,11 @@ static bool MarioSkin_HasArenaSpace(const TwoHeadGfxArena* arena, size_t size) {
     return head != 0 && tail > head && tail - head >= size;
 }
 
-static bool MarioSkin_CanSubmit(const GraphicsContext* context, uint32_t jointCount, bool vanish) {
+static bool MarioSkin_CanSubmit(const GraphicsContext* context, uint32_t jointCount, bool vanish, bool heldCap) {
     // Like ordinary flex skeletons, the reusable list needs one matrix per
     // joint. Matrices always come from the OPA tail, including for Vanish.
-    const size_t matrixSpace = jointCount * sizeof(Mtx) + 16;
-    const size_t commandSpace = MARIO_SKIN_DRAW_COMMANDS * sizeof(Gfx);
+    const size_t matrixSpace = (jointCount + heldCap) * sizeof(Mtx) + 16;
+    const size_t commandSpace = (MARIO_SKIN_DRAW_COMMANDS + (heldCap ? 2 : 0)) * sizeof(Gfx);
     return MarioSkin_HasArenaSpace(&context->polyOpa, matrixSpace + (vanish ? 0 : commandSpace)) &&
            (!vanish || MarioSkin_HasArenaSpace(&context->polyXlu, commandSpace));
 }
@@ -381,8 +583,9 @@ static bool MarioSkin_CanUseTranslation(float value) {
 }
 
 static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, float transforms[][4][4],
-                             uint32_t jointCount, bool vanish) {
-    const size_t matricesSize = jointCount * sizeof(Mtx);
+                             uint32_t jointCount, bool vanish, const Gfx* heldCap) {
+    const uint32_t matrixCount = jointCount + (heldCap != NULL);
+    const size_t matricesSize = matrixCount * sizeof(Mtx);
     Gfx* tail = context->polyOpa.d;
 #ifdef GRAPH_ALLOC
     Mtx* matrices = (Mtx*)GRAPH_ALLOC(context, matricesSize);
@@ -393,7 +596,7 @@ static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, f
         context->polyOpa.d = tail;
         return false;
     }
-    for (uint32_t i = 0; i < jointCount; ++i) {
+    for (uint32_t i = 0; i < matrixCount; ++i) {
         guMtxF2L(transforms[i], &matrices[i]);
     }
 
@@ -416,6 +619,10 @@ static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, f
     gSPMatrix(gfx++, matrices, G_MTX_MODELVIEW | G_MTX_LOAD | G_MTX_PUSH);
     __gSPSegment(gfx++, MARIO_SKIN_MATRIX_SEGMENT, (uintptr_t)matrices);
     __gSPDisplayList(gfx++, displayList);
+    if (heldCap != NULL) {
+        __gSPSegment(gfx++, MARIO_SKIN_MATRIX_SEGMENT, (uintptr_t)(matrices + jointCount));
+        __gSPDisplayList(gfx++, heldCap);
+    }
     __gSPSegment(gfx++, MARIO_SKIN_MATRIX_SEGMENT, gSegments[MARIO_SKIN_MATRIX_SEGMENT]);
     gSPPopMatrix(gfx++, G_MTX_MODELVIEW);
     gSPTexture(gfx++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
@@ -428,55 +635,65 @@ static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, f
     return true;
 }
 
-static bool MarioSkin_TryDraw(PlayState* play, const uint8_t* rom, const struct SM64MarioState* state,
-                              const Vec3f* origin, const MarioSkinAppearance* appearance) {
-    if (rom == NULL || !MarioSkin_SupportsAction(state->action, state->animID, appearance) ||
-        !isfinite(state->faceAngle)) {
-        return false;
+static bool MarioSkin_ReverseYaw(const struct SM64MarioState* state) {
+    // libsm64 exports movement yaw. Finishing a reversal turns the graphics
+    // node half a turn, including the last pose after switching actions.
+    if (state->animID == MARIO_SKIN_ANIM_TURNING_PART2) {
+        return state->action == MARIO_SKIN_ACT_FINISH_TURNING_AROUND || state->action == MARIO_SKIN_ACT_WALKING;
     }
+    if (state->animID == MARIO_SKIN_ANIM_SIDE_FLIP || state->animID == MARIO_SKIN_ANIM_SIDE_FLIP_LAND) {
+        return state->action == MARIO_SKIN_ACT_SIDE_FLIP || state->action == MARIO_SKIN_ACT_SIDE_FLIP_LAND ||
+               state->action == MARIO_SKIN_ACT_SIDE_FLIP_LAND_STOP ||
+               (state->action == MARIO_SKIN_ACT_IDLE && state->animID == MARIO_SKIN_ANIM_SIDE_FLIP_LAND);
+    }
+    return false;
+}
 
-    GraphicsContext* context = play->state.gfxCtx;
-    const MarioSkinVariant variant = MarioSkin_SelectBody(appearance);
-    if (!MarioSkin_IsAvailable(variant) || !MarioSkin_CanSubmit(context, MARIO_SKIN_JOINT_COUNT, appearance->vanish)) {
-        return false;
-    }
-
-    // Both hosts already validate and retain the 8 MiB US ROM before Mario is drawn.
-    MarioSkinTransform pose[MARIO_SKIN_JOINT_COUNT];
-    if (!MarioSkin_BuildPose(rom, MARIO_SKIN_ROM_SIZE, state->animID, state->animFrame, pose)) {
-        return false;
-    }
-    const float s = sinf(state->faceAngle);
-    const float c = cosf(state->faceAngle);
-    // SM64's GeoLayout scales the actor by 1/4. ComboShip's Mario world scale
-    // contributes another 1/4. Packed local positions use 16 units per source unit.
-    const float poseScale = 1.f / 16.f;
-    const float vertexScale = poseScale / 16.f;
-    float transforms[MARIO_SKIN_JOINT_COUNT][4][4];
-    for (uint32_t i = 0; i < MARIO_SKIN_JOINT_COUNT; ++i) {
-        for (int axis = 0; axis < 4; ++axis) {
-            float x = pose[i].m[0][axis];
-            float y = pose[i].m[1][axis];
-            float z = pose[i].m[2][axis];
-            float scale = axis == 3 ? poseScale : vertexScale;
-            transforms[i][axis][0] = (c * x + s * z) * scale;
-            transforms[i][axis][1] = y * scale;
-            transforms[i][axis][2] = (c * z - s * x) * scale;
-            transforms[i][axis][3] = axis == 3 ? 1.f : 0.f;
-        }
-        transforms[i][3][0] += origin->x;
-        transforms[i][3][1] += origin->y;
-        transforms[i][3][2] += origin->z;
-        for (int axis = 0; axis < 3; ++axis) {
-            if (!MarioSkin_CanUseTranslation(transforms[i][3][axis])) {
-                return false;
+static bool MarioSkin_BuildRoot(const struct SM64MarioState* state, const struct SM64MarioGeometryBuffers* stock,
+                                MarioSkinPoseMode mode, const Vec3f* origin, const MarioSkinTransform* pelvis,
+                                MarioSkinTransform* root) {
+    if (mode != MARIO_SKIN_MOVEMENT_YAW) {
+        if (stock != NULL && MarioSkin_RecoverRoot(stock->position, stock->numTrianglesUsed, pelvis, root)) {
+            // Carry libsm64's graphics offset onto the host's current draw origin.
+            const float hostOrigin[] = { origin->x, origin->y, origin->z };
+            for (size_t row = 0; row < 3; ++row) {
+                for (size_t column = 0; column < 3; ++column) {
+                    root->m[row][column] *= 0.25f;
+                }
+                root->m[row][3] = hostOrigin[row] + (root->m[row][3] - state->position[row]) * 0.25f;
             }
+            return true;
+        }
+        if (mode == MARIO_SKIN_REQUIRE_GRAPHICS_ROOT) {
+            return false;
         }
     }
 
-    const Gfx* displayList = MarioSkin_LoadOnce(variant, MARIO_SKIN_JOINT_COUNT);
-    return displayList != NULL &&
-           MarioSkin_Submit(context, displayList, transforms, MARIO_SKIN_JOINT_COUNT, appearance->vanish);
+    // The stock GeoLayout and the host each scale the model by 1/4.
+    const float scale = 1.f / 16.f;
+    const float facingScale = MarioSkin_ReverseYaw(state) ? -scale : scale;
+    const float s = sinf(state->faceAngle) * facingScale;
+    const float c = cosf(state->faceAngle) * facingScale;
+    *root =
+        (MarioSkinTransform){ { { c, 0.f, s, origin->x }, { 0.f, scale, 0.f, origin->y }, { -s, 0.f, c, origin->z } } };
+    return true;
+}
+
+static bool MarioSkin_PackMatrix(const MarioSkinTransform* root, const MarioSkinTransform* pose, float matrix[4][4]) {
+    const MarioSkinTransform world = MarioSkin_ComposeTransform(root, pose);
+    for (size_t row = 0; row < 3; ++row) {
+        if (!MarioSkin_CanUseTranslation(world.m[row][3])) {
+            return false;
+        }
+        // The mesh stores positions with 16 fixed-point steps per actor unit.
+        for (size_t axis = 0; axis < 3; ++axis) {
+            matrix[axis][row] = world.m[row][axis] * (1.f / 16.f);
+        }
+        matrix[3][row] = world.m[row][3];
+        matrix[row][3] = 0.f;
+    }
+    matrix[3][3] = 1.f;
+    return true;
 }
 
 static MarioSkinVariant MarioSkin_SelectLooseCap(const MarioSkinAppearance* appearance) {
@@ -489,6 +706,77 @@ static MarioSkinVariant MarioSkin_SelectLooseCap(const MarioSkinAppearance* appe
     return appearance->fire ? MARIO_SKIN_LOOSE_FIRE : MARIO_SKIN_LOOSE_CAP;
 }
 
+static MarioSkinTransform MarioSkin_HeldCapPose(const MarioSkinTransform* hand, bool wing) {
+    // The accepted Render96 held props use distinct grips for the regular and Wing
+    // hats. These transforms place the centered loose mesh against each grip.
+    static const MarioSkinTransform regular = { {
+        { -0.10351731f, 0.62479712f, -0.67233045f, 180.88916f },
+        { 0.91756043f, 0.08664119f, -0.06075914f, 30.02890f },
+        { 0.02196669f, -0.67471281f, -0.63039321f, 63.80989f },
+    } };
+    static const MarioSkinTransform winged = { {
+        { -0.14978504f, 0.63231581f, -0.65691441f, 174.76239f },
+        { 0.91143729f, 0.12233240f, -0.09006798f, 41.17816f },
+        { 0.02533576f, -0.66257595f, -0.64354223f, 67.17813f },
+    } };
+    return MarioSkin_ComposeTransform(hand, wing ? &winged : &regular);
+}
+
+static bool MarioSkin_TryDraw(PlayState* play, const uint8_t* rom, const struct SM64MarioState* state,
+                              const Vec3f* origin, const MarioSkinAppearance* appearance,
+                              const struct SM64MarioGeometryBuffers* stock) {
+    MarioSkinPoseMode mode = MarioSkin_GetPoseMode(state->action, state->animID, appearance);
+    if (rom == NULL || mode == MARIO_SKIN_UNSUPPORTED || !isfinite(state->faceAngle)) {
+        return false;
+    }
+
+    GraphicsContext* context = play->state.gfxCtx;
+    const MarioSkinVariant variant = MarioSkin_SelectBody(appearance);
+    const MarioSkinVariant cap = MarioSkin_SelectLooseCap(appearance);
+    if (!MarioSkin_IsAvailable(variant) || (appearance->capInHand && !MarioSkin_IsAvailable(cap)) ||
+        !MarioSkin_CanSubmit(context, MARIO_SKIN_JOINT_COUNT, appearance->vanish, appearance->capInHand)) {
+        return false;
+    }
+
+    MarioSkinTransform pose[MARIO_SKIN_JOINT_COUNT];
+    // Accelerated clips can report a negative frame before their first tick.
+    const int frame = state->animFrame < 0 ? 0 : state->animFrame;
+    if (!MarioSkin_BuildPose(rom, MARIO_SKIN_ROM_SIZE, state->animID, frame, pose)) {
+        return false;
+    }
+    if (appearance->capInHand && mode == MARIO_SKIN_MOVEMENT_YAW) {
+        mode = MARIO_SKIN_PREFER_GRAPHICS_ROOT;
+    }
+    MarioSkinTransform root;
+    if (!MarioSkin_BuildRoot(state, stock, mode, origin, &pose[MARIO_SKIN_PELVIS_JOINT], &root)) {
+        return false;
+    }
+
+    float transforms[MARIO_SKIN_JOINT_COUNT + 1][4][4];
+    for (uint32_t i = 0; i < MARIO_SKIN_JOINT_COUNT; ++i) {
+        if (!MarioSkin_PackMatrix(&root, &pose[i], transforms[i])) {
+            return false;
+        }
+    }
+    const Gfx* displayList = MarioSkin_LoadOnce(variant, MARIO_SKIN_JOINT_COUNT);
+    if (displayList == NULL) {
+        return false;
+    }
+
+    const Gfx* heldCap = NULL;
+    if (appearance->capInHand) {
+        const MarioSkinTransform capPose = MarioSkin_HeldCapPose(&pose[MARIO_SKIN_RIGHT_HAND_JOINT], appearance->wing);
+        if (!MarioSkin_PackMatrix(&root, &capPose, transforms[MARIO_SKIN_JOINT_COUNT])) {
+            return false;
+        }
+        heldCap = MarioSkin_LoadOnce(cap, 1);
+        if (heldCap == NULL) {
+            return false;
+        }
+    }
+    return MarioSkin_Submit(context, displayList, transforms, MARIO_SKIN_JOINT_COUNT, appearance->vanish, heldCap);
+}
+
 static bool MarioSkin_TryDrawLooseCap(PlayState* play, const Vec3f* origin, float yaw,
                                       const MarioSkinAppearance* appearance) {
     if (!isfinite(yaw) || !MarioSkin_CanUseTranslation(origin->x) || !MarioSkin_CanUseTranslation(origin->y) ||
@@ -497,7 +785,7 @@ static bool MarioSkin_TryDrawLooseCap(PlayState* play, const Vec3f* origin, floa
     }
     GraphicsContext* context = play->state.gfxCtx;
     const MarioSkinVariant variant = MarioSkin_SelectLooseCap(appearance);
-    if (!MarioSkin_IsAvailable(variant) || !MarioSkin_CanSubmit(context, 1, appearance->vanish)) {
+    if (!MarioSkin_IsAvailable(variant) || !MarioSkin_CanSubmit(context, 1, appearance->vanish, false)) {
         return false;
     }
     const Gfx* displayList = MarioSkin_LoadOnce(variant, 1);
@@ -516,7 +804,7 @@ static bool MarioSkin_TryDrawLooseCap(PlayState* play, const Vec3f* origin, floa
         { s, 0.f, c, 0.f },
         { origin->x, origin->y, origin->z, 1.f },
     } };
-    return MarioSkin_Submit(context, displayList, transforms, 1, appearance->vanish);
+    return MarioSkin_Submit(context, displayList, transforms, 1, appearance->vanish, NULL);
 }
 
 #endif

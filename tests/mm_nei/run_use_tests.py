@@ -158,6 +158,7 @@ run('stowed_input_rearm',cache+r'''
 SaveContext gSaveContext{};
 u8 MasterCycle_IsRiding(){return 0;}
 u8 Cryonis_ModeActive(){return 0;}
+u8 Sm64Mario_IsReady(){return 0;}
 u8 itemSlot[8]={ITEM_NONE,ITEM_WHIP,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE,ITEM_NONE};
 u8 ItemEquip_GetItemOnSlot(u8 slot){return itemSlot[slot];}
 u8 Pacci_UltrahandModeActive(){return 0;}
@@ -406,6 +407,7 @@ void Player_UseItem(PlayState*,Player*,ItemId);
 void ItemInput_Update(ItemInputState* out,u8 item,Player* p,PlayState* play){*out=netInput;}
 u8 ItemInput_CheckDamage(Player* p,s8* previous){return 0;}
 u16 ItemInput_GetEquippedButton(u8 item,PlayState* play){return BTN_CLEFT;}
+u8 Sm64Mario_IsReady(void){return 0;}
 s32 CVarGetInteger(const char* name,s32 fallback){return dpadEnabled;}
 bool GameInteractor_Should(GIVanillaBehavior flag,uint32_t result,...){return result;}
 bool func_801240DC(Player* p){return 0;}

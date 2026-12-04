@@ -4,7 +4,9 @@ Render96 is an optional replacement for the local Mario model in OoT and 2Ship. 
 
 The `mario-skins` subdirectory keeps the archive outside the nonrecursive startup archive scan. Each host opens a mesh entry when it first needs to draw that variant. It caches the vertices, textures, and display list for the session. The stock renderer handles absent or invalid entries. Restart after adding, replacing, or removing the archive. Once cached, a draw allocates only its matrices and commands in the frame arena. Vanish routes those commands to the translucent pass and reuses the selected mesh.
 
-The renderer supports regular, capless, Wing, Metal, Metal Wing, Fire, and Vanish appearances in both games. It covers idle, walking and running, braking, ordinary jumps and landings, punches, the Wing triple-jump launch, and selected Metal poses underwater. Cappy draws the matching loose cap while the replacement body is active. The wings follow the head and Metal highlights are baked from the original metal texture. The animation sampler uses the gameplay tick. Full flight, cap-in-hand poses, scripted poses, and remote or Harpoon-tinted Mario use the Classic renderer. The current DLL does not expose the graphics pitch or bank needed for full flight.
+The renderer supports regular, capless, Wing, Metal, Metal Wing, Fire, and Vanish appearances in both games. It covers slow stops and running reversals, jumps and landings, slides, rolls, attacks, climbing, item handling, and sleep. It uses libsm64's stock geometry to recover Mario's graphics transform for poses such as swimming, Wing flight, and twirling. The animation sampler uses the gameplay tick.
+
+The POC2 archive supplies the capless body and the corresponding loose cap for Cappy and the cap-in-hand animation. The held cap attaches to the right hand. The Classic renderer handles invalid pose data, unavailable required meshes or graphics transforms, geometry-only scripted puppets, and remote or Harpoon-tinted Mario.
 
 ## Rebuild the archive
 
@@ -26,4 +28,4 @@ Run this from the source root on Linux with a C compiler and the libzip developm
 python3 -B tests/mario_skin/run_tests.py
 ```
 
-The rendering CI group runs this command with synthetic ROM and archive fixtures generated in a temporary directory. It checks pack and animation validation, per-variant loading and fallback, both draw passes, and the legacy and wide vertex layouts. Run the same checks against the real one-entry and 13-entry archives by adding `--poc1 Render96_Mario_Mode_POC1.o2r --poc2 Render96_Mario_Mode.o2r`. Live checks should cover action changes, room changes, and other actors drawn after Mario in both games.
+The rendering CI group runs this command with synthetic ROM and archive fixtures generated in a temporary directory. It checks pack and animation validation, per-variant loading, procedural graphics transforms, held-cap attachment, and fallback in both draw passes and vertex layouts. Run the same checks against the real one-entry and 13-entry archives by adding `--poc1 Render96_Mario_Mode_POC1.o2r --poc2 Render96_Mario_Mode.o2r`. Live checks should cover movement handoffs, cap changes, room changes, and other actors drawn after Mario.

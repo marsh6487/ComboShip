@@ -1,4 +1,4 @@
-"""Run the unchanged cap state machines against each game's native SFX bank."""
+"""Run cap input and state machines against each game's native SFX bank."""
 import os
 from pathlib import Path
 import re
@@ -21,6 +21,10 @@ def main():
             header = (ROOT / folder / "sm64_mario.h").read_text()
             defines += re.findall(r"^#define SM64_CAP_PHASE_\w+\s+.*", header, re.M)
             (temp / "cap_state.inc").write_text("\n".join(defines) + "\n" + source[start:end])
+            capture = source.index("static u16 sSm64CapPress = 0;")
+            handle = source.index("static void Sm64Mario_HandleCapDpad", capture)
+            end_handle = source.index("\n}", handle) + 2
+            (temp / "cap_input.inc").write_text(source[capture:end_handle] + "\n")
             flags = ["-std=gnu2x", "-DF3DEX_GBI_2", "-DLOG_LEVEL_GAME_PRINTS=0",
                      "-Werror=implicit-function-declaration", "-ffunction-sections", "-fdata-sections",
                      "-g", "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-I" + str(temp)]

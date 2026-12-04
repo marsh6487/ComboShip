@@ -218,6 +218,7 @@ int32_t CVarGetInteger(const char *name, int32_t fallback) {
 u8 Pacci_UltrahandModeActive(void) { return 0; }
 u8 MasterCycle_IsRiding(void) { return 0; }
 u8 Cryonis_ModeActive(void) { return 0; }
+u8 Sm64Mario_IsReady(void) { return 0; }
 uint8_t Sw97_IsBowItem(uint16_t item) { return 0; }
 uint8_t Sw97_EffectiveElement(uint8_t isSling) { return 0; }
 int Player_IsZTargeting(Player *p) { return 0; }

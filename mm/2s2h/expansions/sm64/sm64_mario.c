@@ -1574,6 +1574,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
     Sm64Audio_RefillRing();
 }
 
+static bool Sm64Cappy_IsActive(void);
 static void Sm64Cappy_Draw(PlayState* play, const MarioSkinAppearance* appearance);
 
 void Sm64Mario_Draw(PlayState* play, Player* player) {
@@ -1618,15 +1619,16 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
     }
     u8 fireActive = Sm64MarioCaps_IsFireActive();
     const Vec3f* origin = &player->actor.world.pos;
+    const bool capThrown = Sm64Cappy_IsActive();
     const MarioSkinAppearance appearance = {
-        .capOnHead = (sSm64OutState.flags & SM64_MARIO_CAP_ON_HEAD) != 0,
+        .capOnHead = (sSm64OutState.flags & SM64_MARIO_CAP_ON_HEAD) != 0 && !capThrown,
+        .capInHand = (sSm64OutState.flags & SM64_MARIO_CAP_IN_HAND) != 0 && !capThrown,
         .metal = metalTint,
         .wing = wingCap,
         .fire = fireActive,
         .vanish = translucent,
     };
-    const bool capInHand = (sSm64OutState.flags & SM64_MARIO_CAP_IN_HAND) != 0;
-    const bool skinDrawn = !capInHand && MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance);
+    const bool skinDrawn = MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance, &sSm64OutBuffers);
     if (!skinDrawn) {
         // libsm64 can swap the triangle stream when an action, animation or cap changes.
         const u32 material = translucent | (metalTint << 1) | (wingCap << 2) | (fireActive << 3);

@@ -7,6 +7,7 @@
 #include <string.h>
 #include "../custom_items.h"
 #include "../../extended_equipment.h" // MAGIC_REQ — Magic Cape halves all magic costs
+#include "expansions/sm64/sm64_mario.h"
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
@@ -99,8 +100,8 @@ u8 MasterCycle_IsRiding(void);
 u8 Cryonis_ModeActive(void);
 
 u8 ItemInput_ButtonIsClaimed(u16 button) {
-    return ((button & OCARINA_ITEM_DPAD) &&
-            (OcarinaItemInput_Active(gPlayState) || Pacci_UltrahandModeActive() || MasterCycle_IsRiding())) ||
+    return ((button & OCARINA_ITEM_DPAD) && (Sm64Mario_IsReady() || OcarinaItemInput_Active(gPlayState) ||
+                                             Pacci_UltrahandModeActive() || MasterCycle_IsRiding())) ||
            ((button & (BTN_DUP | BTN_DDOWN)) && Cryonis_ModeActive());
 }
 
