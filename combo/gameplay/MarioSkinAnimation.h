@@ -61,6 +61,19 @@ static inline MarioSkinTransform MarioSkin_AnimationLocalTransform(const float t
     return local;
 }
 
+static inline MarioSkinTransform MarioSkin_ComposeTransform(const MarioSkinTransform* parent,
+                                                            const MarioSkinTransform* local) {
+    MarioSkinTransform result;
+    for (size_t row = 0; row < 3; ++row) {
+        for (size_t col = 0; col < 4; ++col) {
+            result.m[row][col] = parent->m[row][0] * local->m[0][col] + parent->m[row][1] * local->m[1][col] +
+                                 parent->m[row][2] * local->m[2][col];
+        }
+        result.m[row][3] += parent->m[row][3];
+    }
+    return result;
+}
+
 /*
  * Sample one exported libsm64 frame from a big-endian US SM64 ROM. Matrices
  * are in character space, in the native units of the Render96 actor. The host
@@ -160,14 +173,7 @@ static inline bool MarioSkin_BuildPose(const uint8_t* rom, size_t romSize, int a
             pose[i] = local;
             continue;
         }
-        const MarioSkinTransform* parent = &pose[joints[i].parent];
-        for (size_t row = 0; row < 3; ++row) {
-            for (size_t col = 0; col < 4; ++col) {
-                pose[i].m[row][col] = parent->m[row][0] * local.m[0][col] + parent->m[row][1] * local.m[1][col] +
-                                      parent->m[row][2] * local.m[2][col];
-            }
-            pose[i].m[row][3] += parent->m[row][3];
-        }
+        pose[i] = MarioSkin_ComposeTransform(&pose[joints[i].parent], &local);
     }
     return true;
 }

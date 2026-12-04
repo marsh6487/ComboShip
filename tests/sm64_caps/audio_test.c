@@ -43,6 +43,7 @@ static Vec3f otherSource = { 1, 0, 0 };
 static int musicStops;
 static u16 music;
 static s32 sSm64MarioId = 1;
+static u8 Sm64Mario_IsReady(void) { return sSm64MarioId >= 0; }
 static struct { u32 flags; u32 action; } sSm64OutState;
 static void SetState(s32 id, u32 flags) { sSm64OutState.flags = flags; }
 static void SetAction(s32 id, u32 action) { sSm64OutState.action = action; }
@@ -81,6 +82,7 @@ void Sfx_PlaySfxCentered(u16 id) {
 #endif
 
 #include "cap_state.inc"
+#include "cap_input.inc"
 
 static void Pump(void) {
     PROCESS_REQUESTS();
@@ -131,7 +133,70 @@ static void StartOtherSounds(u16 sameSound) {
     Pump();
 }
 
+static void CheckCapInput(void) {
+    static PlayState play;
+    Input* raw = &play.state.input[0];
+    const u16 directions[] = { BTN_DDOWN, BTN_DLEFT, BTN_DRIGHT, BTN_DUP };
+    assert(ARRAY_COUNT(directions) == SM64_CAP_SLOT_COUNT);
+
+    for (int slot = 0; slot < SM64_CAP_SLOT_COUNT; ++slot) {
+        Reset();
+        raw->press.button = directions[slot] | BTN_CLEFT;
+        raw->cur.button = BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT | BTN_CLEFT;
+        raw->rel.button = BTN_DRIGHT | BTN_CRIGHT;
+#ifdef TEST_MM
+        Sm64Mario_CaptureCapInputs(&play);
+        Sm64Mario_HandleCapDpad(&play);
+        Sm64Mario_HandleCapDpad(&play);
+#else
+        Input local = *raw;
+        Sm64Mario_CaptureCapInputs(&play, &local);
+        assert(local.press.button == BTN_CLEFT && local.cur.button == BTN_CLEFT && local.rel.button == BTN_CRIGHT);
+        Sm64Mario_HandleCapDpad();
+        Sm64Mario_HandleCapDpad();
+#endif
+        assert(raw->press.button == BTN_CLEFT && raw->cur.button == BTN_CLEFT && raw->rel.button == BTN_CRIGHT);
+        for (int cap = 0; cap < SM64_CAP_SLOT_COUNT; ++cap) {
+            assert(sCapStates[cap].phase == (cap == slot ? SM64_CAP_PHASE_ACTIVE : SM64_CAP_PHASE_READY));
+        }
+    }
+
+    Reset();
+    const u16 presses = BTN_DDOWN | BTN_DUP | BTN_CDOWN;
+    raw->press.button = raw->cur.button = presses;
+    raw->rel.button = BTN_DLEFT;
+#ifdef TEST_MM
+    Sm64Mario_CaptureCapInputs(&play);
+    Sm64Mario_HandleCapDpad(&play);
+#else
+    Input local = *raw;
+    Sm64Mario_CaptureCapInputs(&play, &local);
+    Sm64Mario_HandleCapDpad();
+#endif
+    assert(raw->press.button == BTN_CDOWN && raw->cur.button == BTN_CDOWN && raw->rel.button == 0);
+    assert(sCapStates[SM64_CAP_SLOT_WING].phase == SM64_CAP_PHASE_ACTIVE);
+    assert(sCapStates[SM64_CAP_SLOT_FIRE].phase == SM64_CAP_PHASE_READY);
+
+    Reset();
+    sSm64MarioId = -1;
+    raw->press.button = raw->cur.button = presses;
+    raw->rel.button = BTN_DLEFT;
+#ifdef TEST_MM
+    Sm64Mario_CaptureCapInputs(&play);
+    Sm64Mario_HandleCapDpad(&play);
+#else
+    local = *raw;
+    Sm64Mario_CaptureCapInputs(&play, &local);
+    assert(local.press.button == presses && local.cur.button == presses && local.rel.button == BTN_DLEFT);
+    Sm64Mario_HandleCapDpad();
+#endif
+    assert(raw->press.button == presses && raw->cur.button == presses && raw->rel.button == BTN_DLEFT);
+    assert(sCapStates[SM64_CAP_SLOT_WING].phase == SM64_CAP_PHASE_READY);
+    printf("PASS %s: cap directions, simultaneous buttons, and Link's D-pad return\n", TEST_GAME);
+}
+
 int main(void) {
+    CheckCapInput();
     const char* exits[] = { "toggle off", "switch cap", "expire", "suspend" };
     for (int n = 0; n < SM64_CAP_SLOT_COUNT; ++n) {
         int cap = (n + 1) % SM64_CAP_SLOT_COUNT; // Lead with the reported Metal loop.

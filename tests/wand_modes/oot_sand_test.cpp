@@ -44,6 +44,7 @@ u8 Sw97_EffectiveElement(u8) { return 0; }
 u8 Pacci_UltrahandModeActive() { return 0; }
 u8 MasterCycle_IsRiding() { return 0; }
 u8 Cryonis_ModeActive() { return 0; }
+u8 Sm64Mario_IsReady(void) { return 0; }
 u8 ExtEquip_CapeOwned() { return 0; }
 s32 Flags_GetRandomizerInf(RandomizerInf) { return 0; }
 u8 Wand_ModeCount() { return 1; }

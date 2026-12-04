@@ -14441,6 +14441,9 @@ void Player_Update(Actor* thisx, PlayState* play) {
         // Skijer's NEI: SM64 pieces 1-2 (TickTransitionSuspend + mask force/toggle),
         // moved to customequipment.cpp. Positioned BEFORE any IsActive/IsReady check.
         GameInteractor_Should(VB_SM64_PLAYER_PRE_ACTION, true, play, this, &input);
+        if (this == GET_PLAYER(play)) {
+            Sm64Mario_CaptureCapInputs(play, &input);
+        }
 
         // SM64: Block OOT actionFunc only when Mario is actually driving Link
         // (IsReady = CVAR on AND sSm64MarioId >= 0). Yield (don't pause) when

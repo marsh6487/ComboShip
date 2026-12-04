@@ -1106,20 +1106,35 @@ void Sm64Mario_DrawFireballs(PlayState* play) {
     CLOSE_DISPS(gfxCtx);
 }
 
-// D-pad cap controls — read the press, consume it (so the Ivan-style item
-// handler doesn't also fire on the same button), and run the timer state
-// machine. Called from the normal path of Sm64Mario_HandleItems.
-static void Sm64Mario_HandleCapDpad(PlayState* play) {
-    if (play == NULL)
+// Reserve the pad before Link's native and custom item updates. Consume the
+// saved press after Mario's gameplay update, as in the MM host.
+static u16 sSm64CapPress = 0;
+
+static void Sm64Mario_CaptureCapInputs(PlayState* play, Input* playerInput) {
+    const u16 reserved = BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
+
+    sSm64CapPress = 0;
+    if (!Sm64Mario_IsReady()) {
         return;
+    }
+
     Input* in = &play->state.input[0];
+    sSm64CapPress = in->press.button & reserved;
+    in->press.button &= ~reserved;
+    in->cur.button &= ~reserved;
+    in->rel.button &= ~reserved;
+    playerInput->press.button &= ~reserved;
+    playerInput->cur.button &= ~reserved;
+    playerInput->rel.button &= ~reserved;
+}
+
+static void Sm64Mario_HandleCapDpad(void) {
+    u16 capPress = sSm64CapPress;
+    sSm64CapPress = 0;
 
     for (s32 i = 0; i < SM64_CAP_SLOT_COUNT; i++) {
-        if (!CHECK_BTN_ALL(in->press.button, kCapDefs[i].btn))
+        if (!CHECK_BTN_ALL(capPress, kCapDefs[i].btn))
             continue;
-        // Consume the press/cur so the partner-item D-Pad handler skips it.
-        in->press.button &= ~kCapDefs[i].btn;
-        in->cur.button &= ~kCapDefs[i].btn;
         Sm64Caps_Press(i);
         break;
     }
@@ -1168,6 +1183,10 @@ typedef struct {
 } Cappy;
 
 static Cappy sCappy;
+
+static bool Sm64Cappy_IsActive(void) {
+    return sCappy.active != 0;
+}
 
 // Boomerang-type AT (stuns enemies like a thrown object), no fire.
 static ColliderCylinderInit sCappyColInit = {
@@ -1552,24 +1571,16 @@ void Sm64Mario_HandleItems(PlayState* play, Player* player) {
     // and while Mario mode is off — they only burn time while actually playing.
     Sm64MarioCaps_Tick();
 
-    // Mario mode: D-Pad selects SM64 caps. Runs before the partner-item loop
-    // and consumes the D-Pad press so items bound to the D-Pad don't also fire.
-    Sm64Mario_HandleCapDpad(play);
+    Sm64Mario_HandleCapDpad();
 
-    static u16 sMarioPartnerButtons[7] = {
-        BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT, BTN_DUP, BTN_DDOWN, BTN_DLEFT, BTN_DRIGHT
-    };
-    u8 buttonMax = 3;
-    if (CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0) != 0) {
-        buttonMax = ARRAY_COUNT(gSaveContext.equips.cButtonSlots);
-    }
+    static const u16 sMarioPartnerButtons[] = { BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT };
 
     u8 pressed = 0;
     u8 current = 0;
     u8 released = 0;
 
     if (sMarioUsedItem == 0xFF && sMarioItemTimer <= 0) {
-        for (u8 i = 0; i < buttonMax; i++) {
+        for (u8 i = 0; i < ARRAY_COUNT(sMarioPartnerButtons); i++) {
             if (CHECK_BTN_ALL(input->press.button, sMarioPartnerButtons[i])) {
                 sMarioUsedItem = gSaveContext.equips.buttonItems[i + 1];
                 sMarioUsedItemButton = i;
@@ -1580,7 +1591,7 @@ void Sm64Mario_HandleItems(PlayState* play, Player* player) {
     }
 
     if (sMarioUsedItem != 0xFF) {
-        for (u8 i = 0; i < buttonMax; i++) {
+        for (u8 i = 0; i < ARRAY_COUNT(sMarioPartnerButtons); i++) {
             if (CHECK_BTN_ALL(input->cur.button, sMarioPartnerButtons[i]) && sMarioUsedItemButton == i) {
                 current = 1;
             }
@@ -1605,6 +1616,7 @@ void Sm64Mario_HandleItems(PlayState* play, Player* player) {
 // =============================================================================
 
 void Sm64Mario_ItemsReset(void) {
+    sSm64CapPress = 0;
     // Best-effort kill of leaked hookshot target. No play context here, so
     // we use Actor_Kill which only writes update=NULL — safe if the actor
     // pool already collected it (it'll be a no-op write to whatever's there).

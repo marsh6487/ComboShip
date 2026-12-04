@@ -45,6 +45,7 @@ def main():
     production += "\n" + "\n".join(function(trade, name) for name in (
         "TradeAdult_IndexOfItem", "TradeAdult_IsConsumedIndex", "TradeAdult_IsOwnedIndex",
         "TradeAdult_IsOwnedItem")) + "\n"
+    production += 'extern "C" u8 Sm64Mario_IsReady(void) { return 0; }\n'
     for path, names in (("soh/mods/items/helpers/equip_helper.c", ("ItemInput_ButtonIsClaimed",)),
                         ("soh/mods/extended_equipment.c", ("ExtEquip_IsButtonItem", "ExtEquip_GetLegacyButtonItem"))):
         dependency = read(path)

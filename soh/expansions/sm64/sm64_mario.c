@@ -217,6 +217,12 @@ static float sSm64ColorBuffer[SM64_MAX_TRIS * 9];
 static float sSm64UvBuffer[SM64_MAX_TRIS * 6];
 static struct SM64MarioState sSm64OutState;
 static struct SM64MarioGeometryBuffers sSm64OutBuffers;
+static bool sSm64LocalPuppetMesh;
+
+static void Sm64Mario_TickLocal(const struct SM64MarioInputs* inputs) {
+    p_sm64_mario_tick(sSm64MarioId, inputs, &sSm64OutState, &sSm64OutBuffers);
+    sSm64LocalPuppetMesh = false;
+}
 
 // =============================================================================
 // libsm64 action / flag constants — mirror values from SM64 decomp's sm64.h
@@ -600,7 +606,7 @@ s32 Sm64Mario_Init(PlayState* play, Player* player) {
             memset(&zeroInputs, 0, sizeof(zeroInputs));
             zeroInputs.camLookZ = 1.0f;
             sSm64OutBuffers.numTrianglesUsed = 0;
-            p_sm64_mario_tick(sSm64MarioId, &zeroInputs, &sSm64OutState, &sSm64OutBuffers);
+            Sm64Mario_TickLocal(&zeroInputs);
         }
         return 1;
     }
@@ -1147,7 +1153,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
                 memset(&zeroInputs, 0, sizeof(zeroInputs));
                 zeroInputs.camLookZ = 1.0f; // non-zero to avoid internal div-by-0
                 sSm64OutBuffers.numTrianglesUsed = 0;
-                p_sm64_mario_tick(sSm64MarioId, &zeroInputs, &sSm64OutState, &sSm64OutBuffers);
+                Sm64Mario_TickLocal(&zeroInputs);
             }
         }
         return;
@@ -1277,6 +1283,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
                     sSm64DoorAnimFrame++;
                 }
                 p_sm64_mario_tick_puppet(sSm64MarioId, &sSm64OutBuffers);
+                sSm64LocalPuppetMesh = true;
                 sSm64OutState.position[0] = px;
                 sSm64OutState.position[1] = py;
                 sSm64OutState.position[2] = pz;
@@ -1293,6 +1300,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
                     sSm64PushAnimFrame = 0;
                 }
                 p_sm64_mario_tick_puppet(sSm64MarioId, &sSm64OutBuffers);
+                sSm64LocalPuppetMesh = true;
                 sSm64OutState.position[0] = px;
                 sSm64OutState.position[1] = py;
                 sSm64OutState.position[2] = pz;
@@ -1368,7 +1376,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
             memset(&zi, 0, sizeof(zi));
             zi.camLookZ = 1.0f;
             sSm64OutBuffers.numTrianglesUsed = 0;
-            p_sm64_mario_tick(sSm64MarioId, &zi, &sSm64OutState, &sSm64OutBuffers);
+            Sm64Mario_TickLocal(&zi);
         }
         return;
     }
@@ -1401,7 +1409,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
                 memset(&zi, 0, sizeof(zi));
                 zi.camLookZ = 1.0f;
                 sSm64OutBuffers.numTrianglesUsed = 0;
-                p_sm64_mario_tick(sSm64MarioId, &zi, &sSm64OutState, &sSm64OutBuffers);
+                Sm64Mario_TickLocal(&zi);
             }
             return;
         }
@@ -1495,7 +1503,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
         int ticksThisFrame = 0;
         while (sTickAccum >= SM64_TICK_DT) {
             sSm64OutBuffers.numTrianglesUsed = 0;
-            p_sm64_mario_tick(sSm64MarioId, &inputs, &sSm64OutState, &sSm64OutBuffers);
+            Sm64Mario_TickLocal(&inputs);
             sTickAccum -= SM64_TICK_DT;
             if (++ticksThisFrame >= 3) { // cap "spiral of death" if we fall behind
                 sTickAccum = 0.0f;
@@ -1775,6 +1783,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
     Sm64Audio_RefillRing();
 }
 
+static bool Sm64Cappy_IsActive(void);
 static void Sm64Cappy_Draw(PlayState* play, const MarioSkinAppearance* appearance);
 
 void Sm64Mario_Draw(PlayState* play, Player* player) {
@@ -1834,16 +1843,18 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
         }
     }
     const Vec3f* origin = &player->actor.world.pos;
+    const bool capThrown = Sm64Cappy_IsActive();
     const MarioSkinAppearance appearance = {
-        .capOnHead = (sSm64OutState.flags & SM64_MARIO_CAP_ON_HEAD) != 0,
+        .capOnHead = (sSm64OutState.flags & SM64_MARIO_CAP_ON_HEAD) != 0 && !capThrown,
+        .capInHand = (sSm64OutState.flags & SM64_MARIO_CAP_IN_HAND) != 0 && !capThrown,
         .metal = metalTint,
         .wing = wingCap,
         .fire = fireActive,
         .vanish = translucent,
     };
-    const bool capInHand = (sSm64OutState.flags & SM64_MARIO_CAP_IN_HAND) != 0;
-    const bool skinDrawn =
-        !recolor && !capInHand && MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance);
+    // Door and pushing puppets replace the mesh without updating the exported animation state.
+    const bool skinDrawn = !recolor && !sSm64LocalPuppetMesh &&
+                           MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance, &sSm64OutBuffers);
     if (!skinDrawn) {
         // libsm64 can swap the triangle stream when an action, animation or cap changes.
         const u32 material = translucent | (metalTint << 1) | (wingCap << 2) | (fireActive << 3);

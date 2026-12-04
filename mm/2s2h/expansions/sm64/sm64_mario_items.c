@@ -691,6 +691,7 @@ static void Sm64Mario_CaptureCapInputs(PlayState* play) {
     sSm64CapPress = in->press.button & reserved;
     in->press.button &= ~reserved;
     in->cur.button &= ~reserved;
+    in->rel.button &= ~reserved;
 }
 
 static void Sm64Mario_HandleCapDpad(PlayState* play) {
@@ -753,6 +754,10 @@ typedef struct {
 } Cappy;
 
 static Cappy sCappy;
+
+static bool Sm64Cappy_IsActive(void) {
+    return sCappy.active != 0;
+}
 
 // Boomerang-type AT (stuns enemies like a thrown object), no fire.
 static ColliderCylinderInit sCappyColInit = { { COL_MATERIAL_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE,

@@ -494,9 +494,13 @@ u16 PressedButton(PlayState* play) {
     // The Mirror reads both C and D-pad shortcuts before native item dispatch.
     if (!play || !GET_PLAYER(play) || OcarinaItemInput_Active(play))
         return 0;
+    u16 press = play->state.input[0].press.button;
+    if ((press & OCARINA_ITEM_DPAD) && MirrorHost::AlternateModel()) {
+        press &= ~OCARINA_ITEM_DPAD;
+    }
     static constexpr u16 buttons[] = { 0, BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT, BTN_DUP, BTN_DDOWN, BTN_DLEFT, BTN_DRIGHT };
     for (s32 index = 1; index < 8; ++index)
-        if ((play->state.input[0].press.button & buttons[index]) && !MirrorHost::ButtonClaimed(buttons[index]) &&
+        if ((press & buttons[index]) && !MirrorHost::ButtonClaimed(buttons[index]) &&
             MirrorHost::ButtonItem(index) == EXT_ITEM_MAGIC_MIRROR)
             return buttons[index];
     return 0;

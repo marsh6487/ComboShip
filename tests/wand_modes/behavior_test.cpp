@@ -7,7 +7,6 @@
 #include "overlays/actors/ovl_En_Clear_Tag/z_en_clear_tag.h"
 
 u8 gIvanPossessActive;
-u8 Sm64Mario_IsReady() { return 0; }
 u8 TridentChargeBall_GetFierceDamage(Actor*) { return 0; }
 uint8_t DinFireSword_DamageEntry(PlayState*, Actor*, const ColliderElement*, uint32_t, uint8_t entry) { return entry; }
 // Elemental finish VFX are external to these native wand damage checks.

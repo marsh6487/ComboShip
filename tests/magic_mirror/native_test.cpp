@@ -1254,8 +1254,44 @@ void TestOcarinaOwnsMirrorShortcut() {
   std::puts("PASS Mirror ignores native instrument input without consuming notes or queuing travel");
 }
 
+void TestMarioOwnsMirrorDpad() {
+  const u16 directions[] = {BTN_DUP, BTN_DDOWN, BTN_DLEFT, BTN_DRIGHT};
+  for (u16 direction : directions) {
+    Reset();
+    alternateModel = true;
+    Input& input = play.state.input[0];
+    input.cur.button = input.press.button = direction;
+    const Input raw = input;
+    MirrorRuntime::Update();
+    assert(!errors && !prompts && !handoffs && !animationStarts);
+    assert(!MirrorRuntime::sPrompt && !MirrorRuntime::sCastPlay);
+    assert(std::memcmp(&raw, &input, sizeof(Input)) == 0);
+
+    alternateModel = false;
+    input.press.button = 0;
+    MirrorRuntime::Update();
+    assert(!errors && !prompts && !animationStarts);
+    input.press.button = direction;
+    MirrorRuntime::Update();
+    assert(!errors && prompts == 1 && animationStarts == 1);
+    assert(!input.press.button && input.cur.button == direction);
+  }
+
+  for (u16 cButton : {BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT}) {
+    Reset();
+    alternateModel = true;
+    Input& input = play.state.input[0];
+    input.cur.button = input.press.button = cButton | BTN_DUP;
+    MirrorRuntime::Update();
+    assert(!errors && prompts == 1 && animationStarts == 1);
+    assert(input.press.button == BTN_DUP && input.cur.button == (cButton | BTN_DUP));
+  }
+  puts("PASS Mirror leaves Mario's D-pad edges available and accepts C-buttons");
+}
+
 int main() {
   TestOcarinaOwnsMirrorShortcut();
+  TestMarioOwnsMirrorDpad();
   TestArrivalRetainsPreparedItemCamera();
   TestShuffledStumpIndependentOfMirrorOwnership();
   TestCastStartsAndPersistsDuringPrompt();
