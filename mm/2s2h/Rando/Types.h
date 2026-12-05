@@ -2842,8 +2842,7 @@ typedef enum {
     RI_OOT_BOSS_KEY_SHADOW_TEMPLE,
     RI_OOT_BOSS_KEY_SPIRIT_TEMPLE,
     RI_OOT_BOSS_KEY_WATER_TEMPLE,
-    // OoT bottled contents (SoH RG_BOTTLE_WITH_*). Where MM has the same content natively the give
-    // grants it through MM's own bottle system; Blue Fire has no MM analog (empty bottle instead).
+    // OoT bottled contents (SoH RG_BOTTLE_WITH_*), granted as filled bottles through MM's bottle system.
     RI_OOT_BOTTLE_BIG_POE,
     RI_OOT_BOTTLE_BLUE_FIRE,
     RI_OOT_BOTTLE_BLUE_POTION,

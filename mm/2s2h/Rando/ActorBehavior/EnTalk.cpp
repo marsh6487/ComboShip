@@ -1,11 +1,163 @@
+#include <nlohmann/json_fwd.hpp>
 #include "ActorBehavior.h"
-#include "Rando/Spoiler/Spoiler.h" // GetOotAreaForItem (combo cross-game hints)
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include <algorithm>
+#include <string_view>
+
+#ifdef COMBO_BUILD
+#include "2s2h/FleetShipCombo/FleetComboItems.h"
+#include "2s2h/FleetShipCombo/FleetComboItemsGlue.h"
+#include "Rando/MiscBehavior/MiscBehavior.h"
+#include "rando/CrossForeign.h"
+extern "C" void (*gMMComboHintReveal)(int fileNum, int kind, int poolIndex, const char* key, const char* text);
+#endif
 
 extern "C" {
 #include "variables.h"
 }
+
+namespace {
+constexpr const char* kUnknownPosterLocation = "in an Unknown Location";
+constexpr const char* kPosterPocket = "in %gLink's pocket%y";
+
+void AddPosterLocation(std::vector<std::string>& locations, const std::string& name) {
+    if (!name.empty() && name != kUnknownPosterLocation &&
+        std::find(locations.begin(), locations.end(), name) == locations.end()) {
+        locations.push_back(name);
+    }
+}
+
+std::string NativePosterLocation(RandoCheckId check) {
+    if (check == RC_STARTING_ITEM_DEKU_MASK || check == RC_STARTING_ITEM_SONG_OF_HEALING)
+        return kPosterPocket;
+    const auto area = Rando::StaticData::GetLocationNameForHint(check, false);
+    return area == kUnknownPosterLocation ? Rando::StaticData::GetLocationNameForHint(check, true) : area;
+}
+
+#ifdef COMBO_BUILD
+struct PosterSeed {
+    nlohmann::json placements[2];
+    std::unordered_map<std::string, ComboRando::ForeignItem> foreign[2];
+    ComboRando::MmHints hints;
+    uint32_t sharedMask = 0;
+    bool complete = false;
+};
+
+const PosterSeed& ActivePosterSeed() {
+    static uint64_t generation = static_cast<uint64_t>(-1);
+    static int slot = -1;
+    static PosterSeed cached;
+    const int activeSlot = gSaveContext.fileNum;
+    const uint64_t activeGeneration = Rando::MiscBehavior::ComboRandoGen();
+    if (generation != activeGeneration || slot != activeSlot) {
+        generation = activeGeneration;
+        slot = activeSlot;
+        cached = {};
+        try {
+            const auto seed = nlohmann::json::parse(ComboRando::g_comboForeignJson, nullptr, false);
+            if (seed.is_object()) {
+                for (const auto game : { ComboRando::GAME_OOT, ComboRando::GAME_MM }) {
+                    cached.placements[game] = ComboRando::ApplyPayloadFromConsolidated(seed, game);
+                    cached.foreign[game] = ComboRando::LoadForeignForGame(activeSlot, game);
+                }
+                cached.hints = ComboRando::LoadHintsMM(activeSlot);
+                cached.sharedMask = ComboRando::SharedMaskFromKeys(seed.value("sharedItems", nlohmann::json::array()));
+                cached.complete = seed.contains("oot") && seed.contains("mm") && seed["oot"].contains("placements") &&
+                                  seed["mm"].contains("placements");
+            }
+        } catch (const nlohmann::json::exception&) { cached = {}; }
+    }
+    return cached;
+}
+
+bool PosterNameMatches(std::string_view name, std::string_view expected, ComboRando::GameId owner) {
+    return !expected.empty() && (name == expected || (name.starts_with(expected) &&
+                                                      name.substr(expected.size()) == ComboRando::GameSuffix(owner)));
+}
+
+bool HasPosterItem(std::string_view name, ComboRando::GameId owner, RandoItemId item, uint32_t sharedMask) {
+    if (owner == ComboRando::GAME_MM) {
+        return PosterNameMatches(name, Rando::StaticData::GetItemDisplayName(item), owner) ||
+               PosterNameMatches(name, Rando::StaticData::Items.at(item).spoilerName, owner);
+    }
+    // Combined fill can keep the OoT copy of a cross-game item and remove
+    // the duplicate from MM's pool. Match the grant identity, not the label.
+    const int peer = FcCombo_ItemForNative(item);
+    if (peer >= 0 && PosterNameMatches(name, gFcComboItems[peer].ootName, owner))
+        return true;
+    const auto family = item == RI_MASK_GORON  ? ComboRando::SF_GORON_MASK
+                        : item == RI_MASK_ZORA ? ComboRando::SF_ZORA_MASK
+                                               : ComboRando::SF_COUNT;
+    return family != ComboRando::SF_COUNT && (sharedMask & (1u << family)) &&
+           PosterNameMatches(name, ComboRando::SharedFamilyByIndex(family).ootName, owner);
+}
+
+bool AddComboPosterLocations(RandoItemId item, std::vector<std::string>& locations) {
+    if (!Combo_IsCombinedGame() || gSaveContext.fileNum == 0xFF)
+        return false;
+    const auto& seed = ActivePosterSeed();
+    for (const auto game : { ComboRando::GAME_OOT, ComboRando::GAME_MM }) {
+        for (const auto& [check, placed] : seed.placements[game].items()) {
+            if (check.empty() || !placed.is_string())
+                continue;
+            const auto imported = seed.foreign[game].find(check);
+            const bool foreign = imported != seed.foreign[game].end();
+            const auto owner = foreign ? imported->second.itemGame : game;
+            const auto& name = foreign ? imported->second.itemName : placed.get_ref<const std::string&>();
+            if ((foreign && imported->second.trap) || !HasPosterItem(name, owner, item, seed.sharedMask))
+                continue;
+            if (game == ComboRando::GAME_MM) {
+                auto local = Rando::StaticData::GetCheckIdFromDisplayName(check.c_str());
+                if (local == RC_UNKNOWN)
+                    local = Rando::StaticData::GetCheckIdFromName(check.c_str());
+                AddPosterLocation(locations, local == RC_UNKNOWN ? "at " + check : NativePosterLocation(local));
+            } else if (check == "Link's Pocket") {
+                AddPosterLocation(locations, kPosterPocket);
+            } else {
+                const auto area = seed.hints.itemLocations.find(name);
+                if (owner == ComboRando::GAME_MM && area != seed.hints.itemLocations.end() && !area->second.empty()) {
+                    AddPosterLocation(locations, area->second);
+                    if (gMMComboHintReveal)
+                        gMMComboHintReveal(gSaveContext.fileNum, 2, -1, name.c_str(), area->second.c_str());
+                } else {
+                    AddPosterLocation(locations, "at " + check + " (OOT)");
+                }
+            }
+        }
+    }
+    return seed.complete || !locations.empty();
+}
+#endif
+
+std::string PosterLocation(RandoItemId item) {
+    const auto starting = Rando::GetStartingItemsFromSave(gSaveContext.save.shipSaveInfo.rando);
+    if (std::find(starting.begin(), starting.end(), item) != starting.end())
+        return kPosterPocket;
+
+    std::vector<std::string> locations;
+    bool useNative = true;
+#ifdef COMBO_BUILD
+    useNative = !AddComboPosterLocations(item, locations);
+#endif
+    if (useNative) {
+        for (const auto& [check, definition] : Rando::StaticData::Checks) {
+            const auto& saved = RANDO_SAVE_CHECKS[check];
+            if (check != RC_UNKNOWN && saved.randoItemId == item && !saved.skipped)
+                AddPosterLocation(locations, NativePosterLocation(check));
+        }
+        if (locations.empty())
+            AddPosterLocation(locations, Rando::GetHintLocationText(item, RC_UNKNOWN, false));
+    }
+    std::string text;
+    for (const auto& location : locations) {
+        if (!text.empty())
+            text += " %w&%y\n";
+        text += location;
+    }
+    return text.empty() ? kUnknownPosterLocation : text;
+}
+} // namespace
 
 void ApplyRemainsHint(u16* textId, bool* loadFromMessageTable) {
     static int remainsHintIndex = 0;
@@ -47,7 +199,7 @@ void ApplyRemainsHint(u16* textId, bool* loadFromMessageTable) {
         }
 
         icon = Rando::StaticData::GetIconForZMessage(randoItemId);
-        CustomMessage::Replace(&msg, "{{location}}", Rando::GetItemLocationHintName(randoItemId, false));
+        CustomMessage::Replace(&msg, "{{location}}", PosterLocation(randoItemId));
     }
 
     CustomMessage::Entry entry = {
@@ -62,7 +214,6 @@ void ApplyRemainsHint(u16* textId, bool* loadFromMessageTable) {
 }
 
 void ApplyTransformationHints(u16* textId, bool* loadFromMessageTable) {
-    static std::string placeholderMsg = "Last seen in";
     static int transformHintIndex = 0;
 
     if (transformHintIndex > 3) {
@@ -99,36 +250,7 @@ void ApplyTransformationHints(u16* textId, bool* loadFromMessageTable) {
         }
 
         icon = Rando::StaticData::GetIconForZMessage(randoItemId);
-        std::vector<RandoCheckId> itemPlacements = Rando::FindMultiItemPlacement(randoItemId);
-        std::string locationStr = "";
-        if (!itemPlacements.empty()) {
-            for (int i = 0; i < itemPlacements.size(); i++) {
-                if (RANDO_SAVE_CHECKS[itemPlacements[i]].obtained) {
-                    itemPlacements[i] = RC_UNKNOWN;
-                }
-            }
-            for (auto& location : itemPlacements) {
-                if (location == RC_UNKNOWN) {
-                    // Combo: before assuming you carry it, check whether the mask stayed in OoT.
-                    std::string ootArea =
-                        Rando::Spoiler::GetOotAreaForItem(Rando::StaticData::Items[randoItemId].spoilerName);
-                    locationStr = ootArea.empty() ? "%gLink's pocket%w" : ootArea;
-                    break;
-                }
-
-                if (locationStr != "") {
-                    locationStr += " %w&%y\n";
-                }
-
-                locationStr += Rando::StaticData::GetLocationNameForHint(location, false);
-            }
-            CustomMessage::Replace(&msg, "{{locations}}", locationStr);
-        } else {
-            // ComboShip: no MM check holds this mask; it may have been cross-placed into OOT.
-            std::string foreignLoc = Rando::GetItemLocationHintName(randoItemId, false);
-            CustomMessage::Replace(&msg, "{{locations}}",
-                                   foreignLoc != "in an Unknown Location" ? foreignLoc : "%gLink's pocket%w");
-        }
+        CustomMessage::Replace(&msg, "{{locations}}", PosterLocation(randoItemId));
     }
 
     CustomMessage::Entry entry = {

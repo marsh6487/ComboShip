@@ -59,9 +59,11 @@ remains = (ROOT/'mm/mods/boss_remains/boss_remains.cpp').read_text()
 for name in ('kGohtThunderMagicCost','kOdolwaMothMagicCost'):
     services += '\n'+re.search(r'(?:static )?constexpr s16 '+name+r' = [^;]+;',remains)[0].replace('constexpr','const')
 blocks = []
+magic_field = r'gSaveContext\.save\.saveInfo\.playerData\.magic'
+deduct = rf'{magic_field}\s*(?:--|-= [^;]+|=\s*CLAMP_MIN\({magic_field} - 1, 0\))'
 for path in ('mm/mods/boss_remains/boss_remains.cpp','mm/mods/equipment/behaviors/equip_pegasus.c','mm/mods/actors/z_en_partner.inc.c'):
     source = (ROOT/path).read_text()
-    found = re.findall(r'if \(!RandoCapacity_InfiniteMagic\(\)\) \{\s*gSaveContext.save.saveInfo.playerData.magic(?:--| -= [^;]+);\s*\}',source)
+    found = re.findall(rf'if \(!RandoCapacity_InfiniteMagic\(\)\) \{{\s*{deduct};\s*\}}', source)
     assert len(found) == (5 if 'boss_remains' in path else 1 if 'pegasus' in path else 2), path
     blocks += found
 for i,block in enumerate(blocks):

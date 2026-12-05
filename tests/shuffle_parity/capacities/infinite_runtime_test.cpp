@@ -227,6 +227,9 @@ int main() {
     drain();
     REQUIRE(gSaveContext.save.saveInfo.playerData.magic < 12);
   }
+  gSaveContext.save.saveInfo.playerData.magic = 0;
+  NativeDirectMagic7(); // Partner spell's periodic drain.
+  REQUIRE(gSaveContext.save.saveInfo.playerData.magic == 0);
   gSaveContext.magicState = MAGIC_STATE_CONSUME_SETUP;
   gSaveContext.magicToConsume = 2;
   gSaveContext.save.saveInfo.playerData.magic = 8;

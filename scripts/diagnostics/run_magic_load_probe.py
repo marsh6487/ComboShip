@@ -42,7 +42,10 @@ FIXTURE = r'''
 #include <functional>
 #include <map>
 #include <string>
+#include <type_traits>
 #include <vector>
+#include "combo/rando/RpgStats.h"
+#include "combo/hud/MagicMeterGeometry.h"
 using s8 = int8_t; using u8 = uint8_t; using s16 = int16_t;
 using s32 = int32_t;
 constexpr int MAGIC_NORMAL_METER = 48;
@@ -50,7 +53,8 @@ constexpr int GAMEMODE_NORMAL = 0, NA_SE_SY_GAUGE_UP = 1, SFX_FLAG = 0;
 /* ENUM */
 struct PlayState {};
 struct Save {
-    s8 magic = 0, magicLevel = 0;
+    /* AMOUNT */
+    s8 magicLevel = 0;
     u8 isMagicAcquired = 0, isDoubleMagicAcquired = 0;
     s16 magicState = 0, prevMagicState = 0, magicCapacity = 0;
     s16 magicFillTarget = 0, magicTarget = 0;
@@ -59,9 +63,18 @@ struct Save {
         u8 magicStatUpgrades = 0, comboNativeMagicLevel = 0;
     } randomizer; } data; } quest; } ship;
 } gSaveContext;
+static_assert(sizeof(gSaveContext.magic) == 1 && std::is_unsigned_v<decltype(gSaveContext.magic)>);
 static int sounds = 0, gSfxDefaultPos, gSfxDefaultFreqAndVolScale, gSfxDefaultReverb;
 void Audio_PlaySfxGeneral(int, void*, int, void*, void*, void*) { ++sounds; }
+#define CLAMP(value, low, high) std::clamp<int>(value, low, high)
+#define CLAMP_MIN(value, low) std::max<int>(value, low)
 #define osSyncPrintf(...) ((void)0)
+constexpr int RAND_INF_HAS_INFINITE_MAGIC_METER = 1;
+bool Flags_GetRandomizerInf(int) { return false; }
+int sMagicBorderRatio, sMagicBorder, sMagicBorder_ori;
+#define CVAR_COSMETIC(name) name
+int CVarGetInteger(const char*, int value) { return value; }
+int CVarGetColor24(const char*, int value) { return value; }
 enum { VB_MAGIC_FILL_TARGET, VB_MAGIC_STEP_CAPACITY_TARGET };
 enum RandomizerSettingKey { RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
                             RSK_MAGIC_STAT_UPGRADE_REQUIRED, RSK_MAGIC_STAT_UPGRADE };
@@ -117,6 +130,8 @@ void UpdateMagicBar(PlayState* play) {
     s16 temp;
     switch (gSaveContext.magicState) {
         /* UPDATE */
+        /* CONSUME */
+        case MAGIC_STATE_METER_FLASH_1:
         default: break;
     }
 }
@@ -128,6 +143,7 @@ void Tick(PlayState* play) {
 int main() {
     PlayState play;
     int cases = 0;
+    int largestCapacity = 0;
     for (bool adjustable : { false, true }) {
       for (int required : { 8, 14, 15, 100 }) {
         if (!adjustable && required != 8) continue;
@@ -136,6 +152,7 @@ int main() {
         for (int level = 1; level <= required; ++level) {
           for (int nativeTier : { 0, 1, 2 }) {
             const int capacity = MagicStatCapacity(level, required, adjustable, nativeTier);
+            largestCapacity = std::max(largestCapacity, capacity);
             for (int saved : { 0, capacity / 2, capacity }) {
               gSaveContext = {};
               auto& r = gSaveContext.ship.quest.data.randomizer;
@@ -169,6 +186,30 @@ int main() {
         }
       }
     }
+    assert(largestCapacity == 196);
+    assert(MagicMeter_BarWidth(96) == 96 && MagicMeter_BarWidth(100) == 100);
+    assert(MagicMeter_BarWidth(120) == 110 && MagicMeter_BarWidth(132) == 116);
+    const int16_t expandedBar = MagicMeter_BarWidth(largestCapacity);
+    assert(expandedBar == 148 && 18 + 16 + expandedBar + 2 < 190); // 2Ship A-button viewport begins at 190.
+    assert(MagicMeter_FillWidth(196, expandedBar, 0) == 0);
+    assert(MagicMeter_FillWidth(196, expandedBar, 98) == 74);
+    assert(MagicMeter_FillWidth(196, expandedBar, 132) == 100);
+    assert(MagicMeter_FillWidth(196, expandedBar, 196) == expandedBar);
+    gSaveContext.magic = 130;
+    gSaveContext.magicTarget = 127;
+    gSaveContext.magicState = MAGIC_STATE_CONSUME_SETUP;
+    for (int frame = 0; frame < 3; ++frame) UpdateMagicBar(&play);
+    assert(gSaveContext.magic == 127 && gSaveContext.magicState == MAGIC_STATE_METER_FLASH_1);
+    gSaveContext.magic = 11;
+    gSaveContext.magicTarget = 13;
+    gSaveContext.magicState = MAGIC_STATE_CONSUME;
+    UpdateMagicBar(&play);
+    assert(gSaveContext.magic == 11 && gSaveContext.magicState == MAGIC_STATE_METER_FLASH_1);
+    gSaveContext.magic = 1;
+    gSaveContext.magicTarget = 0;
+    gSaveContext.magicState = MAGIC_STATE_CONSUME;
+    UpdateMagicBar(&play);
+    assert(gSaveContext.magic == 0 && gSaveContext.magicState == MAGIC_STATE_METER_FLASH_1);
     // A deliberately reset amount models the unknown external writer, not a
     // reproduction of the user's trigger. The trace must report it once and
     // leave the native behavior untouched, so it can identify this failure.
@@ -192,7 +233,7 @@ int main() {
     GameInteractor_ExecuteOnLoadGame(0);
     for (int frame = 0; frame < 1000; ++frame) Tick(&play);
     assert(phases.empty());
-    std::printf("PASS: %d OoT fractional/native-floor load cases; saved magic and sound requests settle\n", cases);
+    std::printf("PASS: %d OoT RPG/native load cases, 196-unit meter, and consumption across 127 down to zero\n", cases);
     std::puts("PASS: OoT begin/settled/still-active traces are bounded; injected stall is observable and unchanged");
 }
 '''
@@ -203,16 +244,18 @@ MM_FIXTURE = r'''
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <type_traits>
 #include "combo/rando/RpgStats.h"
 using s8 = int8_t; using u8 = uint8_t; using s16 = int16_t;
 constexpr int MAGIC_NORMAL_METER = 48, GAMEMODE_NORMAL = 0;
 constexpr int NA_SE_SY_GAUGE_UP = 1, SFX_FLAG = 0;
 /* ENUM */
 struct PlayState {};
-struct PlayerData { s8 magic = 0, magicLevel = 0; u8 isMagicAcquired = 0, isDoubleMagicAcquired = 0; };
+struct PlayerData { /* AMOUNT */ s8 magicLevel = 0; u8 isMagicAcquired = 0, isDoubleMagicAcquired = 0; };
+static_assert(sizeof(PlayerData::magic) == 1 && std::is_unsigned_v<decltype(PlayerData::magic)>);
 struct Save {
     struct { struct { PlayerData playerData; } saveInfo; } save;
-    s16 magicState = 0, magicCapacity = 0, magicFillTarget = 0;
+    s16 magicState = 0, magicCapacity = 0, magicFillTarget = 0, magicToConsume = 0;
     int gameMode = GAMEMODE_NORMAL, sceneLayer = 0;
 } gSaveContext;
 struct Nei { ComboRpgState comboRpg{}; } nei;
@@ -221,12 +264,19 @@ Nei* Nei_Save() { return &nei; }
 static int sounds = 0, buttonItem;
 void Audio_PlaySfx(int) { ++sounds; }
 #define MIN(a, b) std::min<int>(a, b)
+#define CLAMP(value, low, high) std::clamp<int>(value, low, high)
+#define CLAMP_MIN(value, low) std::max<int>(value, low)
+#define CHECK_WEEKEVENTREG(flag) false
+bool RandoCapacity_InfiniteMagic() { return false; }
+int sMagicBorderRatio, sMagicMeterOutlinePrimRed, sMagicMeterOutlinePrimGreen, sMagicMeterOutlinePrimBlue;
 #define BUTTON_ITEM_EQUIP(form, slot) buttonItem
 #define ITEM_DEKU_NUT 1
 void UpdateMagicBar(PlayState*) {
     s16 magicCapacityTarget;
     switch (gSaveContext.magicState) {
         /* UPDATE */
+        /* CONSUME */
+        case MAGIC_STATE_METER_FLASH_1:
         default: break;
     }
 }
@@ -237,6 +287,7 @@ void Tick(PlayState* play) {
 int main() {
     PlayState play;
     int cases = 0;
+    int largestCapacity = 0;
     for (int total : { 96, 100 }) {
       for (int required : { 8, 14, 15, 100 }) {
         if (total == 96 && required != 8) continue;
@@ -247,6 +298,7 @@ int main() {
             r.magicTotal = total; r.required[COMBO_RPG_MAGIC] = required;
             r.level[COMBO_RPG_MAGIC] = level; r.nativeMagicLevel = tier;
             const int cap = ComboRpgState_MagicCapacity(&r, 0);
+            largestCapacity = std::max(largestCapacity, cap);
             for (int saved : { 0, cap / 2, cap }) {
               gSaveContext = {};
               auto& pd = gSaveContext.save.saveInfo.playerData;
@@ -264,7 +316,19 @@ int main() {
         }
       }
     }
-    std::printf("PASS: %d MM fractional/native-floor load cases; saved magic and sound requests settle\n", cases);
+    assert(largestCapacity == 196);
+    auto& pd = gSaveContext.save.saveInfo.playerData;
+    pd.magic = 131;
+    gSaveContext.magicToConsume = 4;
+    gSaveContext.magicState = MAGIC_STATE_CONSUME_SETUP;
+    UpdateMagicBar(&play);
+    UpdateMagicBar(&play);
+    assert(pd.magic == 127 && gSaveContext.magicState == MAGIC_STATE_METER_FLASH_1);
+    pd.magic = 1;
+    gSaveContext.magicState = MAGIC_STATE_CONSUME;
+    UpdateMagicBar(&play);
+    assert(pd.magic == 0 && gSaveContext.magicState == MAGIC_STATE_METER_FLASH_1);
+    std::printf("PASS: %d MM RPG/native load cases, 196-unit meter, and saturated consumption\n", cases);
 }
 '''
 
@@ -284,6 +348,7 @@ def main():
     enum = re.search(r'typedef enum\s*\{[^{}]*MAGIC_STATE_IDLE[^{}]*\}\s*MagicState;', save, re.S).group()
     update = function(native, 'Interface_UpdateMagicBar')
     step = update[update.index('        case MAGIC_STATE_STEP_CAPACITY:'):update.index('        case MAGIC_STATE_CONSUME_SETUP:')]
+    consume = update[update.index('        case MAGIC_STATE_CONSUME_SETUP:'):update.index('        case MAGIC_STATE_METER_FLASH_1:')]
     init_start = native.index('if ((gSaveContext.isMagicAcquired != 0) && (gSaveContext.magicLevel == 0))')
     init = native[init_start:native.index('{', init_start)] + braced(native, init_start)
     # Compile the actual save-to-HUD transfer; runtime-only fields are cleared in the fixture Save initializer.
@@ -291,12 +356,14 @@ def main():
     load_end = load.index('\n', load.index('    gSaveContext.magicLevel = gSaveContext.magic;', load_start))
     replacements = {
         'ENUM': enum,
+        'AMOUNT': re.search(r'\b[su]8\s+magic;', save)[0],
         'CAPACITY': function(stats, 'MagicStatCapacity'),
         'REQUIRED': function(stats, 'StatUpgradeRequired'),
         'FILL_HOOK': hook(hooks, 'VB_MAGIC_FILL_TARGET'),
         'CAPACITY_HOOK': hook(hooks, 'VB_MAGIC_STEP_CAPACITY_TARGET'),
         'MAGIC_FILL': function(native, 'Magic_Fill'),
         'UPDATE': step,
+        'CONSUME': consume,
         'INIT': init,
         'LOAD': load[load_start:load_end],
         'TRACE': hooks[hooks.index('static bool sMagicLoadTraceActive'):hooks.index('static void RegisterRandoStatUpgradeHooks')],
@@ -312,11 +379,13 @@ def main():
     mm_enum = re.search(r'typedef enum\s*\{[^{}]*MAGIC_STATE_IDLE[^{}]*\}\s*MagicState;', mm_save, re.S).group()
     mm_update = function(mm_native, 'Magic_Update')
     mm_step = mm_update[mm_update.index('        case MAGIC_STATE_STEP_CAPACITY:'):mm_update.index('        case MAGIC_STATE_CONSUME_SETUP:')]
+    mm_consume = mm_update[mm_update.index('        case MAGIC_STATE_CONSUME_SETUP:'):mm_update.index('        case MAGIC_STATE_METER_FLASH_1:')]
     mm_init_start = mm_native.index('if ((gSaveContext.save.saveInfo.playerData.isMagicAcquired) &&')
     mm_init = mm_native[mm_init_start:mm_native.index('{', mm_init_start)] + braced(mm_native, mm_init_start)
     mm_fixture = MM_FIXTURE
-    for key, value in {'ENUM': mm_enum, 'CAPACITY': function(mm_rpg, 'ComboRpg_MagicCapacity'),
-                       'UPDATE': mm_step, 'INIT': mm_init}.items():
+    for key, value in {'ENUM': mm_enum, 'AMOUNT': re.search(r'\b[su]8\s+magic;', mm_save)[0],
+                       'CAPACITY': function(mm_rpg, 'ComboRpg_MagicCapacity'), 'UPDATE': mm_step,
+                       'CONSUME': mm_consume, 'INIT': mm_init}.items():
         mm_fixture = mm_fixture.replace('/* ' + key + ' */', value)
     with tempfile.TemporaryDirectory(prefix='magic-load-') as temp:
         path = Path(temp)

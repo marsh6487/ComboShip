@@ -654,14 +654,33 @@ gust_prefix=gust_prefix.replace('ItemId Player_GetItemOnButton(PlayState* play,P
     'ItemId Player_GetItemOnButton(PlayState* play,Player* p,EquipSlot slot){++buttonQueries;')
 gust_prefix=gust_prefix.replace('ItemId Player_Dpad_GetItemOnButton(PlayState* play,Player* p,DpadEquipSlot slot){',
     'ItemId Player_Dpad_GetItemOnButton(PlayState* play,Player* p,DpadEquipSlot slot){++buttonQueries;')
+gust_prefix=gust_prefix.replace('void Audio_PlaySoundGeneral(u16 id,Vec3f* pos,u8 token,f32* freq,f32* vol,s8* reverb){}', r'''
+static Vec3f sGustSfxPosition;
+static int gustLoops, gustBursts, gustStops;
+void Audio_PlaySoundGeneral(u16 id,Vec3f* pos,u8 token,f32* freq,f32* vol,s8* reverb){
+ if(id==NA_SE_EV_WIND_TRAP-SFX_FLAG||id==NA_SE_PL_MAGIC_WIND_NORMAL){
+  assert(pos==&sGustSfxPosition);
+  if(id==NA_SE_PL_MAGIC_WIND_NORMAL)++gustBursts;else ++gustLoops;
+ }
+}
+void AudioSfx_StopByPos(Vec3f* pos){assert(pos==&sGustSfxPosition);++gustStops;}
+''')
 gust_prefix+='\n#include "mods/items/logic/item_gustjar.h"\n#include "mods/transformation_masks/transformation_masks.h"\n#include "mods/transformation_masks/assets/mm_asset_loader.h"\nstatic u8 sGustTornadoOn;\n'
 gust_prefix+='\n#include "gameplay/OcarinaItemInput.h"\nPlayState* gPlayState;\n'
+gust_prefix+=r'''
+#include "mods/items/objects/object_tornado.h"
+static TornadoParams sGustTornado;
+static u8 sGustTornadoBlow;
+#define GUST_TORNADO_SCROLL_BLOW 20
+#define GUST_TORNADO_SCROLL_SUCK (-12)
+void Tornado_AdvanceScroll(TornadoParams* params,s16 s,s16 t){}
+'''
 def service_stub(path,name):
  signature=body(path,name).split('{',1)[0]
  return signature+'{'+('' if re.search(r'\bvoid\s+'+name+r'\(',signature) else 'return 0;')+'}\n'
 for name in ['GustJar_ClearScaleCache','GustJar_TornadoStop','GustJar_GetElement','GustJar_ElementCount',
              'GustJar_ElementNeighbor','GustJar_SetElement','GustJar_ApplyCarryPose','GustJar_GetAimYaw',
-             'GustJar_Absorb','GustJar_Blow','Player_InitGustJarIA']:
+             'Player_InitGustJarIA']:
  gust_prefix+=service_stub(gust_path,name)
 for name in ['FirstPerson_Init','FirstPerson_Exit','FirstPerson_Update','FirstPerson_GetAimPitch']:
  gust_prefix+=service_stub('mm/mods/items/helpers/camera_helper.c',name)
@@ -685,15 +704,28 @@ MmPlayerTransformation MmForm_GetCurrentForm(void){return pikachu?MM_PLAYER_FORM
 u8 ItemInput_IsBlocked(Player* p,PlayState* play){return 0;}
 void ItemEquip_PlayEquipSFXForAction(PlayState* play,Player* p,s32 a){}
 void ItemEquip_PlayUnequipSFXForAction(PlayState* play,Player* p,s32 a){}
-void Audio_StopSfxById(u32 id){}
 bool Player_IsZTargeting(Player* p){return 0;}
-void Player_PlaySfx(Player* p,u16 id){}
 f32 Math_SinS(s16 a){return 0;}
 f32 Math_CosS(s16 a){return 0;}
 s32 Math_ScaledStepToS(s16* a,s16 b,s16 c){return 0;}
 s16 Math_Vec3f_Yaw(Vec3f* a,Vec3f* b){return 0;}
 '''
 gust_parts=[body('mm/mods/items/helpers/equip_helper.c','ItemInput_CheckOtherButtons'),
+    *[body(gust_path,n) for n in ['GustJar_PlaySfx','GustJar_StopSfx','GustJar_Color','GustJar_TornadoUpdate']],
+    r'''
+static void GustJar_WindTick(Player* player,PlayState* play,Vec3f* nozzle,s16 yaw,s16 pitch,u8 blow){
+ GustJar_TornadoUpdate(play,nozzle,yaw,pitch,blow);
+ GustJar_PlaySfx(player,NA_SE_EV_WIND_TRAP-SFX_FLAG);
+}
+static void GustJar_Absorb(Player* player,PlayState* play,Vec3f* nozzle,s16 yaw,s16 pitch){
+ if(gjHeatTimer<GUST_HEAT_MAX)++gjHeatTimer;
+ GustJar_WindTick(player,play,nozzle,yaw,pitch,0);
+}
+static void GustJar_Blow(Player* player,PlayState* play,Vec3f* nozzle,s16 yaw,s16 pitch){
+ if(gjBlowDir==GUST_DIR_SUCK)--gjBlowTimer;
+ GustJar_WindTick(player,play,nozzle,yaw,pitch,1);
+}
+''',
     *[body(gust_path,n) for n in ['GustJar_Equip','GustJar_Unequip','Handle_GustJar']]]
 gust_parts+=[r'''
 void CustomItems_Update(Player* p,PlayState* play){
@@ -774,6 +806,40 @@ run_caller('extended_equipment_held_tool',r'''
  // Unrelated item getters can have authored side effects: never call them before native gates.
  ResetCaller(&p,&play,ITEM_GUST_JAR,BTN_CLEFT);requestedC=ITEM_OCARINA_OF_TIME;
  SetGustAssignments();Player_UpdateCustomItems(&p,&play);assert(!buttonQueries);
+ // Suction and discharge share the primed palette, even for a one-tick release.
+ ResetCaller(&p,&play,ITEM_GUST_JAR,0);
+ gjEquipped=1;gjMode=GUST_MODE_IDLE;gjBlowDir=GUST_DIR_SUCK;gjElement=GUST_ELEMENT_FIRE;
+ p.actor.projectedPos.x=11.0f;
+ netInput=(ItemInputState){.wasEquipped=1,.equippedButton=BTN_CRIGHT,.isHeld=1};
+ gustLoops=gustBursts=gustStops=0;
+ Handle_GustJar(&p,&play);
+ assert(gjMode==GUST_MODE_ABSORB&&gustLoops==1&&sGustTornadoOn&&!sGustTornadoBlow);
+ assert(sGustTornado.color.r==255&&sGustTornado.color.g==80&&sGustTornado.color.b==0);
+ assert(sGustSfxPosition.x==p.actor.projectedPos.x);
+ netInput.isHeld=0;
+ Handle_GustJar(&p,&play);
+ assert(gjMode==GUST_MODE_IDLE&&!sGustTornadoOn&&gustStops==1&&gustBursts==0);
+ netInput.isHeld=1;
+ for(int tick=0;tick<4;++tick)Handle_GustJar(&p,&play);
+ netInput.isHeld=0;
+ Handle_GustJar(&p,&play);
+ assert(gjBlowTimer==1&&gjBlowActive&&sGustTornadoBlow&&gustBursts==1&&gustStops==1);
+ assert(sGustTornado.color.g==80);
+ Handle_GustJar(&p,&play);
+ assert(gjBlowTimer==0&&sGustTornadoOn&&gustLoops==7&&gustStops==1);
+ Handle_GustJar(&p,&play);
+ assert(gjMode==GUST_MODE_IDLE&&!gjBlowActive&&!sGustTornadoOn&&gustStops==2);
+ gjBlowDir=GUST_DIR_BLOW;netInput.isHeld=1;
+ Handle_GustJar(&p,&play);
+ assert(gjBlowActive&&sGustTornadoOn&&gustBursts==2);
+ netInput.isHeld=0;
+ Handle_GustJar(&p,&play);
+ assert(!gjBlowActive&&!sGustTornadoOn&&gustStops==3);
+ netInput.isHeld=1;
+ Handle_GustJar(&p,&play);
+ netInput.wasEquipped=0;
+ Handle_GustJar(&p,&play);
+ assert(!gjEquipped&&!sGustTornadoOn&&gustStops==4);
 ''')
 caller_prefix,caller_parts=original_prefix,original_parts
 

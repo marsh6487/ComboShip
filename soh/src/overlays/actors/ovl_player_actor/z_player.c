@@ -15115,6 +15115,10 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
 void Player_Destroy(Actor* thisx, PlayState* play) {
     Player* this = (Player*)thisx;
 
+    if (this == GET_PLAYER(play)) {
+        GustJar_StopSfx();
+    }
+
     BgTokiSwd_EndTimePedestalArrival(play, this);
 
     Effect_Delete(play, this->meleeWeaponEffectIndex);

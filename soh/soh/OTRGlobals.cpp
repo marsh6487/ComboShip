@@ -9,6 +9,7 @@ extern "C" void Partners_Reset(void);
 #include "rando/CrossDungeonCatalogue.h"
 #include "rando/MagicMirrorSettingsSnapshot.h"
 #include "rando/RitoMaskSettingsSnapshot.h"
+#include "rando/SongEvents.h"
 #include "Enhancements/randomizer/SoulShuffle.h"
 #include "Enhancements/randomizer/EnemyFirstDrops.h"
 #include "../../combo/ComboGameMode.h"
@@ -4271,7 +4272,7 @@ void Combo_FlushDormantAccumulators(void) {
         gSaveContext.rupeeAccumulator = 0;
     }
     if (gSaveContext.magicState == MAGIC_STATE_FILL) {
-        gSaveContext.magic = (s8)gSaveContext.magicFillTarget;
+        gSaveContext.magic = std::clamp<int>(gSaveContext.magicFillTarget, 0, UINT8_MAX);
         gSaveContext.magicState = gSaveContext.prevMagicState;
         gSaveContext.prevMagicState = 0;
     }
@@ -6170,6 +6171,9 @@ extern "C" COMBO_EXPORT const char* SOH_DumpRandoStaticData(void) {
         accessibility["noLogic"] = ctx->GetOption(RSK_NO_LOGIC).Is(RO_GENERIC_ON);
         accessibility["allLocationsReachable"] = static_cast<bool>(ctx->GetOption(RSK_ALL_CHECKS_REACHABLE));
         accessibility["lockOverworldDoors"] = static_cast<bool>(ctx->GetOption(RSK_LOCK_OVERWORLD_DOORS));
+        accessibility["frozenNightStart"] =
+            ctx->GetOption(RSK_SHUFFLE_CLOCK).Get() &&
+            ComboRando::SongEvents::ClockStart(ctx->GetOption(RSK_CLOCK_START).Get(), ctx->GetSeed()) >= 0xc000;
         // ComboShip: Shared Items masks need OOT's masks to be real rando items.
         accessibility["maskQuestShuffle"] = static_cast<bool>(ctx->GetOption(RSK_SHUFFLE_MASKS));
         // ComboShip: read by AssignTrapDisguises to name every foreign trap.
@@ -7498,20 +7502,23 @@ extern "C" COMBO_EXPORT void Combo_SOH_Rando_SetOwnedItems(const char* itemNames
 #ifdef COMBO_BUILD
 // ComboShip: OOT->MM portal (Happy Mask Shop) region access, stashed by the search below.
 static bool sComboPortalOpen = false;
+static bool sComboChildMarketOpen = false;
 #endif
 
 #include "rando/CrossDungeonOot.inc.h"
 
-extern "C" COMBO_EXPORT const char* Combo_SOH_Rando_GetReachableChecks(void) {
+static const char* ComboOotReachableChecks(bool childNight) {
     ComboCrossOot::SearchScope crossScope;
     static std::string buf;
     auto ctx = OTRGlobals::Instance->gRandoContext;
-    auto reachable = ReachabilitySearch(ctx->allLocations);
+    auto reachable =
+        ReachabilitySearch(ctx->allLocations, RG_NONE, false, RR_ROOT, childNight ? RAT_CHILD_NIGHT : RAT_NONE);
 #ifdef COMBO_BUILD
     // RR_MARKET_MASK_SHOP holds no real checks, so the cross-fill gates MM on REGION access. Any age:
     // the requirement lives in the entrance condition, so this survives entrance shuffle moving it.
     Region* portal = RegionTable(RR_MARKET_MASK_SHOP);
     sComboPortalOpen = portal->Child() || portal->Adult();
+    sComboChildMarketOpen = RegionTable(RR_THE_MARKET)->Child();
 #endif
     nlohmann::json out = nlohmann::json::array();
     for (RandomizerCheck rc : reachable) {
@@ -7523,11 +7530,23 @@ extern "C" COMBO_EXPORT const char* Combo_SOH_Rando_GetReachableChecks(void) {
     return buf.c_str();
 }
 
+extern "C" COMBO_EXPORT const char* Combo_SOH_Rando_GetReachableChecks(void) {
+    return ComboOotReachableChecks(false);
+}
+
 #ifdef COMBO_BUILD
 // ComboShip: portal openness for the owned-set of the LAST GetReachableChecks call — callers must query
 // it right after that call. Piggybacks on that search; a second traversal would double oracle gen cost.
 extern "C" COMBO_EXPORT uint8_t Combo_SOH_Rando_GetPortalOpen(void) {
     return sComboPortalOpen ? 1 : 0;
+}
+
+extern "C" COMBO_EXPORT const char* Combo_SOH_Rando_GetReachableChecksFromChildNight(void) {
+    return ComboOotReachableChecks(true);
+}
+
+extern "C" COMBO_EXPORT uint8_t Combo_SOH_Rando_GetChildMarketOpen(void) {
+    return sComboChildMarketOpen ? 1 : 0;
 }
 #endif
 

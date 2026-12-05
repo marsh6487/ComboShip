@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 enum {
     MARIO_SKIN_PACK_HEADER_SIZE = 24,
@@ -39,6 +40,20 @@ typedef struct MarioSkinMaterial {
     uint32_t height;
     const uint8_t* pixels;
 } MarioSkinMaterial;
+
+typedef enum MarioSkinEyeFrame {
+    MARIO_SKIN_EYES_OPEN,
+    MARIO_SKIN_EYES_HALF_OPEN,
+    MARIO_SKIN_EYES_CLOSED,
+    MARIO_SKIN_EYE_FRAME_COUNT,
+} MarioSkinEyeFrame;
+
+typedef struct MarioSkinEyes {
+    uint32_t width;
+    uint32_t height;
+    size_t frameSize;
+    const uint8_t* frames[MARIO_SKIN_EYE_FRAME_COUNT];
+} MarioSkinEyes;
 
 typedef struct MarioSkinBatch {
     uint32_t materialIndex;
@@ -125,6 +140,33 @@ static inline bool MarioSkinPack_TakeSection(const uint8_t** cursor, const uint8
 
 static inline bool MarioSkinPack_IsTextureSize(uint32_t dimension) {
     return dimension != 0 && dimension <= MARIO_SKIN_PACK_MAX_TEXTURE_SIZE && (dimension & (dimension - 1)) == 0;
+}
+
+/* The optional MSKE entry holds the source eye textures in open, half-open, closed order. */
+static inline bool MarioSkin_ParseEyes(const uint8_t* data, size_t size, MarioSkinEyes* out) {
+    const size_t headerSize = 16;
+    if (data == NULL || out == NULL || size < headerSize || memcmp(data, "MSKE", 4) != 0 ||
+        MarioSkinPack_ReadU32(data + 4) != 1) {
+        return false;
+    }
+    MarioSkinEyes eyes = { 0 };
+    eyes.width = MarioSkinPack_ReadU32(data + 8);
+    eyes.height = MarioSkinPack_ReadU32(data + 12);
+    if (eyes.width < 4 || !MarioSkinPack_IsTextureSize(eyes.width) || !MarioSkinPack_IsTextureSize(eyes.height)) {
+        return false;
+    }
+    eyes.frameSize = (size_t)eyes.width * eyes.height * 4;
+    if (size != headerSize + MARIO_SKIN_EYE_FRAME_COUNT * eyes.frameSize) {
+        return false;
+    }
+    for (uint32_t i = 0; i < MARIO_SKIN_EYE_FRAME_COUNT; ++i) {
+        eyes.frames[i] = data + headerSize + i * eyes.frameSize;
+        if (memcmp(eyes.frames[i], "__OTR__", 7) == 0) {
+            return false;
+        }
+    }
+    *out = eyes;
+    return true;
 }
 
 /* The returned view borrows the bytes. Keep them alive while using it. */

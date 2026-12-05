@@ -7,14 +7,13 @@
  */
 
 #include "ssbb_thunder_jolt.h"
-#include "z64.h"
+#include "objects/gameplay_keep/gameplay_keep.h"
 
-#define JOLT_LIFETIME 90     // ~1.5 seconds
+#define JOLT_LIFETIME 30     // 1.5 seconds at 20 updates per second
 #define JOLT_SPEED 8.0f      // Forward speed
 #define JOLT_BOUNCE_VEL 4.0f // Bounce impulse
 #define JOLT_GRAVITY -0.8f   // Gravity per frame
-#define JOLT_RADIUS 15.0f    // Visual/collider radius
-#define JOLT_DAMAGE 4        // Quarter-hearts
+#define JOLT_RADIUS 15       // Visual/collider radius
 
 // Collider init — sphere AT (attacks enemies)
 static ColliderSphereInit sJoltColliderInit = {
@@ -22,57 +21,48 @@ static ColliderSphereInit sJoltColliderInit = {
         COL_MATERIAL_NONE,
         AT_ON | AT_TYPE_PLAYER,
         AC_NONE,
-        OC1_ON | OC1_TYPE_ALL,
-        OC2_TYPE_1,
+        OC1_NONE,
+        OC2_NONE,
         COLSHAPE_SPHERE,
     },
     {
         ELEM_MATERIAL_UNK0,
-        { 0x000A2024, 0x00, 0x00 }, // ARROW + SLINGSHOT + MAGIC_FIRE + MAGIC_LIGHT (like arrow)
+        { DMG_ZORA_BARRIER, 0x00, 0x04 },
         { 0x00000000, 0x00, 0x00 },
         ATELEM_ON | ATELEM_SFX_HARD,
         ACELEM_NONE,
-        OCELEM_ON,
+        OCELEM_NONE,
     },
     { 0, { { 0, 0, 0 }, 15 }, 100 },
 };
 
-void SSBBThunderJolt_Init(Actor* thisx, PlayState* play) {
+static void SSBBThunderJolt_Init(Actor* thisx, PlayState* play) {
     SSBBThunderJolt* this = (SSBBThunderJolt*)thisx;
 
     // Set initial velocity in facing direction
-    f32 yaw = thisx->world.rot.y * (3.14159265f / 32768.0f);
-    thisx->velocity.x = sinf(yaw) * JOLT_SPEED;
-    thisx->velocity.z = cosf(yaw) * JOLT_SPEED;
+    thisx->speed = JOLT_SPEED;
     thisx->velocity.y = 2.0f; // slight upward arc
-    this->bounceVelY = 2.0f;
 
     thisx->gravity = JOLT_GRAVITY;
-    thisx->minVelocityY = -10.0f;
+    thisx->terminalVelocity = -10.0f;
 
     this->timer = JOLT_LIFETIME;
-    this->hitSomething = 0;
 
     // Init collider
     Collider_InitSphere(play, &this->collider);
     Collider_SetSphere(play, &this->collider, thisx, &sJoltColliderInit);
-    this->collider.elem.atDmgInfo.damage = JOLT_DAMAGE;
-
-    // Scale (small electric ball)
-    Actor_SetScale(thisx, 0.01f);
 }
 
-void SSBBThunderJolt_Destroy(Actor* thisx, PlayState* play) {
+static void SSBBThunderJolt_Destroy(Actor* thisx, PlayState* play) {
     SSBBThunderJolt* this = (SSBBThunderJolt*)thisx;
     Collider_DestroySphere(play, &this->collider);
 }
 
-void SSBBThunderJolt_Update(Actor* thisx, PlayState* play) {
+static void SSBBThunderJolt_Update(Actor* thisx, PlayState* play) {
     SSBBThunderJolt* this = (SSBBThunderJolt*)thisx;
 
     // Countdown
-    this->timer--;
-    if (this->timer <= 0 || this->hitSomething) {
+    if (--this->timer <= 0 || (this->collider.base.atFlags & AT_HIT) || (thisx->bgCheckFlags & BGCHECKFLAG_WALL)) {
         // Spawn electric burst effect on death
         static Color_RGBA8 yellow = { 255, 230, 50, 255 };
         static Color_RGBA8 white = { 255, 255, 200, 255 };
@@ -82,14 +72,8 @@ void SSBBThunderJolt_Update(Actor* thisx, PlayState* play) {
         return;
     }
 
-    // Check if AT hit something
-    if (this->collider.base.atFlags & AT_HIT) {
-        this->hitSomething = 1;
-        this->collider.base.atFlags &= ~AT_HIT;
-    }
-
     // Move
-    Actor_MoveForward(thisx);
+    Actor_MoveWithGravity(thisx);
 
     // Floor check for bouncing
     Actor_UpdateBgCheckInfo(play, thisx, 10.0f, JOLT_RADIUS, 0.0f, UPDBGCHECKINFO_FLAG_1 | UPDBGCHECKINFO_FLAG_4);
@@ -107,7 +91,6 @@ void SSBBThunderJolt_Update(Actor* thisx, PlayState* play) {
     this->collider.dim.worldSphere.radius = (s16)JOLT_RADIUS;
 
     CollisionCheck_SetAT(play, &play->colChkCtx, &this->collider.base);
-    CollisionCheck_SetOC(play, &play->colChkCtx, &this->collider.base);
 
     // Electric sparkle particles
     if ((play->gameplayFrames % 3) == 0) {
@@ -119,8 +102,7 @@ void SSBBThunderJolt_Update(Actor* thisx, PlayState* play) {
     }
 }
 
-void SSBBThunderJolt_Draw(Actor* thisx, PlayState* play) {
-    // Draw as a glowing sphere using OOT's existing sphere DL
+static void SSBBThunderJolt_Draw(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL25_Xlu(play->state.gfxCtx);
@@ -129,26 +111,31 @@ void SSBBThunderJolt_Draw(Actor* thisx, PlayState* play) {
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 230, 50, 180);
     gDPSetEnvColor(POLY_XLU_DISP++, 120, 180, 255, 128);
 
-    Matrix_SetTranslateRotateYXZ(thisx->world.pos.x, thisx->world.pos.y, thisx->world.pos.z, &thisx->shape.rot);
+    Matrix_Translate(thisx->world.pos.x, thisx->world.pos.y, thisx->world.pos.z, MTXMODE_NEW);
+    Matrix_Mult(&play->billboardMtxF, MTXMODE_APPLY);
     // Pulsing scale
     f32 pulse = 1.0f + 0.2f * sinf(play->gameplayFrames * 0.3f);
     Matrix_Scale(JOLT_RADIUS * pulse * 0.01f, JOLT_RADIUS * pulse * 0.01f, JOLT_RADIUS * pulse * 0.01f, MTXMODE_APPLY);
 
-    gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx);
 
     // Use gameplay_keep sphere DL (same as Navi's glow)
-    gSPDisplayList(POLY_XLU_DISP++, gEffFlash1DL);
+    gSPDisplayList(POLY_XLU_DISP++, (Gfx*)gEffFlash1DL);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// ── Spawn helper (called from pikachu_form.cpp) ──────────────────────────────
+ActorProfile SsbbThunderJolt_Profile = {
+    ACTOR_SSBB_THUNDER_JOLT, ACTORCAT_ITEMACTION,     ACTOR_FLAG_UPDATE_CULLING_DISABLED,
+    GAMEPLAY_KEEP,           sizeof(SSBBThunderJolt), SSBBThunderJolt_Init,
+    SSBBThunderJolt_Destroy, SSBBThunderJolt_Update,  SSBBThunderJolt_Draw,
+};
 
 void SSBBThunderJolt_Spawn(PlayState* play, Player* player) {
-    f32 yaw = (f32)player->actor.world.rot.y * (3.14159265f / 32768.0f);
-    f32 spawnDist = 30.0f;
+    s16 yaw = player->actor.shape.rot.y;
+    f32 spawnDist = 25.0f;
 
-    Actor_Spawn(&play->actorCtx, play, ACTOR_SSBB_THUNDER_JOLT, player->actor.world.pos.x + sinf(yaw) * spawnDist,
-                player->actor.world.pos.y + 25.0f, player->actor.world.pos.z + cosf(yaw) * spawnDist, 0,
-                player->actor.world.rot.y, 0, 0, 0);
+    Actor_Spawn(&play->actorCtx, play, ACTOR_SSBB_THUNDER_JOLT, player->actor.world.pos.x + Math_SinS(yaw) * spawnDist,
+                player->actor.world.pos.y + 18.0f, player->actor.world.pos.z + Math_CosS(yaw) * spawnDist, 0, yaw, 0,
+                0);
 }

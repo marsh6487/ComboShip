@@ -41,6 +41,11 @@ bool Safe(PlayState *) { return safe; }
 bool CustomKeeperAvailable() {
   return true;
 } // Resource selection has its own keeper fixture.
+extern "C" u8 ResourceMgr_FileExists(const char* path) {
+  return !std::strcmp(path, BlackMarketKeeper::kUncrossedAnimation + 7);
+}
+extern "C" bool ResourceMgr_IsAltAssetsEnabled() { return false; }
+extern "C" u8 ResourceMgr_FileAltExists(const char*) { return false; }
 // Supply decoded animation storage at the resource boundary. The production
 // selector and interaction state still run against the native shop actions.
 static bool keeperSleepClipsAvailable;
@@ -182,6 +187,7 @@ static void ResetArena() {
   graphics.polyXlu.d = translucent.data() + translucent.size();
 }
 static void Reset() {
+  keeperDisappointments = 0;
   EndBrowsing(nullptr, true);
   play = {};
   player = {};
@@ -696,6 +702,10 @@ static void CheckProductionReceiptCase(int form, int delay, int choice, bool que
   for (int i = 0; i < 9; ++i)
     NativeFrame();
   SelectItem();
+  using BlackMarketKeeperInteraction::Clip;
+  assert(sKeeperInteraction.clip == Clip::Shop &&
+         shop.skelAnime.animation == (const void*)BlackMarketKeeper::kUncrossedAnimation);
+  const int keeperAnimationChanges = animationChanges;
   purchaseAccepted = true;
   Press(BTN_A, true);
   assert(shop.actionFunc == EnOssan_BuyItemWithFanfare && sReceipt.pending &&
@@ -774,6 +784,8 @@ static void CheckProductionReceiptCase(int form, int delay, int choice, bool que
   assert(play.msgCtx.currentTextId == kContinueText &&
          messageState == TEXT_STATE_CHOICE);
   assert(!pendingTalk && putAwayCalls == 1 && purchases == 2);
+  assert(sKeeperInteraction.clip == Clip::Shop && animationChanges == keeperAnimationChanges);
+  assert(keeperDisappointments == 0);
   status[0] = PurchaseResult::SoldOut;
   play.msgCtx.choiceIndex = choice;
   Press(BTN_A, true);
@@ -785,6 +797,7 @@ static void CheckProductionReceiptCase(int form, int delay, int choice, bool que
   assert(stock[0].isOutOfStock && stock[0].actor.world.pos.x == kShelves[0].x &&
          stock[0].actor.world.pos.z == kShelves[0].z && callbacks.empty());
   assert(!sTalking && shop.actionFunc == EnOssan_Idle);
+  assert(keeperDisappointments == 1);
   Reset();
   Talk();
   ReachSlot(-1);

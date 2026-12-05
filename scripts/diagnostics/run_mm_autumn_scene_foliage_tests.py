@@ -284,6 +284,9 @@ def main():
                  "misc/scene_texture_08/scene_texture_08_Tex_005000", 70, False),
             )
             with zipfile.ZipFile(args.mm) as archive:
+                fairy_trim = "scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60"
+                fixtures += (f'CheckSelectiveSurface({json.dumps(fairy_trim)}, '
+                             f'{texture_fixture(archive, fairy_trim, "clock-town-fairy-trim")}, SCENE_BACKTOWN);\n')
                 indexed_ground = {
                     "Z2_22DEKUCITY/Z2_22DEKUCITY_room_00Tex_0100F0": "Z2_22DEKUCITYTLUT_00D020",
                     "Z2_DANPEI2TEST/Z2_DANPEI2TEST_room_00Tex_014210": "Z2_DANPEI2TESTTLUT_005A50",
@@ -332,7 +335,7 @@ def main():
                     fixtures += '};\n'
                     fixtures += f'auto surface = {texture_fixture(archive, surface, str(index) + "-surface")};\n'
                     fixtures += f'auto companion = {texture_fixture(archive, companion, str(index) + "-companion")};\n'
-                    fixtures += (f'CheckWoodfallSurface({json.dumps(surface)}, surface, {scene}, '
+                    fixtures += (f'CheckSelectiveSurface({json.dumps(surface)}, surface, {scene}, '
                                  f'{json.dumps(owner)}, &source);\n')
                     fixtures += (f'CheckActualSurfaceDraw({json.dumps(owner)}, {scene}, source, '
                                  f'{json.dumps(surface)}, surface, {json.dumps(companion)}, companion, '
@@ -343,7 +346,7 @@ def main():
                             actual_companion = 'alt/' + companion
                             fixtures += f'auto hdSurface = {texture_fixture(pack, actual_surface, "hd-surface")};\n'
                             fixtures += f'auto hdCompanion = {texture_fixture(pack, actual_companion, "hd-companion")};\n'
-                        fixtures += (f'CheckWoodfallSurface({json.dumps(surface)}, hdSurface, {scene}, '
+                        fixtures += (f'CheckSelectiveSurface({json.dumps(surface)}, hdSurface, {scene}, '
                                      f'{json.dumps(owner)}, &source);\n')
                         fixtures += (f'CheckActualSurfaceDraw({json.dumps(owner)}, {scene}, source, '
                                      f'{json.dumps(surface)}, hdSurface, {json.dumps(companion)}, hdCompanion, '

@@ -25,13 +25,17 @@ def block(source, start):
 sources = {host: (ROOT / host / "src/code/z_parameter.c").read_text() for host in ("soh", "mm")}
 tycoon = (ROOT / "mm/2s2h/Rando/MiscBehavior/TycoonWallet.cpp").read_text()
 for name, source in [*sources.items(), ("tycoon", tycoon)]:
-    count = source.count("if (PickupCounter_ShouldDrawWallet(play))")
-    assert count == (2 if name == "soh" else 3), (name, count)
+    count = source.count("PickupCounter_ShouldDrawWallet(play)")
+    assert count == {"soh": 2, "mm": 4, "tycoon": 2}[name], (name, count)
     if name != "tycoon":
         for method in ("Interface_Update", "Rupees_ChangeBy", "Inventory_ChangeAmmo"):
             assert "PickupCounter_ShouldDrawWallet" not in function(source, method), (name, method)
 
 native = sources["mm"]
+icon_guard = re.search(r"\bif\s*\([^;{}]*\bVB_DRAW_RUPEE_ICON\b[^;{}]*\)\s*\{", native)
+assert "Interface_DrawRupeeIcon(" in block(native, icon_guard.start())
+assert "Interface_DrawRupeeIcon(" in function(tycoon, "DrawTycoonRupeeIcon")
+assert "Interface_DrawRupeeCounterGlint(" in function(native, "Interface_DrawRupeeIcon")
 guard = re.search(r"\bif\s*\([^;{}]*\bVB_DRAW_RUPEE_COUNTER\b[^;{}]*\)\s*\{", native)
 production = "void TestNativeDraw(PlayState* play, bool fullUi) {\n"
 production += "InterfaceContext* interfaceCtx = &play->interfaceCtx;\n"
@@ -116,4 +120,4 @@ with tempfile.TemporaryDirectory(prefix="pickup-hud-") as directory:
                                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
                                 str(temp / "test.c"), "-o", str(binary)], check=True)
                 subprocess.run([str(binary)], check=True, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
-print("PASS both native HUD compile guards, eight actual draw guards, MM/Tycoon rendering and draw-only option scope")
+print("PASS both native HUD compile guards, eight wallet visibility checks, MM/Tycoon rendering and draw-only option scope")

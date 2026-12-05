@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include "../../combo/rando/RpgStats.h"
 #include "z64.h"
 #include "functions.h"
 #include "macros.h"

@@ -93,7 +93,7 @@ def main():
     seasonal_equipment = 'static Gfx* AdultLink_SeasonalNativeEquipment('
     if seasonal_equipment not in adult:
         seasonal_equipment = 'static Gfx* AdultLink_SeasonalChildEquipment('
-    for signature in ('static const char* AdultLink_InternFacePath(',
+    for signature in ('static const char* AdultLink_InternFacePath(', 'static Gfx* AdultLink_LoadIndexedDL(',
                       'static Gfx* AdultLink_LoadDL(', 'static Gfx* AdultLink_LoadModelDL(',
                       seasonal_equipment,
                       'static s32 AdultLink_Setup(', 'static void AdultLink_ApplyNeiHeldHand(',

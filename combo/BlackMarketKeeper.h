@@ -8,6 +8,8 @@ namespace BlackMarketKeeper {
 // original skeleton, root translation, scale and raised-counter hand height.
 // Stand on Granny's staff side (Z<93), leaning toward customers at positive Z.
 alignas(2) inline constexpr char kAnimation[] = "__OTR__custom/skiejer_market/keeper/ShopGalMMDLevelSwayAnim";
+alignas(2) inline constexpr char kUncrossedAnimation[] =
+    "__OTR__custom/skiejer_market/keeper/ShopGalMMDLevelIdleAnim";
 inline constexpr float kX = 0.0f;
 inline constexpr float kY = 1.0f;
 inline constexpr float kZ = 86.0f;

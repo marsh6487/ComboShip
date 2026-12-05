@@ -512,7 +512,8 @@ void BinarySaveConverter_ReadBufferToSave(Legacy_SaveContext* saveContext, std::
     saveContext->save.saveInfo.playerData.healthCapacity = reader->ReadInt16();
     saveContext->save.saveInfo.playerData.health = reader->ReadInt16();
     saveContext->save.saveInfo.playerData.magicLevel = reader->ReadInt8();
-    saveContext->save.saveInfo.playerData.magic = reader->ReadInt8();
+    const s8 legacyMagic = reader->ReadInt8();
+    saveContext->save.saveInfo.playerData.magic = CLAMP_MIN(legacyMagic, 0);
     saveContext->save.saveInfo.playerData.rupees = reader->ReadInt16();
     saveContext->save.saveInfo.playerData.swordHealth = reader->ReadUInt16();
     saveContext->save.saveInfo.playerData.tatlTimer = reader->ReadUInt16();

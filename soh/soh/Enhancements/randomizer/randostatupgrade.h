@@ -6,6 +6,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdint>
+#include "../../../../combo/rando/RpgStats.h"
 #include "SeedContext.h"
 #include "randomizerEnums/RandomizerGet.h"
 #include "randomizerEnums/RandomizerSettingKey.h"
@@ -49,12 +50,8 @@ inline uint8_t MagicStatLogicThreshold() {
     return (uint8_t)std::ceil(23.5f * required / magicTotal);
 }
 
-// Preserve earned native magic in older combined saves and fixed native rewards.
-// Real RPG pickups credit that floor before advancing; snapshot reads stay pure.
-inline uint8_t MagicStatCapacity(uint8_t level, uint8_t required, bool adjustable, uint8_t nativeMagicLevel) {
-    const int stat =
-        (int)std::round(std::min<int>(level, required) * (adjustable ? 100.0f : 96.0f) / std::max<int>(required, 1));
-    return (uint8_t)std::max(stat, std::min<int>(nativeMagicLevel, 2) * 48);
+inline int16_t MagicStatCapacity(uint8_t level, uint8_t required, bool adjustable, uint8_t nativeMagicLevel) {
+    return ComboRpgMagic_ComposeCapacity(level, required, adjustable ? 100 : 96, nativeMagicLevel);
 }
 
 extern "C" {

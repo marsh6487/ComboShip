@@ -137,6 +137,7 @@ static void TestSnapshotAndRoundTrip(SaveManager& manager, const char* path) {
     snapshot.horseData = { 81, { -1234, 456, 7890 }, -2345 };
     snapshot.ship.youngHorseData = { 99, { 31000, -32000, 32767 }, -32768 };
     snapshot.ship.youngHorseDataValid = 1;
+    snapshot.magic = 196;
     gSaveContext.horseData = { 1, { 2, 3, 4 }, 5 };
     gSaveContext.ship.youngHorseData = { 6, { 7, 8, 9 }, 10 };
     gSaveContext.ship.youngHorseDataValid = 0;
@@ -164,6 +165,7 @@ static void TestSnapshotAndRoundTrip(SaveManager& manager, const char* path) {
     json restored;
     input >> restored;
     manager.LoadFromJsonObject(restored);
+    Check(gSaveContext.magic == 196, "expanded magic survives JSON round trip");
     CheckHorse(gSaveContext.horseData, 81, -1234, 456, 7890, -2345, "adult horse survives JSON round trip");
     CheckHorse(gSaveContext.ship.youngHorseData, 99, 31000, -32000, 32767, -32768,
                "young horse coordinates survive JSON round trip");
@@ -185,10 +187,11 @@ static void TestLegacyAndFileIsolation(SaveManager& manager) {
     for (int version = 1; version <= 4; ++version) {
         // Call each complete loader directly as well as through file dispatch:
         // InitFile must not hide a missing version-specific reset.
-        json legacy = { { "horseData", adult } };
+        json legacy = { { "horseData", adult }, { "magic", -8 } };
         SeedStaleYoungHorse();
         manager.currentJsonContext = &legacy;
         loaders[version - 1]();
+        Check(gSaveContext.magic == 0, "legacy negative magic loads as zero");
         CheckYoungDefault();
         CheckHorse(gSaveContext.horseData, 87, 2000, -500, 3000, 12345, "legacy load preserves adult horse");
 

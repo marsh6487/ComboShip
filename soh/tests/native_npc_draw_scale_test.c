@@ -31,6 +31,12 @@ void NativeNpcPose_BlendSkinMatrix(const void* plan, s32 index, const MtxF* nati
     assert(0);
 }
 /* This fixture exercises NPCs; optional player companions are absent. */
+void Player_PostLimbDrawGameplay(PlayState* play, s32 index, Gfx** display, Vec3s* rotation, void* player) {
+    assert(0);
+}
+void Player_CaptureDrawnSwordAura(PlayState* play, Player* player, Gfx* heldHand) {
+    assert(0);
+}
 const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 count) {
     return NULL;
 }

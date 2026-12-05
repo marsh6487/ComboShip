@@ -1864,6 +1864,12 @@ void SaveManager::CreateDefaultGlobal() {
     SaveGlobal();
 }
 
+static void LoadMagicAmount() {
+    int amount;
+    SaveManager::Instance->LoadData("magic", amount);
+    gSaveContext.magic = CLAMP(amount, 0, UINT8_MAX);
+}
+
 void SaveManager::LoadBaseVersion1() {
     ResetYoungHorseSaveData();
     SaveManager::Instance->LoadData("entranceIndex", gSaveContext.entranceIndex);
@@ -1879,7 +1885,7 @@ void SaveManager::LoadBaseVersion1() {
     SaveManager::Instance->LoadData("healthCapacity", gSaveContext.healthCapacity);
     SaveManager::Instance->LoadData("health", gSaveContext.health);
     SaveManager::Instance->LoadData("magicLevel", gSaveContext.magicLevel);
-    SaveManager::Instance->LoadData("magic", gSaveContext.magic);
+    LoadMagicAmount();
     SaveManager::Instance->LoadData("rupees", gSaveContext.rupees);
     SaveManager::Instance->LoadData("swordHealth", gSaveContext.swordHealth);
     SaveManager::Instance->LoadData("naviTimer", gSaveContext.naviTimer);
@@ -2019,7 +2025,7 @@ void SaveManager::LoadBaseVersion2() {
     SaveManager::Instance->LoadData("healthCapacity", gSaveContext.healthCapacity);
     SaveManager::Instance->LoadData("health", gSaveContext.health);
     SaveManager::Instance->LoadData("magicLevel", gSaveContext.magicLevel);
-    SaveManager::Instance->LoadData("magic", gSaveContext.magic);
+    LoadMagicAmount();
     SaveManager::Instance->LoadData("rupees", gSaveContext.rupees);
     SaveManager::Instance->LoadData("swordHealth", gSaveContext.swordHealth);
     SaveManager::Instance->LoadData("naviTimer", gSaveContext.naviTimer);
@@ -2230,7 +2236,7 @@ void SaveManager::LoadBaseVersion3() {
     SaveManager::Instance->LoadData("healthCapacity", gSaveContext.healthCapacity);
     SaveManager::Instance->LoadData("health", gSaveContext.health);
     SaveManager::Instance->LoadData("magicLevel", gSaveContext.magicLevel);
-    SaveManager::Instance->LoadData("magic", gSaveContext.magic);
+    LoadMagicAmount();
     SaveManager::Instance->LoadData("rupees", gSaveContext.rupees);
     SaveManager::Instance->LoadData("swordHealth", gSaveContext.swordHealth);
     SaveManager::Instance->LoadData("naviTimer", gSaveContext.naviTimer);
@@ -2446,7 +2452,7 @@ void SaveManager::LoadBaseVersion4() {
     SaveManager::Instance->LoadData("healthCapacity", gSaveContext.healthCapacity);
     SaveManager::Instance->LoadData("health", gSaveContext.health);
     SaveManager::Instance->LoadData("magicLevel", gSaveContext.magicLevel);
-    SaveManager::Instance->LoadData("magic", gSaveContext.magic);
+    LoadMagicAmount();
     SaveManager::Instance->LoadData("rupees", gSaveContext.rupees);
     SaveManager::Instance->LoadData("swordHealth", gSaveContext.swordHealth);
     SaveManager::Instance->LoadData("naviTimer", gSaveContext.naviTimer);
@@ -3133,7 +3139,7 @@ void CopyV0Save(SaveContext_v0& src, SaveContext& dst) {
     dst.healthCapacity = src.healthCapacity;
     dst.health = src.health;
     dst.magicLevel = src.magicLevel;
-    dst.magic = src.magic;
+    dst.magic = CLAMP_MIN(src.magic, 0);
     dst.rupees = src.rupees;
     dst.swordHealth = src.swordHealth;
     dst.naviTimer = src.naviTimer;

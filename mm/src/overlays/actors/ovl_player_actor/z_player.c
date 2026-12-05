@@ -32,6 +32,7 @@
 #include "overlays/actors/ovl_Door_Spiral/z_door_spiral.h"
 #include "overlays/actors/ovl_Door_Shutter/z_door_shutter.h"
 #include "overlays/actors/ovl_En_Arrow/z_en_arrow.h"
+#include "overlays/actors/ovl_En_Blue_Fire/z_en_blue_fire.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 #include "overlays/actors/ovl_En_Boom/z_en_boom.h"
 #include "overlays/actors/ovl_En_Box/z_en_box.h"
@@ -652,6 +653,12 @@ void Player_DetachHeldActor(PlayState* play, Player* this) {
     Actor* heldActor = this->heldActor;
 
     if ((heldActor != NULL) && !Player_IsHoldingHookshot(this)) {
+        // A medallion arrow is paid for only by the normal release path. A
+        // canceled shot must not fly if the previous shot's timer is still set.
+        if ((heldActor->id == ACTOR_EN_ARROW) && ARROW_IS_SW97_ARROW(heldActor->params) &&
+            (heldActor->parent == &this->actor) && (heldActor->update != NULL)) {
+            Actor_Kill(heldActor);
+        }
         this->actor.child = NULL;
         this->heldActor = NULL;
         this->interactRangeActor = NULL;
@@ -3276,7 +3283,7 @@ s8 sItemItemActions[] = {
     PLAYER_IA_BOTTLE_MILK_HALF,        // ITEM_MILK_HALF,
     PLAYER_IA_BOTTLE_FISH,             // ITEM_FISH,
     PLAYER_IA_BOTTLE_BUG,              // ITEM_BUG,
-    PLAYER_IA_BOTTLE_BUG,              // ITEM_BLUE_FIRE, // !
+    PLAYER_IA_BOTTLE_BLUE_FIRE,        // ITEM_BLUE_FIRE,
     PLAYER_IA_BOTTLE_POE,              // ITEM_POE,
     PLAYER_IA_BOTTLE_BIG_POE,          // ITEM_BIG_POE,
     PLAYER_IA_BOTTLE_SPRING_WATER,     // ITEM_SPRING_WATER,
@@ -3376,7 +3383,7 @@ PlayerUpperActionFunc sItemActionUpdateFuncs[PLAYER_IA_MAX] = {
     Player_UpperAction_0,          // PLAYER_IA_BOTTLE_ZORA_EGG
     Player_UpperAction_0,          // PLAYER_IA_BOTTLE_DEKU_PRINCESS
     Player_UpperAction_0,          // PLAYER_IA_BOTTLE_GOLD_DUST
-    Player_UpperAction_0,          // PLAYER_IA_BOTTLE_1C
+    Player_UpperAction_0,          // PLAYER_IA_BOTTLE_BLUE_FIRE
     Player_UpperAction_0,          // PLAYER_IA_BOTTLE_SEA_HORSE
     Player_UpperAction_0,          // PLAYER_IA_BOTTLE_MUSHROOM
     Player_UpperAction_0,          // PLAYER_IA_BOTTLE_HYLIAN_LOACH
@@ -3464,7 +3471,7 @@ PlayerItemActionInitFunc sItemActionInitFuncs[PLAYER_IA_MAX] = {
     Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_ZORA_EGG
     Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_DEKU_PRINCESS
     Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_GOLD_DUST
-    Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_1C
+    Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_BLUE_FIRE
     Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_SEA_HORSE
     Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_MUSHROOM
     Player_InitDefaultIA,       // PLAYER_IA_BOTTLE_HYLIAN_LOACH
@@ -4602,11 +4609,11 @@ s32 func_808306F8(Player* this, PlayState* play) {
                     } else if ((arrowType == ARROW_TYPE_DEKU_BUBBLE) &&
                                (!CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01) || (play->sceneId != SCENE_BOWLING))) {
                         magicArrowType = ARROW_MAGIC_DEKU_BUBBLE;
-                    } else if ((arrowType == ARROW_TYPE_SW97_FIRE) &&
-                               !ItemMagic_HasEnough(play, sMagicArrowCosts[ARROW_MAGIC_FIRE])) {
-                        arrowType = ARROW_TYPE_NORMAL;
-                        magicArrowType = ARROW_MAGIC_INVALID;
                     } else {
+                        if (ARROW_IS_SW97_ARROW(arrowType) &&
+                            !ItemMagic_HasEnough(play, sSw97MagicArrowCosts[ARROW_GET_ELEMENT_FROM_SW97(arrowType)])) {
+                            arrowType = ARROW_TYPE_NORMAL;
+                        }
                         magicArrowType = ARROW_MAGIC_INVALID;
                     }
 
@@ -4872,13 +4879,17 @@ bool func_80831194(PlayState* play, Player* this) {
             ItemId item;
             ArrowType arrowType;
 
-            // Charge the nocked Fire Medallion arrow only when it is released.
-            if ((this->heldActor->id == ACTOR_EN_ARROW) && (this->heldActor->params == ARROW_TYPE_SW97_FIRE)) {
-                s16 magicCost = sMagicArrowCosts[ARROW_MAGIC_FIRE];
+            // Charge the actual nocked arrow, even if the selected element changed during aim.
+            Actor* arrow = this->heldActor;
+            if ((arrow->id == ACTOR_EN_ARROW) && ARROW_IS_SW97_ARROW(arrow->params)) {
+                s16 magicCost = sSw97MagicArrowCosts[ARROW_GET_ELEMENT_FROM_SW97(arrow->params)];
 
+                if ((arrow->update == NULL) || (arrow->parent != &this->actor)) {
+                    Player_DetachHeldActor(play, this);
+                    return false;
+                }
                 if (!ItemMagic_HasEnough(play, magicCost)) {
                     Audio_PlaySfx(NA_SE_SY_ERROR);
-                    Actor_Kill(this->heldActor);
                     Player_DetachHeldActor(play, this);
                     return false;
                 }
@@ -8682,7 +8693,7 @@ u8 D_8085D1A4[PLAYER_IA_MAX] = {
     GI_ZORA_EGG,            // PLAYER_IA_BOTTLE_ZORA_EGG
     GI_GOLD_DUST,           // PLAYER_IA_BOTTLE_DEKU_PRINCESS
     GI_6C,                  // PLAYER_IA_BOTTLE_GOLD_DUST
-    GI_SEAHORSE,            // PLAYER_IA_BOTTLE_1C
+    GI_BLUE_FIRE,           // PLAYER_IA_BOTTLE_BLUE_FIRE
     GI_MUSHROOM,            // PLAYER_IA_BOTTLE_SEAHORSE
     GI_HYLIAN_LOACH,        // PLAYER_IA_BOTTLE_MUSHROOM
     GI_DEKU_PRINCESS,       // PLAYER_IA_BOTTLE_HYLIAN_LOACH
@@ -8799,7 +8810,8 @@ s32 Player_ActionHandler_13(Player* this, PlayState* play) {
                            ((this->itemAction != this->unk_B2B) &&
                             ((this->itemAction == PLAYER_IA_BOTTLE_BIG_POE) ||
                              ((this->itemAction >= PLAYER_IA_BOTTLE_ZORA_EGG) &&
-                              (this->itemAction <= PLAYER_IA_BOTTLE_HYLIAN_LOACH)) ||
+                              (this->itemAction <= PLAYER_IA_BOTTLE_HYLIAN_LOACH) &&
+                              (this->itemAction != PLAYER_IA_BOTTLE_BLUE_FIRE)) ||
                              (this->itemAction > PLAYER_IA_BOTTLE_FAIRY) ||
                              ((this->talkActor != NULL) && (this->exchangeItemAction > PLAYER_IA_NONE) &&
                               (((this->exchangeItemAction == PLAYER_IA_MAGIC_BEANS) &&
@@ -14465,6 +14477,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
     s32 dogParams;
     s32 pad;
     Input input;
+    u16 pikachuAttackPress = 0;
     s32 pad2;
 
     // FleetSync may import raw tiers/slots; base bag ownership stays local.
@@ -14623,6 +14636,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
     // their own tick after Player_UpdateCommon (same late-call reason as the Kite Shield below).
     WolfLinkHost_FilterInput(this, &input);
     CustomForms_FilterInput(this, &input);
+    pikachuAttackPress = PikachuForm_FilterInput(play, this, &input);
 
     Player_UpdateCommon(this, play, &input);
     Player_UpdateCouplesMask(this, play);
@@ -14683,7 +14697,7 @@ skipUpdate:
     }
     Sm64Mario_UpdateAttackCollider(play, this);
     Sm64Mario_ScrubDamageState(play, this);
-    PikachuForm_Update(play, this);
+    PikachuForm_Update(play, this, pikachuAttackPress);
 }
 
 #define LINK_RAG_DOLL_HOST_MM
@@ -15169,7 +15183,7 @@ void Player_Destroy(Actor* thisx, PlayState* play) {
     Player* this = (Player*)thisx;
     if (this == GET_PLAYER(play)) {
         WolfLinkHost_Destroy(play, this);
-        PikachuForm_Destroy();
+        PikachuForm_Destroy(play);
         CustomItems_ResetTransientTools(this, play);
         DinFireSword_Reset();
         DinFireShield_Reset();
@@ -19985,6 +19999,7 @@ struct_8085D798 D_8085D798[] = {
     { ACTOR_EN_FISH, BOTTLE_CATCH_PARAMS_ANY, ITEM_FISH, PLAYER_IA_BOTTLE_FISH, 0x62 },
     { ACTOR_EN_INSECT, BOTTLE_CATCH_PARAMS_ANY, ITEM_BUG, PLAYER_IA_BOTTLE_BUG, 0x63 },
     { ACTOR_EN_MUSHI2, BOTTLE_CATCH_PARAMS_ANY, ITEM_BUG, PLAYER_IA_BOTTLE_BUG, 0x63 },
+    { ACTOR_EN_BLUE_FIRE, BLUE_FIRE_SOURCE, ITEM_BLUE_FIRE, PLAYER_IA_BOTTLE_BLUE_FIRE, BLUE_FIRE_CATCH_TEXT_ID },
     { ACTOR_EN_TEST5, ENTEST5_PARAMS(false), ITEM_SPRING_WATER, PLAYER_IA_BOTTLE_SPRING_WATER, 0x67 },
     { ACTOR_EN_TEST5, ENTEST5_PARAMS(true), ITEM_HOT_SPRING_WATER, PLAYER_IA_BOTTLE_HOT_SPRING_WATER, 0x68 },
     { ACTOR_BG_GORON_OYU, BOTTLE_CATCH_PARAMS_ANY, ITEM_HOT_SPRING_WATER, PLAYER_IA_BOTTLE_HOT_SPRING_WATER, 0x68 },
@@ -20144,7 +20159,7 @@ void Player_Action_70(Player* this, PlayState* play) {
         { ACTOR_EN_ZORAEGG, ZORA_EGG_PARAMS(ZORA_EGG_TYPE_11, 0) }, // PLAYER_BOTTLE_ZORA_EGG
         { ACTOR_EN_DNP, DEKU_PRINCESS_PARAMS(DEKU_PRINCESS_TYPE_RELEASED_FROM_BOTTLE) }, // PLAYER_BOTTLE_DEKU_PRINCESS
         { ACTOR_EN_MUSHI2, ENMUSHI2_PARAMS(ENMUSHI2_0) },                                // PLAYER_BOTTLE_GOLD_DUST
-        { ACTOR_EN_MUSHI2, ENMUSHI2_PARAMS(ENMUSHI2_0) },                                // PLAYER_BOTTLE_1C
+        { ACTOR_EN_BLUE_FIRE, BLUE_FIRE_RELEASED },                                      // PLAYER_BOTTLE_BLUE_FIRE
         { ACTOR_EN_OT, SEAHORSE_PARAMS(SEAHORSE_TYPE_2, 0, 0) },                         // PLAYER_BOTTLE_SEAHORSE
         { ACTOR_EN_MUSHI2, ENMUSHI2_PARAMS(ENMUSHI2_0) },                                // PLAYER_BOTTLE_MUSHROOM
         { ACTOR_EN_MUSHI2, ENMUSHI2_PARAMS(ENMUSHI2_0) },                                // PLAYER_BOTTLE_HYLIAN_LOACH

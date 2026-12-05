@@ -764,3 +764,5 @@
 /* 0x2C8 */ DEFINE_ACTOR(EnNeiCojiroPartner, ACTOR_EN_NEI_COJIRO_PARTNER, ALLOCTYPE_NORMAL, "EnNeiCojiroPartner", "Cojiro companion")
 
 /* 0x2C9 */ DEFINE_ACTOR(EnNeiLynel, ACTOR_EN_NEI_LYNEL, ALLOCTYPE_NORMAL, "EnNeiLynel", "Red-maned Lynel miniboss")
+/* 0x2CA */ DEFINE_ACTOR(SsbbThunderJolt, ACTOR_SSBB_THUNDER_JOLT, ALLOCTYPE_NORMAL, "SsbbThunderJolt", "Pikachu Thunder Jolt")
+/* 0x2CB */ DEFINE_ACTOR(En_Blue_Fire, ACTOR_EN_BLUE_FIRE, ALLOCTYPE_NORMAL, "En_Blue_Fire", "Bottled Blue Fire")

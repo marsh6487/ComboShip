@@ -106,6 +106,7 @@ run('ordinary_tool_camera', r'''
 #include "mods/items/logic/item_shovel.h"
 #include "mods/sound_translator/mm_sfx_ids.h"
 #include "mods/transformation_masks/transformation_masks.h"
+#include "expansions/ssbb/ssbb_spawn.h"
 #define linearVelocity speedXZ
 CustomItemState gCustomItemState{};u8 sDekuLeafBlowEffectFired=0,sDekuLeafColInitialized=1;
 bool done=false,magic=true,asset=true,blocked=false,autoAnimate=false;ItemInputState next{};
@@ -155,9 +156,10 @@ extern "C" void Beetle_ResetTransient(Player* player,PlayState* play){
  ++beetleLifetimeResets;
 }
 void HGrace_ResetTransient(){} // Fairy reset behavior is exercised by tests/mm_grace.
+void GustJar_StopSfx(){} // Gust Jar source ownership is exercised by run_use_tests.py.
 void WolfLinkHost_Destroy(PlayState*,Player*){}
 void WolfLinkHost_RestorePlayerInput(Player*,Input*){}
-extern "C" void PikachuForm_Destroy(void){}
+extern "C" void PikachuForm_Destroy(PlayState*){}
 void Effect_Destroy(PlayState*,s32){}
 void LightContext_RemoveLight(PlayState*,LightContext*,LightNode*){}
 s32 Collider_DestroyCylinder(PlayState*,ColliderCylinder*){return 1;}

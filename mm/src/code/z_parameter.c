@@ -43,6 +43,7 @@ extern void FleetPicto_OnPhotoDiscarded(void);
 #include <libultraship/bridge/consolevariablebridge.h>
 #define PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/PickupCounterWallet.h"
+#include "../../../combo/hud/MagicMeterGeometry.h"
 #undef PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/DungeonKeyHud.h"
 #define DUNGEON_KEY_DRAW_IA8 Gfx_DrawTexRectIA8
@@ -5747,13 +5748,13 @@ s32 Magic_Consume(PlayState* play, s16 magicToConsume, s16 type) {
 
 void Magic_UpdateAddRequest(void) {
     if (GameInteractor_Should(VB_GRANT_MAGIC_UPON_REQUEST, gSaveContext.isMagicRequested)) {
-        gSaveContext.save.saveInfo.playerData.magic += 4;
+        gSaveContext.save.saveInfo.playerData.magic =
+            CLAMP(gSaveContext.save.saveInfo.playerData.magic + 4, 0, gSaveContext.magicCapacity);
         if (!PickupSfx_UsingMagicRefill(gPlayState)) {
             Audio_PlaySfx(NA_SE_SY_GAUGE_UP - SFX_FLAG);
         }
 
         if (((void)0, gSaveContext.save.saveInfo.playerData.magic) >= ((void)0, gSaveContext.magicCapacity)) {
-            gSaveContext.save.saveInfo.playerData.magic = gSaveContext.magicCapacity;
             gSaveContext.magicToAdd = 0;
             gSaveContext.isMagicRequested = false;
         } else {
@@ -5860,14 +5861,14 @@ void Magic_Update(PlayState* play) {
             if (gSaveContext.magicFillTarget > ComboRpg_MagicCapacity(gSaveContext.magicFillTarget)) {
                 gSaveContext.magicFillTarget = ComboRpg_MagicCapacity(gSaveContext.magicFillTarget);
             }
-            gSaveContext.save.saveInfo.playerData.magic += 0x10;
+            gSaveContext.save.saveInfo.playerData.magic =
+                CLAMP(gSaveContext.save.saveInfo.playerData.magic + 0x10, 0, gSaveContext.magicFillTarget);
 
             if ((gSaveContext.gameMode == GAMEMODE_NORMAL) && (gSaveContext.sceneLayer < 4)) {
                 Audio_PlaySfx(NA_SE_SY_GAUGE_UP - SFX_FLAG);
             }
 
             if (((void)0, gSaveContext.save.saveInfo.playerData.magic) >= ((void)0, gSaveContext.magicFillTarget)) {
-                gSaveContext.save.saveInfo.playerData.magic = gSaveContext.magicFillTarget;
                 gSaveContext.magicState = MAGIC_STATE_IDLE;
             }
             break;
@@ -5882,10 +5883,7 @@ void Magic_Update(PlayState* play) {
             // Consume magic until target is reached or no more magic is available
             if (!(CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) || RandoCapacity_InfiniteMagic())) {
                 gSaveContext.save.saveInfo.playerData.magic =
-                    ((void)0, gSaveContext.save.saveInfo.playerData.magic) - ((void)0, gSaveContext.magicToConsume);
-                if (gSaveContext.save.saveInfo.playerData.magic <= 0) {
-                    gSaveContext.save.saveInfo.playerData.magic = 0;
-                }
+                    CLAMP_MIN(gSaveContext.save.saveInfo.playerData.magic - gSaveContext.magicToConsume, 0);
                 gSaveContext.magicState = MAGIC_STATE_METER_FLASH_1;
                 sMagicMeterOutlinePrimRed = sMagicMeterOutlinePrimGreen = sMagicMeterOutlinePrimBlue = 255;
             }
@@ -5952,10 +5950,8 @@ void Magic_Update(PlayState* play) {
 
         case MAGIC_STATE_CONSUME_GORON_ZORA_SETUP:
             if (!(CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) || RandoCapacity_InfiniteMagic())) {
-                gSaveContext.save.saveInfo.playerData.magic -= 2;
-            }
-            if (gSaveContext.save.saveInfo.playerData.magic <= 0) {
-                gSaveContext.save.saveInfo.playerData.magic = 0;
+                gSaveContext.save.saveInfo.playerData.magic =
+                    CLAMP_MIN(gSaveContext.save.saveInfo.playerData.magic - 2, 0);
             }
             gSaveContext.magicState = MAGIC_STATE_CONSUME_GORON_ZORA;
             // fallthrough
@@ -5967,10 +5963,8 @@ void Magic_Update(PlayState* play) {
                     interfaceCtx->magicConsumptionTimer--;
                     if (interfaceCtx->magicConsumptionTimer == 0) {
                         if (!(CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) || RandoCapacity_InfiniteMagic())) {
-                            gSaveContext.save.saveInfo.playerData.magic--;
-                        }
-                        if (gSaveContext.save.saveInfo.playerData.magic <= 0) {
-                            gSaveContext.save.saveInfo.playerData.magic = 0;
+                            gSaveContext.save.saveInfo.playerData.magic =
+                                CLAMP_MIN(gSaveContext.save.saveInfo.playerData.magic - 1, 0);
                         }
                         interfaceCtx->magicConsumptionTimer = 10;
                     }
@@ -5989,10 +5983,8 @@ void Magic_Update(PlayState* play) {
                     interfaceCtx->magicConsumptionTimer--;
                     if (interfaceCtx->magicConsumptionTimer == 0) {
                         if (!(CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) || RandoCapacity_InfiniteMagic())) {
-                            gSaveContext.save.saveInfo.playerData.magic--;
-                        }
-                        if (gSaveContext.save.saveInfo.playerData.magic <= 0) {
-                            gSaveContext.save.saveInfo.playerData.magic = 0;
+                            gSaveContext.save.saveInfo.playerData.magic =
+                                CLAMP_MIN(gSaveContext.save.saveInfo.playerData.magic - 1, 0);
                         }
                         interfaceCtx->magicConsumptionTimer = R_MAGIC_CONSUME_TIMER_GIANTS_MASK;
                     }
@@ -6011,6 +6003,10 @@ void Magic_Update(PlayState* play) {
 
 void Magic_DrawMeter(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
+    const s16 capacity = gSaveContext.magicCapacity;
+    const s16 barWidth = MagicMeter_BarWidth(capacity);
+    const s16 magic = gSaveContext.save.saveInfo.playerData.magic;
+    const s16 fillWidth = MagicMeter_FillWidth(capacity, barWidth, magic);
     s16 magicBarY;
     // Chateau has its own exact hex/rainbow color. Unedited/reset preserves the
     // existing blue (or hue-rotated Magic color) behavior.
@@ -6028,7 +6024,7 @@ void Magic_DrawMeter(PlayState* play) {
         }
 
         if (interfaceCtx->magicAlpha != 0) {
-            HudEditor_RecordLayoutRect(HUD_LAYOUT_MAGIC, 18, magicBarY, 16 + gSaveContext.magicCapacity, 16);
+            HudEditor_RecordLayoutRect(HUD_LAYOUT_MAGIC, 18, magicBarY, 16 + barWidth, 16);
         }
 
         Gfx_SetupDL39_Overlay(play->state.gfxCtx);
@@ -6040,14 +6036,14 @@ void Magic_DrawMeter(PlayState* play) {
             OVERLAY_DISP, gMagicMeterEndTex, 8, 16, 18, magicBarY, 8, 16, 1 << 10, 1 << 10, sMagicMeterOutlinePrimRed,
             sMagicMeterOutlinePrimGreen, sMagicMeterOutlinePrimBlue, interfaceCtx->magicAlpha);
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_MAGIC_METER);
-        OVERLAY_DISP = Gfx_DrawTexRectIA8_DropShadow(OVERLAY_DISP, gMagicMeterMidTex, 24, 16, 26, magicBarY,
-                                                     ((void)0, gSaveContext.magicCapacity), 16, 1 << 10, 1 << 10,
-                                                     sMagicMeterOutlinePrimRed, sMagicMeterOutlinePrimGreen,
-                                                     sMagicMeterOutlinePrimBlue, interfaceCtx->magicAlpha);
+        OVERLAY_DISP =
+            Gfx_DrawTexRectIA8_DropShadow(OVERLAY_DISP, gMagicMeterMidTex, 24, 16, 26, magicBarY, barWidth, 16, 1 << 10,
+                                          1 << 10, sMagicMeterOutlinePrimRed, sMagicMeterOutlinePrimGreen,
+                                          sMagicMeterOutlinePrimBlue, interfaceCtx->magicAlpha);
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_MAGIC_METER);
         OVERLAY_DISP = Gfx_DrawTexRectIA8_DropShadowOffset(
-            OVERLAY_DISP, gMagicMeterEndTex, 8, 16, ((void)0, gSaveContext.magicCapacity) + 26, magicBarY, 8, 16,
-            1 << 10, 1 << 10, sMagicMeterOutlinePrimRed, sMagicMeterOutlinePrimGreen, sMagicMeterOutlinePrimBlue,
+            OVERLAY_DISP, gMagicMeterEndTex, 8, 16, 26 + barWidth, magicBarY, 8, 16, 1 << 10, 1 << 10,
+            sMagicMeterOutlinePrimRed, sMagicMeterOutlinePrimGreen, sMagicMeterOutlinePrimBlue,
             interfaceCtx->magicAlpha, 3, 0x100);
 
         gDPPipeSync(OVERLAY_DISP++);
@@ -6056,6 +6052,7 @@ void Magic_DrawMeter(PlayState* play) {
         gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 255);
 
         if (gSaveContext.magicState == MAGIC_STATE_METER_FLASH_2) {
+            const s16 targetWidth = MagicMeter_FillWidth(capacity, barWidth, magic - gSaveContext.magicToConsume);
             // Yellow part of the meter indicating the amount of magic to be subtracted
             gDPSetPrimColorOverrideEx(OVERLAY_DISP++, 0, 0, 250, 250, 0, interfaceCtx->magicAlpha,
                                       COSMETIC_ID("HUD.Magic"), COSMETIC_COLOR_MODE_ROTATE, -60.0f);
@@ -6072,7 +6069,7 @@ void Magic_DrawMeter(PlayState* play) {
                     // All of this information was derived from the original call to gSPTextureRectangle below
                     s16 rectLeft = 104 >> 2;
                     s16 rectTop = magicBarY + 3;
-                    s16 rectWidth = gSaveContext.save.saveInfo.playerData.magic;
+                    s16 rectWidth = fillWidth;
                     s16 rectHeight = 7;
                     s16 dsdx = 512;
                     s16 dtdy = 512;
@@ -6086,8 +6083,7 @@ void Magic_DrawMeter(PlayState* play) {
                 }
             } else {
                 // #endregion
-                gSPTextureRectangle(OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2,
-                                    (((void)0, gSaveContext.save.saveInfo.playerData.magic) + 26) << 2,
+                gSPTextureRectangle(OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2, (26 + fillWidth) << 2,
                                     (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
             }
 
@@ -6113,7 +6109,7 @@ void Magic_DrawMeter(PlayState* play) {
                     // All of this information was derived from the original call to gSPTextureRectangle below
                     s16 rectLeft = 104 >> 2;
                     s16 rectTop = magicBarY + 3;
-                    s16 rectWidth = gSaveContext.save.saveInfo.playerData.magic - gSaveContext.magicToConsume;
+                    s16 rectWidth = targetWidth;
                     s16 rectHeight = 7;
                     s16 dsdx = 512;
                     s16 dtdy = 512;
@@ -6127,11 +6123,8 @@ void Magic_DrawMeter(PlayState* play) {
                 }
             } else {
                 // #endregion
-                gSPTextureRectangle(
-                    OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2,
-                    ((((void)0, gSaveContext.save.saveInfo.playerData.magic) - ((void)0, gSaveContext.magicToConsume)) +
-                     26) << 2,
-                    (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
+                gSPTextureRectangle(OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2, (26 + targetWidth) << 2,
+                                    (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
             }
         } else {
             // Fill the whole meter with the normal magic color
@@ -6158,7 +6151,7 @@ void Magic_DrawMeter(PlayState* play) {
                     // All of this information was derived from the original call to gSPTextureRectangle below
                     s16 rectLeft = 26;
                     s16 rectTop = magicBarY + 3;
-                    s16 rectWidth = gSaveContext.save.saveInfo.playerData.magic;
+                    s16 rectWidth = fillWidth;
                     s16 rectHeight = 7;
                     s16 dsdx = 512;
                     s16 dtdy = 512;
@@ -6172,8 +6165,7 @@ void Magic_DrawMeter(PlayState* play) {
                 }
                 // #endregion
             } else {
-                gSPTextureRectangle(OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2,
-                                    (((void)0, gSaveContext.save.saveInfo.playerData.magic) + 26) << 2,
+                gSPTextureRectangle(OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2, (26 + fillWidth) << 2,
                                     (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
             }
         }
@@ -9834,6 +9826,47 @@ Color_RGB16 sRupeeCounterIconEnvColors[] = {
     { 40, 10, 0 },
 };
 
+static u8 sRupeeCounterGlintTex[8 * 8] ALIGNED(8) = {
+    0, 0, 0,    0xF4, 0,    0,    0,    0,    0,    0, 0, 0xF9, 0,    0,    0,    0, 0, 0, 0xF3, 0xFD, 0xF3, 0,
+    0, 0, 0xF2, 0xF5, 0xFB, 0xFF, 0xFB, 0xF5, 0xF2, 0, 0, 0,    0xF3, 0xFD, 0xF3, 0, 0, 0, 0,    0,    0,    0xF9,
+    0, 0, 0,    0,    0,    0,    0,    0xF4, 0,    0, 0, 0,    0,    0,    0,    0, 0, 0, 0,    0,
+};
+
+static Gfx* Interface_DrawRupeeCounterGlint(Gfx* gfx, u32 frame, u8 alpha) {
+    const u32 phase = frame % 96;
+    if (phase == 0 || phase >= 12 || alpha == 0) {
+        return gfx;
+    }
+
+    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
+    if (!HudEditor_IsActiveElementHidden()) {
+        const u32 pulse = phase <= 4 ? phase * 2 : 12 - phase;
+        gDPSetPrimColor(gfx++, 0, 0, 255, 248, 209, alpha * pulse * 3 / 32);
+        gfx = Gfx_DrawTexRectIA8(gfx, sRupeeCounterGlintTex, 8, 8, 35, 202, 8, 8, 1 << 10, 1 << 10);
+        gDPPipeSync(gfx++);
+    }
+    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_NONE);
+    return gfx;
+}
+
+Gfx* Interface_DrawRupeeIcon(PlayState* play, Gfx* gfx, Color_RGB16 primary, Color_RGB16 environment) {
+    const bool drawWallet = PickupCounter_ShouldDrawWallet(play);
+    const u8 alpha = play->interfaceCtx.magicAlpha;
+    if (drawWallet) {
+        gfx = Interface_DrawRupeeCounterGlint(gfx, play->gameplayFrames, alpha);
+    }
+    gDPSetPrimColorOverride(gfx++, 0, 0, primary.r, primary.g, primary.b, alpha, COSMETIC_ID("HUD.RupeeIcon"));
+    gDPSetEnvColor(gfx++, environment.r, environment.g, environment.b, 255);
+    if (drawWallet) {
+        if (alpha != 0) {
+            HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 202, 17, 20);
+        }
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
+        gfx = Gfx_DrawTexRectIA8(gfx, gRupeeCounterIconTex, 16, 16, 26, 206, 16, 16, 1 << 10, 1 << 10);
+    }
+    return gfx;
+}
+
 TexturePtr sMinigameCountdownTextures[] = {
     gMinigameCountdown3Tex,
     gMinigameCountdown2Tex,
@@ -9948,21 +9981,9 @@ void Interface_Draw(PlayState* play) {
 
         // Draw Rupee Icon
         if (fullUi && GameInteractor_Should(VB_DRAW_RUPEE_ICON, true)) {
-            gDPSetPrimColorOverride(OVERLAY_DISP++, 0, 0, sRupeeCounterIconPrimColors[CUR_UPG_VALUE(UPG_WALLET)].r,
-                                    sRupeeCounterIconPrimColors[CUR_UPG_VALUE(UPG_WALLET)].g,
-                                    sRupeeCounterIconPrimColors[CUR_UPG_VALUE(UPG_WALLET)].b, interfaceCtx->magicAlpha,
-                                    COSMETIC_ID("HUD.RupeeIcon"));
-            gDPSetEnvColor(OVERLAY_DISP++, sRupeeCounterIconEnvColors[CUR_UPG_VALUE(UPG_WALLET)].r,
-                           sRupeeCounterIconEnvColors[CUR_UPG_VALUE(UPG_WALLET)].g,
-                           sRupeeCounterIconEnvColors[CUR_UPG_VALUE(4)].b, 255);
-            if (PickupCounter_ShouldDrawWallet(play)) {
-                if (interfaceCtx->magicAlpha != 0) {
-                    HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 206, 16, 16);
-                }
-                HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
-                OVERLAY_DISP =
-                    Gfx_DrawTexRectIA8(OVERLAY_DISP, gRupeeCounterIconTex, 16, 16, 26, 206, 16, 16, 1 << 10, 1 << 10);
-            }
+            const u32 wallet = CUR_UPG_VALUE(UPG_WALLET);
+            OVERLAY_DISP = Interface_DrawRupeeIcon(play, OVERLAY_DISP, sRupeeCounterIconPrimColors[wallet],
+                                                   sRupeeCounterIconEnvColors[wallet]);
         }
 
         switch (fullUi ? play->sceneId : -1) {

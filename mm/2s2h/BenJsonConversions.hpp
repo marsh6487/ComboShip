@@ -4,6 +4,7 @@
 
 #include "Rando/VanillaCompatibility.h"
 #include "Rando/SoloEntrances.h"
+#include <algorithm>
 #include <nlohmann/json.hpp>
 #include "../../combo/ComboGameMode.h"
 #include <spdlog/spdlog.h>
@@ -742,7 +743,7 @@ inline void from_json(const json& j, SavePlayerData& savePlayerData) {
     j.at("healthCapacity").get_to(savePlayerData.healthCapacity);
     j.at("health").get_to(savePlayerData.health);
     j.at("magicLevel").get_to(savePlayerData.magicLevel);
-    j.at("magic").get_to(savePlayerData.magic);
+    savePlayerData.magic = static_cast<u8>(std::clamp(j.at("magic").get<int>(), 0, static_cast<int>(UINT8_MAX)));
     j.at("rupees").get_to(savePlayerData.rupees);
     j.at("swordHealth").get_to(savePlayerData.swordHealth);
     j.at("tatlTimer").get_to(savePlayerData.tatlTimer);

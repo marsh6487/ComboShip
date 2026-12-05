@@ -3,6 +3,7 @@
 #include "2s2h/BenGui/HudEditor.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 #include "mods/combo_rpg.h"
+#include "../../combo/hud/MagicMeterGeometry.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "tests/test_require.h"
 #include <string.h>

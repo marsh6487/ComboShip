@@ -37,6 +37,9 @@ def main():
             source = (ROOT / host / "src/code/z_player_lib.c").read_text()
             if host == "soh":
                 boundary = function(source, "Player_ResolveLimbDLForDummyOrLocal")
+                (Path(directory) / "sword_aura_flex_production.inc").write_text(
+                    function(source, "Player_CaptureDrawnSwordAura") + "\n" +
+                    function((ROOT / "soh/src/code/z_skelanime.c").read_text(), "SkelAnime_DrawFlexLimbLod"))
             else:
                 start = source.index("            if ((player->heldItemId == ITEM_SWORD_BGS) && !WeaponUpgrade_HasGreatFairy() &&")
                 end = source.index("            // Skijer's NEI: OoT Megaton Hammer", start)

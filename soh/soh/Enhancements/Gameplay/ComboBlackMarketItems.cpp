@@ -1,5 +1,6 @@
 #ifdef COMBO_BUILD
 #include "ComboBlackMarketItems.h"
+#include "soh/Enhancements/randomizer/SeedContext.h"
 #include "soh/Enhancements/randomizer/static_data.h"
 extern "C" {
 #include "global.h"
@@ -114,6 +115,9 @@ bool Owned(const Item& item) {
         case RG_PHANTOM_HOURGLASS:
             return GraceHourglass_IsOwned(EXT_ITEM_PHANTOM_HOURGLASS);
         case RG_MAGIC_DOUBLE:
+            if (IS_RANDO && RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE)) {
+                return gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel >= 2;
+            }
             return gSaveContext.isDoubleMagicAcquired;
         case RG_DOUBLE_DEFENSE:
             return gSaveContext.isDoubleDefenseAcquired;

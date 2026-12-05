@@ -6,18 +6,30 @@
 
 // Presentation only. EnOssan still owns input, messages, cameras and receipts.
 namespace BlackMarketKeeperInteraction {
-enum class Clip { Idle, Sleep, Wake, EnterTalk, Talk, Raise, Ask };
+enum class Clip { Idle, Sleep, Wake, EnterTalk, Talk, Raise, Ask, Shop };
 struct State {
     Clip clip = Clip::Idle;
     bool talking = false;
     bool sleepClips = false;
 
-    template <typename Change> void Update(bool active, bool finished, bool nextPage, bool refusal, Change change) {
+    template <typename Change>
+    void Update(bool active, bool finished, bool nextPage, bool refusal, Change change, bool shopping = false) {
         auto set = [&](Clip next, float morph) {
             clip = next;
             change(next, morph);
         };
         const Clip rest = sleepClips ? Clip::Sleep : Clip::Idle;
+        if (shopping) {
+            if (clip != Clip::Shop)
+                set(Clip::Shop, -6.f);
+            talking = true;
+            return;
+        }
+        if (clip == Clip::Shop) {
+            set(active ? Clip::EnterTalk : rest, -6.f);
+            talking = active;
+            return;
+        }
         // These are EnTakaraya_Wait/Talk/SetupWait's native transitions. The
         // swaying talk loop never reports completion; once-only clips do.
         if (finished) {
@@ -44,6 +56,8 @@ struct State {
         talking = active;
     }
 };
+
+inline constexpr uint16_t kReplayGreeting = 0x77A;
 
 // Native gal voices are SFX controls in her message-table entries. Reuse the
 // first cue from the selected game's message, without importing its minigame

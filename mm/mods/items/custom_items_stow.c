@@ -30,6 +30,7 @@ void CustomItems_ResetTransientTools(Player* p, PlayState* play) {
     }
 
     SwitchHook_OnFired(p);
+    GustJar_StopSfx();
     // These globals outlive Player/PlayState on an in-process reset or scene load.
     Beetle_ResetTransient(p, play);
     HGrace_ResetTransient();

@@ -4,6 +4,11 @@
 #include "2s2h/Rando/MagicHints.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "overlays/actors/ovl_En_Js/z_en_js.h"
+#ifdef COMBO_BUILD
+#include "2s2h/FleetShipCombo/FleetComboItems.h"
+#include "2s2h/FleetShipCombo/FleetComboIds.h"
+#include "Rando/MiscBehavior/MiscBehavior.h"
+#endif
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <algorithm>
 #include <array>
@@ -28,6 +33,9 @@ static uint32_t maskCount;
 static std::vector<bool> emptySelections;
 static std::vector<std::string> previews;
 static int cvarWrites, menuSaves;
+static std::map<RandoCheckId, std::string> posterAreas;
+static std::map<RandoCheckId, std::string> posterChecks;
+static std::string legacyPosterLocation;
 #define HAS_ITEM(item) (INV_CONTENT(item) == item)
 
 extern "C" int32_t CVarGetInteger(const char* key, int32_t fallback) {
@@ -59,6 +67,34 @@ struct Context {
 namespace Rando::StaticData {
 std::map<RandoCheckId, RandoStaticCheck> Checks;
 std::map<RandoItemId, RandoStaticItem> Items;
+std::string GetLocationNameForHint(RandoCheckId check, bool exact) {
+    const auto& names = exact ? posterChecks : posterAreas;
+    auto found = names.find(check);
+    return found != names.end() ? found->second : "in an Unknown Location";
+}
+RandoCheckId GetCheckIdFromName(const char* name) {
+    for (const auto& [id, check] : Checks) {
+        if (check.name && std::strcmp(check.name, name) == 0)
+            return id;
+    }
+    return RC_UNKNOWN;
+}
+u8 GetIconForZMessage(RandoItemId) { return 0x42; }
+#ifdef COMBO_BUILD
+const std::string& GetItemDisplayName(RandoItemId item) {
+    static std::map<RandoItemId, std::string> names;
+    auto found = Items.find(item);
+    names[item] = found != Items.end() && found->second.name ? found->second.name : "";
+    return names.at(item);
+}
+RandoCheckId GetCheckIdFromDisplayName(const char* name) {
+    for (const auto& [id, check] : posterChecks) {
+        if (check == name)
+            return id;
+    }
+    return RC_UNKNOWN;
+}
+#endif
 std::string GetItemName(RandoItemId item, bool, RandoCheckId
 #ifdef COMBO_BUILD
                         , bool
@@ -81,6 +117,17 @@ std::string GetItemName(RandoItemId item, bool, RandoCheckId
 // These cases place local MM items; foreign-placement lookup is a controlled boundary.
 namespace Rando::MiscBehavior {
 const ComboRando::ForeignItem* MM_LookupForeign(RandoCheckId) { return nullptr; }
+static uint64_t posterGeneration = 0;
+uint64_t ComboRandoGen() { return posterGeneration; }
+}
+static std::vector<std::pair<std::string, std::string>> posterReveals;
+static void RecordPosterReveal(int slot, int kind, int index, const char* key, const char* text) {
+    assert(slot == gSaveContext.fileNum && kind == 2 && index == -1);
+    posterReveals.emplace_back(key, text);
+}
+extern "C" {
+int gComboGameMode = COMBO_GAME_BOTH;
+void (*gMMComboHintReveal)(int, int, int, const char*, const char*) = RecordPosterReveal;
 }
 #endif
 namespace Rando {
@@ -93,6 +140,8 @@ RandoItemId ConvertItem(RandoItemId item, RandoCheckId) {
 }
 std::vector<HintTarget> GetCrossWorldHintTargets(bool) { return {}; }
 std::string GetHintLocationText(RandoItemId item, RandoCheckId check, bool) {
+    if (check == RC_UNKNOWN)
+        return legacyPosterLocation;
     locationReads.emplace_back(item, check);
     return "at Gerudo Fortress (OOT)";
 }
@@ -129,6 +178,12 @@ static void Reset() {
     Rando::StaticData::Checks.clear();
     presented = {}; submissions = 0; maskCount = 0;
     emptySelections.clear(); previews.clear(); cvarWrites = menuSaves = 0;
+    posterAreas.clear(); posterChecks.clear(); legacyPosterLocation.clear();
+#ifdef COMBO_BUILD
+    ComboRando::Combo_SetForeignJson(nullptr);
+    ++Rando::MiscBehavior::posterGeneration;
+    posterReveals.clear();
+#endif
 }
 static void AddCheck(RandoCheckId check, RandoItemId item, bool shuffled, bool obtained, bool cycle) {
     Rando::StaticData::Checks[check] = {};
@@ -288,6 +343,113 @@ static void Picker() {
     assert(cvarWrites == 0 && menuSaves == 0 && "reading wishes must not persist or change their order");
     std::cout << "PASS sensor picker: real sorted choices, preview/empty state, no order/CVar/persistence mutation\n";
 }
+static void VerifyPosterPages(void (*poster)(u16*, bool*), u16 id, const char* title,
+                              std::initializer_list<const char*> expected) {
+    bool table = true;
+    poster(&id, &table);
+    assert(!table && presented.msg.find(title) != std::string::npos && presented.nextMessageID == id);
+    size_t remaining = expected.size();
+    for (const char* location : expected) {
+        table = true;
+        poster(&id, &table);
+        assert(!table && presented.msg.find(location) != std::string::npos && presented.icon == 0x42);
+        assert(presented.nextMessageID == (--remaining == 0 ? 0xFFFF : id));
+    }
+}
+static void Posters() {
+    Reset();
+    using namespace Rando::StaticData;
+    const auto remains = RC_WOODFALL_TEMPLE_BOSS_WARP;
+    const auto chest = RC_ASTRAL_OBSERVATORY_PASSAGE_CHEST;
+    AddCheck(remains, RI_REMAINS_ODOLWA, false, false, false);
+    AddCheck(chest, RI_MASK_DEKU, true, true, false);
+    AddCheck(RC_CLOCK_TOWN_EAST_UPPER_CHEST, RI_MASK_ZORA, true, false, false);
+    RANDO_SAVE_CHECKS[RC_CLOCK_TOWN_EAST_UPPER_CHEST].skipped = true;
+    posterAreas[remains] = "in Odolwa's Lair";
+    posterAreas[chest] = "in Astral Observatory";
+    gSaveContext.save.shipSaveInfo.rando.randoStartingItems[0] = RI_MASK_GORON;
+    VerifyPosterPages(ApplyTransformationHints, 0x1C18, "Departed Soul Alert",
+                      { "in Astral Observatory", "Link's pocket", "in an Unknown Location" });
+    VerifyPosterPages(ApplyRemainsHint, 0x1C06, "Witcher Wanted",
+                      { "in Odolwa's Lair", "in an Unknown Location", "in an Unknown Location", "in an Unknown Location" });
+    AddCheck(RC_STARTING_ITEM_SONG_OF_HEALING, RI_MASK_ZORA, true, false, false);
+    assert(PosterLocation(RI_MASK_ZORA).find("Link's pocket") != std::string::npos);
+    legacyPosterLocation = "in Kakariko Village";
+    assert(PosterLocation(RI_REMAINS_TWINMOLD) == legacyPosterLocation);
+#ifdef COMBO_BUILD
+    const std::array identities = {
+        std::tuple{ RI_MASK_DEKU, "Deku Mask", "RI_MASK_DEKU" },
+        std::tuple{ RI_MASK_GORON, "Goron Mask", "RI_MASK_GORON" },
+        std::tuple{ RI_MASK_ZORA, "Zora Mask", "RI_MASK_ZORA" },
+        std::tuple{ RI_REMAINS_ODOLWA, "Odolwa's Remains", "RI_REMAINS_ODOLWA" },
+        std::tuple{ RI_REMAINS_GOHT, "Goht's Remains", "RI_REMAINS_GOHT" },
+        std::tuple{ RI_REMAINS_GYORG, "Gyorg's Remains", "RI_REMAINS_GYORG" },
+        std::tuple{ RI_REMAINS_TWINMOLD, "Twinmold's Remains", "RI_REMAINS_TWINMOLD" }
+    };
+    for (const auto& [item, name, token] : identities) {
+        Items[item] = {};
+        Items[item].name = name;
+        Items[item].spoilerName = token;
+    }
+    gSaveContext.save.shipSaveInfo.rando.randoStartingItems[0] = RI_UNKNOWN;
+    posterChecks[chest] = "Astral Observatory Chest";
+    posterChecks[remains] = "Woodfall Temple Boss Warp";
+    const auto other = RC_BENEATH_THE_GRAVEYARD_DAMPE_CHEST;
+    AddCheck(other, RI_JUNK, true, false, false);
+    posterChecks[other] = "Dampé Chest";
+    posterAreas[other] = "beneath the graveyard";
+    nlohmann::json seed = {
+        { "oot", { { "placements", {
+            { "Goron City Pot", "Goron Mask" }, { "Jabu Jabu Chest", "Goron Mask (MM)" },
+            { "Spirit Temple Chest", "Odolwa's Remains (OOT)" }, { "Lake Hylia Sun", "Goht's Remains" },
+            { "Link's Pocket", "Twinmold's Remains" }
+        } } } },
+        { "mm", { { "placements", {
+            { "Astral Observatory Chest", "Blue Rupee" }, { "Woodfall Temple Boss Warp", "Zora Mask (MM)" },
+            { "Dampé Chest", "Gyorg's Remains" }
+        } } } },
+        { "hints", { { "mm", { { "itemLocations", { { "Deku Mask", "in Death Mountain Trail (OOT)" } } } } } } },
+        { "foreign", nlohmann::json::array({
+            { { "checkGame", "oot" }, { "checkName", "Death Mountain Trail Heart Piece" }, { "itemGame", "mm" },
+                { "itemName", "Deku Mask" } },
+            { { "checkGame", "mm" }, { "checkName", "Dampé Chest" }, { "itemGame", "oot" }, { "itemName", "Gyorg's Remains" } },
+            { { "checkGame", "mm" }, { "checkName", "Trap Disguise" }, { "itemGame", "oot" }, { "itemName", "Ice Trap" },
+                { "trap", true }, { "fakeItemName", "Odolwa's Remains" } },
+        }) },
+    };
+    const auto push = [&seed]() {
+        ComboRando::Combo_SetForeignJson(seed.dump().c_str());
+        ++Rando::MiscBehavior::posterGeneration;
+    };
+    push();
+    const SaveContext before = gSaveContext;
+    VerifyPosterPages(ApplyTransformationHints, 0x1C18, "Departed Soul Alert",
+                      { "in Death Mountain Trail (OOT)", "at Jabu Jabu Chest (OOT)", "in Odolwa's Lair" });
+    assert(posterReveals.size() == 1 && posterReveals[0].first == "Deku Mask");
+    assert(PosterLocation(RI_MASK_GORON) == "at Jabu Jabu Chest (OOT)");
+    VerifyPosterPages(ApplyRemainsHint, 0x1C06, "Witcher Wanted",
+                      { "at Spirit Temple Chest (OOT)", "at Lake Hylia Sun (OOT)", "beneath the graveyard", "Link's pocket" });
+    assert(!std::memcmp(&gSaveContext, &before, sizeof(before)));
+    seed["oot"]["placements"].erase("Jabu Jabu Chest");
+    seed["sharedItems"] = { "goronMask" };
+    push();
+    assert(PosterLocation(RI_MASK_GORON) == "at Goron City Pot (OOT)");
+    seed.erase("hints");
+    push();
+    assert(PosterLocation(RI_MASK_DEKU) == "at Death Mountain Trail Heart Piece (OOT)");
+    seed["oot"]["placements"].erase("Spirit Temple Chest");
+    push();
+    assert(PosterLocation(RI_REMAINS_ODOLWA) == "in an Unknown Location");
+    ComboRando::Combo_SetForeignJson("corrupt");
+    ++Rando::MiscBehavior::posterGeneration;
+    assert(PosterLocation(RI_REMAINS_ODOLWA) == "in Odolwa's Lair");
+#endif
+    std::cout << "PASS Clock Town posters: native/collected, real starts, missing locations and full message cycles"
+#ifdef COMBO_BUILD
+                 ", cross-world grants, explicit shared masks, traps and seed reload"
+#endif
+              << "\n";
+}
 int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string test = argv[1];
@@ -296,5 +458,6 @@ int main(int argc, char** argv) {
     else if (test == "forms") Forms();
     else if (test == "selectors") Selectors();
     else if (test == "picker") Picker();
+    else if (test == "posters") Posters();
     else assert(false);
 }

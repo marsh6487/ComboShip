@@ -153,8 +153,10 @@ def main():
     production = re.search(r"^#define ALC\(.*$", adult, re.M)[0] + "\n"
     production += re.search(r"static const char\* sLimbNearDL\[.*?\n};", adult, re.S)[0] + "\n"
     production += "\n".join(re.findall(r"^static Gfx\* sDL_\w+;[^\n]*", adult, re.M)) + "\n"
+    production += "\n".join(re.findall(r"^static int sLH(?:Sword|Bgs)Aura;", adult, re.M)) + "\n"
     production += "\n".join(re.findall(r"^static [^;\n]* sMod(?:Eye|Mouth)Path\[[^\n]*;", adult, re.M)) + "\n"
-    for name in ("AdultLink_InternFacePath", "AdultLink_LoadDL", "AdultLink_LoadModelDL", "AdultLink_SeasonalNativeEquipment",
+    for name in ("AdultLink_InternFacePath", "AdultLink_LoadIndexedDL", "AdultLink_LoadDL",
+                 "AdultLink_LoadModelDL", "AdultLink_SeasonalNativeEquipment",
                  "AdultLink_OnFormChanged", "AdultLink_Setup", "AdultLink_ApplyNeiHeldHand",
                  "AdultLink_ApplyRootTransform", "AdultLink_OverrideLimb", "AdultLink_Draw"):
         production += function(adult, name) + "\n"

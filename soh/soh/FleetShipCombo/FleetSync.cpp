@@ -813,7 +813,7 @@ void ApplyShared(const nlohmann::json& sh) {
             gSaveContext.magicLevel = 0; // re-run the native meter init (grows magicCapacity)
         }
         if (const auto magic = v.find("magic"); magic != v.end()) {
-            gSaveContext.magic = (int8_t)magic->get<int>();
+            gSaveContext.magic = static_cast<u8>(std::clamp(magic->get<int>(), 0, static_cast<int>(UINT8_MAX)));
             // A cross-game boot rebuilds the meter using a target staged from the
             // local save. Replace that target as well as the current amount.
             if (gSaveContext.magicLevel == 0 || gSaveContext.magicState == MAGIC_STATE_STEP_CAPACITY ||

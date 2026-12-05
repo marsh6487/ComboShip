@@ -656,13 +656,12 @@ static std::vector<RandomizerCheck> RunReachabilitySearch(const std::vector<Rand
     if (calculatingAvailableChecks) {
         logic->Reset(false);
         logic->CalculatingAvailableChecks = true;
-        if (startingAgeTime != RAT_NONE) {
-            // Savewarps and warp songs start from the current age and time.
-            // The generated seed's starting spawn is only used for a from-start search.
-            auto* root = RegionTable(RR_ROOT);
-            root->ResetVariables();
-            SeedRegionAgeTime(root, startingAgeTime);
-        }
+    }
+    if (startingAgeTime != RAT_NONE) {
+        // Savewarps and warp songs use the visit's age and time for tracker and recovery searches.
+        auto* root = RegionTable(RR_ROOT);
+        root->ResetVariables();
+        SeedRegionAgeTime(root, startingAgeTime);
     }
     if (startingRegion != RR_ROOT) {
         gals.regionPool.insert(gals.regionPool.begin(), startingRegion);

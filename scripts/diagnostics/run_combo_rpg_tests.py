@@ -32,7 +32,7 @@ def main():
         give = (ROOT / "mm/2s2h/Rando/GiveItem.cpp").read_text()
         start = give.index("        case RI_SINGLE_MAGIC:")
         end = give.index("        // Don't love this", start)
-        native += "void GiveNativeMagic(int item) { switch(item) {\n" + give[start:end] + "default: break; } }\n"
+        native += "void GiveNativeMagic(int randoItemId) { switch(randoItemId) {\n" + give[start:end] + "default: break; } }\n"
         (path / "rpg_mm_native_magic_production.inc").write_text(migration + native)
         sync = (ROOT / "mm/2s2h/FleetShipCombo/FleetSync.cpp").read_text()
         start = sync.index("    const uint8_t previousMagicStat")
@@ -53,10 +53,15 @@ def main():
         native_give = give[give.index("        case RG_MAGIC_SINGLE:"):give.index("        case RG_MAGIC_BEAN_PACK:")]
         give = give[give.index("        case RG_QUARTER_HEART:"):]
         give = give[:give.index("        default:")]
+        magic_hooks = (rando / "randostatupgrade.cpp").read_text()
+        start = magic_hooks.index("{\n", magic_hooks.index("COND_VB_SHOULD(VB_MAGIC_FILL_TARGET")) + 1
+        end = magic_hooks.index("    });", start)
+        fill_target = magic_hooks[start:end].replace("va_arg(args, s16*)", "target")
         pools = (rando / "3drando/item_pool.cpp").read_text()
         start = pools.index("    if (ctx->GetOption(RSK_DEFENSE_UPGRADE))")
         end = pools.index("    // MM Masks", start)
         production = helpers["StatUpgradeRequired"] + "\n" + helpers["MagicStatCapacity"] + "\n" + bridge
+        production += "\nvoid ApplyRpgFillTarget(bool* should, int16_t* target) {\n" + fill_target + "}\n"
         production += "\nvoid GiveRpg(PlayState* play, RandomizerGet item) { switch (item) {\n" + give + "default: break; } }\n"
         production += "void GiveNativeOotMagic(PlayState* play, RandomizerGet item) { switch (item) {\n" + native_give + "default: break; } }\n"
         production += "void GenerateRpgPool() { auto ctx = Rando::Context::GetInstance();\n" + pools[start:end] + "}\n"

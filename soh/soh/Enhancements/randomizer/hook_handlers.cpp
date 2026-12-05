@@ -3259,7 +3259,7 @@ void RandomizerOnGameFrameUpdateHandler() {
     }
 
     if (Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MAGIC_METER)) {
-        gSaveContext.magic = static_cast<int8_t>(gSaveContext.magicCapacity);
+        gSaveContext.magic = CLAMP(gSaveContext.magicCapacity, 0, UINT8_MAX);
     }
 
     if (Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_BOMBCHUS)) {

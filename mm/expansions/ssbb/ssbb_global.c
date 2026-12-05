@@ -3,6 +3,7 @@
 
 #include "expansions/ssbb/ssbb_character.c"
 #include "expansions/ssbb/ssbb_skin.c"
+#include "expansions/ssbb/actors/ssbb_thunder_jolt.c"
 #include "expansions/ssbb/characters/pikachu_ssbb_skel.c"
 #include "expansions/ssbb/characters/pikachu_ssbb_Wait1.c"
 #include "expansions/ssbb/characters/pikachu_ssbb_Wait3.c"

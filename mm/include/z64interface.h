@@ -2,6 +2,7 @@
 #define Z64INTERFACE_H
 
 #include "ultra64.h"
+#include "color.h"
 #include "z64view.h"
 
 // TODO extract this information from the texture definitions themselves
@@ -358,6 +359,7 @@ s32 Magic_Consume(struct PlayState* play, s16 magicToConsume, s16 type);
 void Interface_SetPerfectLetters(struct PlayState* play, s16 perfectLettersType);
 void Interface_StartMoonCrash(struct PlayState* play);
 void Interface_Draw(struct PlayState* play);
+Gfx* Interface_DrawRupeeIcon(struct PlayState* play, Gfx* gfx, Color_RGB16 primary, Color_RGB16 environment);
 void Interface_Update(struct PlayState* play);
 void Interface_Destroy(struct PlayState* play);
 void Interface_Init(struct PlayState* play);

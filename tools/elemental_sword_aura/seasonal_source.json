@@ -1,0 +1,1323 @@
+{
+  "archives": {
+    "Din_v6_Seasonal_Wrists_Torso_and_Stick.zip": "f2318cf30d8ce90635d8b867bb5483d8c9dd8c1d7dedac45e76b02a37d03b810",
+    "Din_v6_Seasonal_Shared_Equipment.o2r": "93d226cdf3b4068ce70315db4b3e5af004b3fac53778b8c8b4791438a1f579c0",
+    "Din_v6_Seasonal_Shared_Equipment_2Ship.o2r": "7c562b23c90bee8af83ae817a7e45eec70fd9940c04cdcd005efbbc1226e9a2a",
+    "Adult_Din_v6_Standalone_2Ship.zip": "28209604ec2f7fad75f807b4105ee5af5302a1a853bb3709fd4e90985c01a0e4",
+    "oot.o2r": "ea80d61b223ee38075fe5383b652998f3b08164e903134922f63f205d995717b",
+    "mm.o2r": "f10167e5682d74cc8da0137c524b1521f4e7ff47438b8888b63db6c7c6dc8d59"
+  },
+  "records_sha256": "7cff81b44030ecb12458b047e5b744abc3136614f48e13455670593ef708cdb7",
+  "aliases": {
+    "B46415A9DC942D5B:0000000000000000": {
+      "fit": 0,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/6decc7442da6601748e75354",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "657a0f4042944c45e7166bb14124c80c63f6fce915585773e31bcb0629ca816d"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "9cc5969063fcbf053d5d6c7002173b73f523ec084c68547e574bbc78bba31c92"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "cddce9b1e517b9d32020ad98fe0639ed889ff79f0726fb2aa2e8954b1a732f15"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "ca7092ca6c51a16010df5f6334eab260eb0a17d6cd0429604a40759081f79768"
+        }
+      ]
+    },
+    "73FFFD3FDA020BF9:0000000000000000": {
+      "fit": 0,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/b7ad4c24c5716b64fc96f636",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "7383831b89a714cc847c4f2702902480cb8a4b9911cc307221ffcfe06ee8cdb7"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "3e111390b2b06bc96752bf60b1d4a31c7d52a156c71b8d421ce24c4496278235"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "80fbb26e1c2882bfb558b1669aa84863b03dcaed7f8cc2d18b62f7027d366834"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "a61f8866d48da523117e2518d26b2c669449eb4d9a921686542a0a70a5d46060"
+        }
+      ]
+    },
+    "F79145E50B2CB7F4:0000000000000000": {
+      "fit": 1,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/700ce5d7aad739a5823b3ad0",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "2bd28d0d682553f54dd2e5b354f4beaa9b2f585e383c4def23828ec4767e7307"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "1f60f8673a66ab7fafab5dce8f9310914ded803e6acae655f76e6216e12ffd35"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "b102875724a440c672a7ffab5668e31c5b87f800d2b6cea784302bec370f5b5e"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "6228738f7dc3f48be6d08a80809e12fb5999feae93bd617ab6d8a83bc328e21d"
+        }
+      ]
+    },
+    "2A3618EB3948476D:0000000000000000": {
+      "fit": 1,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/159692b6c0425b298250b1d5",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "2698245d318407ba1dab75a421973ce87fe5160303348e6a6eac2939dea2848a"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "83dba5da2d00f401e9a2330680c7d077acc93e885318d50f22295e8722b99c6c"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "8a871a681da3a0b2ed18bbc478c85f88698317398164c743d201aaa33e9e24b9"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "3d46af18abeb7ba63e9cc34953f0a6a79ac606a2599ad471fd636545b0a7d705"
+        }
+      ]
+    },
+    "D4B4FB4AABD8778F:0000000000000000": {
+      "fit": 2,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/03b43275b960189034390f3c",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "4e35962712147c20be17bc4b434a3dd239ace769b5df6070e9fbdad8fc056079"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "a1d3e3bdb1dc8a4939610ecba9b4af9a2203444cfea4af662297e09f1c559dfa"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "2e52b4f9c9414571247e90f94dd189c3a9843b87904b162e0fda80816a84413a"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "48fbcf40dee19b591639e6677848211f3d8632e71470ac7bd2bb836707219f64"
+        }
+      ]
+    },
+    "43DAF3614F61338E:0000000000000000": {
+      "fit": 3,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/3d94642adbf6972c04a71550",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "06bd3061a6edffc194aa278659d973a2bc5e5f02102aae54d4d97aedcdbaa7fd"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "4ab4e690cd2bae3a4a5825a2d20c4afc593f9e7dda3caffb6ccb80f02c0f7a82"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "458c52ab6d10a95c336e8c665f1b3ff44f582dc6e82ff6f999197412005ff2df"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "fc9aa5739c926f8e7ecca7618fdd4cd73b3f90b28f90db23de87570335c9753c"
+        }
+      ]
+    },
+    "617E51806D744146:A7D05F413670DFC8": {
+      "fit": 4,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/01478661ba56b1bc29db_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "7a5251cdbe440af083c91a985a9034b13c2633dd22acd6c0689152d33bb3e031"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "47f7bdbb4caf6d57bb29df2512b3898da8ac5d350241d91fe3caf89afb715b86"
+        }
+      ]
+    },
+    "152BD1A44082C567:A47E202581D17089": {
+      "fit": 4,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/689760d416e7a3964921_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "274ee519aa5c5af2805d2ce77c38afbd3a129bbef0d700b54348e9d568ade6a9"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "83992cef5a9161ee5a9dc79bdbd959985fb075b780f6fd3ed4c9f063827d820b"
+        }
+      ]
+    },
+    "BD36ADEE23A04FB3:D6A035B1187A5AFA": {
+      "fit": 5,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/73fb599f0fbd48b14ce1_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "b0025bc83a3c735d7d36b1c37b8ba846540dafe2d25ac8cbb5ab2e5852efd270"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "4dd5650364ca6a67a3996212cc8332bb1df789f88551285d5129b349c3716530"
+        }
+      ]
+    },
+    "4CBC87F8A47D5448:C8137F9EC771220C": {
+      "fit": 5,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/d56f054b2bb0c3950874_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "94f999230a224eb947ee958e1b52c9037c12a77ad52296f9c56b3ae8d8e95c24"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "80341cf8f337520b8739efa9295d6c8fe5d2601f9e570a495e242868a96ed13b"
+        }
+      ]
+    },
+    "0FFA10A62D48CA0F:CB1A99BC0CA15BE1": {
+      "fit": 6,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/6de05111028174b93698_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "8564b3f64979820fe8092530a96e69958d834225f80875adf62be9f161ad4735"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "e2bafdc61dcf484306252a1d45fed7fc7660b8a70301a9bc95402105016b1907"
+        }
+      ]
+    },
+    "7FD7D652812539AF:8D27415137BCBF11": {
+      "fit": 7,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/78fa7a0b474de083224f_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "e8ab255efeab103f7cf68197436b188f3172fc9d6d2c7108a52f26d332217d6b"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "0105d130f89bcdf20c9f55a1214220c92f5052d446b83a67f950859edbf21d63"
+        }
+      ]
+    },
+    "617E51806D744146:AE055EF28E5A7F41": {
+      "fit": 8,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/01478661ba56b1bc29db_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "56bbaf81cf688b5a253cc7f8f70ff1276e3ec9e75eed9698cfa6dca2892cbf5d"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "750b7613cbca095ba27d3a99ecb10bd65c12c3c40980195cfc3d7a6132cd44cd"
+        }
+      ]
+    },
+    "152BD1A44082C567:B2B226BDB032F8CA": {
+      "fit": 8,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/689760d416e7a3964921_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "ccc2cf2716147d6b4f039bb7680ec0175591428a7f40e17f7d06c0e8012c17ce"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "8856fbb950c9e90527ad2482488c61501ae742dd1ce4a0472cda0619b127174d"
+        }
+      ]
+    },
+    "BD36ADEE23A04FB3:1DAF8F5CB93493E2": {
+      "fit": 9,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/73fb599f0fbd48b14ce1_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "7310dc9d13cda9f0c9dae0c54ddb8164d588f472d957fff2bfcf4eefdc54b59e"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "e45c45c336759ca236ea1244583e8f8d6da27e3b3408fc9de89ca520332b3ee6"
+        }
+      ]
+    },
+    "4CBC87F8A47D5448:BE219B5CF85DEDE5": {
+      "fit": 9,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/d56f054b2bb0c3950874_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "6de2b426499b0d04656107370507115e201766f0bf7af09fd63a543289833e1b"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "d2e1dd56cab0f1f3cb0b3d99bfacb396d2cde3dace0c11bf8471327f32c2e6ae"
+        }
+      ]
+    },
+    "0FFA10A62D48CA0F:CE8D0765936E3DCC": {
+      "fit": 10,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/6de05111028174b93698_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "65e5019160b3b7181bc9febd3da17f8509a1194b81f7aa089b568d57798a290e"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "778f10800fb63376aba7db66a7d735796c780affd344224dabd6f0345ce6b21d"
+        }
+      ]
+    },
+    "7FD7D652812539AF:117A1F605F72485D": {
+      "fit": 11,
+      "blade": "objects/seasonal_equipment/din_v6/soh/adult/78fa7a0b474de083224f_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "43c180adc56c18ea11f8908c686013862215112a0c7a6c23d15baa1dd7d2f84a"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "ed94c7a9a185dfebe259d3d9a00805f034b2ab6bd772dfed1a7f86817d53d0ce"
+        }
+      ]
+    },
+    "750433D7094298AF:0000000000000000": {
+      "fit": 12,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/ee6049f38b98126d50fed4fc",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "a13d16994a0d96886f601bf5ffd32d8f0d34fd8d88c29cd8a6d75c0eb17076f8"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "d0fcf7a11fe0bcd201d36e0c73afaf95af9d32bf85b4e084e8a527bf2328a2b2"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "e46ea2fdf76aed127d517271f73f9f79138aca3a35637a9d7d750b7da54d6536"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "ebc8d3aef9da59e59a66deb2d74005bc740145a89b14f93c899a626a607919fb"
+        }
+      ]
+    },
+    "094281B4E6FEA4EF:0000000000000000": {
+      "fit": 12,
+      "blade": "objects/seasonal_equipment/din_v6/oot/proven/ad3b07594dcd6c135c19b07d",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "def18eebdf57b8be60496ac545d92d96ba26e86da06c580113d755d96368d3f9"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "873d43cfee524b9bfde3c9b1a8a6f720924ce79289e98dc0bedc0837df89cd30"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "8b0f4c2676838581e915afe2e4aaa65f03fd6e8073f3db523c7cd01d0df92fa7"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "2a60b4f0325b77dd512e8993e677c87914557fc2e82bbc5ca463fc68581bd2a2"
+        }
+      ]
+    },
+    "30C0659041AE9F9D:0000000000000000": {
+      "fit": 13,
+      "blade": "objects/seasonal_equipment/din_v6/soh/young_soh/22a5db312d288565e7e4_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "b54ae33dd40f85e0c8005b329ff49e27334ae0d31e4520fb933a400bbbd47c7b"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "ad99df99ef93a314a78229c75c5ed3cad7d2efdfbc995ac0e34d4d9386c02e14"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "1aa593e58a1b57ddecf0468f67848fa43df2c0686f91dd43e252fb298547fae0"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "8d787317389a0244ccecbdb1ed3ec20ef807c1a28feacd706fe5f2ee38d90fe6"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "73ecaa8dcf239519745552c733dbf810a6f231fb82dd2fe7fdd9cbccb3bb278a"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "04277944b7574b119ff8c33d574e8883c3577919e5bd4dc16d9a41d60edfaf41"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "18256181b1998dda43137801b38f67acab8b1195670e796d881c1b1cd69c26c3"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkChildLeftHandHoldingMasterSwordDL",
+          "sha256": "f7222e46e637eec77af421bbd0fb63093389742477b816e29ecbc5f103463d06"
+        }
+      ]
+    },
+    "8F1EE1659E6070BD:0000000000000000": {
+      "fit": 12,
+      "blade": "objects/seasonal_equipment/din_v6/soh/young_soh/a35cab36e0e49bf45559_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "85d1ceab74a749d384c392174edfac6d892e450cad978c4b816228d0bc95c3fd"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "7bb69b6ea388fc20453212baf6b02ee14197f51db2b3f5f38e4f01fd8f6c9ccd"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "697e7669966c17c3fbbdc7f8ef3fa331433d8a0c01b0c505ea4e8b0c151058c6"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkChildLeftFistAndKokiriSwordFarDL",
+          "sha256": "8f2603e6e7855a472bce455296066d93649f2951e1ffa4580c73536ee1aac8ad"
+        }
+      ]
+    },
+    "38A71697557CA15A:0000000000000000": {
+      "fit": 12,
+      "blade": "objects/seasonal_equipment/din_v6/soh/young_soh/0e4cdf8c44ff328ea44a_prop",
+      "contexts": [
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "74e29b28e760fd9ab362ac81a924a9d90e322d70d2added280dec2b9bd4f4037"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "4c040e7e10e583b493376625aea4f7a398be69ede7638b6a419d9c4463bf94d2"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "746f6356e33f5155c56263bbc47ddbd2c9ad9a119ede40ead5c55bc5ef932fb4"
+        },
+        {
+          "outfit": "mods/soh/din season fit/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkChildLeftFistAndKokiriSwordNearDL",
+          "sha256": "5b530d882c1f339bf02fae3fa4af9aabe60ceae91cc3f26a0dd40216dae62637"
+        }
+      ]
+    },
+    "7A579E2919ADA6C6:0000000000000000": {
+      "fit": 14,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/b0cc16ae2008ef2436b08951",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "ded80a40297d7452064b95b71447dd91a09eb980bf5d2d7a0ed3923e4046f66c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "36decb7ecd2c1ffa01607936f6d91a0da355a83543c1b53ea2006889b1cefa9c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "30326e2efbf9cab13b071c0e50288a9923e0ffe925697b1d5d7eea45ea487b2c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "3a1444c0d89e3747d6b0cc064ee44f3a4b115a55008691d7a7d44ad65a1c4468"
+        }
+      ]
+    },
+    "6CB6616EFDBB9699:0000000000000000": {
+      "fit": 14,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/9d0913b43c3241cfd9c7314b",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "83a25a96ed6b792a68f1bb215e2ebf4dcfd32b5bed1c6f27f206b39c71bb5193"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "7b6228a9cf6835cd80e090404518d56dd320b3e5c06702dc06975bdd54513cfc"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "c7e9a88129da7d108f9e014a50e2c5eae37615a3498cc8162bc6529624688fe2"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "c3142f3052748d6ff38ec3f21f9d9f01633c1e97794806c18a5f9bc1709f6577"
+        }
+      ]
+    },
+    "E2DA94D0D147DADB:0000000000000000": {
+      "fit": 15,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/0618fe94fc0513d92eb9063d",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "df937ef0832dbc5f3048b0e2ee6bac5e2b0153e480b470f6da999982457ced95"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "78e1de753c310953f126ba15903d5df72b85da91d307c9ffa066299211d63d1b"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "f3ef747b569540577d58239a1b5f6ac9fa26a018f1e0d2a6c90575b1715b5deb"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "0166d60f41f4653786dcb0872e528625749b14130bc90cd57a2e3513e3d0dbfe"
+        }
+      ]
+    },
+    "3B730F7A079CC4D2:0000000000000000": {
+      "fit": 15,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/48c3a32d4033c41641b49400",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "59aa0b5fc7c2914178a9f314ab168f4c61f4a91c3f415152a4eacbc49f02c339"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "7ded826f4779d06beefb63bb77b44a23caa80c8d8a58c0c43016d0680b20dcb6"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "f40dc28396f7c4c2cbc23b7bd747578901f8e3d21133dc31a6b0a17c44993191"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "92a43280e408abc88e87276a3099188964d2621ca9a0362ede90d2b194ce394a"
+        }
+      ]
+    },
+    "C636E8067D03F6FD:0000000000000000": {
+      "fit": 16,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/357ca10f9e48faa47fde25d1",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "a3060d5daf65b87191aeb79991d32f6f02afacfa4b233638a7d241fb025e2cc3"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "b7fe5d1672ecceed3b24d78627d4021e16a1520b12cfdcccbcb8c3e87cdebe10"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "e1e7eb2e28e4f4e85d4a38525cae2fe915a4b28225ed8c160f88acedbe072562"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "d649002bd2e7fac9e8e7144ef1141f8f9f9365dc4291c4b41832e53f194b9601"
+        }
+      ]
+    },
+    "F971F30592110345:0000000000000000": {
+      "fit": 17,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/3cf227a4a42c3855bc3c7ce2",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "534c8e5e293325322e727580ea9eee77b23488c2f0e6366056190f9d8eada669"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "b661c23a5ff093571b5aa050fd234e534bc19b266e958fb8861811bb76b77e41"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "63a8325456a877e29f993cc924d7991bd3d3d0ed71dd4d639ef1eeebebaf9262"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "8b0f10cc72edb69e3e38e76066b147cf7456a6d0b28468cd0a5a911fefd407e3"
+        }
+      ]
+    },
+    "483B2B19BF7268EE:0000000000000000": {
+      "fit": 18,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/320d0c43d9ded31568d9_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "df4ce6deb44bfabed4678530cf4ba84dd6e85c365a88479294a2696c6b587f4a"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "b1d4565e86e3668cc895bf10ebcb0aa94fbd22ecb4b810c1febd3b51598f19b5"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "feb299b73bfda6f71f28ab57f77c881edaed2e7015bca6d4efe5f451141dea64"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "a0d3d713cd212f4c3f001bcccbe8efd16562474e5a9220f5db37651b52170a4b"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "869d75c0951a8ab2e117726612ec003bb07379e4db20817a332c10d75eab0e9e"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "4284c361fc8be2c6d3cafc02dc6e1a7dc2e03d44b23f80702d990809415fd7a8"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "3aecc80a4f9ddf67d7eb20dfd0107b2c905b6e7c8888fd4bbb5251b282c8d962"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "f85ababb5c02ca46609a0b415b74ba0e24a6ca0c289cd0d5db401d840ad2c951"
+        }
+      ]
+    },
+    "068D500679793CE2:0000000000000000": {
+      "fit": 19,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/young_mm/c8c5405d4cf64deddc97_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "4c379e5c5834d3ab13243c317fe1875359488aa6fc5bf0f018204961879c37d1"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "cad5e4d417e1d0e0ff967851b0f0935e69d0a905510318d3ae375befe0f04dab"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "2a72bb86f881b98e874da28c2fba1f5c9db907033cd28cb6dce499ffa7ba00d5"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "bdae4e7ca18c92863230d1a28666b02fae5decadcf8f3f32a483b015cc5b1767"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "4a5eb75ba48c9ecea4d4cbe756449ddee8491e24b21aeb870348478adbee1e1c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "0a3d6b04a99ce62db4e319d829f4ae1d31d7f030bfd4ad9e5e8273173cbda804"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "22a5e0fed62c348857687b5d96966f980d19849540e21afb507747048cd2c2c7"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "0fa598a72ce880489acba10a3ab7b0720b0a2fe8474b9707f356bf6a11d2614a"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "b62acaa1b97ec48330af696b0eb7cb72ecb5cf16221a4e1fb04e5647b1347ddd"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "44e868cbdb8cb11e0a823f29dafe791aef9256984b9352b8a611cc1594bb4cb7"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "20c966368406d894dea68386c8c276a1168590d50bec3a91db4a901a63c5f5a1"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "ce09cf67f98f06ca7a0870d69a2711570619b0a269ab73cc4e7988f0a504617c"
+        }
+      ]
+    },
+    "28745CA6AB7D5227:0000000000000000": {
+      "fit": 20,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/93b2eb22cefba1477ec0_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "78e4b1a181dcfa33126bcb94761a3535e0ded716f8b29dcc10b4bacd5f8d7519"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "498fd5092f144aecaf2c69dcf65f2859b158003ac3603c2cf6c742f8dc6e0095"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "cee02f37185271ee70bbf28a8be8e732f899c2245acb507b6e005101b7d96c19"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "7ee7eed456e6ce5075e33d9ca810bbc570af151cc7d0973c1c9a3c795142ff70"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "77b95ad776e0ab7d0247c9323969ac7563811079b32984eee303655a7372466a"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "b2bacbedb447c2c87128d544bec150bcd46b57b7b3e3fa4b3df47fc88b76effc"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "94d21ed38413cfea2c0bf3498299e69f2be16a18f2bc24b88c72672732baec95"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "91c7106b65061df7cb1d03cb6b7548a11c0cc28ac7ec2c22cbdc22d59eab9056"
+        }
+      ]
+    },
+    "BC1FAD91EF36CAFC:0000000000000000": {
+      "fit": 21,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/98b9a0c83d80e3aab193_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "5b784c5eac6952c1a7b824bac92413cf0c839208766f547b2a80a1f4198d4845"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/spring/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "982272b39d37ec773a697a2cc753033ae5ca340e9ad0873c1b1e184e4015a263"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "1ab775c4427805560605d69f1f76989e262735b7b391d119f18a0950dd85e39c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "ff54972d948e6bc65a90584ecc06415e690f6616631ca5843929cf2293064767"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "75b92cb432f36b1d908cec912cb1eef228f74263079ebf23c677b9c2753ff513"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/autumn/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "0c6439e7a979fa1b337bda71a5a89a79bca043ea366f1cbf4287295559877fc3"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "cf39caee0a1a02f5dbd358e53f733eeba91b49f100e34be4749a00052102662b"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "02f3a752482329eb92434571cb83385f276b92716da696cf93ae5b12dc686c4b"
+        }
+      ]
+    },
+    "4C2804B7EE625DF3:0000000000000000": {
+      "fit": 22,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/eaaba3c2c4f1e6550c35_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "8d0370e617a6a8300f952e3fbc7f6a6ec8f1d38b2f2c3455548831db0a55f42c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "709bd05b13766c7a243e2eda4b044562bf81fd41d0b915bfda190e73bb53ce82"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "52ea583d110b9a0d041f406408178a5a6cdec61092956f7a3578e44f097925a2"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "4c76bea54736d4b26c50b30d4156292663362adda1f89755bdaf490690f21d87"
+        }
+      ]
+    },
+    "791B5E6B7865B857:0000000000000000": {
+      "fit": 22,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/023d54386e7db2164871_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "aeaf85cae06a4ebc9cb89cdcf70c309ed7962ebc6aa84b2d315c37188a4f1c63"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "64a5c2c5189fd48dbf644ea3b2729941831073df94d82e47f0296799ac7bd4a8"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "aabb4e39274c63b57a9fea3b717176db632112b4b8c6b74dba3587141d593f6f"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "795435e9869a128f2bbfcd5431acb0fab6c1b385c9a49a617ef7f63e8c51e321"
+        }
+      ]
+    },
+    "925F835A58D06A2B:0000000000000000": {
+      "fit": 23,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/530b12fefb2dbb0cb381_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "2f648608f697b95b8158164451172dfa08407059b96b5719a1856215d35a353e"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "e836a01bd2b970147dabb3f451ad7d38e753e2ad9ce3ea0810544bae49e63cf5"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "a10bc8eb8fd8317dc60a6226db64aff8be93229ce300269915d744e75745060b"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "4959826d5d8a3c765bb38a62b6b219b3a35a2de052ceda9b8913b7ce1a872ed4"
+        }
+      ]
+    },
+    "E1815FE3A3F78EDD:0000000000000000": {
+      "fit": 23,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/f6ca9b6f023b784afb4a_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "6a935c3864aebb82312dfbd8aee7aeb8c6c1b973d5fe181dc663acc3f79818c6"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "7edfbc805ff191a64276d961f7046c94ecff265bc7dda48cbc1c462d4e177aee"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "d8aec30ba6b4b0d8f94b57061c7ef449f605a5d4122229e8d25cba9282c128d4"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "a35df3785a9e484cf5d20cf42ae7e744c2303739d785a7cdb19528b2957f149b"
+        }
+      ]
+    },
+    "0F43D7CECC5CAA13:0000000000000000": {
+      "fit": 24,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/aa08d604af013fa1669b_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "9c14aa41203b62db40332b59a4c0d1d570004d3701ca4331a21eea160daf74fc"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "e59c06fe09e6e0f08927f3f88917d4618f1ba14c92e7867a4398cd549c61458c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "de126dc177b2c75e14b9059c857e1384ed7bda9b28d345f016a6d2f4bdf83bac"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "64f563c79fca072a24599c78063d7d5c62d2c841e6710fb3c6730d74b3a48e96"
+        }
+      ]
+    },
+    "2DDFAB295B2FC123:0000000000000000": {
+      "fit": 24,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/spring_mm/21bba8ee9570dab9c1a9_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "f4e6360c4e88190469083f05e260d46fc75f0e2a38796c0588d68261a86e9488"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/summer/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "3d57617e7ce65b0a0cd81479ba2a8e89cc92dbdebe7a83e05f6f3d3097990536"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "64f49ac0181195a090c1df4e5996c35050d24b1d15f6b646557a18393133081b"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_adult_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "d2be81a101003a81959210f9b676943b4d87fdf56bf73728dd68f346285e805b"
+        }
+      ]
+    },
+    "E5C7DA168DE1012C:0000000000000000": {
+      "fit": 25,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/73da7661f4fea91e5a4aebc6",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "132e87921e7f14c14d2b40f70caad8be6fec04cc963663db374f4b8e5fe1254e"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "ac04168f0d5bd2d89f8cd17c50aaa91309ca0be6d1897f8fa25fa27aadc032d3"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "063623ac6b3ec72153029f50c736c2a7f6a0098f1dd8f2895b786a3da6a2449f"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "b0e305c9a3ddc71d2429e3c6b92bb219a79a71985da6aaba32384ea200ea3021"
+        }
+      ]
+    },
+    "444CC38CAB46F433:0000000000000000": {
+      "fit": 19,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/7731eb00d9b9ef0d7e14d462",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "634279fd0fa76f33c846e20e619ed593104362aac29199e4cf5b3e1a640f67de"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "b8e5fa6c303e5b0dbae0873d6398fcc9571a62a6b9d3a7bd95e85aad8da092ea"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "ea6d4786525d71e1ae2d0897dfca89a6d14f532289e5c6ba27754289adedc501"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+          "sha256": "fe143cc4a219f191bd433629b8a9da7ea6f74d695d77d5504215882d7db752e8"
+        }
+      ]
+    },
+    "9A7217A42DFF973F:0000000000000000": {
+      "fit": 12,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/e8df6da7f7a9a9bb34bc3ce9",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "d0bd176daf0d282ea7716add4c0c0c944ee1e720ed454dbe6f39c5d575fd8f77"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "f43357150f02a6cc333e1f523b81191d13eeb3f28a214ff2c57e713f34e16953"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "934eda71d4dc4373e58458d79e5537842b451407abd77c2c4102658cdb70a09d"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "717e83d151c1660683077ee00c6763afac009d7aaf2d7255ec452420e779d7eb"
+        }
+      ]
+    },
+    "3E7536F767475F20:0000000000000000": {
+      "fit": 26,
+      "blade": "objects/seasonal_equipment/din_v6/mm/proven/7638f2676bb70559cda4ca35",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "ece0a791f54e5e546930206b65087dfd2e45d7e3ed1bd65eb9da459eca32d280"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_spring.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/spring/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "39f690d8498e82652a995b262b14f5d0c535b089e416ebd6dbe5e44b338d472e"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "67e3d4725028ef3b64c97ed49c45afa381fda2f807a419746b87b3f0e34e9e75"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_autumn.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/autumn/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "d1feaea6b0e7bff421bc24927e7c66805c89195e8ebda02abb5ede2b9fcfbaa7"
+        }
+      ]
+    },
+    "850E4C3EB765711A:0000000000000000": {
+      "fit": 25,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/young_mm/1f81704232b1b02502e5_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "157ba33cba68619414af589f2e24e3d35317a03fc50839da5dfa19c841817196"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "dd1e22ba933675f1af69336398d9379839c87146f35384b568a619cec313353f"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "d124263b83c6f47ccc2c86a2a95a27cb645f2ad0a997a85d5fdbadbf0caca595"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingGildedSwordDL",
+          "sha256": "5b443b25dfdb988bca2ffd444db189987745a6348d266be2321eb992785f774d"
+        }
+      ]
+    },
+    "01D3717E537538BC:0000000000000000": {
+      "fit": 12,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/young_mm/a66c5b8773220fc2a6e8_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "db4bf168d01358cb3ca4136ad7f08441af060465f9797f777a82916e003a34ce"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "8308ed66edcea2bf9adcfb5a36c57b4459032ea131ff9f38617b6b233b1d177b"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "d6a1208dbf9280626c50338e9393291736007bfc5ada3d82fc0278346cd66820"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingKokiriSwordDL",
+          "sha256": "2eba9c19711b99dd9ddbc7b1c44ba75cf41b73b7d9e0bfe22e6681f69919532f"
+        }
+      ]
+    },
+    "1418D3F15E669FD6:0000000000000000": {
+      "fit": 26,
+      "blade": "objects/seasonal_equipment/din_v6/2ship/young_mm/72256e91d83213f02065_prop",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "f697d187950597182eea130ff023dbcbd9d59d3dcc6810dfcf68b25d4b11977e"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_summer.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/summer/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "b89230fa1dde5d3837254a4294fdabf55e9ef65a4f88fb35d4d5073c47beec7c"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "alt/objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "77a5903d35d39e4aa1c37bcaa9a89af3cdbbcd04541a0ad61d7acc13738f9f8a"
+        },
+        {
+          "outfit": "mods/2ship/din seasonal 2ship/Din_v6_child_winter.private.o2r",
+          "alias": "objects/seasonal_outfits/din/child/winter/gLinkHumanLeftHandHoldingRazorSwordDL",
+          "sha256": "5a2bfff15077caf0dfc3f9a02cd4c5411a35b0e716a00eab67f05056d0f78a29"
+        }
+      ]
+    },
+    "AE17A85B703CD06A:0000000000000000": {
+      "fit": 27,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/NativeLong/e25cdcf1b0481547",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/zzzzzzzzzzzzzzzzzzzz_Adult_Din_v6_Physics.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "3e94fdd6f29ca9d87f15af281af8db576dc11184c4b8eee75f268e48e9653510"
+        }
+      ]
+    },
+    "1D60B10D058F313C:0000000000000000": {
+      "fit": 27,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/NativeLong/6b39a60beb5fb8ca",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/zzzzzzzzzzzzzzzzzzzz_Adult_Din_v6_Physics.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "5120309ebf735da7f72dd2f62048c01f1f61b5bc513532d899dfba0608e48e89"
+        }
+      ]
+    },
+    "742A5D56E3EEB0FF:0000000000000000": {
+      "fit": 28,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/NativeLong/a54c7b139049c57b",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/zzzzzzzzzzzzzzzzzzzz_Adult_Din_v6_Physics.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "6bbf1e1f771df8095052c3e1a6c67b46d6709725b9827eedc19d05a702f71475"
+        }
+      ]
+    },
+    "D9A3463FE7AFB3A5:0000000000000000": {
+      "fit": 28,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/NativeLong/939a4bf2976771ae",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/zzzzzzzzzzzzzzzzzzzz_Adult_Din_v6_Physics.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "78071534573e15bf93a36d8e0d95cf2cffafa16bb4305a1cd852b8416f761dac"
+        }
+      ]
+    },
+    "B46270D2DBC6B23E:0000000000000000": {
+      "fit": 29,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/NativeMaster/0e1eff53a3e26310",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/zzzzzzzzzzzzzzzzzzzz_Adult_Din_v6_Physics.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "eb455a1eb57f6654eebda8bcf605e4cb0d1e15ba1422ebcbbd06a315f0c60a4c"
+        }
+      ]
+    },
+    "642023E01879BB97:0000000000000000": {
+      "fit": 30,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/NativeMaster/aee9f148868be7b6",
+      "contexts": [
+        {
+          "outfit": "mods/2ship/zzzzzzzzzzzzzzzzzzzz_Adult_Din_v6_Physics.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "e5542e3e320475af9eea37f2c73f2e17d1e79155dc68218aafcfac2843d1cef0"
+        }
+      ]
+    },
+    "DAF0D47AB1FB42A7:0000000000000000": {
+      "fit": 31,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/DinLong/3d9f2549ed5d838c",
+      "contexts": [
+        {
+          "outfit": "Optional_Din_Swords/2Ship/zzzzzzzzzzzzzzzzzzzzzzz_Din_Sword_Equipment.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultHandHoldingBrokenGiantsKnifeDL",
+          "sha256": "47ce90a38a5f89b41ccfb8c669ecc5749a8fd13bfe4f458cbac5c2686feb09ff"
+        },
+        {
+          "outfit": "Optional_Din_Swords/2Ship/zzzzzzzzzzzzzzzzzzzzzzz_Din_Sword_Equipment.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultHandHoldingBrokenGiantsKnifeFarDL",
+          "sha256": "eef37eada62962c27d5c69e28be154be7b75c7c4efccf88eda5f1046a99ca1d1"
+        }
+      ]
+    },
+    "472E0A05E17EE558:0000000000000000": {
+      "fit": 32,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/DinLong/72e2a88510de5020",
+      "contexts": [
+        {
+          "outfit": "Optional_Din_Swords/2Ship/zzzzzzzzzzzzzzzzzzzzzzz_Din_Sword_Equipment.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingBgsFarDL",
+          "sha256": "212a0d432929506b15deccd42d0d404e6e31a850185276ed970a0cd2a99f9b37"
+        },
+        {
+          "outfit": "Optional_Din_Swords/2Ship/zzzzzzzzzzzzzzzzzzzzzzz_Din_Sword_Equipment.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingBgsNearDL",
+          "sha256": "8ee446aa14e834f8a88177127fdbdfa15ce767fb817db452a929e8530673af52"
+        }
+      ]
+    },
+    "67D501329CC72B1D:0000000000000000": {
+      "fit": 33,
+      "blade": "objects/object_link_boy/AdultDinV6/AnatomyItem/DinMaster/b91a300af55ed642",
+      "contexts": [
+        {
+          "outfit": "Optional_Din_Swords/2Ship/zzzzzzzzzzzzzzzzzzzzzzz_Din_Sword_Equipment.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingMasterSwordFarDL",
+          "sha256": "845001f014516145c7fa21503b05af1342a5bfae0d9d96abc42edb141db57d38"
+        },
+        {
+          "outfit": "Optional_Din_Swords/2Ship/zzzzzzzzzzzzzzzzzzzzzzz_Din_Sword_Equipment.o2r",
+          "alias": "alt/objects/object_link_boy/gLinkAdultLeftHandHoldingMasterSwordNearDL",
+          "sha256": "1c807390cd3495e24c1edefa1d16c807fe5db4b03fd8138a623f88a75a235b48"
+        }
+      ]
+    }
+  }
+}

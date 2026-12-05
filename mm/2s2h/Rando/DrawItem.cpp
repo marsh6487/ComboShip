@@ -3830,7 +3830,7 @@ void Rando::DrawResolvedItem(RandoItemId randoItemId, RandoCheckId randoCheckId,
         case RI_OOT_RUTOS_LETTER: // OoT bottle-with-letter (object_gi_bottle_letter)
             DrawOotRutosLetter();
             break;
-        case RI_OOT_BOTTLE_BLUE_FIRE: // OoT blue-fire chamberstick+flame (no MM analog)
+        case RI_OOT_BOTTLE_BLUE_FIRE: // OoT blue-fire chamberstick and flame get-item model
             DrawOotBlueFireBottle();
             break;
         // MM-native models via GetItem_Draw (documented stand-ins / intended MM skins).

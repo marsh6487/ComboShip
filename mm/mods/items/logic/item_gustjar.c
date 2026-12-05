@@ -4,8 +4,8 @@
  * Two modes:
  *   ABSORB (hold C): Pull enemies/props toward nozzle, AT collider damages them.
  *                     Props break via their own AC_HIT handlers (proper drops).
- *                     Heat builds over 10s (blue→yellow→red ring).
- *   BLOW (auto after 10s absorb): Elemental cone pushes all non-boss enemies.
+ *                     Charge builds while held.
+ *   BLOW (on release, or held in manual mode): Elemental cone pushes non-boss enemies.
  *                     Element effects based on medallion selection.
  *
  * Long-press C (20 frames, while idle): Radial element picker overlay.
@@ -144,6 +144,23 @@ u8 GustJar_ElementNeighbor(u8 element, s32 dir) {
 static void GustJar_ClearScaleCache(void);        // Forward declaration
 static void GustJar_TornadoStop(PlayState* play); // Forward declaration
 
+// Use a source owned by the jar so cancellation also removes its queued audio requests.
+static Vec3f sGustSfxPosition;
+
+static void GustJar_PlaySfx(const Player* player, u16 sfxId) {
+    sGustSfxPosition = player->actor.projectedPos;
+    Audio_PlaySoundGeneral(sfxId, &sGustSfxPosition, 4, &gSfxDefaultFreqAndVolScale,
+                           &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+}
+
+static void GustJar_StopSfx(void) {
+    AudioSfx_StopByPos(&sGustSfxPosition);
+}
+
+static const GustElementColor* GustJar_Color(u8 element) {
+    return &sGustElementColors[element < GUST_ELEMENT_COUNT ? element : GUST_ELEMENT_WIND];
+}
+
 // =============================================================================
 // Equip / Unequip
 // =============================================================================
@@ -184,7 +201,7 @@ static void GustJar_Unequip(PlayState* play, Player* player) {
     gjBlowTimer = 0;
     gjCooldownTimer = 0;
     gjButtonMask = 0;
-    Audio_StopSfxById(NA_SE_EV_WIND_TRAP);
+    GustJar_StopSfx();
     ItemEquip_PlayUnequipSFXForAction(play, player, PLAYER_IA_GUST_JAR);
 }
 
@@ -273,7 +290,8 @@ static void GustJar_ClearScaleCache(void) {
 // =============================================================================
 
 // Spawn smoke balls flowing TOWARD nozzle (suction cone)
-void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw) {
+void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element) {
+    const GustElementColor* col = GustJar_Color(element);
     // Supporting dust only — the tornado mesh is the effect now.
     if ((play->gameplayFrames % GUST_VFX_SPAWN_EVERY) != 0) {
         return;
@@ -297,15 +315,17 @@ void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw) {
         };
         Vec3f accel = { 0, 0.6f, 0 }; // Slight upward buoyancy (like Freezard)
 
-        Color_RGBA8 prim = { 195, 225, 235, 150 }; // Pale cyan (Freezard style)
-        Color_RGBA8 env = { 150, 200, 220, 100 };
+        Color_RGBA8 prim = col->prim;
+        Color_RGBA8 env = col->env;
+        prim.a = 150;
+        env.a = 100;
         func_8002836C(play, &pos, &vel, &accel, &prim, &env, 200, 30, 12);
     }
 }
 
 // Spawn smoke balls flowing AWAY from nozzle (blow cone), colored by element
 void GustJar_SpawnBlowVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element) {
-    const GustElementColor* col = &sGustElementColors[element];
+    const GustElementColor* col = GustJar_Color(element);
 
     if ((play->gameplayFrames % GUST_VFX_SPAWN_EVERY) != 0) {
         return;
@@ -336,11 +356,7 @@ void GustJar_SpawnBlowVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element
 // Airflow — item-local wind strands at the jar's mouth
 // =============================================================================
 //
-// The private wisp texture is white plus alpha, so the strands take the colour we
-// hand them. Only the BLOW is tinted, by the primed element's colour, which makes the
-// damage type readable at a glance; the SUCK is always plain white, because sucking has no
-// damage type to communicate. The blow cone is also the larger of the two — it's the one that
-// hurts.
+// Suction and discharge both show the primed element.
 //
 // Update caches the native nozzle, aim, bounds and mode; the draw hook samples the strands.
 // Drawn at the SAME dimensions the gameplay cone uses (item_gustjar.h), so what you see is what
@@ -356,18 +372,14 @@ static u8 sGustTornadoOn = 0;
 static u8 sGustTornadoBlow = 0;
 
 static void GustJar_TornadoUpdate(PlayState* play, Vec3f* nozzle, s16 aimYaw, s16 aimPitch, u8 isBlow) {
-    u8 element = (gjElement < GUST_ELEMENT_COUNT) ? gjElement : GUST_ELEMENT_WIND;
-    const GustElementColor* col = &sGustElementColors[element];
+    const GustElementColor* col = GustJar_Color(gjElement);
 
     sGustTornado.origin = *nozzle;
     sGustTornado.yaw = aimYaw;
     sGustTornado.pitch = aimPitch;
     sGustTornado.length = isBlow ? GUST_CONE_BLOW_LENGTH : GUST_CYL_SUCK_LENGTH;
     sGustTornado.radius = isBlow ? GUST_CONE_BLOW_RADIUS : GUST_CYL_SUCK_RADIUS;
-    // Element tint on the blow only; the suck is always white.
-    sGustTornado.color.r = isBlow ? col->prim.r : 255;
-    sGustTornado.color.g = isBlow ? col->prim.g : 255;
-    sGustTornado.color.b = isBlow ? col->prim.b : 255;
+    sGustTornado.color = col->prim;
     sGustTornado.color.a = isBlow ? 220 : 170;
     // Roll about the cone axis. The suck spins the other way from the blow so the two modes
     // read differently even when the element (and therefore the colour) is the same.
@@ -397,10 +409,10 @@ static void GustJar_Absorb(Player* player, PlayState* play, Vec3f* nozzle, s16 a
     GustJar_TornadoUpdate(play, nozzle, aimYaw, aimPitch, /*isBlow=*/0);
 
     // Looping wind sound
-    func_8002F974(&player->actor, NA_SE_EV_WIND_TRAP - SFX_FLAG);
+    GustJar_PlaySfx(player, NA_SE_EV_WIND_TRAP - SFX_FLAG);
 
     // Freezard-style suction VFX (cone of particles toward nozzle)
-    GustJar_SpawnSuckVFX(play, nozzle, aimYaw);
+    GustJar_SpawnSuckVFX(play, nozzle, aimYaw, gjElement);
 
     // Position AT collider at nozzle for damage
     ColliderCylinder* col = &gjCollider;
@@ -614,7 +626,9 @@ static void GustJar_PushActor(Actor* actor, PlayState* play, s16 pushYaw, f32 fo
 }
 
 static void GustJar_Blow(Player* player, PlayState* play, Vec3f* nozzle, s16 aimYaw, s16 aimPitch) {
-    gjBlowTimer--;
+    if (gjBlowDir == GUST_DIR_SUCK) {
+        gjBlowTimer--;
+    }
 
     GustJar_TornadoUpdate(play, nozzle, aimYaw, aimPitch, /*isBlow=*/1);
 
@@ -622,7 +636,7 @@ static void GustJar_Blow(Player* player, PlayState* play, Vec3f* nozzle, s16 aim
     GustJar_SpawnBlowVFX(play, nozzle, aimYaw, gjElement);
 
     // Wind sound
-    func_8002F974(&player->actor, NA_SE_EV_WIND_TRAP - SFX_FLAG);
+    GustJar_PlaySfx(player, NA_SE_EV_WIND_TRAP - SFX_FLAG);
 
     // === AT COLLIDER SWEEP along cone for environmental effects ===
     // Place collider at 3 positions along the cone so torches/sun switches get hit
@@ -705,18 +719,6 @@ static void GustJar_Blow(Player* player, PlayState* play, Vec3f* nozzle, s16 aim
             }
         }
         actor = next;
-    }
-
-    // Blow timer expired
-    if (gjBlowTimer <= 0) {
-        gjMode = GUST_MODE_IDLE;
-        gjBlowActive = 0;
-        gjHeatTimer = 0;
-        // No cooldown — the old GUST_COOLDOWN (120 frames) was for the legacy
-        // auto-overheat behaviour. With manual SUCK/BLOW direction control,
-        // the user should be able to immediately press C again to suck or
-        // blow without a 2-second lockout.
-        Audio_StopSfxById(NA_SE_EV_WIND_TRAP);
     }
 }
 
@@ -859,7 +861,9 @@ void Handle_GustJar(Player* this, PlayState* play) {
             // (FirstPerson_Init already primes the aim-ready timer; MM Player has no unk_834)
         }
         ItemEquip_PlayEquipSFXForAction(play, this, PLAYER_IA_GUST_JAR);
-        return;
+        if (gjMode == GUST_MODE_IDLE) {
+            return;
+        }
     }
 
     // Other button pressed → unequip. R is excluded here (locally for the
@@ -924,21 +928,21 @@ void Handle_GustJar(Player* this, PlayState* play) {
     // ===== BLOW MODE dispatch =====
     // Two flavors share GUST_MODE_BLOW:
     //   - SUCK direction: timed blow set on C-release. Runs until gjBlowTimer
-    //     decays to 0 (handled inside GustJar_Blow).
+    //     reaches zero.
     //   - BLOW direction (manual): hold C blows continuously. Release C stops
     //     immediately (no timer involvement). Heat is not consumed here.
     if (gjMode == GUST_MODE_BLOW) {
-        if (gjBlowDir == GUST_DIR_BLOW && !btnHeld) {
-            // Manual blow ended — C released. Reset to IDLE.
-            GustJar_ClearScaleCache();
-            gjMode = GUST_MODE_IDLE;
-            gjBlowActive = 0;
-            gjBlowTimer = 0;
-            Audio_StopSfxById(NA_SE_EV_WIND_TRAP);
+        const bool finished = gjBlowDir == GUST_DIR_BLOW ? !btnHeld : gjBlowTimer <= 0;
+        if (!finished) {
+            GustJar_Blow(this, play, &nozzle, aimYaw, aimPitch);
             return;
         }
-        GustJar_Blow(this, play, &nozzle, aimYaw, aimPitch);
-        return;
+        GustJar_ClearScaleCache();
+        gjMode = GUST_MODE_IDLE;
+        gjBlowActive = 0;
+        gjBlowTimer = 0;
+        gjHeatTimer = 0;
+        GustJar_StopSfx();
     }
 
     // ===== L+R COMBO: toggle SUCK/BLOW direction =====
@@ -963,7 +967,7 @@ void Handle_GustJar(Player* this, PlayState* play) {
         // does nothing (user-reported bug after SUCK→BLOW toggle).
         if (gjMode == GUST_MODE_ABSORB || gjMode == GUST_MODE_BLOW) {
             GustJar_ClearScaleCache();
-            Audio_StopSfxById(NA_SE_EV_WIND_TRAP);
+            GustJar_StopSfx();
             gjMode = GUST_MODE_IDLE;
             gjBlowActive = 0;
             gjBlowTimer = 0;
@@ -1024,9 +1028,10 @@ void Handle_GustJar(Player* this, PlayState* play) {
                 gjMode = GUST_MODE_BLOW;
                 gjBlowActive = 1;
                 gjBlowTimer = blowDuration;
-                Audio_StopSfxById(NA_SE_EV_WIND_TRAP);
-                Player_PlaySfx(this, NA_SE_PL_MAGIC_WIND_NORMAL);
+                GustJar_PlaySfx(this, NA_SE_PL_MAGIC_WIND_NORMAL);
+                GustJar_Blow(this, play, &nozzle, aimYaw, aimPitch);
             } else {
+                GustJar_StopSfx();
                 gjMode = GUST_MODE_IDLE;
             }
             gjHeatTimer = 0;
@@ -1034,6 +1039,7 @@ void Handle_GustJar(Player* this, PlayState* play) {
             // BLOW direction with C released from absorb (shouldn't normally
             // happen since BLOW direction starts blow directly, but safe path).
             GustJar_ClearScaleCache();
+            GustJar_StopSfx();
             gjMode = GUST_MODE_IDLE;
             gjHeatTimer = 0;
         }
@@ -1047,8 +1053,8 @@ void Handle_GustJar(Player* this, PlayState* play) {
             if (gjBlowDir == GUST_DIR_BLOW) {
                 gjMode = GUST_MODE_BLOW;
                 gjBlowActive = 1;
-                gjBlowTimer = 0x7FFF; // sentinel — manual mode reads btnHeld, not timer
-                Player_PlaySfx(this, NA_SE_PL_MAGIC_WIND_NORMAL);
+                GustJar_PlaySfx(this, NA_SE_PL_MAGIC_WIND_NORMAL);
+                GustJar_Blow(this, play, &nozzle, aimYaw, aimPitch);
             } else {
                 gjMode = GUST_MODE_ABSORB;
             }

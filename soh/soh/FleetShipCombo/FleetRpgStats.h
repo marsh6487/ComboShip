@@ -65,7 +65,11 @@ inline void Apply(const nlohmann::json& shared) {
         if (magicCapacity > 48)
             gSaveContext.isDoubleMagicAcquired = true;
         if (magicCapacity != previousMagicCapacity) {
-            gSaveContext.magic = gSaveContext.magicFillTarget = magicCapacity;
+            const auto vitals = shared.find("vitals");
+            const bool importedMagic = vitals != shared.end() && vitals->contains("magic");
+            // A progress-only update earns the fill; a full snapshot carries its own remaining amount.
+            gSaveContext.magic = gSaveContext.magicFillTarget =
+                importedMagic ? std::min<int>(gSaveContext.magic, magicCapacity) : magicCapacity;
             gSaveContext.magicLevel = 0;
         } else if (gSaveContext.magic > magicCapacity) {
             gSaveContext.magic = magicCapacity;

@@ -3,7 +3,9 @@
 #include "2s2h/ShipInit.hpp"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/HudLayoutEditor.h"
+#include "../../../combo/hud/MagicMeterGeometry.h"
 #include "gui/UiVisibility.h"
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 
@@ -251,6 +253,9 @@ std::optional<Element> DescribeLayoutElement(HudLayoutId id, const Rect* live) {
     Rect rect = sample->bounds;
     if (id == HUD_LAYOUT_MAGIC || id == HUD_LAYOUT_MINIGAME || id == HUD_LAYOUT_TIMER) {
         rect.y += secondHeartRow ? 8.0f : 0.0f;
+    }
+    if (id == HUD_LAYOUT_MAGIC) {
+        rect.width = 16 + MagicMeter_BarWidth(std::max<int>(48, gSaveContext.magicCapacity));
     }
     if (id == HUD_LAYOUT_TIMER && gPlayState && gPlayState->interfaceCtx.minigameState != MINIGAME_STATE_NONE &&
         gPlayState->interfaceCtx.magicAlpha != 255) {

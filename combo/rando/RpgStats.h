@@ -21,7 +21,7 @@ typedef struct ComboRpgState {
     uint8_t enabledMask;
     uint8_t level[COMBO_RPG_COUNT];
     uint8_t required[COMBO_RPG_COUNT]; // 0: metadata has not arrived yet
-    uint8_t magicTotal;                // 96 normally, 100 for adjustable magic
+    uint8_t magicTotal;                // Maximum RPG contribution, 96 normally or 100 when adjustable
     uint8_t quarterHeartsEnabled;
     uint8_t nativeMagicLevel; // actual native magic pickups, independent of RPG-derived ownership flags
 } ComboRpgState;
@@ -66,19 +66,22 @@ static inline uint8_t ComboRpgState_Power(const ComboRpgState* state, uint8_t da
     return damage > 127 ? 255 : (uint8_t)(damage * 2);
 }
 
+static inline int16_t ComboRpgMagic_ComposeCapacity(uint8_t level, uint8_t required, uint8_t total,
+                                                    uint8_t nativeTier) {
+    const int requiredLevels = required ? required : 1;
+    const int earnedLevels = level < requiredLevels ? level : requiredLevels;
+    const int statTotal = total == 100 ? 100 : 96;
+    const int statCapacity = (2 * earnedLevels * statTotal + requiredLevels) / (2 * requiredLevels);
+    const int nativeCapacity = (nativeTier > 2 ? 2 : nativeTier) * 48;
+    return nativeCapacity + statCapacity;
+}
+
 static inline int16_t ComboRpgState_MagicCapacity(const ComboRpgState* state, int16_t nativeCapacity) {
-    if (!ComboRpgState_Enabled(state, COMBO_RPG_MAGIC))
+    if (!ComboRpgState_Enabled(state, COMBO_RPG_MAGIC) ||
+        (state->level[COMBO_RPG_MAGIC] == 0 && state->nativeMagicLevel == 0))
         return nativeCapacity;
-    if (state->level[COMBO_RPG_MAGIC] == 0 && state->nativeMagicLevel == 0)
-        return nativeCapacity;
-    int required = ComboRpgState_Required(state, COMBO_RPG_MAGIC);
-    int level = state->level[COMBO_RPG_MAGIC];
-    int total = state->magicTotal == 100 ? 100 : 96;
-    if (level > required)
-        level = required;
-    int statCapacity = (2 * level * total + required) / (2 * required);
-    int floorCapacity = (state->nativeMagicLevel > 2 ? 2 : state->nativeMagicLevel) * 48;
-    return (int16_t)(statCapacity > floorCapacity ? statCapacity : floorCapacity);
+    return ComboRpgMagic_ComposeCapacity(state->level[COMBO_RPG_MAGIC], ComboRpgState_Required(state, COMBO_RPG_MAGIC),
+                                         state->magicTotal, state->nativeMagicLevel);
 }
 
 static inline int16_t ComboRpgState_HeartCount(const ComboRpgState* state, int16_t capacity) {

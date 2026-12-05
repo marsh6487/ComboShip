@@ -7,11 +7,11 @@
 extern "C" {
 #endif
 
-// The native MM human player keeps its controls and collision in Pikachu Mode.
 s32 PikachuForm_IsSelected(void);
 s32 PikachuForm_HasAnimations(void);
-void PikachuForm_Update(PlayState* play, Player* player);
-void PikachuForm_Destroy(void);
+u16 PikachuForm_FilterInput(PlayState* play, Player* player, Input* input);
+void PikachuForm_Update(PlayState* play, Player* player, u16 attackPress);
+void PikachuForm_Destroy(PlayState* play);
 s32 PikachuForm_Draw(PlayState* play, Player* player);
 s32 PikachuForm_DrawPause(PlayState* play);
 

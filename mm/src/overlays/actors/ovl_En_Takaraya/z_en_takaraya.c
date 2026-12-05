@@ -5,6 +5,7 @@
  */
 
 #include "z_en_takaraya.h"
+#include "BenPort.h"
 #include "overlays/actors/ovl_En_Box/z_en_box.h"
 
 #define FLAGS                                                                                  \
@@ -64,6 +65,41 @@ static InitChainEntry sInitChain[] = {
 
 static s32 sTexturesDesegmented = false;
 
+
+static const ALIGN_ASSET(2) char sFittedIdle[] = "__OTR__alt/objects/object_bg/ShopGalMMDLevelIdleAnim";
+static const ALIGN_ASSET(2) char sFittedSway[] = "__OTR__alt/objects/object_bg/ShopGalMMDLevelSwayAnim";
+static const ALIGN_ASSET(2) char sFittedHeads[3][80] = {
+    "__OTR__alt/objects/object_bg/ShopGalMMDBlinkHead0DL",
+    "__OTR__alt/objects/object_bg/ShopGalMMDBlinkHead1DL",
+    "__OTR__alt/objects/object_bg/ShopGalMMDBlinkHead2DL",
+};
+
+static bool EnTakaraya_UseFittedRig(void) {
+    return ResourceMgr_IsAltAssetsEnabled() &&
+           ResourceMgr_FileExists("alt/objects/object_bg/gTreasureChestShopGalSkel") &&
+           ResourceMgr_FileExists(sFittedHeads[0] + 7);
+}
+
+static AnimationHeader* EnTakaraya_LoopAnimation(bool sway) {
+    AnimationHeader* stock = (AnimationHeader*)(sway ? object_bg_Anim_001384 : object_bg_Anim_009890);
+    const char* path = sway ? sFittedSway : sFittedIdle;
+    if (EnTakaraya_UseFittedRig() && ResourceMgr_FileExists(path + 7)) {
+        AnimationHeader* fitted = (AnimationHeader*)ResourceMgr_LoadAnimByName(path);
+        AnimationHeader* base = (AnimationHeader*)ResourceMgr_LoadAnimByName((const char*)stock);
+        if (fitted != NULL && base != NULL && fitted->common.frameCount == base->common.frameCount &&
+            fitted->frameData != NULL && fitted->jointIndices != NULL) {
+            return (AnimationHeader*)path;
+        }
+    }
+    return stock;
+}
+
+static bool EnTakaraya_IsLoopAnimation(const SkelAnime* skelAnime, bool sway) {
+    const void* stock = sway ? object_bg_Anim_001384 : object_bg_Anim_009890;
+    const void* fitted = sway ? sFittedSway : sFittedIdle;
+    return skelAnime->animation == stock || skelAnime->animation == fitted;
+}
+
 u16 D_80ADFB2C[PLAYER_FORM_MAX] = {
     0x76D, // PLAYER_FORM_FIERCE_DEITY
     0x76E, // PLAYER_FORM_GORON
@@ -102,7 +138,7 @@ void EnTakaraya_Init(Actor* thisx, PlayState* play) {
 
     Actor_ProcessInitChain(&this->actor, sInitChain);
     ActorShape_Init(&this->actor.shape, -60.0f, NULL, 0.0f);
-    SkelAnime_InitFlex(play, &this->skelAnime, &gTreasureChestShopGalSkel, &object_bg_Anim_009890, this->jointTable,
+    SkelAnime_InitFlex(play, &this->skelAnime, &gTreasureChestShopGalSkel, EnTakaraya_LoopAnimation(false), this->jointTable,
                        this->morphTable, TREASURE_CHEST_SHOP_GAL_LIMB_MAX);
     this->switchFlag = EN_TAKARAYA_GET_SWITCH_FLAG(thisx);
     thisx->params &= 0xFF;
@@ -159,7 +195,7 @@ void EnTakaraya_Blink(EnTakaraya* this) {
 }
 
 void EnTakaraya_SetupWait(EnTakaraya* this) {
-    if (this->skelAnime.animation == &object_bg_Anim_001384) {
+    if (EnTakaraya_IsLoopAnimation(&this->skelAnime, true)) {
         Animation_MorphToPlayOnce(&this->skelAnime, &object_bg_Anim_00AD98, 5.0f);
     }
     this->actionFunc = EnTakaraya_Wait;
@@ -170,7 +206,7 @@ void EnTakaraya_Wait(EnTakaraya* this, PlayState* play) {
         if (this->skelAnime.animation == &object_bg_Anim_00A280) {
             Animation_MorphToPlayOnce(&this->skelAnime, &object_bg_Anim_00AD98, 5.0f);
         } else {
-            Animation_MorphToLoop(&this->skelAnime, &object_bg_Anim_009890, -4.0f);
+            Animation_MorphToLoop(&this->skelAnime, EnTakaraya_LoopAnimation(false), -4.0f);
         }
     }
     if (Actor_TalkOfferAccepted(&this->actor, &play->state)) {
@@ -212,9 +248,9 @@ void EnTakaraya_Talk(EnTakaraya* this, PlayState* play) {
         if (this->skelAnime.animation == &object_bg_Anim_00AD98) {
             Animation_PlayOnce(&this->skelAnime, &object_bg_Anim_000968);
         } else if (this->skelAnime.animation == &object_bg_Anim_00A280) {
-            Animation_PlayLoop(&this->skelAnime, &object_bg_Anim_001384);
+            Animation_PlayLoop(&this->skelAnime, EnTakaraya_LoopAnimation(true));
         } else {
-            Animation_PlayLoop(&this->skelAnime, &object_bg_Anim_009890);
+            Animation_PlayLoop(&this->skelAnime, EnTakaraya_LoopAnimation(false));
         }
     }
 
@@ -236,7 +272,7 @@ void EnTakaraya_Talk(EnTakaraya* this, PlayState* play) {
         if (play->msgCtx.choiceIndex == 0) {
             if (gSaveContext.save.saveInfo.playerData.rupees < play->msgCtx.unk1206C) {
                 this->actor.textId = 0x77B;
-                if (this->skelAnime.animation == &object_bg_Anim_009890) {
+                if (EnTakaraya_IsLoopAnimation(&this->skelAnime, false)) {
                     Animation_MorphToPlayOnce(&this->skelAnime, &object_bg_Anim_000968, 5.0f);
                 }
                 Audio_PlaySfx(NA_SE_SY_ERROR);
@@ -245,14 +281,14 @@ void EnTakaraya_Talk(EnTakaraya* this, PlayState* play) {
                 Rupees_ChangeBy(-play->msgCtx.unk1206C);
                 EnTakaraya_SpawnWalls(this, play);
                 this->actor.textId = 0x778;
-                if (this->skelAnime.animation != &object_bg_Anim_009890) {
-                    Animation_MorphToLoop(&this->skelAnime, &object_bg_Anim_009890, 5.0f);
+                if (!EnTakaraya_IsLoopAnimation(&this->skelAnime, false)) {
+                    Animation_MorphToLoop(&this->skelAnime, EnTakaraya_LoopAnimation(false), 5.0f);
                 }
             }
         } else {
             Audio_PlaySfx_MessageCancel();
             this->actor.textId = D_80ADFB44[GET_PLAYER_FORM];
-            if (this->skelAnime.animation == &object_bg_Anim_009890) {
+            if (EnTakaraya_IsLoopAnimation(&this->skelAnime, false)) {
                 Animation_MorphToPlayOnce(&this->skelAnime, &object_bg_Anim_000968, 5.0f);
             }
         }
@@ -346,7 +382,7 @@ void func_80ADF654(EnTakaraya* this, PlayState* play) {
 }
 
 void func_80ADF6DC(EnTakaraya* this) {
-    Animation_PlayLoop(&this->skelAnime, &object_bg_Anim_001384);
+    Animation_PlayLoop(&this->skelAnime, EnTakaraya_LoopAnimation(true));
     this->eyeTexIndex = 0;
     this->actor.flags |= ACTOR_FLAG_TALK_OFFER_AUTO_ACCEPTED;
     this->actionFunc = func_80ADF730;
@@ -418,8 +454,36 @@ void EnTakaraya_TransformLimbDraw(PlayState* play, s32 limbIndex, Actor* thisx) 
     }
 }
 
+static s32 EnTakaraya_OverrideFittedHead(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
+                                       Actor* thisx) {
+    EnTakaraya* this = (EnTakaraya*)thisx;
+    if (limbIndex == TREASURE_CHEST_SHOP_GAL_LIMB_HEAD) {
+        u8 eye = this->eyeTexIndex == 3 ? 1 : this->eyeTexIndex;
+        if (eye < ARRAY_COUNT(sFittedHeads) && ResourceMgr_FileExists(sFittedHeads[eye] + 7)) {
+            Gfx* head = ResourceMgr_LoadGfxByName(sFittedHeads[eye]);
+            if (head != NULL) {
+                *dList = head;
+            }
+        }
+        // The fitted neck and head use the cutscene actor's local tracking axes.
+        rot->x += this->headRot.y;
+        rot->z += this->headRot.x;
+    }
+    return false;
+}
+
+static void EnTakaraya_FittedHeadFocus(PlayState* play, s32 limbIndex, Actor* thisx) {
+    if (limbIndex == TREASURE_CHEST_SHOP_GAL_LIMB_HEAD) {
+        Matrix_MultVecX(500.0f, &thisx->focus.pos);
+    }
+}
+
 void EnTakaraya_Draw(Actor* thisx, PlayState* play) {
     EnTakaraya* this = (EnTakaraya*)thisx;
+
+    const bool fitted = EnTakaraya_UseFittedRig();
+    OverrideLimbDrawOpa overrideLimbDraw = fitted ? EnTakaraya_OverrideFittedHead : EnTakaraya_OverrideLimbDraw;
+    TransformLimbDrawOpa transformLimbDraw = fitted ? EnTakaraya_FittedHeadFocus : EnTakaraya_TransformLimbDraw;
 
     OPEN_DISPS(play->state.gfxCtx);
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
@@ -431,12 +495,11 @@ void EnTakaraya_Draw(Actor* thisx, PlayState* play) {
     }
 #ifdef COMBO_BUILD
     SkelAnime_DrawTransformFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                              this->skelAnime.dListCount, EnTakaraya_OverrideLimbDraw, NULL,
-                                              EnTakaraya_TransformLimbDraw, &this->actor, gTreasureChestShopGalSkel);
+                                             this->skelAnime.dListCount, overrideLimbDraw, NULL, transformLimbDraw,
+                                             &this->actor, gTreasureChestShopGalSkel);
 #else
     SkelAnime_DrawTransformFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                   this->skelAnime.dListCount, EnTakaraya_OverrideLimbDraw, NULL,
-                                   EnTakaraya_TransformLimbDraw, &this->actor);
+                                  this->skelAnime.dListCount, overrideLimbDraw, NULL, transformLimbDraw, &this->actor);
 #endif
 
     CLOSE_DISPS(play->state.gfxCtx);

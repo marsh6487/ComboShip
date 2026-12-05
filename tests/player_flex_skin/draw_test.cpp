@@ -36,6 +36,9 @@ extern "C" {
 void SkelAnime_DrawFlexLodWithXlu(PlayState*, void**, Vec3s*, s32, OverrideLimbDrawFlex, PostLimbDrawFlex, Actor*, s32);
 #else
 void SkelAnime_DrawFlexLodWithXlu(PlayState*, void**, Vec3s*, s32, OverrideLimbDrawOpa, PostLimbDrawOpa, void*, s32);
+// This fixture draws synthetic limbs with its own post callback.
+void Player_PostLimbDrawGameplay(PlayState*, s32, Gfx**, Vec3s*, void*) { assert(false); }
+void Player_CaptureDrawnSwordAura(PlayState*, Player*, Gfx*) { assert(false); }
 const void* NativeNpcPose_GetSkinPlan(void**, s32) { return npcLegacy ? &npcLegacy : nullptr; }
 s32 NativeNpcPose_SkinMatrixCount(const void* plan) { return plan ? 1 : 0; }
 void NativeNpcPose_BlendSkinMatrix(const void* plan, s32 index, const MtxF* native, MtxF* out) {

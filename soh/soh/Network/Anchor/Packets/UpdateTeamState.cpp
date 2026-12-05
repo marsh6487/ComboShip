@@ -156,7 +156,7 @@ void Anchor::HandlePacket_UpdateTeamState(nlohmann::json payload) {
         gSaveContext.healthCapacity = loadedData.healthCapacity;
         gSaveContext.magicLevel = loadedData.magicLevel;
         gSaveContext.magicCapacity = loadedData.magicCapacity;
-        gSaveContext.magic = static_cast<s8>(loadedData.magicCapacity);
+        gSaveContext.magic = CLAMP(loadedData.magicCapacity, 0, UINT8_MAX);
         gSaveContext.isMagicAcquired = loadedData.isMagicAcquired;
         gSaveContext.isDoubleMagicAcquired = loadedData.isDoubleMagicAcquired;
         gSaveContext.isDoubleDefenseAcquired = loadedData.isDoubleDefenseAcquired;
