@@ -28,8 +28,8 @@ extern s16 gSw97ActorId_ArrowWind;
 // 0=Wind(12), 1=Soul(24), 2=Dark(12), 3=Ice(24), 4=Light(24), 5=Fire(12)
 static u8 sSw97MagicSpellCosts[] = { 12, 24, 12, 24, 24, 12 };
 
-// SW97 magic arrow costs: all 4 except light which is 8
-static u8 sSw97MagicArrowCosts[] = { 4, 4, 8, 4, 4, 4 };
+// SW97 magic arrow costs: 2 per shot, with 4 for Light.
+static u8 sSw97MagicArrowCosts[] = { 2, 2, 4, 2, 2, 2 };
 
 /**
  * Spawn the correct SW97 magic spell actor based on spell index.

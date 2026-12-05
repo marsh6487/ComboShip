@@ -1743,20 +1743,18 @@ static Gfx* Player_ResolveLimbDLForDummyOrLocal(void* dlPathOrPtr) {
     const bool isResource = dlPathOrPtr != NULL && memcmp(dlPathOrPtr, "__OTR__", 7) == 0;
     // The third-person callback resolves a native resource to a pointer here,
     // before GbiWrap has a chance to apply the seasonal alias used in FPS.
-    Gfx* resolved = isResource ? PakLoader_GetSeasonalDLOverride((const char*)dlPathOrPtr) : NULL;
-    if (resolved == NULL)
+    const char* path = isResource ? (const char*)dlPathOrPtr : NULL;
+    const int sword = SwordAura_ResourceModel(path, NULL, 0);
+    size_t bytes = 0;
+    Gfx* resolved = isResource ? PakLoader_GetSeasonalDLOverride(path, sword >= 0 ? &bytes : NULL) : NULL;
+    if (resolved == NULL) {
         resolved = ResourceMgr_LoadGfxByName(dlPathOrPtr);
-    if (isResource) {
-        const char* path = (const char*)dlPathOrPtr;
-        int model = SwordAura_ResourceModel(path, NULL, 0);
-        if (model >= 0) {
-            // A native name can resolve to a selected equipment alias. A
-            // reload/owner change must not size one allocation using another.
-            const size_t bytes = ResourceGetSizeByName(path);
-            const Gfx* source = ResourceGetDataByName(path) == resolved ? resolved : NULL;
-            model = SwordAura_ResourceModel(path, source, bytes % sizeof(Gfx) == 0 ? bytes / sizeof(Gfx) : 0);
-            DinFireSword_SetHandModel(NULL, resolved, model);
-        }
+        if (sword >= 0 && resolved != NULL && ResourceGetDataByName(path) == resolved)
+            bytes = ResourceGetSizeByName(path);
+    }
+    if (sword >= 0 && resolved != NULL) {
+        const int model = SwordAura_ResourceModel(path, resolved, bytes % sizeof(Gfx) == 0 ? bytes / sizeof(Gfx) : 0);
+        DinFireSword_SetHandModel(NULL, resolved, model);
     }
     return resolved;
 }
@@ -2141,8 +2139,8 @@ s32 Player_OverrideLimbDrawGameplayFirstPerson(PlayState* play, s32 limbIndex, G
         } else if (limbIndex == PLAYER_LIMB_R_FOREARM) {
             *dList = sFirstPersonForearmDLs[gSaveContext.linkAge];
             if (this == GET_PLAYER(play) && !LINK_IS_ADULT && Player_HoldsSlingshot(this)) {
-                Gfx* forearm =
-                    PakLoader_GetSeasonalDLOverride("__OTR__objects/object_link_child/gLinkChildRightForearmOutNearDL");
+                Gfx* forearm = PakLoader_GetSeasonalDLOverride(
+                    "__OTR__objects/object_link_child/gLinkChildRightForearmOutNearDL", NULL);
                 if (forearm != NULL) {
                     *dList = forearm;
                 }
@@ -2689,6 +2687,16 @@ Vec3f sLeftRightFootLimbModelFootPos[] = {
     { 200.0f, 200.0f, 0.0f },
 };
 
+// The flex draw supplies its selected hand here, while the ordinary post-limb
+// callback keeps its original skeleton DL for body/weapon tracking.
+void Player_CaptureDrawnSwordAura(PlayState* play, Player* player, Gfx* heldHand) {
+    if ((sLeftHandType == PLAYER_MODELTYPE_LH_SWORD || sLeftHandType == PLAYER_MODELTYPE_LH_BGS) && player != NULL &&
+        player == GET_PLAYER(play) && player->actor.scale.y >= 0.0f &&
+        BgTokiSwd_GetTimePedestalHandState(play, player) == BG_TOKI_SWD_HAND_UNCHANGED) {
+        DinFireSword_DrawHand(play, player, heldHand);
+    }
+}
+
 void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* thisx) {
     Player* this = (Player*)thisx;
     MmForm_DrawNativeTransformationLimb(play, this, limbIndex);
@@ -2713,12 +2721,6 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
         if ((*dList != NULL) && (this->actor.scale.y >= 0.0f) &&
             BgTokiSwd_GetTimePedestalHandState(play, this) == BG_TOKI_SWD_HAND_UNCHANGED) {
             BossRemains_DrawOdolwaSword(play, this);
-            // Coat the selected ordinary sword without replacing its model.
-            // Other weapon owners change sLeftHandType; unrelated PAK slots
-            // must not suppress this overlay.
-            if (sLeftHandType == PLAYER_MODELTYPE_LH_SWORD || sLeftHandType == PLAYER_MODELTYPE_LH_BGS) {
-                DinFireSword_DrawHand(play, this, *dList);
-            }
         }
 
         if (this->itemAction == PLAYER_IA_DEKU_STICK || this->itemAction == PLAYER_IA_ROD_FIRE ||
@@ -2938,7 +2940,7 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
             Gfx* stringDL = stringData->dList;
             if (this == GET_PLAYER(play) && this->unk_6AD == 2 && LINK_IS_ADULT && Player_HoldsBow(this) &&
                 !TransformMasks_IsTransformedAny()) {
-                Gfx* seasonalString = PakLoader_GetSeasonalDLOverride(dgLinkAdultBowStringDL);
+                Gfx* seasonalString = PakLoader_GetSeasonalDLOverride(dgLinkAdultBowStringDL, NULL);
                 if (seasonalString != NULL) {
                     stringDL = seasonalString;
                 } else if (CVarGetInteger(CVAR_SETTING("AltAssets"), 1) && !PakLoader_HasActiveModel() &&

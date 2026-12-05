@@ -5,6 +5,7 @@
  */
 
 #include "z_en_and.h"
+#include "mods/actors/anju_rig.h"
 
 #define FLAGS                                                                                  \
     (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_FRIENDLY | ACTOR_FLAG_UPDATE_CULLING_DISABLED | \
@@ -199,8 +200,10 @@ void EnAnd_Draw(Actor* thisx, PlayState* play) {
     gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
     gSPSegment(POLY_OPA_DISP++, 0x09, Lib_SegmentedToVirtual(sMouthTextures[0]));
 
-    SkelAnime_DrawTransformFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                   this->skelAnime.dListCount, NULL, NULL, EnAnd_TransformLimbDraw, &this->actor);
+    const AnjuRigDrawOptions rig = {
+        gAndSkel, OBJECT_AND_LIMB_HEAD, 0, this->eyeTexIndex, ANJU_RIG_MOTION_NONE, false,
+    };
+    AnjuRig_Draw(play, &this->skelAnime, NULL, EnAnd_TransformLimbDraw, &this->actor, &rig);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

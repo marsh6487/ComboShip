@@ -1101,7 +1101,7 @@ u8 sActionModelGroups[PLAYER_IA_MAX] = {
     PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_ZORA_EGG
     PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_DEKU_PRINCESS
     PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_GOLD_DUST
-    PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_1C
+    PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_BLUE_FIRE
     PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_SEAHORSE
     PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_MUSHROOM
     PLAYER_MODELGROUP_BOTTLE,         // PLAYER_IA_BOTTLE_HYLIAN_LOACH
@@ -2961,36 +2961,21 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
             // Indices from SoH AgeDependentEquipment "childMasterSword". FileExists-gated so a missing
             // oot.o2r just keeps the Gilded blade — no crash.
             if ((player->heldItemId == ITEM_SWORD_MASTER) && (player->transformation == PLAYER_FORM_HUMAN)) {
-                static Gfx* sMasterLeftHandDLs[2] = { NULL, NULL }; // [0] = near, [1] = far
-                static u8 sMasterDLsTried = 0;
-
-                if (!sMasterDLsTried) {
-                    extern u8 ResourceMgr_FileExists(const char* resName);
-                    extern Gfx* ResourceMgr_LoadGfxByName(const char* path);
-                    extern void ResourceMgr_PatchGfxByName(const char* path, const char* patchName, int index,
-                                                           Gfx instruction);
-                    const char* nearPath = "__OTR__objects/object_link_boy/gLinkAdultLeftHandHoldingMasterSwordNearDL";
-
-                    sMasterDLsTried = 1;
-                    if (ResourceMgr_FileExists(nearPath)) {
-                        Gfx childHandInstr = gsSPDisplayListOTRFilePath(gLinkHumanLeftHandClosedDL);
-                        Gfx endInstr = gsSPEndDisplayList();
-
-                        ResourceMgr_PatchGfxByName(nearPath, "neiMasterChildHand1", 104, childHandInstr);
-                        ResourceMgr_PatchGfxByName(nearPath, "neiMasterChildHand2", 105, endInstr);
-                        sMasterLeftHandDLs[0] = ResourceMgr_LoadGfxByName(nearPath);
-                        // The patch lives only on the near DL; reuse it for the far LOD so the adult
-                        // hand never reappears at distance.
-                        sMasterLeftHandDLs[1] = sMasterLeftHandDLs[0];
+                const char* nearPath = "__OTR__objects/object_link_boy/gLinkAdultLeftHandHoldingMasterSwordNearDL";
+                if (ResourceMgr_FileExists(nearPath)) {
+                    Gfx childHandInstr = gsSPDisplayListOTRFilePath(gLinkHumanLeftHandClosedDL);
+                    Gfx endInstr = gsSPEndDisplayList();
+                    ResourceMgr_PatchGfxByName(nearPath, "neiMasterChildHand1", 104, childHandInstr);
+                    ResourceMgr_PatchGfxByName(nearPath, "neiMasterChildHand2", 105, endInstr);
+                    Gfx* master = ResourceMgr_LoadGfxByName(nearPath);
+                    if (master != NULL) {
+                        *dList = master;
+                        const size_t size =
+                            ResourceGetDataByName(nearPath) == master ? ResourceGetSizeByName(nearPath) : 0;
+                        const int model =
+                            SwordAura_ResourceModel(nearPath, master, size % sizeof(Gfx) == 0 ? size / sizeof(Gfx) : 0);
+                        DinFireSword_SetHandModel(player, *dList, model);
                     }
-                }
-
-                if (sMasterLeftHandDLs[sPlayerLod] != NULL) {
-                    *dList = sMasterLeftHandDLs[sPlayerLod];
-                    DinFireSword_SetHandModel(player, *dList, SWORD_AURA_NATIVE_OOT_MASTER);
-                } else if (sMasterLeftHandDLs[0] != NULL) {
-                    *dList = sMasterLeftHandDLs[0];
-                    DinFireSword_SetHandModel(player, *dList, SWORD_AURA_NATIVE_OOT_MASTER);
                 }
             }
 
@@ -4143,7 +4128,7 @@ Color_RGB8 sPlayerBottleColors[PLAYER_BOTTLE_MAX] = {
     { 184, 232, 232 }, // PLAYER_BOTTLE_ZORA_EGG
     { 248, 200, 0 },   // PLAYER_BOTTLE_DEKU_PRINCESS
     { 255, 180, 0 },   // PLAYER_BOTTLE_GOLD_DUST
-    { 0, 128, 0 },     // PLAYER_BOTTLE_1C
+    { 90, 175, 255 },  // PLAYER_BOTTLE_BLUE_FIRE
     { 252, 238, 0 },   // PLAYER_BOTTLE_SEAHORSE
     { 131, 0, 174 },   // PLAYER_BOTTLE_MUSHROOM
     { 64, 64, 32 },    // PLAYER_BOTTLE_HYLIAN_LOACH

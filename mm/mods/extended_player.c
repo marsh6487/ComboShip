@@ -702,13 +702,8 @@ int8_t ExtPlayer_GetItemAction(int32_t item) {
         // sitting on the C-button; it is a flag now, so the button holds a PLAIN bow/slingshot and
         // the IA is picked here from that flag. Dynamic — cannot be a static table cell.
         //
-        // ALL SIX elements return the plain PLAYER_IA_BOW, deliberately. Returning BOW_FIRE/ICE/
-        // LIGHT for three of them (as this used to) is what made medallion arrows cost magic and
-        // made func_808306F8 refuse to draw the bow while magicState != IDLE — the user's decision
-        // is that medallion shots are free, so they must stay OUT of that IA range. Verified this
-        // costs nothing: PLAYER_IA_BOW, BOW_FIRE, BOW_ICE and BOW_LIGHT share the same
-        // upper-action (Player_UpperAction_6) and the same init (Player_InitBowOrDekuNutIA). The
-        // element itself is applied as ARROW_TYPE_SW97_* in func_808305BC, which reads the flag live.
+        // All six elements use PLAYER_IA_BOW. func_808305BC reads the selected element when
+        // nocking, and func_80831194 charges the actual medallion arrow on release.
         //
         // SW97_ELEM_BOMB routes to the Bomb Arrows item action even though ITEM_BOMB_ARROWS never
         // reaches a button: that is what gives it its upper-action and init without a slot.

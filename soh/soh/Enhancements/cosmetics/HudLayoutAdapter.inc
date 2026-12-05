@@ -1,6 +1,7 @@
 #include "../../../../combo/gui/UiVisibility.h"
 #include "../../../../combo/hud/DungeonKeyHud.h"
 #include "../../../../combo/hud/HudLayoutEditor.h"
+#include "../../../../combo/hud/MagicMeterGeometry.h"
 #include "cosmeticsTypes.h"
 #include <algorithm>
 #include <cmath>
@@ -178,7 +179,7 @@ std::optional<Element> DescribeOotHud(HudLayoutId id, const Rect* live) {
             const int rowDrop = R_MAGIC_BAR_LARGE_Y - R_MAGIC_BAR_SMALL_Y + 2;
             sample.x = R_MAGIC_BAR_X;
             sample.y = extraRows > 0 ? R_MAGIC_BAR_LARGE_Y + (extraRows - 1) * rowDrop : R_MAGIC_BAR_SMALL_Y;
-            sample.width = 16 + std::max<int>(48, gSaveContext.magicCapacity);
+            sample.width = 16 + MagicMeter_BarWidth(std::max<int>(48, gSaveContext.magicCapacity));
             if (storedMode == ANCHOR_TO_LIFE_METER) {
                 positionOffsetX = getHealthMeterXOffset() + R_MAGIC_BAR_X - 1;
                 positionOffsetY = getHealthMeterYOffset() + R_MAGIC_BAR_SMALL_Y - 2 + extraRows * rowDrop;

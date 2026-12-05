@@ -260,6 +260,7 @@ static s32 Sm64_LoadDll(void) {
 
 static s32 sSm64Initialized = 0;
 static int32_t sSm64MarioId = -1;
+static uint32_t sSm64LocalTicks;
 static u8 gSm64MarioInitialized = 0;
 
 // Independent Mario health (8 segments = 8 hits), decoupled from Link's hearts.
@@ -303,6 +304,11 @@ static float sSm64ColorBuffer[SM64_MAX_TRIS * 9];
 static float sSm64UvBuffer[SM64_MAX_TRIS * 6];
 static struct SM64MarioState sSm64OutState;
 static struct SM64MarioGeometryBuffers sSm64OutBuffers;
+
+static void Sm64Mario_TickLocal(const struct SM64MarioInputs* inputs) {
+    p_sm64_mario_tick(sSm64MarioId, inputs, &sSm64OutState, &sSm64OutBuffers);
+    ++sSm64LocalTicks;
+}
 
 // =============================================================================
 // libsm64 action / flag constants — mirror values from SM64 decomp's sm64.h
@@ -658,6 +664,7 @@ s32 Sm64Mario_Init(PlayState* play, Player* player) {
     // Spawn Mario at Link's position (scaled into libsm64 world). find_floor
     // (surface_collision.c:140) accepts any surface whose height <= y + 78.
     if (p_sm64_mario_create) {
+        sSm64LocalTicks = 0;
         sSm64MarioId = p_sm64_mario_create(player->actor.world.pos.x * SM64_WORLD_SCALE,
                                            player->actor.world.pos.y * SM64_WORLD_SCALE,
                                            player->actor.world.pos.z * SM64_WORLD_SCALE);
@@ -686,7 +693,7 @@ s32 Sm64Mario_Init(PlayState* play, Player* player) {
             memset(&zeroInputs, 0, sizeof(zeroInputs));
             zeroInputs.camLookZ = 1.0f;
             sSm64OutBuffers.numTrianglesUsed = 0;
-            p_sm64_mario_tick(sSm64MarioId, &zeroInputs, &sSm64OutState, &sSm64OutBuffers);
+            Sm64Mario_TickLocal(&zeroInputs);
         }
         return 1;
     }
@@ -1222,6 +1229,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
 
         // Step 4 — create Mario (OOT pos scaled into libsm64 world).
         if (p_sm64_mario_create) {
+            sSm64LocalTicks = 0;
             sSm64MarioId = p_sm64_mario_create(player->actor.world.pos.x * SM64_WORLD_SCALE,
                                                player->actor.world.pos.y * SM64_WORLD_SCALE,
                                                player->actor.world.pos.z * SM64_WORLD_SCALE);
@@ -1246,7 +1254,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
                 memset(&zeroInputs, 0, sizeof(zeroInputs));
                 zeroInputs.camLookZ = 1.0f; // non-zero to avoid internal div-by-0
                 sSm64OutBuffers.numTrianglesUsed = 0;
-                p_sm64_mario_tick(sSm64MarioId, &zeroInputs, &sSm64OutState, &sSm64OutBuffers);
+                Sm64Mario_TickLocal(&zeroInputs);
             }
         }
         return;
@@ -1335,7 +1343,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
             memset(&zi, 0, sizeof(zi));
             zi.camLookZ = 1.0f;
             sSm64OutBuffers.numTrianglesUsed = 0;
-            p_sm64_mario_tick(sSm64MarioId, &zi, &sSm64OutState, &sSm64OutBuffers);
+            Sm64Mario_TickLocal(&zi);
         }
         return;
     }
@@ -1374,7 +1382,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
                 memset(&zi, 0, sizeof(zi));
                 zi.camLookZ = 1.0f;
                 sSm64OutBuffers.numTrianglesUsed = 0;
-                p_sm64_mario_tick(sSm64MarioId, &zi, &sSm64OutState, &sSm64OutBuffers);
+                Sm64Mario_TickLocal(&zi);
             }
             return;
         }
@@ -1443,7 +1451,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
         int ticksThisFrame = 0;
         while (sTickAccum >= SM64_TICK_DT) {
             sSm64OutBuffers.numTrianglesUsed = 0;
-            p_sm64_mario_tick(sSm64MarioId, &inputs, &sSm64OutState, &sSm64OutBuffers);
+            Sm64Mario_TickLocal(&inputs);
             sTickAccum -= SM64_TICK_DT;
             if (++ticksThisFrame >= 3) { // cap "spiral of death" if we fall behind
                 sTickAccum = 0.0f;
@@ -1627,6 +1635,7 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
         .wing = wingCap,
         .fire = fireActive,
         .vanish = translucent,
+        .eyes = MarioSkin_BlinkFrame(sSm64LocalTicks),
     };
     const bool skinDrawn = MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance, &sSm64OutBuffers);
     if (!skinDrawn) {

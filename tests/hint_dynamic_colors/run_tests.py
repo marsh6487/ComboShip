@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run native MM sensor and moon-child hint bodies with the real color encoder.
+"""Run native MM sensor, moon-child and poster hints with the real color encoder.
 
 MM layouts, save flags, item slots, callback bodies and color conversion are
 production code. Desired-item CVars, location/name lookup and the font/window
@@ -24,12 +24,16 @@ def body(text, signature):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=("all", "sensor", "remains", "forms", "selectors", "picker"), default="all")
+    cases = ("sensor", "remains", "forms", "selectors", "picker", "posters")
+    parser.add_argument("--case", choices=("all", *cases), default="all")
     parser.add_argument("--sanitize", action="store_true")
     parser.add_argument("--standalone", action="store_true")
     args = parser.parse_args()
     rando = (ROOT / "mm/2s2h/Rando/Rando.cpp").read_text()
     moon = (ROOT / "mm/2s2h/Rando/ActorBehavior/EnJs.cpp").read_text()
+    posters = (ROOT / "mm/2s2h/Rando/ActorBehavior/EnTalk.cpp").read_text()
+    starting = (ROOT / "mm/2s2h/Rando/StartingItems.cpp").read_text()
+    combo_items = (ROOT / "mm/2s2h/FleetShipCombo/FleetComboItemsGlue.cpp").read_text()
     message = (ROOT / "mm/2s2h/CustomMessage/CustomMessage.cpp").read_text()
     menu = (ROOT / "mm/2s2h/BenGui/BenMenu.cpp").read_text()
     functions = "static std::string sSensorHintText;\n" + "\n".join(body(rando, signature) for signature in (
@@ -38,6 +42,10 @@ def main():
         "Rando::HintTarget Rando::GetDesiredItemHintTarget(",
         'extern "C" u8 SensorRune_PrepareHint(', 'extern "C" void SensorRune_OpenHint('))
     functions += "\n" + body(moon, "void OverrideSubJsText(")
+    functions += "\nnamespace Rando {\n" + body(starting, "std::vector<RandoItemId> GetStartingItemsFromSave(") + "\n}"
+    functions += "\n#ifdef COMBO_BUILD\n" + body(combo_items, "namespace {") + "\n"
+    functions += body(combo_items, 'extern "C" int FcCombo_ItemForNative(') + "\n#endif\n"
+    functions += posters[posters.index("namespace {"):posters.index("void Rando::ActorBehavior::InitEnTalkBehavior()")]
     functions += "\n" + "\n".join(body(menu, signature) for signature in (
         "const std::vector<std::pair<int32_t, std::string>>& SensorItemChoices(",
         "std::string SensorDesireName(", "void DrawSensorDesirePicker("))
@@ -59,7 +67,7 @@ def main():
             command += ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
         subprocess.run([*command, str(source), "-o", str(binary)], check=True)
         failed = False
-        for case in (("sensor", "remains", "forms", "selectors", "picker") if args.case == "all" else (args.case,)):
+        for case in (cases if args.case == "all" else (args.case,)):
             result = subprocess.run([str(binary), case], env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
             failed |= result.returncode != 0
         return int(failed)

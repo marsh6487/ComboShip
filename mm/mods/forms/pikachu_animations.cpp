@@ -15,17 +15,24 @@ extern "C" {
 namespace {
 struct AnimationClip {
     PikachuAnimId index;
+    bool required = true;
     SSBBAnim animation{};
     std::vector<SSBBBoneFrame> frames;
 };
 
-std::array<AnimationClip, 6> sClips{ {
+std::array<AnimationClip, 12> sClips{ {
     { PIKA_ANIM_WAIT1 },
     { PIKA_ANIM_WALKMIDDLE },
     { PIKA_ANIM_RUN },
     { PIKA_ANIM_JUMPF },
     { PIKA_ANIM_FALL },
     { PIKA_ANIM_SWIMF },
+    { PIKA_ANIM_WAIT2, false },
+    { PIKA_ANIM_WAIT3, false },
+    { PIKA_ANIM_ATTACK11, false },
+    { PIKA_ANIM_ATTACKAIRN, false },
+    { PIKA_ANIM_SPECIALN, false },
+    { PIKA_ANIM_SPECIALAIRN, false },
 } };
 
 template <typename T, std::size_t Size> T ReadField(const std::array<char, Size>& bytes, std::size_t offset) {
@@ -69,7 +76,10 @@ bool LoadClips() {
         const std::streamoff span = (std::streamoff)frames * bones * sizeof(SSBBBoneFrame);
         if (frames == 0 || (bones != 47 && bones != 48) || !(rate > 0.0f && rate <= 120.0f) || offset > size ||
             span > size - offset) {
-            return false;
+            if (clip.required) {
+                return false;
+            }
+            continue;
         }
 
         clip.frames.resize((size_t)frames * bones);
@@ -99,7 +109,7 @@ extern "C" const SSBBAnim* PikachuForm_GetAnimation(s32 index) {
         return nullptr;
     }
     for (const auto& clip : sClips) {
-        if (clip.index == index) {
+        if (clip.index == index && clip.animation.frames != nullptr) {
             return &clip.animation;
         }
     }

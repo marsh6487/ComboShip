@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the real pickup adapters; execute their actual native inventory reads."""
+"""Exercise native pickup adapters and the shared draw path with pinned ImGui sources."""
 from pathlib import Path
 import argparse
 import os
@@ -29,6 +29,8 @@ parser.add_argument("--deps", type=Path, help="Local dependency sources for full
 args = parser.parse_args()
 compiler = shlex.split(os.environ.get("CXX", "c++"))
 environment = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0"}
+sanitizers = ["-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"] \
+    if args.sanitize else []
 
 with tempfile.TemporaryDirectory(prefix="pickup-native-") as temp:
     directory = Path(temp)
@@ -67,9 +69,7 @@ with tempfile.TemporaryDirectory(prefix="pickup-native-") as temp:
         for combo in (False, True):
             mode = ["-DCOMBO_BUILD"] if combo else []
             native_flags = flags + (["-DPICKUP_TEST_MM"] if host == "mm" else [])
-            if args.sanitize:
-                native_flags += ["-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                                 "-fno-pie", "-no-pie"]
+            native_flags += sanitizers
             binary = directory / "test"
             subprocess.run([*compiler, *native_flags, *mode, str(ROOT / "tests/pickup_counter/native_test.cpp"),
                             "-o", str(binary)], check=True, cwd=ROOT)
@@ -78,3 +78,17 @@ with tempfile.TemporaryDirectory(prefix="pickup-native-") as temp:
                 subprocess.run([*compiler, *flags, *mode, "-DFMT_HEADER_ONLY", "-fsyntax-only", str(source_path)],
                                check=True, cwd=ROOT)
                 print(f"PASS full {host} pickup GUI/hook compilation ({'Combo' if combo else 'standalone'})", flush=True)
+
+    imgui_paths = [os.environ.get("IMGUI_DIR", ""), *os.environ.get("CPATH", "").split(os.pathsep)]
+    if args.deps:
+        imgui_paths.append(str(args.deps / "imgui"))
+    imgui = next((Path(path) for path in imgui_paths if path and (Path(path) / "imgui.cpp").is_file()), None)
+    if imgui:
+        imgui_files = ["imgui.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp"]
+        binary = directory / "draw_test"
+        subprocess.run([*compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror", *sanitizers,
+                        "-I" + str(ROOT), "-I" + str(imgui), str(ROOT / "tests/pickup_counter/draw_test.cpp"),
+                        *[str(imgui / name) for name in imgui_files], "-o", str(binary)], check=True, cwd=ROOT)
+        subprocess.run([str(binary)], check=True, env=environment)
+    else:
+        print("SKIP pickup draw fixture. Set IMGUI_DIR to the pinned ImGui source directory.")

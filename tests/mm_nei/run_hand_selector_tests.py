@@ -41,6 +41,8 @@ PlayState* gPlayState=nullptr;
 u16 gEquipMasks[4]{};u8 gEquipShifts[4]{};
 bool mode=false,lantern=false,hook=true,hasHand=true,claimedHand=false,hasGreatFairy=false;
 int form=CUSTOM_FORM_NONE, sPlayerLod=0,sPlayerLeftHandType=0,sPlayerRightHandType=0;
+int sLHSwordAura=SWORD_AURA_SEASONAL_FIRST,sLHBgsAura=SWORD_AURA_SEASONAL_FIRST+1;
+int recordedAura=-1; void* recordedHand=nullptr;
 u8 sReady=0,sIsChildRig=0,sIsMod=0,sIsForm=0,sIsSeasonalRig=0;
 bool extOwnsSwordDL=false,odwalda=false,goht=false,gold=false,customBody=false,heldEnabled=false,dinSelected=false;
 int heldCalls=0,tunicR=30,tunicG=105,tunicB=27;
@@ -53,8 +55,9 @@ std::string selectedSeasonalSlot;
 bool allowSeasonalSlot=true,useGreatFairyLook=true,selectedOutfit=false,usingAlt=false;
 int invalidated=0;
 #define ALC(sym) "__OTR__objects/object_link_child/" sym
-Gfx* AdultLink_LoadModelDL(const char* path) {
+Gfx* AdultLink_LoadModelDL(const char* path, int* aura=nullptr) {
  selectedSeasonalSlot=path;
+ if (aura && allowSeasonalSlot && std::strstr(path,"Sword")) *aura=SWORD_AURA_SEASONAL_FIRST+2;
  return allowSeasonalSlot ? &outfitGear : nullptr;
 }
 int ResourceMgr_OTRSigCheck(char* path){return path && std::strncmp(path,"__OTR__",7)==0;}
@@ -106,7 +109,7 @@ u8 WeaponUpgrade_ApplyHeldSwordDL(Gfx** dl,void* hand,Player* p,u8 r,u8 g,u8 b){
 }
 u8 WeaponUpgrade_ApplyHeldSwordDLForModel(Gfx** dl,void* hand,Player* p,u8 r,u8 g,u8 b){return WeaponUpgrade_ApplyHeldSwordDL(dl,hand,p,r,g,b);}
 void* DinFireSword_HandDL(PlayState*,Player*,Gfx*){return dinSelected?&dinHand:nullptr;}
-void DinFireSword_SetHandModel(Player*,void*,int){}
+void DinFireSword_SetHandModel(Player*,void* hand,int fit){recordedHand=hand;recordedAura=fit;}
 void DinFireSword_CopyHandModel(Player*,void*,void*){}
 void* DinFireShield_HandDL(PlayState*,Player*,Gfx*){return nullptr;}
 void Player_ApplyBackEquipmentVisibility(s32,Gfx**){}
@@ -252,6 +255,7 @@ int main(){
  p.heldItemId=ITEM_SWORD_GREAT_FAIRY;p.heldItemAction=PLAYER_IA_SWORD_TWO_HANDED;
  second=&customHand;AdultLink_OverrideLimb(&play,PLAYER_LIMB_LEFT_HAND,&second,&pos,&rot,&p.actor);
  assert(second==&outfitGear&&selectedSeasonalSlot==ALC("gLinkHumanLeftHandHoldingGreatFairysSwordDL"));
+ assert(recordedHand==second&&recordedAura==SWORD_AURA_SEASONAL_FIRST+2);
  allowSeasonalSlot=false;
  second=&customHand;AdultLink_OverrideLimb(&play,PLAYER_LIMB_LEFT_HAND,&second,&pos,&rot,&p.actor);
  assert(second==&vanillaHook);
@@ -262,6 +266,7 @@ int main(){
  useGreatFairyLook=false;sDL_LHBgs=&adultLeft;
  second=&customHand;AdultLink_OverrideLimb(&play,PLAYER_LIMB_LEFT_HAND,&second,&pos,&rot,&p.actor);
  assert(second==&adultLeft);
+ assert(recordedHand==second&&recordedAura==sLHBgsAura);
  mode=false;gSaveContext.save.playerForm=PLAYER_FORM_HUMAN;selectedOutfit=true;
  assert(AdultLink_ShouldHide()&&invalidated==1);
  assert(AdultLink_ShouldHide()&&invalidated==1);

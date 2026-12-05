@@ -760,6 +760,9 @@ constexpr SurfaceMaterial kSurfaceMaterials[] = {
     { "custom/cor_woods_mystery/poc1/textures/henriko_forest_edge", 0xB96848FF, SCENE_26SARUNOMORI, true },
     { "scenes/nonmq/Z2_00KEIKOKU/mm3d_field_poc4/textures/tl_ki_02", 0xFFD078FF, SCENE_00KEIKOKU, true },
     { "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_027050", 0xFFD078FF },
+    // The Fairy Fountain slope in North Clock Town puts its grass edging and
+    // the cliff face in one tile. Recolor only the green pixels on the edging.
+    { "scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60", 0xD99C45FF, SCENE_BACKTOWN },
     // Keep the wall's secondary gradient intact: tint only green primary
     // texels so brown/stone samples retain both original combine inputs.
     { "objects/object_mtoride/gWoodfallSceneryPurifiedWalls2Tex", 0xB96848FF, SCENE_21MITURINMAE },

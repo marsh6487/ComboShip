@@ -828,15 +828,12 @@ void DrawGeneralTab() {
         gSaveContext.isDoubleMagicAcquired = gSaveContext.magicLevel == 2;
         gSaveContext.magicCapacity = gSaveContext.magicLevel * 0x30;
         if (gSaveContext.magic > gSaveContext.magicCapacity) {
-            gSaveContext.magic = static_cast<s8>(gSaveContext.magicCapacity);
+            gSaveContext.magic = static_cast<u8>(gSaveContext.magicCapacity);
         }
     }
-    int8_t magic = (int8_t)gSaveContext.magic;
-    int8_t magicMax = static_cast<int8_t>(gSaveContext.magicCapacity);
-    ImGui::SliderScalar("##magicSlider", ImGuiDataType_S8, &magic, &S8_ZERO, &magicMax, "Magic: %d");
-    if (ImGui::IsItemEdited()) {
-        gSaveContext.magic = magic;
-    }
+    static const u8 magicMin = 0;
+    const u8 magicMax = CLAMP(gSaveContext.magicCapacity, 0, UINT8_MAX);
+    ImGui::SliderScalar("##magicSlider", ImGuiDataType_U8, &gSaveContext.magic, &magicMin, &magicMax, "Magic: %u");
     PopStyleSlider();
     UIWidgets::EndCard();
 

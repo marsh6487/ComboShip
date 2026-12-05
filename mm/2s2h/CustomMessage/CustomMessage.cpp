@@ -3,6 +3,7 @@
 #include "ComboCapeReceiptChoice.h"
 #include "sword_element_message.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "overlays/actors/ovl_En_Blue_Fire/z_en_blue_fire.h"
 
 extern "C" {
 #include "variables.h"
@@ -221,5 +222,23 @@ void CustomMessage::RegisterHooks() {
         CUSTOM_MESSAGE_ID, [](u16* textId, bool* loadFromMessageTable) {
             *loadFromMessageTable = false;
             CustomMessage::LoadCustomMessageIntoFont(activeCustomMessage);
+        });
+    GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnOpenText>(
+        BLUE_FIRE_CATCH_TEXT_ID, [](u16*, bool* loadFromMessageTable) {
+            auto entry = CustomMessage::LoadVanillaMessageTableEntry(0x0063);
+            entry.icon = GI_BLUE_FIRE;
+            switch (gSaveContext.options.language) {
+                case LANGUAGE_GER:
+                    entry.msg = "Du hast %bBlaues Feuer%w in einer Flasche!\nLass es frei, um Eis zu schmelzen.";
+                    break;
+                case LANGUAGE_FRE:
+                    entry.msg = "Vous avez mis du %bfeu bleu%w en bouteille!\nLiberez-le pour faire fondre la glace.";
+                    break;
+                default:
+                    entry.msg = "You caught %bBlue Fire%w in a bottle!\nRelease it to melt ice.";
+                    break;
+            }
+            CustomMessage::LoadCustomMessageIntoFont(entry);
+            *loadFromMessageTable = false;
         });
 }

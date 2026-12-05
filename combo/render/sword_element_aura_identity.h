@@ -19,16 +19,42 @@ static inline int SwordAura_ResourceModel(const char* path, const Gfx* source, s
         { 0x0AC6FFD3, 0xF0AE6266, SWORD_AURA_MODERN_DIN_BGS },
         { 0x68A55E4B, 0x08BD368C, SWORD_AURA_MODERN_DIN_BROKEN },
     };
-    // Only inspect complete commands supplied by the resource owner. An alias
-    // can carry a marker first; the 128-bit hash command owns the next slot.
-    for (size_t i = 0; source != NULL && i + 1 < commands && i < 12; ++i) {
-        if ((source[i].words.w0 >> 24) == G_DL_OTR_HASH) {
-            for (size_t j = 0; j < sizeof(din) / sizeof(din[0]); ++j)
-                if (source[i + 1].words.w0 == din[j].hi && source[i + 1].words.w1 == din[j].lo)
-                    return din[j].model;
-        }
-        if ((source[i].words.w0 >> 24) == G_ENDDL)
+    static const struct {
+        u64 blade, registration;
+        int fit;
+    } seasonal[] = {
+#define SWORD_AURA_ROUTE(blade, registration, fit) { blade, registration, SWORD_AURA_SEASONAL_FIRST + fit },
+        SWORD_AURA_SEASONAL_ROUTES(SWORD_AURA_ROUTE)
+#undef SWORD_AURA_ROUTE
+    };
+    // The matrix only belongs to the blade branch inside its pushed scope.
+    // Each OTR hash and marker owns its following slot; a payload is never an opcode.
+    u64 registration = 0;
+    for (size_t i = 0; source != NULL && i < commands && i < 12; ++i) {
+        unsigned op = (u32)source[i].words.w0 >> 24;
+        if (op == G_ENDDL)
             break;
+        if (op == G_POPMTX)
+            registration = 0;
+        if (op != G_DL_OTR_HASH && op != G_MTX_OTR && op != G_MARKER && op != G_VTX_OTR_HASH &&
+            op != G_SETTIMG_OTR_HASH)
+            continue;
+        if (++i == commands)
+            break;
+        if (op == G_MTX_OTR) {
+            registration = ((u64)(u32)source[i].words.w0 << 32) | (u32)source[i].words.w1;
+        } else if (op == G_DL_OTR_HASH) {
+            u32 hi = source[i].words.w0, lo = source[i].words.w1;
+            u64 blade = ((u64)hi << 32) | lo;
+            for (size_t j = 0; j < sizeof(seasonal) / sizeof(seasonal[0]); ++j) {
+                if (seasonal[j].blade == blade && seasonal[j].registration == registration)
+                    return seasonal[j].fit;
+            }
+            for (size_t j = 0; j < sizeof(din) / sizeof(din[0]); ++j) {
+                if (din[j].hi == hi && din[j].lo == lo)
+                    return din[j].model;
+            }
+        }
     }
     if (path == NULL)
         return -1;

@@ -212,22 +212,20 @@ void Rando::GiveItem(RandoItemId randoItemId, RandoCheckId randoCheckId) {
             gSaveContext.save.saveInfo.inventory.defenseHearts = 20;
             break;
         case RI_SINGLE_MAGIC:
-            ComboRpg_RecordNativeMagic(1);
-            gSaveContext.save.saveInfo.playerData.isMagicAcquired = true;
-            gSaveContext.save.saveInfo.playerData.magic = gSaveContext.magicFillTarget =
-                ComboRpg_MagicCapacity(MAGIC_NORMAL_METER);
-            gSaveContext.save.saveInfo.playerData.magicLevel = 0;
+        case RI_DOUBLE_MAGIC: {
+            const bool doubleMagic = randoItemId == RI_DOUBLE_MAGIC;
+            ComboRpg_RecordNativeMagic(doubleMagic ? 2 : 1);
+            const int16_t capacity = ComboRpg_MagicCapacity(doubleMagic ? MAGIC_DOUBLE_METER : MAGIC_NORMAL_METER);
+            auto& player = gSaveContext.save.saveInfo.playerData;
+            player.isMagicAcquired = true;
+            if (capacity > MAGIC_NORMAL_METER) {
+                player.isDoubleMagicAcquired = true;
+            }
+            player.magic = gSaveContext.magicFillTarget = capacity;
+            player.magicLevel = 0;
             SET_WEEKEVENTREG(WEEKEVENTREG_12_80);
             break;
-        case RI_DOUBLE_MAGIC:
-            ComboRpg_RecordNativeMagic(2);
-            gSaveContext.save.saveInfo.playerData.isMagicAcquired = true;
-            gSaveContext.save.saveInfo.playerData.isDoubleMagicAcquired = true;
-            gSaveContext.save.saveInfo.playerData.magic = gSaveContext.magicFillTarget =
-                ComboRpg_MagicCapacity(MAGIC_DOUBLE_METER);
-            gSaveContext.save.saveInfo.playerData.magicLevel = 0;
-            SET_WEEKEVENTREG(WEEKEVENTREG_12_80);
-            break;
+        }
         // Don't love this because it doesn't hit GameInteractor_ExecuteOnItemGive()
         // but not sure how else to account for collecting outside of dungeon
         case RI_WOODFALL_BOSS_KEY:
@@ -603,9 +601,7 @@ void Rando::GiveItem(RandoItemId randoItemId, RandoCheckId randoCheckId) {
             Bottle_GiveBottle(ITEM_POE);
             break;
         case RI_OOT_BOTTLE_BLUE_FIRE:
-            // Blue Fire has no MM content branch — grant an empty bottle so the pickup still has bottle
-            // value; identity crosses via comboObtainedFc.
-            Bottle_GiveBottle(ITEM_BOTTLE);
+            Bottle_GiveBottle(ITEM_BLUE_FIRE);
             break;
         case RI_SOUL_BOSS_GOHT:
         case RI_SOUL_BOSS_GYORG:

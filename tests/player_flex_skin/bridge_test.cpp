@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <string>
 #include "global.h"
@@ -9,6 +10,7 @@
 #ifdef PLAYER_SKIN_MM
 #include "2s2h/resource/type/Array.h"
 #include "2s2h/resource/type/Skeleton.h"
+#include "mods/actors/anju_rig.h"
 #else
 #include "soh/resource/type/Array.h"
 #include "soh/resource/type/Skeleton.h"
@@ -65,6 +67,9 @@ static std::shared_ptr<Ship::IResource> PlayerFlexSkin_Load(const std::string& p
 }
 #include "combo/actors/PlayerFlexSkinBridge.inc"
 #include "skin_lookup.inc"
+#ifdef PLAYER_SKIN_MM
+#include "anju_rig.inc"
+#endif
 
 static std::vector<uint16_t> Words() {
     std::vector<uint16_t> words{0x4e53, 1, 2, 1};
@@ -86,6 +91,145 @@ static std::shared_ptr<SOH::Array> Palette(std::vector<uint16_t> words) {
     for (auto word : words) { SOH::ScalarData scalar{}; scalar.u16 = word; array->Scalars.push_back(scalar); }
     return array;
 }
+
+#ifdef PLAYER_SKIN_MM
+static void CheckAnjuFrame() {
+    const std::string stem = "objects/object_an1/gAnju1Skel";
+    const std::string skin = "alt/" + stem + "/Skin/";
+    const std::string motion = skin + "Motion/Rain/";
+    const std::string posePath = motion + "Pose";
+    const auto display = [] {
+        auto list = std::make_shared<Fast::DisplayList>();
+        list->Instructions.resize(1);
+        return list;
+    };
+    auto half = display(), closed = display(), skirt = display(), weightedSkirt = display();
+    auto dryHalfSkin = display(), rainHalfSkin = display();
+    resources[skin + "Eyes/Half"] = half;
+    resources[skin + "Eyes/Closed"] = closed;
+    resources[skin + "Eyes/HalfSkin"] = dryHalfSkin;
+    resources[skin + "Rain/Eyes/HalfSkin"] = rainHalfSkin;
+    resources[motion + "Frame07"] = skirt;
+    resources[motion + "WeightedFrame07"] = weightedSkirt;
+    std::vector<uint16_t> poses(4 + ANJU_RIG_POSE_FRAMES * ANJU_RIG_POSE_LIMBS * 6);
+    poses[0] = 0x4150;
+    poses[1] = 1;
+    poses[2] = ANJU_RIG_POSE_FRAMES;
+    poses[3] = ANJU_RIG_POSE_LIMBS;
+    const auto start = 4 + (7 * ANJU_RIG_POSE_LIMBS + 16) * 6;
+    poses[start + 0] = uint16_t(-23);
+    poses[start + 1] = 500;
+    poses[start + 4] = uint16_t(-125);
+    resources[posePath] = Palette(poses);
+
+    SkelAnime skel{};
+    skel.limbCount = ANJU_RIG_POSE_LIMBS + 1;
+    skel.animLength = 44.f;
+    skel.curFrame = 14.5f;
+    AnjuRigDrawOptions options = { stem.c_str(), 9, 17, 3, ANJU_RIG_MOTION_RAIN, true, 0 };
+    AnjuRigFrame frame;
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.head == half->GetPointer() && frame.skirt == skirt->GetPointer() &&
+           frame.weightedHead == rainHalfSkin->GetPointer() && frame.weightedSkirt == weightedSkirt->GetPointer());
+    assert(frame.limbs[16].position.x == -23 && frame.limbs[16].position.y == 500 &&
+           frame.limbs[16].rotation.y == -125);
+
+    skel.curFrame -= skel.animLength; // a negative cycle has the same phase
+    options.eyeIndex = 6;
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.head == closed->GetPointer() && frame.weightedHead == nullptr && frame.skirt == skirt->GetPointer());
+
+    resources.erase(motion + "WeightedFrame07");
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.skirt == skirt->GetPointer() && frame.weightedSkirt == nullptr);
+    resources.erase(motion + "Frame07");
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.head == closed->GetPointer() && frame.skirt == nullptr);
+
+    resources[motion + "Frame07"] = skirt;
+    for (size_t i = 0; i < 4; ++i) {
+        auto damaged = poses;
+        damaged[i] ^= 0x1;
+        resources[posePath] = Palette(damaged);
+        AnjuRig_LoadFrame(&frame, &skel, &options);
+        assert(frame.skirt == nullptr);
+    }
+    poses.pop_back();
+    resources[posePath] = Palette(poses);
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.skirt == nullptr);
+
+    const auto body = display();
+    const auto bodyHalf = display();
+    const auto bodyClosed = display();
+    auto fittedPose = std::vector<uint16_t>(4 + ANJU_RIG_POSE_LIMBS * 6);
+    fittedPose[0] = 0x4150;
+    fittedPose[1] = fittedPose[2] = 1;
+    fittedPose[3] = ANJU_RIG_POSE_LIMBS;
+    fittedPose[4 + 16 * 6] = uint16_t(-796);
+    fittedPose[4 + 16 * 6 + 5] = uint16_t(-1234);
+    auto addFitted = [&](const std::string& prefix) {
+        resources[prefix + "Pose"] = Palette(fittedPose);
+        resources[prefix + "Body"] = body;
+        resources[prefix + "BodyHalf"] = bodyHalf;
+        resources[prefix + "BodyClosed"] = bodyClosed;
+        resources[prefix + "Skirt"] = weightedSkirt;
+    };
+    const std::string idle = "ClockTownR8/Review/day/Idle/017/";
+    const std::string cry = "ClockTownR8/Review/rain/UmbrellaCry/042/";
+    const std::string stop = "ClockTownR8/Review/rain/Stop/007/";
+    addFitted(idle);
+    addFitted(cry);
+    addFitted(stop);
+
+    options = { stem.c_str(), 9, 17, 3, ANJU_RIG_MOTION_IDLE, false, 0 };
+    skel.curFrame = 17.999f;
+    skel.animLength = 1.f; // Every fitted sample follows the native frame without normalizing the clip.
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == bodyHalf->GetPointer() && frame.skirt == nullptr &&
+           frame.weightedSkirt == weightedSkirt->GetPointer());
+    assert(frame.limbs[16].position.x == -796 && frame.limbs[16].rotation.z == -1234);
+    options.eyeIndex = 6;
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == bodyClosed->GetPointer());
+    resources.erase(idle + "BodyClosed");
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == body->GetPointer());
+    resources.erase(idle + "Skirt");
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == nullptr && frame.weightedSkirt == nullptr && frame.head == closed->GetPointer());
+    resources[idle + "Skirt"] = weightedSkirt;
+    resources.erase(idle + "Body");
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == nullptr && frame.weightedSkirt == nullptr);
+    addFitted(idle);
+    resources[idle + "Pose"] = Palette(std::vector<uint16_t>(fittedPose.size()));
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == nullptr && frame.weightedSkirt == nullptr);
+
+    options.motion = ANJU_RIG_MOTION_UMBRELLA_CRY;
+    options.rain = true;
+    options.eyeIndex = 2;
+    skel.curFrame = 99999.f;
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == body->GetPointer()); // The accepted Cry face is already closed.
+    options.rain = false;
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == nullptr && frame.weightedSkirt == nullptr);
+
+    options.motion = ANJU_RIG_MOTION_RAIN_STOP;
+    options.rain = true;
+    options.transitionFrame = 999;
+    skel.curFrame = std::numeric_limits<float>::quiet_NaN();
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == bodyClosed->GetPointer() && frame.weightedSkirt == weightedSkirt->GetPointer());
+    options.motion = ANJU_RIG_MOTION_UMBRELLA_CRY;
+    AnjuRig_LoadFrame(&frame, &skel, &options);
+    assert(frame.fittedBody == nullptr && frame.weightedSkirt == nullptr);
+    std::cout << "PASS Anju frame resources: phase, signed pose data, native blink stages and variant fallbacks\n";
+}
+#endif
+
 static std::shared_ptr<SOH::Skeleton> Rig(void** limbs) {
     auto rig = std::make_shared<SOH::Skeleton>();
     rig->type = SOH::SkeletonType::Flex;
@@ -459,6 +603,9 @@ static void CheckSourceSkin() {
 
 int main() {
     CheckNpcSprings();
+#ifdef PLAYER_SKIN_MM
+    CheckAnjuFrame();
+#endif
     const std::string path = "objects/object_link_boy/gLinkAdultSkel";
     const std::string base = path + "/Skin/";
     void* limbs[2]{}; void* other[2]{};

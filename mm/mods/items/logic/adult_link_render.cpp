@@ -20,6 +20,7 @@
  */
 
 #include "adult_link_render.h"
+#include "../../../../combo/render/sword_element_aura_identity.h"
 #include "weapon_upgrades.h"
 #include "mods/pak_loader/pak_loader.h"
 
@@ -159,6 +160,8 @@ static Gfx* sDL_LHOpen;
 static Gfx* sDL_LHClosed;
 static Gfx* sDL_LHSword; // holding one-hand sword (Master Sword)
 static Gfx* sDL_LHBgs;   // two-hand (Biggoron/Great Fairy's)
+static int sLHSwordAura;
+static int sLHBgsAura;
 static Gfx* sDL_RHOpen;
 static Gfx* sDL_RHClosed;
 static Gfx* sDL_RHShield; // shield raised in hand (Hylian)
@@ -231,7 +234,16 @@ static void* sModMouth[PLAYER_MOUTH_MAX];
 // empty when no form is active. Set by AdultLink_Setup before the equipment loads run.
 static std::string sRigBase;
 
-static Gfx* AdultLink_LoadDL(const char* otrPath) {
+static Gfx* AdultLink_LoadIndexedDL(const char* path, int* auraModel) {
+    Gfx* dl = ResourceMgr_LoadGfxByName(path);
+    if (auraModel != nullptr && dl != nullptr) {
+        const size_t size = ResourceGetDataByName(path) == dl ? ResourceGetSizeByName(path) : 0;
+        *auraModel = SwordAura_ResourceModel(path, dl, size % sizeof(Gfx) == 0 ? size / sizeof(Gfx) : 0);
+    }
+    return dl;
+}
+
+static Gfx* AdultLink_LoadDL(const char* otrPath, int* auraModel = nullptr) {
     const char* p = otrPath;
     if (std::strncmp(p, "__OTR__", 7) == 0) {
         p += 7;
@@ -241,7 +253,7 @@ static Gfx* AdultLink_LoadDL(const char* otrPath) {
     if (!sRigBase.empty()) {
         std::string formPath = sRigBase + sym;
         if (ResourceMgr_FileExists(formPath.c_str())) {
-            Gfx* dl = ResourceMgr_LoadGfxByName(formPath.c_str());
+            Gfx* dl = AdultLink_LoadIndexedDL(formPath.c_str(), auraModel);
             if (dl != NULL) {
                 return dl;
             }
@@ -250,13 +262,15 @@ static Gfx* AdultLink_LoadDL(const char* otrPath) {
     if (ResourceMgr_IsAltAssetsEnabled()) {
         std::string altPath = std::string("alt/") + p; // gAltAssetPrefix == "alt/"
         if (ResourceMgr_FileExists(altPath.c_str())) {
-            Gfx* mod = ResourceMgr_LoadGfxByName(altPath.c_str());
+            Gfx* mod = AdultLink_LoadIndexedDL(altPath.c_str(), auraModel);
             if (mod != NULL) {
                 return mod;
             }
         }
     }
     Gfx* dl = (Gfx*)OotAssets_LoadGfxDirect(otrPath);
+    if (auraModel != nullptr)
+        *auraModel = SwordAura_ResourceModel(otrPath, nullptr, 0);
     if (dl == NULL) {
         SPDLOG_WARN("[AdultLink] DL load FAILED: {}", otrPath);
     }
@@ -265,30 +279,36 @@ static Gfx* AdultLink_LoadDL(const char* otrPath) {
 
 // Optional pose meshes must belong to this rig. Missing mod/form fists and
 // first-person arms must not silently borrow the base OoT body part.
-static Gfx* AdultLink_LoadModelDL(const char* otrPath) {
+static Gfx* AdultLink_LoadModelDL(const char* otrPath, int* auraModel = nullptr) {
     const char* path = std::strncmp(otrPath, "__OTR__", 7) == 0 ? otrPath + 7 : otrPath;
     if (sIsForm) {
         const char* symbol = std::strrchr(path, '/');
         std::string formPath = sRigBase + (symbol != NULL ? symbol + 1 : path);
-        return ResourceMgr_FileExists(formPath.c_str()) ? ResourceMgr_LoadGfxByName(formPath.c_str()) : NULL;
+        return ResourceMgr_FileExists(formPath.c_str()) ? AdultLink_LoadIndexedDL(formPath.c_str(), auraModel) : NULL;
     }
     if (sIsMod) {
         std::string altPath = std::string("alt/") + path;
         return ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileExists(altPath.c_str())
-                   ? ResourceMgr_LoadGfxByName(altPath.c_str())
+                   ? AdultLink_LoadIndexedDL(altPath.c_str(), auraModel)
                    : NULL;
     }
-    return AdultLink_LoadDL(otrPath);
+    return AdultLink_LoadDL(otrPath, auraModel);
 }
 
-static Gfx* AdultLink_SeasonalNativeEquipment(Gfx* nativeDL) {
+static Gfx* AdultLink_SeasonalNativeEquipment(Gfx* nativeDL, Player* swordOwner = nullptr) {
     // A native hand may already be a resolved DL or a compound owned by
     // another item renderer. Only its original canonical asset can opt in.
     if (!sIsSeasonalRig || !nativeDL || ResourceMgr_OTRSigCheck(reinterpret_cast<char*>(nativeDL)) != 1)
         return nullptr;
     const char* path = reinterpret_cast<const char*>(nativeDL);
     constexpr char prefix[] = ALC("");
-    return std::strncmp(path, prefix, sizeof(prefix) - 1) == 0 ? AdultLink_LoadModelDL(path) : nullptr;
+    if (std::strncmp(path, prefix, sizeof(prefix) - 1) != 0)
+        return nullptr;
+    int auraModel = -1;
+    Gfx* dl = AdultLink_LoadModelDL(path, swordOwner != nullptr ? &auraModel : nullptr);
+    if (swordOwner != nullptr && auraModel >= 0)
+        DinFireSword_SetHandModel(swordOwner, dl, auraModel);
+    return dl;
 }
 
 extern "C" Gfx* AdultLink_GetSeasonalBowString(PlayState* play, Player* player) {
@@ -566,8 +586,8 @@ static s32 AdultLink_Setup(void) {
     // variants, so these fall to the oot.o2r base; AdultLink_LoadDL prefers a mod alt/ when present.
     sDL_LHOpen = AdultLink_LoadDL(ALB("gLinkAdultLeftHandNearDL"));
     sDL_LHClosed = AdultLink_LoadModelDL(ALB("gLinkAdultLeftHandClosedNearDL"));
-    sDL_LHSword = AdultLink_LoadDL(ALB("gLinkAdultLeftHandHoldingMasterSwordNearDL"));
-    sDL_LHBgs = AdultLink_LoadDL(ALB("gLinkAdultLeftHandHoldingBgsNearDL"));
+    sDL_LHSword = AdultLink_LoadDL(ALB("gLinkAdultLeftHandHoldingMasterSwordNearDL"), &sLHSwordAura);
+    sDL_LHBgs = AdultLink_LoadDL(ALB("gLinkAdultLeftHandHoldingBgsNearDL"), &sLHBgsAura);
     sDL_RHOpen = AdultLink_LoadDL(ALB("gLinkAdultRightHandNearDL"));
     sDL_RHClosed = AdultLink_LoadModelDL(ALB("gLinkAdultRightHandClosedNearDL"));
     sDL_RHShield = AdultLink_LoadDL(ALB("gLinkAdultRightHandHoldingHylianShieldNearDL"));
@@ -665,7 +685,7 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
 
         case PLAYER_LIMB_LEFT_HAND:
             if (sIsChildRig) {
-                if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
+                if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList, p)) {
                     *dList = gear;
                 } else if (p->leftHandType == PLAYER_MODELTYPE_LH_OPEN ||
                            p->leftHandType == PLAYER_MODELTYPE_LH_CLOSED) {
@@ -676,15 +696,13 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
             if (sPlayerLeftHandType == PLAYER_MODELTYPE_LH_ONE_HAND_SWORD && p->heldItemId == ITEM_SWORD_MASTER &&
                 p->heldItemAction == PLAYER_IA_SWORD_MASTER && sDL_LHSword != NULL) {
                 *dList = sDL_LHSword;
-                if (!sIsMod)
-                    DinFireSword_SetHandModel(p, *dList, SWORD_AURA_NATIVE_OOT_MASTER);
+                DinFireSword_SetHandModel(p, *dList, sLHSwordAura);
             } else if (sPlayerLeftHandType == PLAYER_MODELTYPE_LH_TWO_HAND_SWORD && p->heldItemId == ITEM_SWORD_BGS &&
                        (!WeaponUpgrade_HasGreatFairy() ||
                         (sIsSeasonalRig && !CVarGetInteger("gEnhancements.SkijerNEI.BgsUsesGfsLook", 1))) &&
                        sDL_LHBgs != NULL) {
                 *dList = sDL_LHBgs;
-                if (!sIsMod)
-                    DinFireSword_SetHandModel(p, *dList, SWORD_AURA_NATIVE_OOT_BGS);
+                DinFireSword_SetHandModel(p, *dList, sLHBgsAura);
             } else if (sIsSeasonalRig && sPlayerLeftHandType == PLAYER_MODELTYPE_LH_BOTTLE) {
                 if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
                     *dList = gear;
@@ -702,10 +720,13 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
                     ((p->heldItemId == ITEM_SWORD_GREAT_FAIRY && p->heldItemAction == PLAYER_IA_SWORD_TWO_HANDED) ||
                      (p->heldItemId == ITEM_SWORD_BGS && p->heldItemAction == PLAYER_IA_SWORD_TWO_HANDED &&
                       WeaponUpgrade_HasGreatFairy() && CVarGetInteger("gEnhancements.SkijerNEI.BgsUsesGfsLook", 1)))) {
-                    if (Gfx* greatFairy = AdultLink_LoadModelDL(ALC("gLinkHumanLeftHandHoldingGreatFairysSwordDL"))) {
+                    int auraModel = -1;
+                    if (Gfx* greatFairy =
+                            AdultLink_LoadModelDL(ALC("gLinkHumanLeftHandHoldingGreatFairysSwordDL"), &auraModel)) {
                         *dList = greatFairy;
+                        DinFireSword_SetHandModel(p, greatFairy, auraModel);
                     }
-                } else if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList)) {
+                } else if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList, p)) {
                     *dList = gear;
                 }
             } else {

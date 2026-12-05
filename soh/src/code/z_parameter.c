@@ -56,6 +56,7 @@ u8 MasterCycle_IsRiding(void);
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/HudLayoutNative.h"
 #include "../../../combo/hud/PickupCounterWallet.h"
+#include "../../../combo/hud/MagicMeterGeometry.h"
 #include "../../../combo/hud/RupeeCounterDigits.h"
 Color_RGB8 Randomizer_GetDungeonHudKeyColor(s16 scene, Color_RGB8 fallback);
 extern MessageTableEntry* sNesMessageEntryTablePtr;
@@ -3681,7 +3682,7 @@ void Interface_UpdateMagicBar(PlayState* play) {
             break;
 
         case MAGIC_STATE_FILL:
-            gSaveContext.magic += 4;
+            gSaveContext.magic = CLAMP(gSaveContext.magic + 4, 0, gSaveContext.magicFillTarget);
 
             if (gSaveContext.gameMode == GAMEMODE_NORMAL && gSaveContext.sceneLayer < 4) {
                 Audio_PlaySfxGeneral(NA_SE_SY_GAUGE_UP - SFX_FLAG, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
@@ -3691,7 +3692,6 @@ void Interface_UpdateMagicBar(PlayState* play) {
             // "Storage  MAGIC_NOW=%d (%d)"
             osSyncPrintf("蓄電  MAGIC_NOW=%d (%d)\n", gSaveContext.magic, gSaveContext.magicFillTarget);
             if (gSaveContext.magic >= gSaveContext.magicFillTarget) {
-                gSaveContext.magic = gSaveContext.magicFillTarget;
                 gSaveContext.magicState = gSaveContext.prevMagicState;
                 gSaveContext.prevMagicState = 0;
             }
@@ -3704,16 +3704,11 @@ void Interface_UpdateMagicBar(PlayState* play) {
 
         case MAGIC_STATE_CONSUME:
             if (!Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MAGIC_METER)) {
-                gSaveContext.magic -= 2;
-                if (gSaveContext.magic <= 0) {
-                    gSaveContext.magic = 0;
-                    gSaveContext.magicState = MAGIC_STATE_METER_FLASH_1;
-                    if (CVarGetInteger(CVAR_COSMETIC("Consumable.MagicBorder.Changed"), 0)) {
-                        sMagicBorder = CVarGetColor24(CVAR_COSMETIC("Consumable.MagicBorder.Value"), sMagicBorder_ori);
-                    } else {
-                        sMagicBorder = sMagicBorder_ori;
-                    }
-                } else if (gSaveContext.magic == gSaveContext.magicTarget) {
+                const s16 target = CLAMP_MIN(gSaveContext.magicTarget, 0);
+                if (gSaveContext.magic > target) {
+                    gSaveContext.magic = CLAMP_MIN(gSaveContext.magic - 2, target);
+                }
+                if (gSaveContext.magic <= target) {
                     gSaveContext.magicState = MAGIC_STATE_METER_FLASH_1;
                     if (CVarGetInteger(CVAR_COSMETIC("Consumable.MagicBorder.Changed"), 0)) {
                         sMagicBorder = CVarGetColor24(CVAR_COSMETIC("Consumable.MagicBorder.Value"), sMagicBorder_ori);
@@ -3847,13 +3842,12 @@ void Interface_UpdateMagicBar(PlayState* play) {
             break;
 
         case MAGIC_STATE_ADD:
-            gSaveContext.magic += 4;
+            gSaveContext.magic = CLAMP(gSaveContext.magic + 4, 0, gSaveContext.magicTarget);
             if (!PickupSfx_UsingMagicRefill(play)) {
                 Audio_PlaySfxGeneral(NA_SE_SY_GAUGE_UP - SFX_FLAG, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                      &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
             }
             if (gSaveContext.magic >= gSaveContext.magicTarget) {
-                gSaveContext.magic = gSaveContext.magicTarget;
                 gSaveContext.magicState = gSaveContext.prevMagicState;
                 gSaveContext.prevMagicState = 0;
 #ifdef COMBO_BUILD
@@ -3899,6 +3893,9 @@ void Interface_DrawLineupTick(PlayState* play) {
 
 void Interface_DrawMagicBar(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
+    const s16 capacity = gSaveContext.magicCapacity;
+    const s16 barWidth = MagicMeter_BarWidth(capacity);
+    const s16 fillWidth = MagicMeter_FillWidth(capacity, barWidth, gSaveContext.magic);
     s16 magicDrop = R_MAGIC_BAR_LARGE_Y - R_MAGIC_BAR_SMALL_Y + 2;
     s16 magicBarY;
     Color_RGB8 magicbar_yellow = { 250, 250, 0 }; // Magic bar being used
@@ -4004,7 +4001,7 @@ void Interface_DrawMagicBar(PlayState* play) {
         }
 
         if (interfaceCtx->magicAlpha != 0) {
-            OotHudLayout_Record(HUD_LAYOUT_MAGIC, PosX_Start, magicBarY, 16 + gSaveContext.magicCapacity, 16);
+            OotHudLayout_Record(HUD_LAYOUT_MAGIC, PosX_Start, magicBarY, 16 + barWidth, 16);
         }
 
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
@@ -4015,15 +4012,15 @@ void Interface_DrawMagicBar(PlayState* play) {
         OVERLAY_DISP =
             Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterEndTex, 8, 16, PosX_Start, magicBarY, 8, 16, 1 << 10, 1 << 10);
 
-        OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterMidTex, 24, 16, PosX_MidEnd, magicBarY,
-                                      gSaveContext.magicCapacity, 16, 1 << 10, 1 << 10);
+        OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterMidTex, 24, 16, PosX_MidEnd, magicBarY, barWidth, 16,
+                                      1 << 10, 1 << 10);
 
         gDPLoadTextureBlock(OVERLAY_DISP++, gMagicMeterEndTex, G_IM_FMT_IA, G_IM_SIZ_8b, 8, 16, 0,
                             G_TX_MIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, 3, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
 
-        gSPWideTextureRectangle(OVERLAY_DISP++, ((rMagicBarX + gSaveContext.magicCapacity) + 8) << 2, magicBarY << 2,
-                                ((rMagicBarX + gSaveContext.magicCapacity) + 16) << 2, (magicBarY + 16) << 2,
-                                G_TX_RENDERTILE, 256, 0, 1 << 10, 1 << 10);
+        gSPWideTextureRectangle(OVERLAY_DISP++, (rMagicBarX + barWidth + 8) << 2, magicBarY << 2,
+                                (rMagicBarX + barWidth + 16) << 2, (magicBarY + 16) << 2, G_TX_RENDERTILE, 256, 0,
+                                1 << 10, 1 << 10);
 
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, 0, 0, 0, PRIMITIVE, PRIMITIVE,
@@ -4031,6 +4028,7 @@ void Interface_DrawMagicBar(PlayState* play) {
         gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 255);
 
         if (gSaveContext.magicState == MAGIC_STATE_METER_FLASH_2) {
+            const s16 targetWidth = MagicMeter_FillWidth(capacity, barWidth, gSaveContext.magicTarget);
             // Yellow part of the bar indicating the amount of magic to be subtracted
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, magicbar_yellow.r, magicbar_yellow.g, magicbar_yellow.b,
                             interfaceCtx->magicAlpha);
@@ -4040,8 +4038,8 @@ void Interface_DrawMagicBar(PlayState* play) {
                                  G_TX_NOLOD, G_TX_NOLOD);
 
             gSPWideTextureRectangle(OVERLAY_DISP++, rMagicFillX << 2, (magicBarY + 3) << 2,
-                                    (rMagicFillX + gSaveContext.magic) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0,
-                                    0, 1 << 10, 1 << 10);
+                                    (rMagicFillX + fillWidth) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0,
+                                    1 << 10, 1 << 10);
 
             // Fill the rest of the bar with the normal magic color
             gDPPipeSync(OVERLAY_DISP++);
@@ -4056,8 +4054,8 @@ void Interface_DrawMagicBar(PlayState* play) {
             }
 
             gSPWideTextureRectangle(OVERLAY_DISP++, rMagicFillX << 2, (magicBarY + 3) << 2,
-                                    (rMagicFillX + gSaveContext.magicTarget) << 2, (magicBarY + 10) << 2,
-                                    G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
+                                    (rMagicFillX + targetWidth) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0,
+                                    1 << 10, 1 << 10);
         } else {
             // Fill the whole bar with the normal magic color
             if (Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MAGIC_METER)) {
@@ -4075,8 +4073,8 @@ void Interface_DrawMagicBar(PlayState* play) {
                                  G_TX_NOLOD, G_TX_NOLOD);
 
             gSPWideTextureRectangle(OVERLAY_DISP++, rMagicFillX << 2, (magicBarY + 3) << 2,
-                                    (rMagicFillX + gSaveContext.magic) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0,
-                                    0, 1 << 10, 1 << 10);
+                                    (rMagicFillX + fillWidth) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0,
+                                    1 << 10, 1 << 10);
         }
     }
 

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 // Power-ups that FORCE the NoClip wall-bypass for the player (independent of the
 // gCheats.NoClip CVar): SM64 Mario's Vanish Cap and Hylia's Grace fairy flight.

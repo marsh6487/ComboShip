@@ -5,6 +5,7 @@
 
 #include "z64malloc.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "mods/actors/anju_rig.h"
 
 #include "../../../combo/actors/LinkLocomotion.h"
 
@@ -721,6 +722,74 @@ void SkelAnime_DrawTransformFlexOpaWithNpcSkin(PlayState* play, void** skeleton,
         NpcFlexSkin_Begin(&frame, play, actor, skeleton, dListCount, play->state.gfxCtx->polyOpa.p, skeletonPath);
     SkelAnime_DrawTransformFlexOpaImpl(play, skeleton, jointTable, dListCount, overrideLimbDraw, postLimbDraw,
                                        transformLimbDraw, actor, skin);
+}
+
+// This override runs only while the original, synchronous limb traversal is on the stack.
+static const AnjuRigFrame* sAnjuRigFrame;
+static const AnjuRigDrawOptions* sAnjuRigOptions;
+static Gfx sAnjuEmptyWeightedDList[] = { gsSPEndDisplayList() };
+
+bool AnjuRig_IsFittedPoseActive(void) {
+    return sAnjuRigFrame != NULL && sAnjuRigFrame->fittedBody != NULL;
+}
+
+static s32 AnjuRig_OverrideLimb(PlayState* play, s32 limb, Gfx** dList, Vec3f* position, Vec3s* rotation,
+                                Actor* actor) {
+    const AnjuRigFrame* frame = sAnjuRigFrame;
+    if (limb == sAnjuRigOptions->headLimb && frame->head != NULL && *dList != NULL)
+        *dList = frame->head;
+    if ((frame->skirt != NULL || frame->fittedBody != NULL) && limb >= 1 && limb <= ANJU_RIG_POSE_LIMBS) {
+        position->x = frame->limbs[limb - 1].position.x;
+        position->y = frame->limbs[limb - 1].position.y;
+        position->z = frame->limbs[limb - 1].position.z;
+        *rotation = frame->limbs[limb - 1].rotation;
+        if (frame->skirt != NULL && limb == sAnjuRigOptions->skirtLimb && *dList != NULL)
+            *dList = frame->skirt;
+    }
+    return false;
+}
+
+void AnjuRig_Draw(PlayState* play, SkelAnime* skelAnime, PostLimbDrawOpa postLimbDraw,
+                  TransformLimbDrawOpa transformLimbDraw, Actor* actor, const AnjuRigDrawOptions* options) {
+    NpcFlexSkinFrame skinFrame;
+    NpcFlexSkinFrame* skin = NULL;
+    if (ResourceMgr_IsAltAssetsEnabled()) {
+        skin = NpcFlexSkin_BeginVariant(&skinFrame, play, actor, skelAnime->skeleton, skelAnime->dListCount,
+                                        play->state.gfxCtx->polyOpa.p, options->skeletonPath, options->rain);
+    }
+    const AnjuRigFrame* previousFrame = sAnjuRigFrame;
+    const AnjuRigDrawOptions* previousOptions = sAnjuRigOptions;
+    AnjuRigFrame frame;
+    sAnjuRigFrame = NULL;
+    sAnjuRigOptions = options;
+    OverrideLimbDrawOpa override = NULL;
+    if (skin != NULL) {
+        AnjuRig_LoadFrame(&frame, skelAnime, options);
+        // The fitted lists use the exact R7 set of 19 native and 130 blended matrices.
+        if (frame.fittedBody != NULL &&
+            (skelAnime->dListCount != 19 || PlayerFlexSkin_MatrixCount(skin->plan) != 130)) {
+            frame.fittedBody = NULL;
+            frame.weightedSkirt = NULL;
+        }
+        if (frame.fittedBody != NULL) {
+            skin->defaultWeighted = sAnjuEmptyWeightedDList;
+            skin->overrides[0].limb = 2; // Torso hosts the complete fitted body.
+            skin->overrides[0].weighted = frame.fittedBody;
+            skin->overrides[1].limb = options->skirtLimb;
+            skin->overrides[1].weighted = frame.weightedSkirt;
+        } else {
+            skin->overrides[0].rigid = frame.head;
+            skin->overrides[0].weighted = frame.weightedHead;
+            skin->overrides[1].rigid = frame.skirt;
+            skin->overrides[1].weighted = frame.weightedSkirt;
+        }
+        sAnjuRigFrame = &frame;
+        override = AnjuRig_OverrideLimb;
+    }
+    SkelAnime_DrawTransformFlexOpaImpl(play, skelAnime->skeleton, skelAnime->jointTable, skelAnime->dListCount,
+                                       override, postLimbDraw, transformLimbDraw, actor, skin);
+    sAnjuRigOptions = previousOptions;
+    sAnjuRigFrame = previousFrame;
 }
 
 /**

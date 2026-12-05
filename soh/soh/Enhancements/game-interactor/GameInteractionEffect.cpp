@@ -129,14 +129,14 @@ void GiveItem::_Apply() {
 GameInteractionEffectQueryResult FillMagic::CanBeApplied() {
     if (!GameInteractor::IsSaveLoaded(true)) {
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
-    } else if (!gSaveContext.isMagicAcquired || gSaveContext.magic >= ((gSaveContext.isDoubleMagicAcquired + 1) * 48)) {
+    } else if (!gSaveContext.isMagicAcquired || gSaveContext.magic >= gSaveContext.magicCapacity) {
         return GameInteractionEffectQueryResult::NotPossible;
     } else {
         return GameInteractionEffectQueryResult::Possible;
     }
 }
 void FillMagic::_Apply() {
-    GameInteractor::RawAction::AddOrRemoveMagic(96);
+    Magic_Fill(gPlayState);
 }
 
 // MARK: - EmptyMagic
@@ -152,7 +152,7 @@ GameInteractionEffectQueryResult EmptyMagic::CanBeApplied() {
     }
 }
 void EmptyMagic::_Apply() {
-    GameInteractor::RawAction::AddOrRemoveMagic(-96);
+    gSaveContext.magic = 0;
 }
 
 // MARK: - ModifyRupees

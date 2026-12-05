@@ -874,7 +874,7 @@ void MMAnchor::HandlePacket_UpdateTeamState(nlohmann::json& payload) {
     s16 localHealthCapacity = gSaveContext.save.saveInfo.playerData.healthCapacity;
     // Bug 4/5: rupees/magic regress on the wholesale saveInfo replace — snapshot to re-max after.
     s16 localRupees = gSaveContext.save.saveInfo.playerData.rupees;
-    s8 localMagic = gSaveContext.save.saveInfo.playerData.magic;
+    const u8 localMagic = gSaveContext.save.saveInfo.playerData.magic;
     // Bug 5: saveInfo replace clobbers permanentSceneFlags[120] — snapshot to OR back after the assign.
     PermanentSceneFlags localPermSceneFlags[120];
     memcpy(localPermSceneFlags, gSaveContext.save.saveInfo.permanentSceneFlags, sizeof(localPermSceneFlags));

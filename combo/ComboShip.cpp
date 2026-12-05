@@ -400,14 +400,25 @@ typedef void (*FnOracleVoid)(void);
 typedef void (*FnOracleSetItems)(const char*);
 typedef const char* (*FnOracleGetChecks)(void);
 typedef void (*FnOraclePlaceItem)(const char*, const char*);
-typedef uint8_t (*FnOracleGetPortalOpen)(void);
+typedef uint8_t (*FnOracleGetAccess)(void);
 
 static FnOracleVoid Combo_SOH_Rando_Reset = nullptr;
 static FnOracleSetItems Combo_SOH_Rando_SetOwnedItems = nullptr;
 static FnOracleGetChecks Combo_SOH_Rando_GetReachableChecks = nullptr;
 static FnOraclePlaceItem Combo_SOH_Rando_PlaceItem = nullptr;
 // OOT->MM portal gate (Happy Mask Shop region access) — see CrossWorldRando.h.
-static FnOracleGetPortalOpen Combo_SOH_Rando_GetPortalOpen = nullptr;
+static FnOracleGetAccess Combo_SOH_Rando_GetPortalOpen = nullptr;
+static FnOracleGetChecks Combo_SOH_Rando_GetReachableChecksFromChildNight = nullptr;
+static FnOracleGetAccess Combo_SOH_Rando_GetChildMarketOpen = nullptr;
+
+static ComboRando::OracleFns OotReachabilityOracle() {
+    ComboRando::OracleFns oracle = { Combo_SOH_Rando_Reset, Combo_SOH_Rando_SetOwnedItems,
+                                     Combo_SOH_Rando_GetReachableChecks, Combo_SOH_Rando_PlaceItem,
+                                     Combo_SOH_Rando_GetPortalOpen };
+    oracle.GetReachableChecksFromChildNight = Combo_SOH_Rando_GetReachableChecksFromChildNight;
+    oracle.GetChildMarketOpen = Combo_SOH_Rando_GetChildMarketOpen;
+    return oracle;
+}
 
 static FnOracleVoid Combo_MM_Rando_Reset = nullptr;
 static FnOracleSetItems Combo_MM_Rando_SetOwnedItems = nullptr;
@@ -2398,6 +2409,10 @@ static void RunComboFillBody(std::string inputSeed, ComboRando::ComboGenProgress
         fail("stale soh.dll: Combo_SOH_Rando_GetPortalOpen missing, portal gate unavailable");
         return;
     }
+    if (haveOracles && (!Combo_SOH_Rando_GetReachableChecksFromChildNight || !Combo_SOH_Rando_GetChildMarketOpen)) {
+        fail("stale soh.dll: child-night Market reachability oracle unavailable");
+        return;
+    }
     if (crossDungeonEnabled && !haveOracles) {
         fail("cross-dungeon entrances require both native reachability oracles");
         return;
@@ -2495,9 +2510,7 @@ static void RunComboFillBody(std::string inputSeed, ComboRando::ComboGenProgress
         if (!haveOracles)
             break; // no oracles -> no-logic fallback below; the dumps are still needed
 
-        ComboRando::OracleFns ootOracle = { Combo_SOH_Rando_Reset, Combo_SOH_Rando_SetOwnedItems,
-                                            Combo_SOH_Rando_GetReachableChecks, Combo_SOH_Rando_PlaceItem,
-                                            Combo_SOH_Rando_GetPortalOpen };
+        auto ootOracle = OotReachabilityOracle();
         ComboRando::OracleFns mmOracle = { Combo_MM_Rando_Reset, Combo_MM_Rando_SetOwnedItems,
                                            Combo_MM_Rando_GetReachableChecks, Combo_MM_Rando_PlaceItem };
         try {
@@ -2864,9 +2877,7 @@ static int RunComboGenTest(int numSeeds, uint32_t seedBase) {
         std::cerr << "[GENTEST] dump functions not resolved — cannot run\n";
         return -1;
     }
-    ComboRando::OracleFns ootOracle = { Combo_SOH_Rando_Reset, Combo_SOH_Rando_SetOwnedItems,
-                                        Combo_SOH_Rando_GetReachableChecks, Combo_SOH_Rando_PlaceItem,
-                                        Combo_SOH_Rando_GetPortalOpen };
+    auto ootOracle = OotReachabilityOracle();
     ComboRando::OracleFns mmOracle = { Combo_MM_Rando_Reset, Combo_MM_Rando_SetOwnedItems,
                                        Combo_MM_Rando_GetReachableChecks, Combo_MM_Rando_PlaceItem };
 
@@ -2990,9 +3001,7 @@ static void RunComboPlaythrough(const std::string& inputSeed) {
         std::cerr << "[PLAYTHROUGH] dump functions not resolved\n";
         return;
     }
-    ComboRando::OracleFns ootOracle = { Combo_SOH_Rando_Reset, Combo_SOH_Rando_SetOwnedItems,
-                                        Combo_SOH_Rando_GetReachableChecks, Combo_SOH_Rando_PlaceItem,
-                                        Combo_SOH_Rando_GetPortalOpen };
+    auto ootOracle = OotReachabilityOracle();
     ComboRando::OracleFns mmOracle = { Combo_MM_Rando_Reset, Combo_MM_Rando_SetOwnedItems,
                                        Combo_MM_Rando_GetReachableChecks, Combo_MM_Rando_PlaceItem };
     std::string seedStr = inputSeed.empty() ? "1" : inputSeed;
@@ -4211,7 +4220,10 @@ int main(int argc, char** argv) {
     Combo_SOH_Rando_SetOwnedItems = (FnOracleSetItems)GetSym(sohModule, "Combo_SOH_Rando_SetOwnedItems");
     Combo_SOH_Rando_GetReachableChecks = (FnOracleGetChecks)GetSym(sohModule, "Combo_SOH_Rando_GetReachableChecks");
     Combo_SOH_Rando_PlaceItem = (FnOraclePlaceItem)GetSym(sohModule, "Combo_SOH_Rando_PlaceItem");
-    Combo_SOH_Rando_GetPortalOpen = (FnOracleGetPortalOpen)GetSym(sohModule, "Combo_SOH_Rando_GetPortalOpen");
+    Combo_SOH_Rando_GetPortalOpen = (FnOracleGetAccess)GetSym(sohModule, "Combo_SOH_Rando_GetPortalOpen");
+    Combo_SOH_Rando_GetReachableChecksFromChildNight =
+        (FnOracleGetChecks)GetSym(sohModule, "Combo_SOH_Rando_GetReachableChecksFromChildNight");
+    Combo_SOH_Rando_GetChildMarketOpen = (FnOracleGetAccess)GetSym(sohModule, "Combo_SOH_Rando_GetChildMarketOpen");
     Combo_MM_Rando_Reset = (FnOracleVoid)GetSym(mmModule, "Combo_MM_Rando_Reset");
     Combo_MM_Rando_SetOwnedItems = (FnOracleSetItems)GetSym(mmModule, "Combo_MM_Rando_SetOwnedItems");
     Combo_MM_Rando_GetReachableChecks = (FnOracleGetChecks)GetSym(mmModule, "Combo_MM_Rando_GetReachableChecks");

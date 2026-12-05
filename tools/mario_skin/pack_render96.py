@@ -22,6 +22,7 @@ from dynos_geometry import Material, Mesh, assemble
 
 GLB_ENTRY = "Render96_Mario_Mode.glb"
 MODEL_ENTRY = "mario_skin/mesh"
+EYE_ENTRY = "mario_skin/eyes"
 ACTOR_ENTRY = "source/mario_geo.bin"
 NATIVE_JOINT_COUNT = 20
 POSITION_PRECISION = 16
@@ -302,6 +303,16 @@ def read_dynos_material(actor: Actor, source: Material, fire: bool) -> SkinMater
     return SkinMaterial(*texture_pixels(image), np.ones(3), source.texgen)
 
 
+def pack_eyes(actor: Actor) -> tuple[bytes, dict]:
+    frames = [texture_pixels(actor.textures[f"mario_mario_eye_{pose}_rgba32"])
+              for pose in ("open", "halfopen", "closed")]
+    width, height, _ = frames[0]
+    if width < 4 or any((w, h) != (width, height) for w, h, _ in frames):
+        raise ValueError("the source eye textures must use the same RGBA32 tile dimensions")
+    payload = struct.pack("<4sIII", b"MSKE", 1, width, height) + b"".join(pixels for _, _, pixels in frames)
+    return payload, {"width": width, "height": height, "frames": len(frames)}
+
+
 def transform_vertices(matrices: np.ndarray, positions: np.ndarray) -> np.ndarray:
     return np.einsum("nij,nj->ni", matrices[:, :3, :3], positions) + matrices[:, :3, 3]
 
@@ -432,6 +443,7 @@ def main() -> None:
         for variant, layout in LOOSE_CAPS.items():
             store(f"mario_skin/{variant}", pack_loose_cap(loose_actors[layout], loose_rigs[layout], center,
                                                           variant == "loose_fire"))
+        store(EYE_ENTRY, pack_eyes(actor))
         write_archive(args.output, entries)
     except (ValueError, KeyError, IndexError, OSError, zipfile.BadZipFile, np.linalg.LinAlgError) as error:
         cli.exit(1, f"Mario skin packing failed: {error}\n")

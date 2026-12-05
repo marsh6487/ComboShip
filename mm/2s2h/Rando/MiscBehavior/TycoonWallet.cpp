@@ -7,28 +7,14 @@
 #undef PICKUP_COUNTER_WALLET_MM
 
 extern "C" {
-#include "interface/parameter_static/parameter_static.h"
 extern const char* sCounterTextures[];
 }
 
 static void DrawTycoonRupeeIcon() {
     PlayState* play = gPlayState;
-    InterfaceContext* interfaceCtx = &play->interfaceCtx;
-
+    const Color_RGB16 primary = { 220, 120, 255 }, environment = { 50, 0, 80 };
     OPEN_DISPS(play->state.gfxCtx);
-
-    gDPSetPrimColorOverride(OVERLAY_DISP++, 0, 0, 220, 120, 255, interfaceCtx->magicAlpha,
-                            COSMETIC_ID("HUD.RupeeIcon"));
-    gDPSetEnvColor(OVERLAY_DISP++, 50, 0, 80, 255);
-    if (PickupCounter_ShouldDrawWallet(play)) {
-        if (interfaceCtx->magicAlpha != 0) {
-            HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 206, 16, 16);
-        }
-        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
-        OVERLAY_DISP = Gfx_DrawTexRectIA8(OVERLAY_DISP, (TexturePtr)gRupeeCounterIconTex, 16, 16, 26, 206, 16, 16,
-                                          1 << 10, 1 << 10);
-    }
-
+    OVERLAY_DISP = Interface_DrawRupeeIcon(play, OVERLAY_DISP, primary, environment);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 

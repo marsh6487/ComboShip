@@ -29,7 +29,7 @@ def main():
     names = (
         "ResetYoungHorseSaveData", "SetDebugRandoAbilities", "InitDebugSave", "SaveManager::InitFile", "SaveManager::InitFileImpl",
         "SaveManager::InitFileNormal", "SaveManager::InitFileDebug", "SaveManager::InitFileMaxed",
-        "SaveManager::LoadBaseVersion1", "SaveManager::LoadBaseVersion2",
+        "LoadMagicAmount", "SaveManager::LoadBaseVersion1", "SaveManager::LoadBaseVersion2",
         "SaveManager::LoadBaseVersion3", "SaveManager::LoadBaseVersion4", "SaveManager::SaveBase",
         "SaveManager::LoadCharArray", "SaveManager::SaveArray", "SaveManager::SaveStruct",
         "SaveManager::LoadArray", "SaveManager::LoadStruct", "SaveManager::AddInitFunction",

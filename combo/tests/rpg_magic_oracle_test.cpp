@@ -15,7 +15,7 @@ static struct {
         struct {
             struct {
                 bool isMagicAcquired = false, isDoubleMagicAcquired = false;
-                int16_t magic = 0;
+                uint8_t magic = 0;
             } playerData;
         } saveInfo;
         struct {
@@ -104,14 +104,18 @@ int main() {
             Reset();
             Apply(tokenFirst ? nlohmann::json::array({ Token(8, 96, 1), native })
                              : nlohmann::json::array({ native, Token(8, 96, 1) }));
-            Check(gSaveContext.save.saveInfo.playerData.magic == expected && CAN_USE_MAGIC_ARROW(LIGHT),
-                  "native fixed/starting capacity survives RPG oracle import in either order");
+            Check(gSaveContext.save.saveInfo.playerData.magic == expected + 12 && CAN_USE_MAGIC_ARROW(LIGHT),
+                  "native fixed/starting capacity stacks with RPG oracle import in either order");
         }
         Reset();
         Apply(nlohmann::json::array({ native }));
         Check(gSaveContext.save.saveInfo.playerData.magic == expected && CAN_USE_MAGIC_ARROW(LIGHT),
               "ordinary native magic requires no RPG metadata");
     }
+    Reset();
+    Apply(nlohmann::json::array({ Token(100, 100, 100), "Magic Upgrade" }));
+    Check(gSaveContext.save.saveInfo.playerData.magic == 196 && gSaveContext.magicCapacity == 196,
+          "oracle can represent the fully stacked adjustable meter");
     if (!failures)
         std::cout << "PASS: real MM oracle import and logical costs at fractional and native capacities\n";
     return failures != 0;

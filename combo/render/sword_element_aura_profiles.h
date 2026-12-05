@@ -1,6 +1,8 @@
 #ifndef SWORD_ELEMENT_AURA_PROFILES_H
 #define SWORD_ELEMENT_AURA_PROFILES_H
 
+#include "sword_element_aura_seasonal.h"
+
 // The first eight values match the shipped held-sword model order.
 enum {
     SWORD_AURA_KOKIRI_SWORD,
@@ -29,7 +31,8 @@ enum {
     SWORD_AURA_MODERN_DIN_BROKEN,
     SWORD_AURA_GIANTS_KNIFE,
     SWORD_AURA_AUTHORED_BROKEN_GIANTS_KNIFE,
-    SWORD_AURA_MODEL_COUNT,
+    SWORD_AURA_SEASONAL_FIRST,
+    SWORD_AURA_MODEL_COUNT = SWORD_AURA_SEASONAL_FIRST + SWORD_AURA_SEASONAL_COUNT,
 };
 
 #endif

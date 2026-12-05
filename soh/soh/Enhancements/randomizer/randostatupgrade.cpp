@@ -133,6 +133,7 @@ static void RegisterRandoStatUpgradeHooks() {
                                     gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
         s16* fillTarget = va_arg(args, s16*);
         *fillTarget = cap;
+        gSaveContext.isDoubleMagicAcquired = cap > MAGIC_NORMAL_METER;
         *should = false;
     });
 

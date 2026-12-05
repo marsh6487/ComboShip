@@ -144,7 +144,11 @@ extern "C" void Graph_OpenDisps(Gfx **, Gfx *, GraphicsContext *, const char *,
                                 s32) {}
 extern "C" void Graph_CloseDisps(Gfx **, Gfx *, GraphicsContext *, const char *,
                                  s32) {}
-extern "C" void Audio_PlaySfx(u16) {}
+static unsigned keeperDisappointments;
+extern "C" void Audio_PlaySfx(u16 id) {
+  if (id == NA_SE_VO_HNVO02)
+    ++keeperDisappointments;
+}
 extern "C" void Audio_PlaySfx_MessageDecide() {}
 extern "C" void Audio_PlaySfx_MessageCancel() {}
 extern "C" void Interface_SetHudVisibility(u16 value) {

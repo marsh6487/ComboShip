@@ -684,9 +684,9 @@ static unsigned CheckSurfacePixels(const std::shared_ptr<Fast::Texture>& origina
     assert(changed != 0);
     return changed;
 }
-static void CheckWoodfallSurface(const char* logicalPath, const std::shared_ptr<Fast::Texture>& supplied,
-                                 int targetScene = SCENE_21MITURINMAE, const char* ownerPath = nullptr,
-                                 const std::vector<Gfx>* ownerCommands = nullptr) {
+static void CheckSelectiveSurface(const char* logicalPath, const std::shared_ptr<Fast::Texture>& supplied,
+                                  int targetScene = SCENE_21MITURINMAE, const char* ownerPath = nullptr,
+                                  const std::vector<Gfx>* ownerCommands = nullptr) {
     const bool scenePath = std::string(logicalPath).starts_with("scenes/nonmq/");
     for (const auto* suffix : { "", "_scene" }) {
         if (!scenePath && *suffix != '\0')
@@ -719,7 +719,7 @@ static void CheckWoodfallSurface(const char* logicalPath, const std::shared_ptr<
                 MMAutumnSceneFoliage_Update(&play);
                 auto copy = std::dynamic_pointer_cast<Fast::Texture>(rm->resources.at(path));
                 if (copy == source)
-                    std::fprintf(stderr, "FAIL Woodfall surface %s: green pixels still use the original texture\n",
+                    std::fprintf(stderr, "FAIL selective surface %s: green pixels still use the original texture\n",
                                  path.c_str());
                 CheckSurfacePixels(source, copy);
                 assert(*source->mImageBuffer == original && rm->resources.at(path + "_unrelated") == unrelated);
@@ -734,7 +734,7 @@ static void CheckWoodfallSurface(const char* logicalPath, const std::shared_ptr<
                     MMAutumnSceneFoliage_Update(&play);
                     assert(rm->resources.at(path) == copy);
                 }
-                play.sceneId = SCENE_BACKTOWN;
+                play.sceneId = targetScene == SCENE_BACKTOWN ? SCENE_00KEIKOKU : SCENE_BACKTOWN;
                 MMAutumnSceneFoliage_Update(&play);
                 assert(rm->resources.at(path) == source);
                 play.sceneId = targetScene;
@@ -754,9 +754,8 @@ static void CheckWoodfallSurface(const char* logicalPath, const std::shared_ptr<
     }
     ClearCache();
     season = SEASON_AUTUMN;
-    std::printf(
-        "PASS Woodfall selective surface %s: three seasons, native/Alt aliases, exact non-green/alpha and Off\n",
-        logicalPath);
+    std::printf("PASS selective surface %s: three seasons, native/Alt aliases, exact non-green/alpha and Off\n",
+                logicalPath);
 }
 static std::shared_ptr<Fast::Texture> ReadActualTexture(const char* file, unsigned type, unsigned width,
                                                         unsigned height, unsigned flags, float hScale, float vScale) {
@@ -897,7 +896,7 @@ static void CheckWoodfallMixedLeaves() {
     auto raw = SurfaceTexture();
     raw->Type = Fast::TextureType::RGBA16bpp;
     raw->Flags = TEX_FLAG_LOAD_AS_RAW;
-    CheckWoodfallSurface("objects/object_mtoride/gWoodfallSceneryBranchAndLeavesTex", raw);
+    CheckSelectiveSurface("objects/object_mtoride/gWoodfallSceneryBranchAndLeavesTex", raw);
     ClearCache();
     auto rm = std::make_shared<Ship::ResourceManager>();
     Ship::Context::GetRawInstance()->rm = rm;
@@ -1007,7 +1006,7 @@ static void CheckActualSurfaceDraw(const char* ownerPath, int sceneId, const std
 static void CheckWoodfallSurfaces() {
     for (const char* path : { "objects/object_mtoride/gWoodfallSceneryPurifiedWalls2Tex",
                               "scenes/nonmq/Z2_21MITURINMAE/Z2_21MITURINMAETex_005190" })
-        CheckWoodfallSurface(path, SurfaceTexture());
+        CheckSelectiveSurface(path, SurfaceTexture());
 }
 static void CheckRoadTrim() {
     const char* owner = "scenes/nonmq/Z2_24KEMONOMITI/Z2_24KEMONOMITI_room_00DL_005FF0";
@@ -1198,8 +1197,8 @@ static void CheckRoadVines() {
     }
     palette->ImageData = reinterpret_cast<uint8_t*>(palette->mImageBuffer->data());
     CheckRoadVines(source, palette);
-    CheckWoodfallSurface("scenes/nonmq/Z2_24KEMONOMITI/Z2_24KEMONOMITITex_005730", SurfaceTexture(),
-                         SCENE_24KEMONOMITI);
+    CheckSelectiveSurface("scenes/nonmq/Z2_24KEMONOMITI/Z2_24KEMONOMITITex_005730", SurfaceTexture(),
+                          SCENE_24KEMONOMITI);
     ClearCache();
     auto rm = std::make_shared<Ship::ResourceManager>();
     Ship::Context::GetRawInstance()->rm = rm;
@@ -2532,6 +2531,7 @@ int main() {
     CheckWoodfallMixedLeaves();
     CheckRecoveredLeafMaterials();
     CheckWoodfallSurfaces();
+    CheckSelectiveSurface("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60", SurfaceTexture(), SCENE_BACKTOWN);
     CheckRoadForestPair();
     CheckSpringSceneCoverage();
     CheckBankGrassSurface();

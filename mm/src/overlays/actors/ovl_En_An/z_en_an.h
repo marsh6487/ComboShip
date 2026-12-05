@@ -100,6 +100,12 @@ typedef struct EnAn {
     /* 0x3BC */ s32 unk_3BC;
     /* 0x3C0 */ s32 unk_3C0; // true if ENAN_8000
     /* 0x3C4 */ s32 unk_3C4; // set but not read
-} EnAn; // size = 0x3C8
+    /* 0x3C8 */ u32 fittedStopStartFrame;
+    /* 0x3CC */ u32 fittedTearUpdateFrame;
+    /* 0x3D0 */ bool fittedStopActive;
+    /* 0x3D1 */ bool fittedTearPending;
+    /* 0x3D2 */ u8 fittedTearCooldown;
+    /* 0x3D3 */ u8 fittedTearEye;
+} EnAn; // size = 0x3D4
 
 #endif // Z_EN_AN_H

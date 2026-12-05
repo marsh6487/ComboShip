@@ -995,7 +995,7 @@ void ApplyShared(const nlohmann::json& sh) {
             MM_PD.magicLevel = 0; // re-run the native meter init (grows magicCapacity)
         }
         if (const auto magic = v.find("magic"); magic != v.end()) {
-            MM_PD.magic = (int8_t)magic->get<int>();
+            MM_PD.magic = static_cast<u8>(std::clamp(magic->get<int>(), 0, static_cast<int>(UINT8_MAX)));
             // A running meter animation must finish at the imported amount.
             if (gSaveContext.magicState == MAGIC_STATE_STEP_CAPACITY || gSaveContext.magicState == MAGIC_STATE_FILL) {
                 gSaveContext.magicFillTarget = MM_PD.magic;
@@ -1281,8 +1281,10 @@ void ApplyShared(const nlohmann::json& sh) {
         if (magicCap > MAGIC_NORMAL_METER)
             MM_PD.isDoubleMagicAcquired = true;
         if (magicCap != previousMagicCap || nei->comboRpg.level[COMBO_RPG_MAGIC] > previousMagicStat) {
-            // A new stat item earns its fill once. Repeated syncs preserve spent magic.
-            MM_PD.magic = magicCap;
+            // A grant-only update earns a refill. A snapshot also carries the actual amount spent.
+            const bool hasMagicAmount = sh.contains("vitals") && sh["vitals"].contains("magic");
+            MM_PD.magic = hasMagicAmount ? std::min<int16_t>(MM_PD.magic, magicCap) : magicCap;
+            gSaveContext.magicFillTarget = MM_PD.magic;
             MM_PD.magicLevel = 0;
         } else if (MM_PD.magic > magicCap) {
             MM_PD.magic = magicCap;

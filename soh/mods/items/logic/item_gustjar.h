@@ -74,7 +74,7 @@
 #define GUST_VFX_SPAWN_EVERY 3
 
 // Timers
-#define GUST_HEAT_MAX 300      // 10 seconds to overheat (absorb → blow)
+#define GUST_HEAT_MAX 300      // Maximum suction charge in gameplay ticks
 #define GUST_BLOW_DURATION 300 // 10 seconds of blow
 #define GUST_COOLDOWN 120      // 2 seconds after blow ends
 
@@ -205,7 +205,7 @@ static const struct {
 // spawns these never runs for a dummy). This header is C-only (designated
 // initializers above), so C++ consumers must forward-declare these directly
 // rather than #include this file.
-void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw);
+void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element);
 void GustJar_SpawnBlowVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element);
 
 // Returns the medallion ITEM_* matching the gust jar's currently-selected element,

@@ -31,6 +31,12 @@ void NativeNpcPose_BlendSkinMatrix(const void* plan, s32 index, const MtxF* nati
     assert(0);
 }
 /* This fixture exercises NPCs; optional player companions are absent. */
+void Player_PostLimbDrawGameplay(PlayState* play, s32 index, Gfx** display, Vec3s* rotation, void* player) {
+    assert(0);
+}
+void Player_CaptureDrawnSwordAura(PlayState* play, Player* player, Gfx* heldHand) {
+    assert(0);
+}
 const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 count) {
     return NULL;
 }
@@ -41,6 +47,10 @@ void PlayerFlexSkin_BlendMatrix(const void* plan, s32 index, const MtxF* native,
     assert(0);
 }
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32 index, Gfx* selected, Gfx* original) {
+    return selected;
+}
+/* With no rigid companion, the native traversal keeps the selected display list. */
+Gfx* NpcFlexSkin_SelectRigidLimb(const void* plan, s32 index, Gfx* selected, Gfx* original) {
     return selected;
 }
 bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState* play, const void* actor, const Vec3s* joints,

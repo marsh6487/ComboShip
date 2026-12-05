@@ -49,6 +49,13 @@
     "run": "python3 -B tests/mm_rito_flight/run_tests.py\npython3 -B tests/mm_rito_flight/run_animation_tests.py"
   },
   {
+    "suite": "equipment",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Anju fitted motions, native stops and crying tear emission",
+    "run": "python3 -B tests/anju_rig/run_tests.py --sanitize"
+  },
+  {
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
@@ -88,7 +95,7 @@
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Bomb Shop and Bombchu Shop archive selection, rig validation and keeper fallbacks",
-    "run": "python3 -B tests/shopkeeper_replacements/run_actor_tests.py\npython3 -B tests/shopkeeper_replacements/run_rig_tests.py\npython3 -B tests/black_market/run_keeper_native_tests.py"
+    "run": "python3 -B tests/shopkeeper_replacements/run_actor_tests.py\npython3 -B tests/shopkeeper_replacements/run_rig_tests.py\npython3 -B tests/black_market/run_keeper_native_tests.py\npython3 -B tests/black_market_keeper_interaction/run_tests.py"
   },
   {
     "suite": "world",
@@ -325,6 +332,18 @@
     "run": "python3 -B tests/crossover_mesh_interpolation/run_tests.py"
   },
   {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Native 2Ship Pikachu idle, combat and interaction priority",
+    "run": "python3 -B tests/mm_pikachu/run_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Native 2Ship Blue Fire bottles and Smithy ice",
+    "run": "python3 -B scripts/diagnostics/run_mm_blue_fire_tests.py"
+  },
+  {
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
@@ -458,6 +477,12 @@
     "origin": "gate",
     "name": "SW97 medallion spell actor lifetime and casting",
     "run": "python3 -B scripts/diagnostics/run_medallion_cast_textures_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Native 2Ship medallion arrow magic and cancellation",
+    "run": "python3 -B scripts/diagnostics/run_mm_medallion_arrow_magic_tests.py"
   },
   {
     "suite": "systems",
@@ -2380,7 +2405,7 @@
     "suite": "items",
     "origin": "gate",
     "name": "RPG magic frozen supply, exact MM oracle capacity and replay",
-    "run": "python3 -B scripts/diagnostics/run_combo_rpg_magic_tests.py"
+    "run": "python3 -B scripts/diagnostics/run_combo_rpg_magic_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_tests.py\npython3 -B tests/black_market/run_oot_items_tests.py"
   },
   {
     "suite": "items",

@@ -2177,22 +2177,21 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
 
     switch (item) {
         case RG_MAGIC_SINGLE:
-            gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel =
-                std::max<uint8_t>(gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel, 1);
+        case RG_MAGIC_DOUBLE: {
+            auto& nativeTier = gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel;
+            const bool doubleMagic = item == RG_MAGIC_DOUBLE;
+            nativeTier = std::max<uint8_t>(nativeTier, doubleMagic ? 2 : 1);
             gSaveContext.isMagicAcquired = true;
-            gSaveContext.magicFillTarget = MAGIC_NORMAL_METER;
-            Magic_Fill(play);
-            break;
-        case RG_MAGIC_DOUBLE:
-            gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel = 2;
-            if (!gSaveContext.isMagicAcquired) {
-                gSaveContext.isMagicAcquired = true;
+            if (doubleMagic) {
+                gSaveContext.isDoubleMagicAcquired = true;
             }
-            gSaveContext.isDoubleMagicAcquired = true;
-            gSaveContext.magicFillTarget = MAGIC_DOUBLE_METER;
-            gSaveContext.magicLevel = 0;
+            gSaveContext.magicFillTarget = doubleMagic ? MAGIC_DOUBLE_METER : MAGIC_NORMAL_METER;
+            if (doubleMagic || RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE)) {
+                gSaveContext.magicLevel = 0;
+            }
             Magic_Fill(play);
             break;
+        }
         case RG_MAGIC_BEAN_PACK:
             if (INV_CONTENT(ITEM_BEAN) == ITEM_NONE) {
                 INV_CONTENT(ITEM_BEAN) = ITEM_BEAN;
@@ -2985,22 +2984,13 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
                                                    RSK_MAGIC_STAT_UPGRADE_REQUIRED);
             uint8_t lvl = gSaveContext.ship.quest.data.randomizer.magicStatUpgrades;
             bool adjustable = (bool)RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
-            // Older combined seeds can contain native magic alongside RPG upgrades.
-            // Credit the minimum equivalent RPG progress before this real pickup,
-            // so earned native capacity survives and does not mask future upgrades.
-            // Snapshot imports never take this path and cannot grant another level.
-            const uint8_t nativeFloor =
-                std::min<int>(gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel, 2) * MAGIC_NORMAL_METER;
-            while (lvl < required && MagicStatCapacity(lvl, required, adjustable, 0) < nativeFloor) {
-                ++lvl;
-            }
             if (lvl < required) {
                 ++lvl;
             }
             gSaveContext.ship.quest.data.randomizer.magicStatUpgrades = lvl;
             gSaveContext.isMagicAcquired = true;
-            uint8_t fillCap = MagicStatCapacity(lvl, required, adjustable,
-                                                gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
+            const int16_t fillCap = MagicStatCapacity(lvl, required, adjustable,
+                                                      gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
             if (fillCap > MAGIC_NORMAL_METER) {
                 gSaveContext.isDoubleMagicAcquired = true;
             }

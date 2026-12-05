@@ -4051,7 +4051,9 @@ extern "C" Gfx* HarpoonSkinSync_GetDLOverride(const char* otrPath);
 // Native gameplay/first-person/pause callbacks still ask for canonical body
 // aliases. Resolve only aliases actually supplied beside the active private
 // skeleton; missing ones retain the established shared-equipment path.
-extern "C" Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath) {
+extern "C" Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath, size_t* size) {
+    if (size != nullptr)
+        *size = 0;
     const char* skeleton = PakLoader_GetSeasonalSkeletonPath();
     if (!skeleton || !otrPath)
         return NULL;
@@ -4068,7 +4070,10 @@ extern "C" Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath) {
     selected += symbol + 1;
     if (!ResourceMgr_FileExists(selected.c_str()))
         return NULL;
-    return ResourceMgr_LoadGfxByName(selected.c_str());
+    Gfx* dl = ResourceMgr_LoadGfxByName(selected.c_str());
+    if (size != nullptr && dl != nullptr && ResourceGetDataByName(selected.c_str()) == dl)
+        *size = ResourceGetSizeByName(selected.c_str());
+    return dl;
 }
 
 extern "C" Gfx* PakLoader_GetDLOverride(const char* otrPath) {
@@ -4084,7 +4089,7 @@ extern "C" Gfx* PakLoader_GetDLOverride(const char* otrPath) {
         return harpoonDl;
     }
 
-    if (Gfx* seasonal = PakLoader_GetSeasonalDLOverride(otrPath))
+    if (Gfx* seasonal = PakLoader_GetSeasonalDLOverride(otrPath, nullptr))
         return seasonal;
 
     // Check if any equipment source is active. Equipment-only selection is

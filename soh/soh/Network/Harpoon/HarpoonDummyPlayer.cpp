@@ -37,7 +37,7 @@ extern Gfx** sPlayerDListGroups[];
 // Gust Jar VFX particle spawners — exposed in item_gustjar.c, forward-declared
 // here because item_gustjar.h uses C99 designated initializers and can't be
 // included from C++. Mirrors of the local Handle_GustJar particle calls.
-void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw);
+void GustJar_SpawnSuckVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element);
 void GustJar_SpawnBlowVFX(PlayState* play, Vec3f* nozzle, s16 aimYaw, u8 element);
 #define HARPOON_GUST_MODE_ABSORB 2
 #define HARPOON_GUST_MODE_BLOW 3
@@ -661,7 +661,7 @@ void HarpoonDummyPlayer_Update(Actor* actor, PlayState* play) {
         nozzle.x += Math_SinS(yaw) * 15.0f;
         nozzle.z += Math_CosS(yaw) * 15.0f;
         if (client.ciGustJarMode == HARPOON_GUST_MODE_ABSORB) {
-            GustJar_SpawnSuckVFX(play, &nozzle, yaw);
+            GustJar_SpawnSuckVFX(play, &nozzle, yaw, client.ciGustJarElement);
         } else {
             GustJar_SpawnBlowVFX(play, &nozzle, yaw, client.ciGustJarElement);
         }

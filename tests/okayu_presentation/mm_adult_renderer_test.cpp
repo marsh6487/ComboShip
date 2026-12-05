@@ -19,6 +19,8 @@ extern "C" {
 #include "mods/nei_oot_compat.h"
 }
 #include "combo/NeiHeldSword.h"
+#include "combo/render/sword_element_aura_identity.h"
+#include "libultraship/bridge/resourcebridge.h"
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x); ++failures; } } while (0)
 #define ALB(sym) "__OTR__objects/object_link_boy/" sym
@@ -78,6 +80,8 @@ int ResourceMgr_OTRSigCheck(char* path) { return path && std::strncmp(path, "__O
 u8 ResourceMgr_FileExists(const char* path) { return meshes.contains(path); }
 u8 ResourceMgr_FileAltExists(const char*) { return 0; }
 Gfx* ResourceMgr_LoadGfxByName(const char* path) { return meshes.contains(path) ? Mesh(path) : nullptr; }
+void* ResourceGetDataByName(const char* path) { return ResourceMgr_LoadGfxByName(path); }
+size_t ResourceGetSizeByName(const char* path) { return meshes.contains(path) ? sizeof(Gfx) : 0; }
 int ResourceMgr_IsModAsset(const char* path) { return selected.contains(path); }
 int ResourceMgr_IsModAssetForGame(const char*,const char* path) { return selected.contains(path); }
 int NeiResource_Available(const char* path) { return path && !unavailable.contains(path); }

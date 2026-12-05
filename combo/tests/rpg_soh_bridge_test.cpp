@@ -50,9 +50,11 @@ static struct {
             } data;
         } quest;
     } ship;
-    int16_t health = 0x30, healthCapacity = 0x30, magicFillTarget = 0, magic = 0;
-    uint8_t magicLevel = 0, isMagicAcquired = 0, isDoubleMagicAcquired = 0;
+    int16_t health = 0x30, healthCapacity = 0x30, magicFillTarget = 0;
+    uint8_t magic = 0, magicLevel = 0, isMagicAcquired = 0, isDoubleMagicAcquired = 0;
 } gSaveContext;
+using s16 = int16_t;
+using u8 = uint8_t;
 static bool isRando = true;
 #define IS_RANDO isRando
 #define RAND_GET_OPTION(key) Rando::Context::GetInstance()->GetOption(key)
@@ -61,8 +63,16 @@ static bool isRando = true;
 #define MAGIC_DOUBLE_METER 96
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 static int fills;
+void ApplyRpgFillTarget(bool* should, int16_t* target);
 static void Magic_Fill(PlayState*) {
     ++fills;
+    bool nativeTarget = true;
+    if (IS_RANDO && RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE)) {
+        ApplyRpgFillTarget(&nativeTarget, &gSaveContext.magicFillTarget);
+    }
+    if (nativeTarget) {
+        gSaveContext.magicFillTarget = (gSaveContext.isDoubleMagicAcquired + 1) * MAGIC_NORMAL_METER;
+    }
 }
 static std::map<RandomizerGet, std::array<int, 4>> pool;
 static void AddItemToPool(RandomizerGet item, int plentiful, int balanced, int scarce, int minimal, bool) {
@@ -128,19 +138,26 @@ int main() {
           "MM metadata cannot override the OoT seed or exceed its cap");
     gSaveContext.ship.quest.data.randomizer.magicStatUpgrades = 1;
     FleetRpg::Apply({ { "rpgStats", { { "nativeMagicLevel", 1 } } } });
-    check(gSaveContext.magic == 48 && gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == 1,
-          "MM native first magic tier raises OoT fractional capacity to 48");
+    check(gSaveContext.magic == 68 && gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == 1,
+          "MM native first magic tier adds 48 to OoT's 20 earned RPG units");
     FleetRpg::Apply({ { "rpgStats", { { "nativeMagicLevel", 2 } } } });
-    check(gSaveContext.magic == 96, "MM native double magic raises OoT capacity to 96");
+    check(gSaveContext.magic == 116, "MM native double magic stacks with OoT RPG capacity");
     gSaveContext.magic = 7;
     FleetRpg::Apply({ { "rpgStats", { { "nativeMagicLevel", 2 } } } });
-    check(gSaveContext.magic == 7, "returning native floor snapshot cannot refill OoT twice");
+    check(gSaveContext.magic == 7, "returning native tier snapshot cannot refill OoT twice");
     GiveRpg(nullptr, RG_MAGIC_STAT_UPGRADE);
-    check(gSaveContext.magicFillTarget == 100 && gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == 5,
-          "real stat pickup credits legacy native capacity before advancing to the saved RPG cap");
+    check(gSaveContext.magicFillTarget == 136 && gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == 2,
+          "real stat pickup adds exactly one RPG level to the stacked capacity");
+    gSaveContext.magic = 129; // FleetSync has decoded the snapshot's remaining amount.
+    FleetRpg::Apply({ { "rpgStats", { { "magic", { { "level", 3 } } } } }, { "vitals", { { "magic", 129 } } } });
+    const auto received = FleetRpg::Read();
+    check(gSaveContext.magic == 129 && gSaveContext.magicFillTarget == 129 &&
+              ComboRpgState_MagicCapacity(&received, 0) == 156,
+          "cross-game snapshot resizes the meter while carrying the peer's spent amount");
     FleetRpg::Extract(shared);
     ComboRpg::MergeJson(mm, shared.at("rpgStats"));
-    check(mm.nativeMagicLevel == 2, "native magic floor returns from OoT without an additive grant");
+    check(mm.nativeMagicLevel == 2,
+          "native magic tier returns from OoT without either tier or pickup increasing again");
     ctx->GetOption(RSK_SPEED_UPGRADE).value = 0;
     gSaveContext.ship.quest.data.randomizer.speedUpgrades = 0;
     FleetRpg::Apply({ { "rpgStats", { { "speed", { { "level", 5 } } } } } });
@@ -155,12 +172,18 @@ int main() {
             gSaveContext = {};
             if (!nativeFirst)
                 GiveRpg(nullptr, RG_MAGIC_STAT_UPGRADE);
+            const int priorLevel = gSaveContext.ship.quest.data.randomizer.magicStatUpgrades;
+            gSaveContext.magicLevel = 1;
             GiveNativeOotMagic(nullptr, tier == 1 ? RG_MAGIC_SINGLE : RG_MAGIC_DOUBLE);
-            check(gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == tier,
-                  "native OoT grant records its capacity floor independently of RPG ownership");
+            check(gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == tier &&
+                      gSaveContext.magicLevel == 0 &&
+                      gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == priorLevel &&
+                      gSaveContext.magicFillTarget == tier * MAGIC_NORMAL_METER + priorLevel * 20,
+                  "native OoT grant resizes the meter immediately and preserves the earned RPG count");
             GiveRpg(nullptr, RG_MAGIC_STAT_UPGRADE);
-            check(gSaveContext.magicFillTarget == (tier == 1 ? 80 : 100),
-                  "later real RPG pickup grows from the minimum equivalent native capacity in either order");
+            check(gSaveContext.magicFillTarget == tier * MAGIC_NORMAL_METER + (priorLevel + 1) * 20 &&
+                      gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == priorLevel + 1,
+                  "later real RPG pickup adds to native capacity in either order");
             FleetRpg::Extract(shared);
             mm = {};
             ComboRpg::MergeJson(mm, shared.at("rpgStats"));
@@ -168,22 +191,23 @@ int main() {
             if (tier == 2) {
                 GiveNativeOotMagic(nullptr, RG_MAGIC_SINGLE);
                 check(gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == 2,
-                      "duplicate first-tier magic cannot downgrade a native double-magic floor");
+                      "duplicate first-tier magic cannot downgrade a native double-magic pickup");
             }
         }
     }
-    struct LegacyCase {
+    struct MagicCase {
         bool adjustable;
         uint8_t required, nativeTier, before, after, capacity;
     };
-    const LegacyCase legacyCases[] = {
-        { false, 8, 0, 0, 1, 12 },   { false, 8, 1, 0, 5, 60 },   { false, 8, 1, 1, 5, 60 },
-        { false, 8, 1, 4, 5, 60 },   { false, 8, 1, 5, 6, 72 },   { false, 8, 2, 1, 8, 96 },
-        { true, 25, 0, 1, 2, 8 },    { true, 25, 1, 0, 13, 52 },  { true, 25, 1, 12, 13, 52 },
-        { true, 25, 2, 1, 25, 100 }, { true, 100, 1, 1, 49, 49 }, { true, 100, 2, 1, 97, 97 },
-        { true, 3, 1, 0, 3, 100 },   { true, 1, 2, 0, 1, 100 },
+    const MagicCase magicCases[] = {
+        { false, 8, 0, 0, 1, 12 },      { false, 8, 1, 0, 1, 60 },       { false, 8, 1, 1, 2, 72 },
+        { false, 8, 1, 4, 5, 108 },     { false, 8, 1, 5, 6, 120 },      { false, 8, 2, 1, 2, 120 },
+        { false, 8, 2, 7, 8, 192 },     { true, 25, 0, 1, 2, 8 },        { true, 25, 1, 0, 1, 52 },
+        { true, 25, 1, 12, 13, 100 },   { true, 25, 2, 1, 2, 104 },      { true, 100, 1, 1, 2, 50 },
+        { true, 100, 2, 1, 2, 98 },     { true, 3, 1, 0, 1, 81 },        { true, 1, 2, 0, 1, 196 },
+        { true, 100, 2, 99, 100, 196 }, { true, 100, 2, 100, 100, 196 },
     };
-    for (const auto& test : legacyCases) {
+    for (const auto& test : magicCases) {
         gSaveContext = {};
         ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE).value = test.adjustable;
         ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_TOTAL).value = test.required - 1;
@@ -195,13 +219,13 @@ int main() {
         gSaveContext.ship.quest.data.randomizer.magicStatUpgrades = test.before;
         FleetRpg::Apply({ { "rpgStats", { { "nativeMagicLevel", test.nativeTier } } } });
         check(gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == test.before,
-              "native floor synchronization alone never credits RPG pickups");
+              "native tier synchronization alone never credits RPG pickups");
         const auto before = FleetRpg::Read();
         const int capacityBefore = ComboRpgState_MagicCapacity(&before, 0);
         GiveRpg(nullptr, RG_MAGIC_STAT_UPGRADE);
         check(gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == test.after &&
                   gSaveContext.magicFillTarget == test.capacity && test.capacity >= capacityBefore,
-              "default and adjustable real pickups backfill the minimum floor then advance once without capacity loss");
+              "default and adjustable pickups advance once up to the RPG cap");
         FleetRpg::Extract(shared);
         ComboRpgState reloaded{};
         ComboRpg::MergeJson(reloaded, shared.at("rpgStats"));
@@ -211,7 +235,7 @@ int main() {
             FleetRpg::Apply({ { "rpgStats", ComboRpg::ToJson(reloaded) } });
         check(gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == test.after && gSaveContext.magic == 7 &&
                   fills == fillsBefore,
-              "JSON roundtrip and repeated host returns neither backfill nor increment nor refill again");
+              "JSON roundtrip and repeated host returns preserve the two counters and remaining magic");
     }
     isRando = false;
     FleetRpg::Extract(shared);

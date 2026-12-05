@@ -46,6 +46,42 @@ inline void Spark(ImDrawList* draw, ImVec2 pos, float radius, ImU32 color) {
                         ImVec2(pos.x + radius * 0.65f, pos.y), ImVec2(pos.x, pos.y + radius * 0.2f), color);
 }
 
+inline void DrawRupeeGlow(ImDrawList* draw, ImVec2 center, float scale, float progress, float alpha) {
+    constexpr int segments = 24;
+    constexpr float turn = 6.283185307f;
+    const float spread = Smooth(progress);
+    const float radius = (23.5f + 8.0f * spread) * scale;
+    const float opacity = alpha * (1.0f - spread);
+    const ImU32 warm = Ink(255, 235, 162, opacity * 0.66f);
+    const ImU32 mint = Ink(177, 255, 210, opacity * 0.30f);
+    const ImU32 edge = Ink(177, 255, 210, 0);
+    const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
+
+    // One smooth gradient behind the gem, with a transparent outer ring.
+    draw->PrimReserve(segments * 9, 1 + segments * 2);
+    const unsigned int first = draw->_VtxCurrentIdx;
+    draw->PrimWriteVtx(center, white, warm);
+    for (int i = 0; i < segments; ++i) {
+        const float angle = turn * i / segments;
+        const float x = std::cos(angle) * radius;
+        const float y = std::sin(angle) * radius * 1.1f;
+        draw->PrimWriteVtx(ImVec2(center.x + x * 0.62f, center.y + y * 0.62f), white, mint);
+        draw->PrimWriteVtx(ImVec2(center.x + x, center.y + y), white, edge);
+    }
+    const auto face = [draw](unsigned int a, unsigned int b, unsigned int c) {
+        draw->PrimWriteIdx(static_cast<ImDrawIdx>(a));
+        draw->PrimWriteIdx(static_cast<ImDrawIdx>(b));
+        draw->PrimWriteIdx(static_cast<ImDrawIdx>(c));
+    };
+    for (int i = 0; i < segments; ++i) {
+        const unsigned int inner = first + 1 + 2 * i;
+        const unsigned int next = first + 1 + 2 * ((i + 1) % segments);
+        face(first, inner, next);
+        face(inner, inner + 1, next + 1);
+        face(inner, next + 1, next);
+    }
+}
+
 inline void DrawItemTexture(ImDrawList* draw, ImTextureID texture, ImVec2 center, float scale, float alpha) {
     const float radius = 15.0f * scale;
     draw->AddImage(texture, ImVec2(center.x - radius, center.y - radius), ImVec2(center.x + radius, center.y + radius),
@@ -128,12 +164,18 @@ inline void DrawRow(ImDrawList* draw, const Row& row, ImVec2 pos, float scale, I
     }
     const float alpha = row.Alpha();
     const float pulse = std::exp(-row.pulse * 6.0f);
+    const float glintProgress = row.pulse / 0.65f;
     const float enter = 1 - Smooth(row.age / 0.22f);
     pos.x += enter * 8 * scale;
     pos.y -= Smooth((row.quiet - (kLifetime - kFadeTime)) / kFadeTime) * 4 * scale;
     const auto p = [=](float x, float y) { return ImVec2(pos.x + x * scale, pos.y + y * scale); };
     const Palette accent = Accent(row.kind);
-    DrawIcon(draw, row.kind, p(14, 17), scale * 0.86f * (1 + pulse * 0.06f), alpha, texture);
+    const ImVec2 iconCenter = p(14, 17);
+    const float iconScale = scale * 0.86f * (1 + pulse * 0.06f);
+    if (row.kind == Kind::Rupees && glintProgress < 1.0f) {
+        DrawRupeeGlow(draw, iconCenter, iconScale, glintProgress, alpha);
+    }
+    DrawIcon(draw, row.kind, iconCenter, iconScale, alpha, texture);
 
     char current[16], capacity[24], reward[24];
     std::snprintf(current, sizeof(current), "%d", static_cast<int>(std::round(row.displayed)));
@@ -159,8 +201,8 @@ inline void DrawRow(ImDrawList* draw, const Row& row, ImVec2 pos, float scale, I
              reward, alpha);
     }
     // A brief deterministic glint: no heap allocations, emitter, or RNG changes.
-    if (row.pulse < 0.65f) {
-        const float t = row.pulse / 0.65f;
+    if (glintProgress < 1.0f) {
+        const float t = glintProgress;
         Spark(draw, p(22 + t * 3, 5 - t * 4), (2.5f - t) * scale, Ink(237, 255, 218, alpha * (1 - t)));
     }
 }

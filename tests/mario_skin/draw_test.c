@@ -106,7 +106,7 @@ static void CheckDisplayList(MarioSkinVariant variant, uint32_t expectedTriangle
     const char *name = sMarioSkinEntries[variant];
     const unsigned opens = sArchiveOpens;
     size_t size = 0;
-    uint8_t *bytes = MarioSkin_ReadArchive(sArchivePath, name, &size);
+    uint8_t *bytes = MarioSkin_ReadArchive(sArchivePath, name, &size, false);
     sArchiveOpens = opens; // The reference read is outside the renderer cache.
     MarioSkinPack mesh;
     assert(MarioSkin_ParsePack(bytes, size, &mesh));
@@ -163,8 +163,13 @@ static void CheckDisplayList(MarioSkinVariant variant, uint32_t expectedTriangle
             }
             break;
         case G_SETTIMG:
-            assert((command->words.w1 & 7) == 0);
-            pixels = (const uint8_t *)command->words.w1;
+            if (command->words.w1 == ((MARIO_SKIN_EYE_SEGMENT << 24) | 1)) {
+                assert(sMarioSkinGeometry[variant].usesEyeFrames);
+                pixels = sMarioSkinEyes.frames[MARIO_SKIN_EYES_OPEN];
+            } else {
+                assert((command->words.w1 & 7) == 0);
+                pixels = (const uint8_t *)command->words.w1;
+            }
             ++textures;
             break;
         case G_TRI1:
@@ -218,6 +223,11 @@ static void ResetCache(const char *archive) {
         free(sMarioSkinGeometry[i].pixels);
     }
     memset(sMarioSkinGeometry, 0, sizeof(sMarioSkinGeometry));
+    if (sMarioSkinEyes.frames[0]) {
+        free((void *)(sMarioSkinEyes.frames[0] - 16));
+    }
+    sMarioSkinEyes = (MarioSkinEyes){0};
+    sMarioSkinEyesChecked = false;
     sMarioSkinArchiveMissing = false;
     sArchivePath = archive;
     sArchiveLookups = 0;
@@ -226,7 +236,7 @@ static void ResetCache(const char *archive) {
 }
 
 static void CheckFrameCommands(const Gfx *start, const Gfx *end, MarioSkinVariant variant, bool vanish) {
-    assert(end > start && end - start <= MARIO_SKIN_DRAW_COMMANDS);
+    assert(end > start && end - start <= MARIO_SKIN_DRAW_COMMANDS + 2 * sMarioSkinGeometry[variant].usesEyeFrames);
     uint32_t renderMode = vanish ? G_RM_AA_ZB_XLU_SURF | G_RM_AA_ZB_XLU_SURF2 : G_RM_AA_ZB_OPA_SURF | G_RM_AA_ZB_OPA_SURF2;
     bool foundMode = false;
     bool foundList = false;
@@ -247,6 +257,45 @@ static void CheckFrameCommands(const Gfx *start, const Gfx *end, MarioSkinVarian
         }
     }
     assert(foundMode && foundList && primColors == (vanish ? 2u : 1u));
+}
+
+static void CheckBlink(PlayState *play, GraphicsContext empty, const Vec3f *origin) {
+    const struct SM64MarioState state = {.action = MARIO_SKIN_ACT_IDLE};
+    const MarioSkinEyeFrame frames[] = {
+        MARIO_SKIN_EYES_OPEN, MARIO_SKIN_EYES_HALF_OPEN, MARIO_SKIN_EYES_CLOSED, MARIO_SKIN_EYES_CLOSED,
+        MARIO_SKIN_EYES_HALF_OPEN, MARIO_SKIN_EYES_OPEN,
+    };
+    const MarioSkinGeometry body = sMarioSkinGeometry[MARIO_SKIN_REGULAR];
+    const unsigned opens = sArchiveOpens;
+    const unsigned allocations = sArenaAllocations;
+    gSegments[MARIO_SKIN_EYE_SEGMENT] = 0x884400;
+    for (unsigned i = 0; i < sizeof(frames) / sizeof(frames[0]); ++i) {
+        const bool vanish = (i % 2) != 0;
+        const MarioSkinAppearance appearance = {.capOnHead = true, .vanish = vanish, .eyes = MarioSkin_BlinkFrame(91 + i)};
+        assert(appearance.eyes == frames[i]);
+        GraphicsContext *context = play->state.gfxCtx;
+        *context = empty;
+        assert(MarioSkin_TryDraw(play, sRom, &state, origin, &appearance, NULL));
+        const Gfx *start = vanish ? empty.polyXlu.p : empty.polyOpa.p;
+        const Gfx *end = vanish ? context->polyXlu.p : context->polyOpa.p;
+        bool drawn = false;
+        unsigned bindings = 0;
+        for (const Gfx *command = start; command < end; ++command) {
+            if (command->words.w0 >> 24 == G_DL) {
+                assert(command->words.w1 == (uintptr_t)body.displayList);
+                assert(bindings == 1);
+                drawn = true;
+            }
+            if (command->words.w0 == ((uint32_t)G_MOVEWORD << 24 | G_MW_SEGMENT << 16 | MARIO_SKIN_EYE_SEGMENT * 4)) {
+                assert(bindings == (unsigned)drawn);
+                assert(command->words.w1 == (drawn ? gSegments[MARIO_SKIN_EYE_SEGMENT] :
+                                             (uintptr_t)sMarioSkinEyes.frames[appearance.eyes]));
+                ++bindings;
+            }
+        }
+        assert(drawn && bindings == 2 && sArchiveOpens == opens && sArenaAllocations == allocations + i + 1);
+    }
+    gSegments[MARIO_SKIN_EYE_SEGMENT] = 0;
 }
 
 static void CheckYawOnlyPoses(PlayState *play, GraphicsContext empty, const Vec3f *origin) {
@@ -697,6 +746,13 @@ int main(int argc, char *argv[]) {
     assert(sArchiveLookups == MARIO_SKIN_VARIANT_COUNT && sArchiveOpens == MARIO_SKIN_VARIANT_COUNT);
     assert(context.polyOpa.p == opa);
     CheckFrameCommands(xlu, context.polyXlu.p, MARIO_SKIN_LOOSE_CAP, true);
+    assert(!synthetic || sMarioSkinGeometry[MARIO_SKIN_REGULAR].usesEyeFrames);
+    if (sMarioSkinEyes.frameSize) {
+        assert(sMarioSkinGeometry[MARIO_SKIN_REGULAR].usesEyeFrames);
+        assert(!sMarioSkinGeometry[MARIO_SKIN_METAL].usesEyeFrames);
+        assert(!sMarioSkinGeometry[MARIO_SKIN_LOOSE_CAP].usesEyeFrames);
+        CheckBlink(&play, empty, &origin);
+    }
     CheckCapAndWaterPoses(&play, empty, &origin);
     CheckStockRootPoses(&play, empty, &origin);
     CheckHeldCap(&play, empty, &origin, argv[1], argv[2]);

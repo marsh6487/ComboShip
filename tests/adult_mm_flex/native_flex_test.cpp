@@ -49,6 +49,8 @@ static unsigned sMissingMeshLoads;
 
 #include "combo/actors/PlayerFlexSkin.h"
 #include "combo/actors/SeasonalIdle.h"
+#include "combo/render/sword_element_aura_identity.h"
+#include "libultraship/bridge/resourcebridge.h"
 
 // The adult matrix-layout fixture uses ordinary rigid model companions.
 extern "C" void PlayerFlexSkin_LoadSeasonalIdle(PlayState*, const void*, void**, Vec3s*, SeasonalIdleDraw*) {}
@@ -125,6 +127,8 @@ u8 ResourceMgr_FileExists(const char* path) {
            clean.ends_with(kFixtureMouth) || sMeshes.find(clean) != sMeshes.end();
 }
 Gfx* ResourceMgr_LoadGfxByName(const char* path) { return Mesh(path); }
+void* ResourceGetDataByName(const char* path) { return ResourceMgr_LoadGfxByName(path); }
+size_t ResourceGetSizeByName(const char* path) { return sMeshes.contains(Clean(path)) ? sizeof(Gfx) : 0; }
 char* ResourceMgr_LoadTexOrDListByName(const char*) { return nullptr; }
 char* ResourceMgr_LoadIfDListByName(const char*) { return nullptr; }
 int ResourceMgr_OTRSigCheck(char* data) { return data && std::memcmp(data, "__OTR__", 7) == 0; }

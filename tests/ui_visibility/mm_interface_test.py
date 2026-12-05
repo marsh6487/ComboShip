@@ -9,7 +9,7 @@ from mm_draw_test import function
 ROOT = Path(__file__).resolve().parents[2]
 source = (ROOT/'mm/src/code/z_parameter.c').read_text()
 fixture = (ROOT/'tests/ui_visibility/mm_interface_fixture.c').read_text()
-names = ['Interface_Draw']
+names = ['Interface_DrawRupeeIcon', 'Interface_Draw']
 if 'static bool Interface_IsFullUi(' in source:
     names.insert(0, 'Interface_IsFullUi')
 # Native inline capacity policy indexes the engine's item-slot mapping.
@@ -17,7 +17,13 @@ if 'static bool Interface_IsFullUi(' in source:
 inventory = (ROOT/'mm/src/code/z_inventory.c').read_text()
 slots_begin = inventory.index('u8 gItemSlots[77] = {')
 slots_end = inventory.index('};', slots_begin) + 2
-production = inventory[slots_begin:slots_end] + '\n' + '\n'.join(function(source, name) for name in names)
+wallet_palettes = []
+for name in ['sRupeeCounterIconPrimColors', 'sRupeeCounterIconEnvColors']:
+    start = source.index(f'Color_RGB16 {name}[] = {{')
+    end = source.index('};', start) + 2
+    wallet_palettes.append(source[start:end])
+production = '\n'.join([inventory[slots_begin:slots_end], *wallet_palettes,
+                        *(function(source, name) for name in names)])
 fixture = fixture.replace('/* PRODUCTION */', production)
 with tempfile.TemporaryDirectory(prefix='mm-ui-interface-') as directory:
     path = Path(directory)/'test.c'

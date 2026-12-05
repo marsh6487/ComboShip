@@ -309,7 +309,7 @@ typedef struct SavePlayerData {
     /* 0x10 */ s16 healthCapacity;                    // "max_life"
     /* 0x12 */ s16 health;                            // "now_life"
     /* 0x14 */ s8 magicLevel; // 0 for no magic/new load, 1 for magic, 2 for double magic "magic_max"
-    /* 0x15 */ s8 magic; // current magic available for use "magic_now"
+    /* 0x15 */ u8 magic; // current magic available for use "magic_now", including RPG bonus capacity
     /* 0x16 */ s16 rupees;                            // "lupy_count"
     /* 0x18 */ u16 swordHealth;                       // "long_sword_hp"
     /* 0x1A */ u16 tatlTimer;                         // "navi_timer"

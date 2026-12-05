@@ -175,6 +175,7 @@ static s32 Sm64_LoadDll(void) {
 
 static s32 sSm64Initialized = 0;
 static int32_t sSm64MarioId = -1;
+static uint32_t sSm64LocalTicks;
 
 // Independent Mario health (8 segments = 8 hits), decoupled from Link's hearts.
 // Mario is the source of truth; Link's gSaveContext.health is mirrored from it
@@ -221,6 +222,7 @@ static bool sSm64LocalPuppetMesh;
 
 static void Sm64Mario_TickLocal(const struct SM64MarioInputs* inputs) {
     p_sm64_mario_tick(sSm64MarioId, inputs, &sSm64OutState, &sSm64OutBuffers);
+    ++sSm64LocalTicks;
     sSm64LocalPuppetMesh = false;
 }
 
@@ -578,6 +580,7 @@ s32 Sm64Mario_Init(PlayState* play, Player* player) {
     // Spawn Mario at Link's position (scaled into libsm64 world). find_floor
     // (surface_collision.c:140) accepts any surface whose height <= y + 78.
     if (p_sm64_mario_create) {
+        sSm64LocalTicks = 0;
         sSm64MarioId = p_sm64_mario_create(player->actor.world.pos.x * SM64_WORLD_SCALE,
                                            player->actor.world.pos.y * SM64_WORLD_SCALE,
                                            player->actor.world.pos.z * SM64_WORLD_SCALE);
@@ -1123,6 +1126,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
 
         // Step 4 — create Mario (OOT pos scaled into libsm64 world).
         if (p_sm64_mario_create) {
+            sSm64LocalTicks = 0;
             sSm64MarioId = p_sm64_mario_create(player->actor.world.pos.x * SM64_WORLD_SCALE,
                                                player->actor.world.pos.y * SM64_WORLD_SCALE,
                                                player->actor.world.pos.z * SM64_WORLD_SCALE);
@@ -1851,6 +1855,7 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
         .wing = wingCap,
         .fire = fireActive,
         .vanish = translucent,
+        .eyes = MarioSkin_BlinkFrame(sSm64LocalTicks),
     };
     // Door and pushing puppets replace the mesh without updating the exported animation state.
     const bool skinDrawn = !recolor && !sSm64LocalPuppetMesh &&

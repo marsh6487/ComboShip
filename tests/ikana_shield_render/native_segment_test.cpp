@@ -46,6 +46,11 @@ s32 NativeNpcPose_SkinMatrixCount(const void *) { return 0; }
 void NativeNpcPose_BlendSkinMatrix(const void *, s32, const MtxF *, MtxF *) {
   CHECK(false);
 }
+// The shield fixture supplies its own post-limb callback.
+void Player_PostLimbDrawGameplay(PlayState *, s32, Gfx **, Vec3s *, void *) {
+  CHECK(false);
+}
+void Player_CaptureDrawnSwordAura(PlayState *, Player *, Gfx *) { CHECK(false); }
 void osSyncPrintfUnused(const char *, ...) {}
 void lusprintf(const char *, int32_t, int32_t, const char *, ...) {}
 Gfx *PakLoader_GetDLOverride(const char *) { return nullptr; }

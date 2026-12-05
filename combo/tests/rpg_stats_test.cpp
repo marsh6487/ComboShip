@@ -10,7 +10,7 @@ using nlohmann::json;
 #define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #include "rpg_nei_json_production.inc"
 struct TestMagicData {
-    int8_t magic;
+    uint8_t magic;
     uint8_t magicLevel, isMagicAcquired, isDoubleMagicAcquired;
 };
 struct TestSave {
@@ -65,17 +65,17 @@ int main() {
     check(ComboRpgState_Power(&state, 140, 0.25f) == 255, "power critical saturates byte damage");
     check(ComboRpgState_Power(&state, 7, 0.75f) == 7, "failed critical preserves damage");
     check(ComboRpgState_MagicCapacity(&state, 96) == 50, "adjustable magic honors saved cap");
-    ComboRpgState nativeFloor = state;
-    nativeFloor.level[COMBO_RPG_MAGIC] = 1;
-    ComboRpg::MergeJson(nativeFloor, { { "nativeMagicLevel", 1 } });
-    check(ComboRpgState_MagicCapacity(&nativeFloor, 96) == 48,
-          "first native MM magic tier is a floor below RPG's maximum");
-    ComboRpg::MergeJson(nativeFloor, { { "nativeMagicLevel", 2 } });
-    check(ComboRpgState_MagicCapacity(&nativeFloor, 96) == 96,
-          "RPG fractional magic cannot invalidate MM's double-magic solver state");
-    ComboRpg::MergeJson(nativeFloor, { { "nativeMagicLevel", 1 }, { "magic", { { "level", 2 } } } });
-    check(ComboRpgState_MagicCapacity(&nativeFloor, 96) == 96,
-          "older snapshots or new fractional upgrades cannot demote native magic");
+    ComboRpgState nativeAndRpg = state;
+    nativeAndRpg.level[COMBO_RPG_MAGIC] = 1;
+    ComboRpg::MergeJson(nativeAndRpg, { { "nativeMagicLevel", 1 } });
+    check(ComboRpgState_MagicCapacity(&nativeAndRpg, 96) == 58,
+          "first native magic tier adds to the earned RPG capacity");
+    ComboRpg::MergeJson(nativeAndRpg, { { "nativeMagicLevel", 2 } });
+    check(ComboRpgState_MagicCapacity(&nativeAndRpg, 96) == 106,
+          "double magic stacks with the full earned RPG contribution");
+    ComboRpg::MergeJson(nativeAndRpg, { { "nativeMagicLevel", 1 }, { "magic", { { "level", 2 } } } });
+    check(ComboRpgState_MagicCapacity(&nativeAndRpg, 96) == 116,
+          "a new stat upgrade grows the meter even with native double magic");
     check(near(ComboRpgState_CrawlMultiplier(&state), 3.0f), "crawl upgrade interpolates to donor maximum");
     check(near(ComboRpgState_MovementBonus(&state, COMBO_RPG_CLIMB) + 2, 4.5f), "climb stat stacks with Goron Ruby");
     check(near(ComboRpgState_MovementBonus(&state, COMBO_RPG_PUSH), 2.5f), "push upgrade interpolates");
@@ -142,17 +142,34 @@ int main() {
     check(NativeMagicNext() == RI_SINGLE_MAGIC && NativeMagicObtainable(RI_PROGRESSIVE_MAGIC),
           "RPG-derived flags cannot skip the first native magic pickup");
     GiveNativeMagic(NativeMagicNext());
-    check(ComboRpg_NativeMagicTier(2) == 1 && MM_PD.magic == 50 && NativeMagicNext() == RI_DOUBLE_MAGIC,
-          "native first pickup retains larger RPG capacity and advances exactly one tier");
+    check(ComboRpg_NativeMagicTier(2) == 1 && MM_PD.magic == 98 && NativeMagicNext() == RI_DOUBLE_MAGIC,
+          "native first pickup retains the 50 earned RPG units and advances exactly one tier");
     GiveNativeMagic(NativeMagicNext());
-    check(MM_PD.magic == 96 && ComboRpg_MagicCapacity(96) == 96 && !NativeMagicObtainable(RI_PROGRESSIVE_MAGIC),
-          "native second pickup guarantees the solver's 96-unit capacity and stops the chain");
+    check(MM_PD.magic == 146 && ComboRpg_MagicCapacity(96) == 146 && !NativeMagicObtainable(RI_PROGRESSIVE_MAGIC),
+          "native second pickup adds 96 units in total and stops the native chain");
     GiveNativeMagic(RI_SINGLE_MAGIC);
-    check(MM_PD.magic == 96 && ComboRpg_NativeMagicTier(2) == 2,
+    check(MM_PD.magic == 146 && ComboRpg_NativeMagicTier(2) == 2,
           "replayed lower concrete native tier cannot demote capacity");
+    liveSave = {};
+    ApplyMmRpg({ { "rpgStats", wire } });
+    GiveNativeMagic(RI_DOUBLE_MAGIC); // The Black Market wildcard grants this concrete item.
+    check(MM_PD.magic == 146 && liveSave.comboRpg.level[COMBO_RPG_MAGIC] == 5,
+          "market double magic keeps all five RPG levels and their capacity");
+    MM_PD.magic = 151; // FleetSync has decoded the snapshot's remaining amount.
+    ApplyMmRpg({ { "rpgStats", { { "magic", { { "level", 7 } } } } }, { "vitals", { { "magic", 151 } } } });
+    check(MM_PD.magic == 151 && gSaveContext.magicFillTarget == 151 && ComboRpg_MagicCapacity(96) == 166,
+          "new stats and an explicit remaining amount can arrive in the same snapshot");
+    const json maximum = { { "magic", { { "level", 10 } } } };
+    ApplyMmRpg({ { "rpgStats", maximum } });
+    check(MM_PD.magic == 196 && ComboRpg_MagicCapacity(96) == 196,
+          "later RPG pickups can extend an adjustable meter to 196 without overflowing");
+    MM_PD.magic = 170;
+    ApplyMmRpg({ { "rpgStats", maximum } });
+    check(MM_PD.magic == 170, "replayed snapshots preserve spent magic above the old signed limit");
     to_json(disk, liveSave);
     from_json(disk, restored);
-    check(restored.comboRpg.nativeMagicLevel == 2, "native capacity floor survives the real MM JSON round trip");
+    check(restored.comboRpg.nativeMagicLevel == 2 && ComboRpgState_MagicCapacity(&restored.comboRpg, 0) == 196,
+          "market tier and RPG upgrades survive the real MM JSON round trip");
     TestSave migration{};
     migration.saveInfo.playerData.isMagicAcquired = migration.saveInfo.playerData.isDoubleMagicAcquired = 1;
     MigrateMmMagic({ { "shipSaveInfo", { { "nei", { { "comboRpg", { { "nativeMagicLevel", 0 } } } } } } } }, migration);

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -77,6 +78,9 @@ struct OracleFns {
     uint16_t (*GetBossDefeated)(void) = nullptr;
     int (*CanEnterArrival)(int32_t) = nullptr;
     CrossDungeon::BossSourceMap CrossBossSources = CrossDungeon::EmptyBossSources();
+    // OoT-only recovery search and the Market access result of its last query.
+    const char* (*GetReachableChecksFromChildNight)(void) = nullptr;
+    uint8_t (*GetChildMarketOpen)(void) = nullptr;
 };
 
 // ---------- Data types ----------
@@ -298,9 +302,12 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
     // unbalanceable pool ("no discardable junk") instead of the rebuild it actually needs.
     std::string missingCategory;
     RpgMagicRules rpgMagic;
+    bool frozenNightStart = false;
 
     auto parsePool = [&](Game game, const std::string& dumpJson) {
         auto d = ParseStaticDataDump(dumpJson, game == GAME_OOT ? "OOT" : "MM");
+        if (game == GAME_OOT)
+            frozenNightStart = d.value("accessibility", nlohmann::json::object()).value("frozenNightStart", false);
 
         // Fillable checks (name only; the pool below feeds the items).
         for (auto& c : d.value("checks", nlohmann::json::array())) {
@@ -406,6 +413,11 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
                        " is stale: its pool[] has no per-item `category`, so the fill cannot tell junk from "
                        "progression and refuses to balance the pool — rebuild soh.dll / 2ship.dll";
         std::cerr << "[ComboShip] CrossWorldCombinedFill: " << result.error << "\n";
+        return result;
+    }
+    const bool requireChildMarketReturn = frozenNightStart && ootAccess != OotAccess::NO_LOGIC;
+    if (requireChildMarketReturn && (!ootOracle.GetReachableChecksFromChildNight || !ootOracle.GetChildMarketOpen)) {
+        result.error = "OoT Clock Shuffle requires the child-night Market reachability oracle";
         return result;
     }
     // #135: under an MM start the Mask Shop Key is forced start-with, so a confined placement of it in
@@ -719,7 +731,7 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
 
     auto queryReachable = [&](const OracleFns& oracle,
                               const std::vector<std::string>& ownedItems) -> std::unordered_set<std::string> {
-        QueryStats& stats = (&oracle == &ootOracle) ? ootStats : mmStats;
+        QueryStats& stats = (&oracle == &mmOracle) ? mmStats : ootStats;
         auto t0 = std::chrono::steady_clock::now();
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& n : ownedItems)
@@ -739,15 +751,20 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
         return out;
     };
 
+    auto childNightOracle = ootOracle;
+    childNightOracle.GetReachableChecks = ootOracle.GetReachableChecksFromChildNight;
+
     // Start from an itemless OOT visit, with only native forced starting items.
     // In cross mode preserve real foreign dungeon arrivals, but never root MM's
     // overworld or assume its free pool. Every credited item earns its way in.
     struct OotClosedResult {
         std::unordered_set<std::string> reach;
         bool portalOpen = false;
+        bool childMarketOpen = false;
     };
-    auto ootClosedFixpoint = [&](const std::vector<CwPlacement>& pl,
-                                 const std::vector<std::string>& extraOwned) -> OotClosedResult {
+    auto ootClosedFixpoint = [&](const std::vector<CwPlacement>& pl, const std::vector<std::string>& extraOwned,
+                                 bool childNight = false) -> OotClosedResult {
+        const auto& oot = childNight ? childNightOracle : ootOracle;
         std::vector<std::string> owned = ootForcedOwned, mmOwned = mmForcedOwned;
         owned.insert(owned.end(), extraOwned.begin(), extraOwned.end());
         std::vector<bool> credited(pl.size(), false);
@@ -757,13 +774,17 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
             if (crossDungeon) {
                 std::vector<std::string> ootSeen, mmSeen;
                 SharedOwnedViews(sharedGroups, owned, mmOwned, ootSeen, mmSeen, rpgMagic);
-                auto joint = CrossDungeon::QueryJoint(ootOracle, mmOracle, ootSeen, mmSeen, false, queryReachable);
+                auto joint = CrossDungeon::QueryJoint(oot, mmOracle, ootSeen, mmSeen, false, queryReachable);
                 r.reach = std::move(joint.oot);
                 mmReach = std::move(joint.mm);
                 r.portalOpen = r.portalOpen || joint.portalOpen;
             } else {
-                r.reach = queryReachable(ootOracle, owned);
-                r.portalOpen = r.portalOpen || ootOracle.GetPortalOpen == nullptr || ootOracle.GetPortalOpen() != 0;
+                r.reach = queryReachable(oot, owned);
+                r.portalOpen = r.portalOpen || oot.GetPortalOpen == nullptr || oot.GetPortalOpen() != 0;
+            }
+            if (childNight && oot.GetChildMarketOpen() != 0) {
+                r.childMarketOpen = true;
+                return r;
             }
             bool changed = false;
             for (size_t i = 0; i < pl.size(); ++i) {
@@ -928,6 +949,31 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
             expectedInfo[key] = { i.cat, i.discardable() };
         }
 
+    // On a failed return proof, give Clock a check reachable from both the
+    // original start and a child-night savewarp, if that would reopen the Market.
+    auto pickEarlyClock = [&]() -> std::optional<CwPlacement> {
+        const auto clock = std::find_if(advItems.begin(), advItems.end(), [](const CwItem& item) {
+            return item.game == GAME_OOT && item.name == "Clock";
+        });
+        if (clock == advItems.end() || !ootClosedFixpoint(lockedPlacements, { clock->name }, true).childMarketOpen)
+            return std::nullopt;
+
+        const auto child = ootClosedFixpoint(lockedPlacements, {}, true);
+        const auto start = ootClosedFixpoint(lockedPlacements, {});
+        const auto confined = confinedChecks.find(itemKey(*clock));
+        std::vector<const CwCheck*> candidates;
+        for (const auto& check : allChecks) {
+            if (check.game == GAME_OOT && !lockedCheckKeys.count(checkKey(check)) && child.reach.count(check.name) &&
+                start.reach.count(check.name) &&
+                (confined == confinedChecks.end() || confined->second.count(check.name)))
+                candidates.push_back(&check);
+        }
+        if (candidates.empty())
+            return std::nullopt;
+        return CwPlacement{ *candidates[rng.below(static_cast<uint32_t>(candidates.size()))], *clock };
+    };
+
+    std::optional<CwPlacement> earlyClock;
     for (int pass = 1; pass <= kMaxPasses && !fillOk; ++pass) {
         if (GenCancelled(progress)) {
             result.error = "cancelled";
@@ -939,29 +985,33 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
             return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - passStart)
                 .count();
         };
-        placements.clear();
-        filledChecks.clear();
-
         // Seed confined pre-placements: locked (never re-filled) and credited to logic when their
         // check is reached, via reachableFixpoint — the collected-in-place semantics for dungeon keys.
-        placements = lockedPlacements;
-        for (const auto& lp : lockedPlacements)
-            filledChecks.insert(checkKey(lp.check));
+        std::vector<CwItem> advRest;
+        auto resetPassPlacements = [&]() {
+            placements = lockedPlacements;
+            filledChecks = lockedCheckKeys;
+            advRest = advItems;
+            if (earlyClock) {
+                placements.push_back(*earlyClock);
+                filledChecks.insert(checkKey(earlyClock->check));
+                const auto clock = std::find_if(advRest.begin(), advRest.end(), [&](const CwItem& item) {
+                    return item.game == earlyClock->item.game && item.name == earlyClock->item.name;
+                });
+                advRest.erase(clock);
+            }
+        };
+        resetPassPlacements();
 
         // Phase A0: portal prerequisites FIRST, into portal-closed-reachable checks, each chosen RANDOMLY
         // across the whole valid set (variety comes from the choice, not the ordering).
-        std::vector<CwItem> advRest = advItems;
         bool prereqOk = portalPrereqs.empty();
         for (int t = 1; t <= kMaxPrereqTries && !prereqOk; ++t) {
             if (GenCancelled(progress)) {
                 result.error = "cancelled";
                 return result;
             }
-            placements = lockedPlacements;
-            filledChecks.clear();
-            for (const auto& lp : lockedPlacements)
-                filledChecks.insert(checkKey(lp.check));
-            advRest = advItems;
+            resetPassPlacements();
             std::vector<CwItem> prereq; // one pool instance per witness name
             for (const auto& name : portalPrereqs) {
                 for (size_t i = 0; i < advRest.size(); ++i) {
@@ -1268,6 +1318,14 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
         if (GenCancelled(progress)) {
             result.error = "cancelled";
             return result;
+        }
+        if (requireChildMarketReturn && !ootClosedFixpoint(placements, {}, true).childMarketOpen) {
+            lastPassError = "Clock Shuffle leaves child Link outside the Market at night with no route back";
+            std::cerr << "[ComboShip] CrossWorldCombinedFill: " << lastPassError << " (pass " << pass << ", "
+                      << passMs() << " ms) — retrying\n";
+            if (!earlyClock && pass < kMaxPasses)
+                earlyClock = pickEarlyClock();
+            continue;
         }
         // Validation: with nothing assumed, sphere-collecting placed items must reach every
         // ADVANCEMENT check (the assumed-fill guarantee). Junk-holding checks may legitimately be

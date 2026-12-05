@@ -668,7 +668,8 @@ static void UseSpell(Actor* thisx, PlayState* play, u8 started, u8 spellType) {
                 this->magicTimer--;
                 if (this->magicTimer <= 0) {
                     if (!RandoCapacity_InfiniteMagic()) {
-                        gSaveContext.save.saveInfo.playerData.magic--;
+                        gSaveContext.save.saveInfo.playerData.magic =
+                            CLAMP_MIN(gSaveContext.save.saveInfo.playerData.magic - 1, 0);
                     }
                     this->magicTimer = 20;
                     if (!RandoCapacity_CanSpendMagic(1)) {

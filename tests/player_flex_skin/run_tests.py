@@ -67,6 +67,11 @@ with tempfile.TemporaryDirectory(prefix='player-flex-skin-') as directory:
         game = 'soh' if host == 'oot' else 'mm'
         (temporary / 'pak_query.inc').write_text(function((ROOT / game / 'mods/pak_loader/pak_loader.cpp').read_text(), 'extern "C" const char* PakLoader_GetSkinSkeletonPath'))
         (temporary / 'skin_lookup.inc').write_text(function((ROOT / cpp).read_text(), 'extern "C" const void* PlayerFlexSkin_GetPlan'))
+        if host == 'mm':
+            source = (ROOT / cpp).read_text()
+            (temporary / 'anju_rig.inc').write_text(
+                function(source, 'static Gfx* AnjuRig_LoadDisplayList') + '\n' +
+                function(source, 'extern "C" void AnjuRig_LoadFrame'))
         query = temporary / f'pak-query-{host}'
         run([os.environ.get('CXX', 'c++'), '-std=c++20', *flags, '-I' + str(temporary),
              'tests/player_flex_skin/pak_query_test.cpp', '-o', str(query)])

@@ -663,8 +663,10 @@ void DrawGeneralTab() {
                 break;
         }
     }
-    ImGui::SliderScalar("##magicSlider", ImGuiDataType_S8, &gSaveContext.save.saveInfo.playerData.magic, &S8_ZERO,
-                        &gSaveContext.magicCapacity, "Magic: %d");
+    static const u8 magicMin = 0;
+    const u8 magicMax = CLAMP(gSaveContext.magicCapacity, 0, UINT8_MAX);
+    ImGui::SliderScalar("##magicSlider", ImGuiDataType_U8, &gSaveContext.save.saveInfo.playerData.magic, &magicMin,
+                        &magicMax, "Magic: %u");
     UIWidgets::PopStyleSlider();
     UIWidgets::EndCard();
 

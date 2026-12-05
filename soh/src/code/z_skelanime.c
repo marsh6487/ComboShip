@@ -167,6 +167,10 @@ void SkelAnime_DrawFlexLimbLod(PlayState* play, s32 limbIndex, void** skeleton, 
         newDList = PlayerFlexSkin_SelectDraw(limbIndex, newDList, limbDList, &rigidDList);
         if (newDList != NULL) {
             MATRIX_TOMTX(*mtx);
+            if (limbIndex == PLAYER_LIMB_L_HAND && postLimbDraw == Player_PostLimbDrawGameplay &&
+                arg == GET_PLAYER(play)) {
+                Player_CaptureDrawnSwordAura(play, arg, newDList);
+            }
             {
                 OPEN_DISPS(play->state.gfxCtx);
                 gSPMatrix(POLY_OPA_DISP++, *mtx, G_MTX_LOAD);

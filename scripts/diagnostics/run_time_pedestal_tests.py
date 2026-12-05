@@ -177,6 +177,9 @@ def main():
             helpers += render["Player_ApplyTimePedestalSword"] + "\n"
         post_hand = render["Player_PostLimbDrawGameplay"]
         post_sword = block_from(post_hand, post_hand.index("        if ((*dList != NULL)"))
+        flex_limb = functions((ROOT / "soh/src/code/z_skelanime.c").read_text())["SkelAnime_DrawFlexLimbLod"]
+        animation_header = (ROOT / "soh/include/z64animation.h").read_text()
+        limb_done = re.search(r"^#define LIMB_DONE\s+\S+", animation_header, re.M)[0]
         # The insertion cue owns its sword in this fixture. Active Four and its
         # compound allocator are exercised by the dedicated visibility fixture.
         sword_boundary = '''
@@ -187,6 +190,42 @@ static u8 WeaponUpgrade_ApplyHeldSwordDL(Gfx** dList, void* hand, Player* player
 }
 static void* Graph_Alloc(GraphicsContext* gfxCtx, size_t size) {
     abort();
+}
+'''
+        # Keep the production traversal and capture predicate, with no skinning
+        # or graphics allocation needed for this single limb.
+        flex_boundary = '''
+typedef s32 (*OverrideLimbDrawOpa)(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, void*);
+typedef void (*PostLimbDrawOpa)(PlayState*, s32, Gfx**, Vec3s*, void*);
+#define SEGMENTED_TO_VIRTUAL(pointer) (pointer)
+#define MATRIX_TOMTX(matrix) ((void)(matrix))
+#define PlayerFlexSkin_RecordDraw(...) ((void)0)
+static void PlayerFlexSkin_AddIdleArmRotation(s32 limbIndex, Vec3s* rotation) {}
+static void Matrix_TranslateRotateZYX(Vec3f* pos, Vec3s* rotation) {}
+static Gfx* PlayerFlexSkin_SelectDraw(s32 index, Gfx* selected, Gfx* original, Gfx** rigid) {
+    *rigid = selected;
+    return selected;
+}
+static Gfx* sSelectedHand;
+static s32 Fixture_OverrideHand(PlayState* play, s32 limb, Gfx** dList, Vec3f* pos, Vec3s* rot, void* actor) {
+    *dList = sSelectedHand;
+    return false;
+}
+'''
+        flex_wrapper = '''
+void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* original, Gfx* selected) {
+    LodLimb hand = { .child = LIMB_DONE, .sibling = LIMB_DONE, .dLists = { original, original } };
+    void* skeleton[PLAYER_LIMB_R_HAND] = { 0 };
+    Vec3s joints[PLAYER_LIMB_R_HAND + 1] = { 0 };
+    Mtx matrix[1];
+    Mtx* cursor = matrix;
+    Mtx** previous = play->flexLimbOverrideMTX;
+    skeleton[limb - 1] = &hand;
+    sSelectedHand = selected;
+    sLeftHandType = player->leftHandType;
+    SkelAnime_DrawFlexLimbLod(play, limb - 1, skeleton, joints, Fixture_OverrideHand,
+                            Player_PostLimbDrawGameplay, player, 0, &cursor);
+    play->flexLimbOverrideMTX = previous;
 }
 '''
         # Supply the final hand type at this boundary, initialized by the root
@@ -200,8 +239,10 @@ static void* Graph_Alloc(GraphicsContext* gfxCtx, size_t size) {
             "Vec3s rot = { 0 }; Fixture_RenderTail(p, player, limb, dl, &rot);\n}\n"
             "void Fixture_ApplyLateHandOverridesWithRot(PlayState* p, Player* player, s32 limb, Gfx** dl, Vec3s* rot) {\n"
             "Fixture_RenderTail(p, player, limb, dl, rot);\n}\n"
-            "void Fixture_DrawPostHand(PlayState* play, Player* this, Gfx** dList) {\n"
-            "sLeftHandType = this->leftHandType;\n" + post_sword + "\n}\n")
+            "static void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* thisx) {\n"
+            "Player* this = thisx;\nif (limbIndex == PLAYER_LIMB_L_HAND) {\n" + post_sword + "\n}\n}\n" +
+            render["Player_CaptureDrawnSwordAura"] + "\n" + limb_done + "\n" + struct_typedef(animation_header, "LodLimb") +
+            "\n" + flex_boundary + flex_limb + "\n" + flex_wrapper)
         pak_source = (ROOT / "soh/mods/pak_loader/pak_loader.cpp").read_text().replace('extern "C" ', '')
         pak_names = ("PakLoader_IsRemoteRenderActive", "sBodySelectionEnabled", "FindEquip",
                      "PakLoader_GetEquipDL", "PakLoader_UsedCombinedDL")
@@ -270,14 +311,11 @@ static void* Graph_Alloc(GraphicsContext* gfxCtx, size_t size) {
         (build / "buttons.cpp").write_text('#include "time_pedestal_fixture.h"\n' +
             '#define EXT_BUTTON_ITEM(button) (gSaveContext.ship.extButtons.items[button])\n' +
             buttons_source[buttons_source.index('extern "C" {'):])
-        # Cumulative baseline added these unrelated renderer boundaries without
-        # updating this ordinary-form pedestal fixture. Preserve its existing
-        # fire draw observer; no MM transformation is active in these cases.
+        # No MM transformation or sword hand-model registration is active in these cases.
         (build / "render_boundaries.cpp").write_text('#include "time_pedestal_fixture.h"\n'
             'extern "C" {\n'
             'Gfx *gPlayerLeftHandOpenDLs[4]{}, *sPlayerRightHandOpenDLs[4]{};\n'
             'void DinFireSword_CopyHandModel(Player*, void*, void*) {}\n'
-            'void DinFireSword_DrawHand(PlayState* p, Player* link, void*) { DinFireSword_Draw(p, link); }\n'
             'u8 MmForm_IsNativeTransformationPlaying(PlayState*, Player*) { return false; }\n'
             '}\n')
         arrays = '#include "time_pedestal_fixture.h"\n#include "z64cutscene_commands.h"\n'

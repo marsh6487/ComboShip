@@ -137,7 +137,9 @@ void* HarpoonSkinSync_ResolvePlayerLimbDL(const char*) { return peer ? &remote :
 void* CustomForms_ResolveVanillaResource(const char*) { return customForm ? &form : nullptr; }
 int SwordAura_ResourceModel(const char*, const Gfx*, size_t) { return -1; }
 size_t ResourceGetSizeByName(const char*) { return sizeof(Gfx); }
-const void* ResourceGetDataByName(const char*) { return nullptr; }
+const void* ResourceGetDataByName(const char* path) {
+    return !std::strncmp(path, "__OTR__objects/seasonal_outfits/", 32) ? &outfit : nullptr;
+}
 void DinFireSword_SetHandModel(void*, const Gfx*, int) {}
 /* NATIVE */
 int main() {
@@ -148,7 +150,9 @@ int main() {
     assert(Player_ResolveLimbDLForDummyOrLocal(sword) == &outfit);
     assert(requested == "__OTR__objects/seasonal_outfits/din/adult/winter/gLinkAdultLeftHandHoldingBgsNearDL");
     assert(Player_ResolveLimbDLForDummyOrLocal(shield) == &outfit);
-    assert(PakLoader_GetSeasonalDLOverride(aim) == &outfit);
+    size_t bytes = 0;
+    assert(PakLoader_GetSeasonalDLOverride(aim, &bytes) == &outfit);
+    assert(bytes == sizeof(outfit));
     assert(requested == "__OTR__objects/seasonal_outfits/din/adult/winter/gLinkAdultRightHandHoldingBowFirstPersonDL");
     assert(Player_ResolveLimbDLForDummyOrLocal(gi) == &stock);
     available=false;
@@ -159,7 +163,8 @@ int main() {
     assert(Player_ResolveLimbDLForDummyOrLocal(sword) == &form);
     peer=true;
     assert(Player_ResolveLimbDLForDummyOrLocal(sword) == &remote);
-    assert(PakLoader_GetSeasonalDLOverride(aim) == nullptr);
+    assert(PakLoader_GetSeasonalDLOverride(aim, &bytes) == nullptr);
+    assert(bytes == 0);
 }
 '''.replace('/* NATIVE */', native))
     subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',

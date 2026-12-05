@@ -68,7 +68,8 @@ void PakLoader_RestoreSkeleton(Player* player);
  * @return Custom Gfx* to use instead, or NULL to use vanilla
  */
 Gfx* PakLoader_GetDLOverride(const char* otrPath);
-Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath);
+// Optional size belongs to the same display list allocation returned here.
+Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath, size_t* size);
 
 /**
  * Get the custom equipment DL for the given limb based on current hand/sheath type.

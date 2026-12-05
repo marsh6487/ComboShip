@@ -28,6 +28,8 @@ struct AnimationHeader { Clip clip; };
 AnimationHeader object_bg_Anim_009890{Clip::Idle}, object_bg_Anim_00A280{Clip::EnterTalk},
  object_bg_Anim_001384{Clip::Talk}, object_bg_Anim_00AD98{Clip::Raise}, object_bg_Anim_000968{Clip::Ask};
 struct SkelAnime { AnimationHeader* animation; };
+AnimationHeader* EnTakaraya_LoopAnimation(bool sway) {return sway?&object_bg_Anim_001384:&object_bg_Anim_009890;}
+bool EnTakaraya_IsLoopAnimation(const SkelAnime* skel,bool sway) {return skel->animation==EnTakaraya_LoopAnimation(sway);}
 struct Actor { u16 textId; };
 struct MsgCtx { unsigned choiceIndex; int unk1206C; };
 struct PlayState { int state; MsgCtx msgCtx; };
@@ -122,6 +124,15 @@ int main() {
  sleeping.Update(true,false,false,false,blend);
  sleeping.Update(false,true,false,false,blend);
  assert(blends.back().clip == Clip::Sleep);
+ // Browse, purchase receipt, and continue prompt share one uninterrupted loop.
+ State buyer;
+ blends.clear();
+ buyer.Update(true,false,false,false,blend,true);
+ for (bool dialog : {true,false,false,true})
+   buyer.Update(dialog,true,true,false,blend,true);
+ assert(buyer.clip==Clip::Shop && blends.size()==1 && blends.front().morph<0.f);
+ buyer.Update(false,false,false,false,blend);
+ assert(buyer.clip==Clip::Idle && blends.size()==2);
  // Cues are copied as controls, not guessed SFX IDs or false argument matches.
  assert(FirstMessageSfx(std::string("\x17Hi\x1E\x68\x58\xBF",8))==std::string("\x1E\x68\x58",3));
  assert(FirstMessageSfx(std::string("\x1B\x1E\x42Text\xBF",8)).empty());
@@ -147,29 +158,70 @@ with tempfile.TemporaryDirectory(prefix='market-keeper-interaction-') as folder:
 # Compile the production table lookup against the actual MM message/table types.
 lookup = function((ROOT / 'mm/2s2h/Enhancements/Gameplay/BlackMarket.cpp').read_text(),
                   'std::string NativeKeeperMessageSfx(')
+fitted_head = array(native, 'static const ALIGN_ASSET(2) char sFittedHeads[')
+fitted_head += '\n'.join(re.sub(r'\bthis\b', 'self', function(native, signature)) for signature in (
+    'static bool EnTakaraya_UseFittedRig(', 'static s32 EnTakaraya_OverrideFittedHead('))
 cue_source = r'''
 #include "global.h"
+#include "overlays/actors/ovl_En_Takaraya/z_en_takaraya.h"
 #include "combo/BlackMarketKeeperInteraction.h"
 #include <cassert>
 #include <cstring>
 #include <cstdio>
 #define MESSAGE_HEADER_SIZE 11
 PlayState* gPlayState;
-'''+lookup+r'''
+static bool alt, skeleton, heads;
+static Gfx headLists[3];
+bool ResourceMgr_IsAltAssetsEnabled() {return alt;}
+u8 ResourceMgr_FileExists(const char* path) {
+ if (!std::strcmp(path,"alt/objects/object_bg/gTreasureChestShopGalSkel")) return skeleton;
+ return heads && std::strstr(path,"ShopGalMMDBlinkHead") != nullptr;
+}
+Gfx* ResourceMgr_LoadGfxByName(const char* path) {
+ constexpr char prefix[]="__OTR__alt/objects/object_bg/ShopGalMMDBlinkHead";
+ assert(!std::strncmp(path,prefix,sizeof(prefix)-1));
+ const int index=path[sizeof(prefix)-1]-'0';
+ assert(index>=0 && index<3);
+ return &headLists[index];
+}
+'''+lookup+fitted_head+r'''
 int main() {
  static PlayState play{};
  assert(NativeKeeperMessageSfx(0x76D).empty());
  gPlayState=&play;
  assert(NativeKeeperMessageSfx(0x76D).empty());
  char text[18]{}; std::memcpy(text+11,"Hi\x1E\x68\x58\xBF",6);
- MessageTableEntry table[]={{0x76D,0,text,sizeof(text)},{0x77B,0,nullptr,20},{0xFFFF,0,nullptr,0}};
+ char replay[16]{}; std::memcpy(replay+11,"\x1E\x68\x78\xBF",4);
+ MessageTableEntry table[]={{0x76D,0,text,sizeof(text)},
+   {BlackMarketKeeperInteraction::kReplayGreeting,0,replay,sizeof(replay)},
+   {0x77B,0,nullptr,20},{0xFFFF,0,nullptr,0}};
  play.msgCtx.messageTableNES=table;
  assert(NativeKeeperMessageSfx(0x76D)==std::string("\x1E\x68\x58",3));
+ assert(NativeKeeperMessageSfx(BlackMarketKeeperInteraction::kReplayGreeting)==std::string("\x1E\x68\x78",3));
  assert(NativeKeeperMessageSfx(0x77B).empty());
  assert(NativeKeeperMessageSfx(0x1234).empty());
  table[0].msgSize=10;
  assert(NativeKeeperMessageSfx(0x76D).empty());
+ assert(!EnTakaraya_UseFittedRig());
+ alt=skeleton=true;
+ assert(!EnTakaraya_UseFittedRig());
+ heads=true;
+ assert(EnTakaraya_UseFittedRig());
+ EnTakaraya gal{};
+ gal.headRot={101,202,0};
+ for (u8 i=0;i<4;++i) {
+   gal.eyeTexIndex=i;
+   Gfx* display=nullptr;
+   Vec3s rotation={10,20,30};
+   Vec3f position={};
+   assert(!EnTakaraya_OverrideFittedHead(&play,TREASURE_CHEST_SHOP_GAL_LIMB_HEAD,&display,&position,&rotation,&gal.actor));
+   assert(display==&headLists[i==3?1:i]);
+   assert(rotation.x==212 && rotation.y==20 && rotation.z==131);
+ }
+ alt=false;
+ assert(!EnTakaraya_UseFittedRig());
  std::puts("PASS actual MM message table lookup: native cue, absent entry/table/play, short or missing message (ASan/UBSan)");
+ std::puts("PASS 2Ship Treasure Gal fitted head selection, reopening and local tracking axes");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='market-keeper-message-') as folder:

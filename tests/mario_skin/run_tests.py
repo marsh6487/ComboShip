@@ -50,13 +50,16 @@ def make_mesh(triangles, rigid):
     return header + material + batches + vertices + faces + pixels
 
 
-def write_archive(path, entries):
+def write_archive(path, entries, eyes=False):
     with zipfile.ZipFile(path, "w") as archive:
         for name, triangles in entries:
             entry = zipfile.ZipInfo(f"mario_skin/{name}")
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             archive.writestr(entry, make_mesh(triangles, name.startswith("loose_")))
+        if eyes:
+            frames = b"".join(bytes((shade, 64, 128, 255)) * 16 for shade in (100, 75, 50))
+            archive.writestr("mario_skin/eyes", struct.pack("<4sIII", b"MSKE", 1, 4, 4) + frames)
 
 
 def main():
@@ -96,7 +99,7 @@ def main():
         poc2 = temporary / "poc2.o2r"
         write_archive(poc1, ((VARIANTS[0], 1),))
         # The regular body also spans more than one 64-vertex draw batch.
-        write_archive(poc2, ((name, 100 if index == 0 else index + 2) for index, name in enumerate(VARIANTS)))
+        write_archive(poc2, ((name, 100 if index == 0 else index + 2) for index, name in enumerate(VARIANTS)), eyes=True)
 
         for test in ("pack", "animation"):
             binary = temporary / test

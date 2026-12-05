@@ -239,7 +239,7 @@ typedef struct ShipRandomizerSaveContextData {
     u8 crawlSpeedUpgrades;
     u8 climbSpeedUpgrades;
     u8 pushSpeedUpgrades;
-    u8 comboNativeMagicLevel; // MM native magic capacity floor in an RPG seed (0/1/2)
+    u8 comboNativeMagicLevel; // Earned native magic tiers (0/1/2), separate from RPG stat pickups
     s8 silverShadowBlades;
     s8 silverShadowPit;
     s8 silverShadowSpikes;
@@ -328,7 +328,7 @@ typedef struct {
     /* 0x002E */ s16 healthCapacity; // "max_life"
     /* 0x0030 */ s16 health;         // "now_life"
     /* 0x0032 */ s8 magicLevel;      // 0 for no magic/new load, 1 for magic, 2 for double magic
-    /* 0x0033 */ s8 magic;           // current magic available for use
+    /* 0x0033 */ u8 magic;           // current magic available for use, including RPG bonus capacity
     /* 0x0034 */ s16 rupees;
     /* 0x0036 */ u16 swordHealth;
     /* 0x0038 */ u16 naviTimer;

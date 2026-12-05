@@ -172,12 +172,14 @@ static u8 sIsSeasonalRig = 0;
 extern "C" int ResourceMgr_OTRSigCheck(char* path) {
     return path && std::strncmp(path, "__OTR__", 7) == 0;
 }
-static Gfx* AdultLink_LoadModelDL(const char*) {
+static Gfx* AdultLink_LoadModelDL(const char*, int* = nullptr) {
     return nullptr;
 }
 static Gfx* sDL_LHClosed;
 static Gfx* sDL_LHSword;
 static Gfx* sDL_LHBgs;
+static int sLHSwordAura = -1;
+static int sLHBgsAura = -1;
 static Gfx* sDL_RHClosed;
 static Gfx* sDL_RHShield;
 static Gfx* sDL_RHBow;

@@ -10,14 +10,9 @@
 typedef struct SSBBThunderJolt {
     Actor actor;
     ColliderSphere collider;
-    s16 timer;       // Lifetime countdown (frames)
-    f32 bounceVelY;  // Current vertical velocity for bouncing
-    u8 hitSomething; // Set when collider registers AT hit
+    s16 timer;
 } SSBBThunderJolt;
 
-void SSBBThunderJolt_Init(Actor* thisx, PlayState* play);
-void SSBBThunderJolt_Destroy(Actor* thisx, PlayState* play);
-void SSBBThunderJolt_Update(Actor* thisx, PlayState* play);
-void SSBBThunderJolt_Draw(Actor* thisx, PlayState* play);
+void SSBBThunderJolt_Spawn(PlayState* play, Player* player);
 
 #endif // SSBB_THUNDER_JOLT_H

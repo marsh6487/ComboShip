@@ -146,7 +146,8 @@ bool Logic::HasItem(RandomizerGet itemName) {
             return CurrentUpgrade(UPG_BOMB_BAG);
         case RG_MAGIC_SINGLE: {
             if (Rando::Context::GetInstance()->GetOption(RSK_MAGIC_STAT_UPGRADE)) {
-                return GetSaveContext()->ship.quest.data.randomizer.magicStatUpgrades >= MagicStatLogicThreshold();
+                const auto& stats = GetSaveContext()->ship.quest.data.randomizer;
+                return stats.comboNativeMagicLevel > 0 || stats.magicStatUpgrades >= MagicStatLogicThreshold();
             }
             return GetSaveContext()->magicLevel >= 1 || GetSaveContext()->isMagicAcquired;
         }

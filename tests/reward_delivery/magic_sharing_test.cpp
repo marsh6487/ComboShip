@@ -22,18 +22,23 @@ void FleetShared_RequestPullFromPeer() { assert(false && "unexpected Vanilla pul
 #define SPDLOG_WARN(...) ((void)0)
 #define MAGIC_NORMAL_METER 48
 
+using u8 = uint8_t;
+
 enum { MAGIC_STATE_IDLE, MAGIC_STATE_STEP_CAPACITY, MAGIC_STATE_FILL };
 
 /* NATIVE_IDS */
 
 struct PlayerData {
   bool isMagicAcquired = false, isDoubleMagicAcquired = false;
-  int magic = 0, magicLevel = 0;
+  u8 magic = 0;
+  int8_t magicLevel = 0;
 };
 struct {
-  int fileNum = 0, magicState = MAGIC_STATE_IDLE, magicFillTarget = 0;
+  int fileNum = 0, magicState = MAGIC_STATE_IDLE;
+  int16_t magicFillTarget = 0;
   bool isMagicAcquired = false, isDoubleMagicAcquired = false;
-  int magic = 0, magicLevel = 0;
+  u8 magic = 0;
+  int8_t magicLevel = 0;
   struct {
     struct {
       struct {
@@ -74,21 +79,21 @@ static void TestMagicCarryover() {
   gSaveContext.isMagicAcquired = true;
   gSaveContext.magicLevel = 0;
   gSaveContext.magicFillTarget = 0;
-  mm.magic = 100;
+  mm.magic = 196;
   ApplyOotMagic({Vitals::Magic{ExtractMmMagic()}});
-  assert(gSaveContext.magic == 100 && gSaveContext.magicFillTarget == 100);
+  assert(gSaveContext.magic == 196 && gSaveContext.magicFillTarget == 196);
   gSaveContext.magic = 0;
-  assert(ExtractOotMagic() == 100); // Staged amount survives even before the first HUD tick.
-  ApplyOotMagic({Vitals::Magic{96}});
+  assert(ExtractOotMagic() == 196); // Staged amount survives even before the first HUD tick.
+  ApplyOotMagic({Vitals::Magic{132}});
   gSaveContext.magic = 0; // The OoT meter is still building as the next switch starts.
   gSaveContext.magicLevel = 2;
   gSaveContext.magicState = MAGIC_STATE_STEP_CAPACITY;
-  assert(ExtractOotMagic() == 96);
+  assert(ExtractOotMagic() == 132);
 
   mm.magic = 40;
   gSaveContext.magicState = MAGIC_STATE_FILL;
   ApplyMmMagic({Vitals::Magic{ExtractOotMagic()}});
-  assert(mm.magic == 96 && gSaveContext.magicFillTarget == 96);
+  assert(mm.magic == 132 && gSaveContext.magicFillTarget == 132);
   ApplyMmMagic({Vitals::Magic{0}});
   assert(mm.magic == 0 && ExtractMmMagic() == 0);
   ApplyOotMagic({Vitals::Magic{ExtractMmMagic()}});
@@ -231,8 +236,8 @@ int main() {
              0); // fractional HUD flags do not imply two native pickups
   SOH_ApplySharedMagicFloor(1);
   MM_ApplySharedMagicFloor(1);
-  assert(gSaveContext.magic == 72 &&
-         gSaveContext.save.saveInfo.playerData.magic == 72);
+  assert(gSaveContext.magic == 120 &&
+         gSaveContext.save.saveInfo.playerData.magic == 120);
   assert(ootRpg.level[COMBO_RPG_MAGIC] == 6 &&
          nei.comboRpg.level[COMBO_RPG_MAGIC] == 6);
   assert(gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == 1 &&
@@ -303,7 +308,7 @@ int main() {
   ootRpg.level[COMBO_RPG_MAGIC] = 1;
   assert(SOH_GetRpgMagicProgress(slot, &progress));
   MM_ApplyRpgMagicProgress(slot, &progress);
-  assert(mm.magic == 48 && nei.comboRpg.nativeMagicLevel == 1 && persisted == 2);
+  assert(mm.magic == 60 && nei.comboRpg.nativeMagicLevel == 1 && persisted == 2);
 
   reset(true);
   gSaveContext.fileNum = slot;

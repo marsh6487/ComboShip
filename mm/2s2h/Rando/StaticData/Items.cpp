@@ -300,7 +300,7 @@ std::map<RandoItemId, RandoStaticItem> Items = {
     // OoT bottled contents (SoH names). Where MM ships the same content the row carries MM's native
     // GID (DrawItem default GetItem_Draw path) and the give routes through MM's own bottle system.
     RI(RI_OOT_BOTTLE_BIG_POE,         "a",    "Bottle with Big Poe",        RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_BIG_POE),
-    RI(RI_OOT_BOTTLE_BLUE_FIRE,       "a",    "Bottle with Blue Fire",      RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE), // no MM analog — OoT blue-fire model (custom draw)
+    RI(RI_OOT_BOTTLE_BLUE_FIRE,       "a",    "Bottle with Blue Fire",      RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE), // custom OoT model; GiveItem fills a Blue Fire bottle
     RI(RI_OOT_BOTTLE_BLUE_POTION,     "a",    "Bottle with Blue Potion",    RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_POTION_BLUE),
     RI(RI_OOT_BOTTLE_BUGS,            "a",    "Bottle with Bugs",           RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_BUG),
     RI(RI_OOT_BOTTLE_FAIRY,           "a",    "Bottle with Fairy",          RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_FAIRY),

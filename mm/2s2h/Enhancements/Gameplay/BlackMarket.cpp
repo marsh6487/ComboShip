@@ -62,6 +62,9 @@ void EnOssan_Init(Actor*, PlayState*);
 void EnOssan_Update(Actor*, PlayState*);
 void EnOssan_Idle(EnOssan*, PlayState*);
 void EnOssan_InitShop(EnOssan*, PlayState*);
+void EnOssan_BeginInteraction(EnOssan*, PlayState*);
+void EnOssan_Hello(EnOssan*, PlayState*);
+void EnOssan_FaceShopkeeper(EnOssan*, PlayState*);
 void EnOssan_TalkToShopkeeper(EnOssan*, PlayState*);
 void EnOssan_SelectItem(EnOssan*, PlayState*);
 void EnOssan_CannotBuy(EnOssan*, PlayState*);
@@ -686,6 +689,14 @@ AnimationHeader* KeeperAnimation(BlackMarketKeeperInteraction::Clip clip) {
         return &sKeeperSleepAnimation.animation;
     if (clip == Clip::Wake)
         return &sKeeperWakeAnimation.animation;
+    if (clip == Clip::Shop) {
+        const auto* uncrossed = BlackMarketKeeper::kUncrossedAnimation;
+        const bool hasUncrossed =
+            sCustomKeeper && (ResourceMgr_FileExists(uncrossed + 7) ||
+                              (ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(uncrossed + 7)));
+        return reinterpret_cast<AnimationHeader*>(
+            const_cast<char*>(hasUncrossed ? uncrossed : BlackMarketKeeperAssets::kNativeAnimation));
+    }
     const char* path = clip == Clip::EnterTalk ? object_bg_Anim_00A280
                        : clip == Clip::Talk    ? object_bg_Anim_001384
                        : clip == Clip::Raise   ? object_bg_Anim_00AD98
@@ -707,6 +718,10 @@ void KeeperUpdate(Actor* actor, PlayState* play) {
                                    shop->skelAnime.curFrame == shop->skelAnime.endFrame &&
                                    shop->skelAnime.morphWeight == 0.f;
     const auto priorAction = shop->actionFunc;
+    const bool cancel = CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B);
+    const bool decline =
+        (play->msgCtx.currentTextId == kContinueText || play->msgCtx.currentTextId == kKeeperMenuText) &&
+        Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE && play->msgCtx.choiceIndex != 0;
     const bool nextPage = NativeShopDialog(shop) && Message_GetState(&play->msgCtx) == TEXT_STATE_NEXT &&
                           Message_ShouldAdvanceSilent(play);
     if (!Active() && shop->actionFunc != EnOssan_InitShop) {
@@ -720,18 +735,30 @@ void KeeperUpdate(Actor* actor, PlayState* play) {
         SkelAnime_Update(&shop->skelAnime);
     } else {
         EnOssan_Update(actor, play);
+        if (priorAction != EnOssan_Idle && priorAction != EnOssan_InitShop && shop->actionFunc == EnOssan_Idle &&
+            (cancel || decline)) {
+            Audio_PlaySfx(NA_SE_VO_HNVO02); // Treasure Gal's original decline cue, used for every form.
+        }
     }
     if (shop->actionFunc != EnOssan_InitShop) {
         const bool refused = shop->actionFunc == EnOssan_CannotBuy && priorAction != EnOssan_CannotBuy;
-        sKeeperInteraction.Update(NativeShopDialog(shop), animationFinished, nextPage, refused,
-                                  [&](BlackMarketKeeperInteraction::Clip clip, float morph) {
-                                      using BlackMarketKeeperInteraction::Clip;
-                                      auto* animation = KeeperAnimation(clip);
-                                      if (clip == Clip::Idle || clip == Clip::Sleep || clip == Clip::Talk)
-                                          Animation_MorphToLoop(&shop->skelAnime, animation, morph);
-                                      else
-                                          Animation_MorphToPlayOnce(&shop->skelAnime, animation, morph);
-                                  });
+        const bool dialog = NativeShopDialog(shop);
+        const auto action = shop->actionFunc;
+        const bool shopping =
+            action != EnOssan_Idle && action != EnOssan_BeginInteraction && action != EnOssan_Hello &&
+            action != EnOssan_TalkToShopkeeper &&
+            (action != EnOssan_FaceShopkeeper || sKeeperInteraction.clip == BlackMarketKeeperInteraction::Clip::Shop);
+        sKeeperInteraction.Update(
+            dialog, animationFinished, nextPage, refused,
+            [&](BlackMarketKeeperInteraction::Clip clip, float morph) {
+                using BlackMarketKeeperInteraction::Clip;
+                auto* animation = KeeperAnimation(clip);
+                if (clip == Clip::Idle || clip == Clip::Sleep || clip == Clip::Talk || clip == Clip::Shop)
+                    Animation_MorphToLoop(&shop->skelAnime, animation, morph);
+                else
+                    Animation_MorphToPlayOnce(&shop->skelAnime, animation, morph);
+            },
+            shopping);
     }
     Actor_SetFocus(actor, 55.0f);
     sSelected = shop->cursorIndex;
@@ -957,6 +984,8 @@ void MarketText(u16* textId, bool* fromTable) {
             ComboItemReceiptText::Wrap(entry.msg, sNESFontWidths, 160, 300.f);
             entry.msg += "\x11\x02\xC2";
             entry.msg += *textId == kContinueText ? "Yes\x11No\xBF" : "Talk to shopkeeper\x11Leave\xBF";
+            if (*textId == kContinueText)
+                entry.msg.insert(0, NativeKeeperMessageSfx(BlackMarketKeeperInteraction::kReplayGreeting));
         }
         CustomMessage::LoadCustomMessageIntoFont(entry);
         *fromTable = false;

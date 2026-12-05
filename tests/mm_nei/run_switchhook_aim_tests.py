@@ -4,6 +4,7 @@
 The rendering/audio/collision services are fixtures. Player layouts, manual input,
 weapon upper actions and Action43 exit/retention decisions are production code.
 """
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,8 @@ player_source = source('mm/src/overlays/actors/ovl_player_actor/z_player.c')
 player = functions(player_source)
 costs_start = player_source.index('u8 sMagicArrowCosts[] = {')
 costs_end = player_source.index('};', costs_start) + 2
+sw97_source = source('mm/expansions/sw97/player/sw97_player_behavior.inc.c')
+sw97_costs = re.search(r'static (?:const )?u8 sSw97MagicArrowCosts\[\] = \{[^}]+\};', sw97_source)[0]
 item = functions(source('mm/mods/items/logic/item_switchhook.c'))
 actor_source = source('mm/src/code/z_actor.c')
 actor = functions(actor_source[actor_source.index('bool func_800B7118'):actor_source.index('bool func_800B715C')])
@@ -30,11 +33,11 @@ equip = functions(source('mm/mods/items/helpers/equip_helper.c'))
 # The legacy projectile implementation is unreachable after the active handler's
 # unconditional return. Exclude that unreachable tail, without replacing logic.
 handler = item['Handle_SwitchHook'].split('\n    ItemInputState in;', 1)[0] + '\n}'
-parts = [player_source[costs_start:costs_end]]
+parts = [player_source[costs_start:costs_end], sw97_costs]
 parts += [equip[n] for n in ['ItemInput_IsBlockedEx', 'ItemInput_IsBlocked']]
 parts += [actor[n] for n in ['func_800B7118', 'func_800B7128']]
 parts += [item[n] for n in ['SwitchHook_IsAimingManual', 'SwitchHook_OnFired']]
-parts += [player[n] for n in ['Player_SetUpperAction', 'func_808306F8', 'func_80830E30', 'func_80831010', 'func_80831094', 'func_80831814', 'func_80831194', 'Player_UpperAction_6', 'Player_UpperAction_7', 'Player_UpperAction_8', 'func_8083868C', 'Player_ActionHandler_0', 'Player_Action_43']]
+parts += [player[n] for n in ['Player_DetachHeldActor', 'Player_SetUpperAction', 'func_808306F8', 'func_80830E30', 'func_80831010', 'func_80831094', 'func_80831814', 'func_80831194', 'Player_UpperAction_6', 'Player_UpperAction_7', 'Player_UpperAction_8', 'func_8083868C', 'Player_ActionHandler_0', 'Player_Action_43']]
 if 'SwitchHook_CleanupManualAim' in item:
     parts += [item['SwitchHook_CleanupManualAim']]
 parts += [handler]
@@ -95,14 +98,12 @@ Actor* Actor_SpawnAsChild(ActorContext*,Actor*,PlayState*,s16,f32,f32,f32,s16,s1
 s32 Magic_Consume(PlayState*,s16,s16){return 1;}
 s32 ItemMagic_HasEnough(PlayState*,s16 cost){return testMagic>=cost;}
 void ItemMagic_Consume(PlayState*,s16 cost){testMagic-=cost;}
-void Actor_Kill(Actor* actor){assert(actor->id==ACTOR_EN_ARROW);++killedArrows;}
-void Player_DetachHeldActor(PlayState*,Player* p){
-    p->heldActor->parent=NULL;
-    p->heldActor=NULL;
-    p->actor.child=NULL;
-}
+void Actor_Kill(Actor* actor){assert(actor->id==ACTOR_EN_ARROW);actor->update=NULL;++killedArrows;}
+PlayerExplosive Player_GetExplosiveHeld(Player* p){return PLAYER_EXPLOSIVE_NONE;}
+void Player_InitItemAction(PlayState*,Player*,PlayerItemAction){assert(false);}
+static void UpdateArrow(Actor* arrow, PlayState* play){}
 static void NockArrow(Player* p, Actor* arrow, ArrowType type){
-    *arrow=(Actor){.id=ACTOR_EN_ARROW,.params=type,.parent=&p->actor};
+    *arrow=(Actor){.id=ACTOR_EN_ARROW,.params=type,.parent=&p->actor,.update=UpdateArrow};
     p->heldActor=arrow;
     p->actor.child=arrow;
 }
@@ -214,16 +215,17 @@ puts("PASS native Switch Hook aim retention, input, launch, cancellation and nat
 // Charge the actual nocked projectile once, before consuming its arrow ammo.
 Actor arrow;
 p.heldItemAction=PLAYER_IA_BOW;
-testMagic=7;
+testMagic=3;
 NockArrow(&p,&arrow,ARROW_TYPE_SW97_FIRE);
-assert(func_80831194(&play,&p) && testMagic==3 && testAmmoUsed==1);
-assert(!func_80831194(&play,&p) && testMagic==3 && testAmmoUsed==1);
+assert(func_80831194(&play,&p) && testMagic==1 && testAmmoUsed==1);
+assert(!func_80831194(&play,&p) && testMagic==1 && testAmmoUsed==1);
 NockArrow(&p,&arrow,ARROW_TYPE_SW97_FIRE);
-assert(!func_80831194(&play,&p) && testMagic==3 && testAmmoUsed==1 && killedArrows==1);
+assert(!func_80831194(&play,&p) && testMagic==1 && testAmmoUsed==1 && killedArrows==1);
 assert(!arrow.parent && !p.heldActor && !p.actor.child);
-NockArrow(&p,&arrow,ARROW_TYPE_SW97_ICE);
-assert(func_80831194(&play,&p) && testMagic==3 && testAmmoUsed==2);
-puts("PASS Fire Medallion magic charge on release and ammo preservation on denial");
+testMagic=5;
+NockArrow(&p,&arrow,ARROW_TYPE_SW97_LIGHT);
+assert(func_80831194(&play,&p) && testMagic==1 && testAmmoUsed==2);
+puts("PASS medallion arrow charge on release and ammo preservation on denial");
 
 '''
 with tempfile.TemporaryDirectory(prefix='mm-switchhook-aim-') as tmp:

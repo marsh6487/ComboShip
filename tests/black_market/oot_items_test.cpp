@@ -10,11 +10,16 @@ extern "C" {
 #include <cassert>
 #include <cstdio>
 #include <memory>
+#include <type_traits>
 using ComboRando::BlackMarket::Item;
 SaveContext gSaveContext{};
+static_assert(offsetof(SaveContext, magic) == 0x33 && sizeof(gSaveContext.magic) == 1 &&
+              std::is_unsigned_v<decltype(gSaveContext.magic)>);
 PlayState* gPlayState;
 NeiSaveData nei;
 int nativeGrants, lastNative;
+static bool rpgMagic;
+#define RAND_GET_OPTION(option) rpgMagic
 extern "C" NeiSaveData* Nei_Save() { return &nei; }
 extern "C" uint16_t Nei_GetOwnedItem(uint8_t slot) { return nei.ownedItems[slot - 24]; }
 extern "C" u8 Cane_HasSkill(u8 skill) { return nei.caneSkills & (1u << skill); }
@@ -26,6 +31,7 @@ extern "C" void Seasons_GrantRod() { nei.ownedItems[SLOT_ROD_OF_SEASONS - 24] = 
 extern "C" void Seasons_GrantSeason(u8 season) { nei.seasonsOwned |= 1u << season; }
 extern "C" void Wand_GrantMode(u8 mode) { nei.wandRodsOwned |= 1u << mode; }
 extern "C" u8 GraceHourglass_IsOwned(u16) { return 0; }
+extern "C" u8 RitoMask_IsOwned() { return 0; }
 extern "C" u8 ExtEquip_CapeOwned() { return 0; }
 extern "C" u8 ExtEquip_HasItem(s16 type, u8 index) {
     return nei.extEquipOwnedBits & (1u << (16 + type * 3 + index - 1));
@@ -64,12 +70,16 @@ extern "C" u16 Randomizer_Item_Give(PlayState*, GetItemEntry entry) {
     if (entry.getItemId == RG_SHOVEL) nei.ownedItems[SLOT_SHOVEL - 24] = ITEM_SHOVEL;
     if (entry.getItemId == RG_DOMINION_ROD) nei.ownedItems[SLOT_SHOVEL - 24] = ITEM_DOMINION_ROD;
     if (entry.getItemId == RG_NEI_SONG_COMMAND_MELODY) nei.mmQuestItems |= (1u << 12);
+    if (entry.getItemId == RG_MAGIC_DOUBLE) {
+        gSaveContext.isDoubleMagicAcquired = true;
+        gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel = 2;
+    }
     return 0;
 }
 /* PRODUCTION */
 void Reset() {
     nei = {}; for (auto& item : nei.ownedItems) item = ITEM_NONE;
-    nativeGrants = lastNative = 0; gSaveContext = {};
+    nativeGrants = lastNative = 0; gSaveContext = {}; rpgMagic = false;
 }
 int main() {
     using namespace ComboRando::BlackMarket;
@@ -119,8 +129,20 @@ int main() {
     assert(Owned(*Find("nei.dominion_rod")));
     assert(Grant(*Find("nei.bundle.seasons")));
     assert(nei.dominionOwned && Owned(*Find("nei.dominion_rod")));
-    assert(!Available(*Find("wildcard.magic_upgrade")));
+    const auto& magic = *Find("wildcard.magic_upgrade");
+    assert(!Available(magic));
     gSaveContext.isMagicAcquired = 1;
-    assert(Available(*Find("wildcard.magic_upgrade")));
-    std::puts("PASS OoT native identity coverage, exact cane/bundles/NEI feather and fixed native grant dispatch");
+    assert(Available(magic) && !Owned(magic));
+    gSaveContext.isDoubleMagicAcquired = true;
+    assert(Owned(magic));
+
+    gSaveContext.ship.quest.id = QUEST_RANDOMIZER;
+    gSaveContext.ship.quest.data.randomizer.magicStatUpgrades = 5;
+    rpgMagic = true;
+    const int grantsBeforeMagic = nativeGrants;
+    assert(Available(magic) && !Owned(magic)); // The RPG bar may already be wider than 48.
+    assert(Grant(magic) && Owned(magic) && !Grant(magic));
+    assert(lastNative == RG_MAGIC_DOUBLE && nativeGrants == grantsBeforeMagic + 1);
+    assert(gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == 5);
+    std::puts("PASS OoT exact native grant dispatch, RPG-aware wildcard ownership, and native magic save layout");
 }

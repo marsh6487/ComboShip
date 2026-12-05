@@ -6,6 +6,8 @@ The `mario-skins` subdirectory keeps the archive outside the nonrecursive startu
 
 The renderer supports regular, capless, Wing, Metal, Metal Wing, Fire, and Vanish appearances in both games. It covers slow stops and running reversals, jumps and landings, slides, rolls, attacks, climbing, item handling, and sleep. It uses libsm64's stock geometry to recover Mario's graphics transform for poses such as swimming, Wing flight, and twirling. The animation sampler uses the gameplay tick.
 
+The updated archive adds the source open, half-open, and closed eye textures. The local Mario tick drives the blink in both games. Regular, capless, Wing, and Fire share the eye frames, including their Vanish draws. Metal retains its original material. Earlier archives still draw with their original open-eye texture on the updated renderer.
+
 The POC2 archive supplies the capless body and the corresponding loose cap for Cappy and the cap-in-hand animation. The held cap attaches to the right hand. The Classic renderer handles invalid pose data, unavailable required meshes or graphics transforms, geometry-only scripted puppets, and remote or Harpoon-tinted Mario.
 
 ## Rebuild the archive
@@ -28,4 +30,4 @@ Run this from the source root on Linux with a C compiler and the libzip developm
 python3 -B tests/mario_skin/run_tests.py
 ```
 
-The rendering CI group runs this command with synthetic ROM and archive fixtures generated in a temporary directory. It checks pack and animation validation, per-variant loading, procedural graphics transforms, held-cap attachment, and fallback in both draw passes and vertex layouts. Run the same checks against the real one-entry and 13-entry archives by adding `--poc1 Render96_Mario_Mode_POC1.o2r --poc2 Render96_Mario_Mode.o2r`. Live checks should cover movement handoffs, cap changes, room changes, and other actors drawn after Mario.
+The rendering CI group runs this command with synthetic ROM and archive fixtures generated in a temporary directory. It checks pack and animation validation, per-variant loading, procedural graphics transforms, held-cap attachment, eye-frame binding, and fallback in both draw passes and vertex layouts. Run the same checks against the real one-entry and current full archives by adding `--poc1 Render96_Mario_Mode_POC1.o2r --poc2 Render96_Mario_Mode.o2r`.
