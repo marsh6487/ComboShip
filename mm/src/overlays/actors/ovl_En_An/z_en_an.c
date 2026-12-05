@@ -6,6 +6,8 @@
 
 #include "z_en_an.h"
 #include "overlays/actors/ovl_En_Door/z_en_door.h"
+#include "2s2h/ShipUtils.h"
+#include "mods/actors/anju_rig.h"
 
 #include "assets/objects/object_an2/object_an2.h"
 #include "assets/objects/object_an3/object_an3.h"
@@ -16,6 +18,9 @@
 #define FLAGS                                                                                  \
     (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_FRIENDLY | ACTOR_FLAG_UPDATE_CULLING_DISABLED | \
      ACTOR_FLAG_DRAW_CULLING_DISABLED)
+
+#define ENAN_FITTED_STOP_FRAMES 8
+#define ENAN_TEAR_INTERVAL 6
 
 void EnAn_Init(Actor* thisx, PlayState* play);
 void EnAn_Destroy(Actor* thisx, PlayState* play);
@@ -1607,11 +1612,18 @@ s32 EnAn_ChangeAnim(EnAn* this, PlayState* play, EnAnAnimation animIndex) {
     }
 
     if (changeAnim && (otherObjectSlot > OBJECT_SLOT_NONE)) {
+        bool dryStop = ((this->animIndex == ENAN_ANIM_WALK) || (this->animIndex == ENAN_ANIM_WALK2)) &&
+                       ((animIndex == ENAN_ANIM_IDLE) || (animIndex == ENAN_ANIM_IDLE_MORPH));
+        bool rainStop = (this->animIndex == ENAN_ANIM_UMBRELLA_WALK) && (animIndex == ENAN_ANIM_UMBRELLA_IDLE);
+
         gSegments[0x6] = OS_K0_TO_PHYSICAL(play->objectCtx.slots[otherObjectSlot].segment);
         this->animIndex = animIndex;
         didAnimChange = SubS_ChangeAnimationByInfoS(&this->skelAnime, sAnimationInfo, animIndex);
         this->animPlaySpeed = this->skelAnime.playSpeed;
         gSegments[0x6] = OS_K0_TO_PHYSICAL(play->objectCtx.slots[originalObjectSlot].segment);
+
+        this->fittedStopActive = didAnimChange && (dryStop || rainStop);
+        this->fittedStopStartFrame = play->gameplayFrames;
     }
 
     return didAnimChange;
@@ -1748,6 +1760,82 @@ typedef enum EnAnAccessory {
     /* 5 */ ENAN_ACCESSORY_MOON_MASK
 } EnAnAccessory;
 
+static bool EnAn_DrawsUmbrella(const EnAn* this) {
+    return (this->stateFlags & ENAN_STATE_DRAW_UMBRELLA) && !this->forceDraw && this->an2ObjectSlot > OBJECT_SLOT_NONE;
+}
+
+static bool EnAn_IsUmbrellaCry(const EnAn* this) {
+    return (this->animIndex == ENAN_ANIM_UMBRELLA_CRY) && (this->scheduleResult != ANJU_SCH_NONE) &&
+           EnAn_DrawsUmbrella(this);
+}
+
+static void EnAn_UpdateFittedTearClock(EnAn* this, PlayState* play) {
+    if (!EnAn_IsUmbrellaCry(this)) {
+        this->fittedTearCooldown = 0;
+        this->fittedTearEye = 0;
+        this->fittedTearPending = false;
+        return;
+    }
+
+    if (IS_PAUSED(&play->pauseCtx)) {
+        this->fittedTearPending = false;
+        return;
+    }
+
+    if (this->fittedTearUpdateFrame != play->gameplayFrames) {
+        this->fittedTearUpdateFrame = play->gameplayFrames;
+        this->fittedTearPending = DECR(this->fittedTearCooldown) == 0;
+    }
+}
+
+static void EnAn_DrawFittedTear(EnAn* this, PlayState* play) {
+    // R10 fitted head coordinates, just below the closed right and left lashes.
+    static const Vec3f sLowerLids[] = {
+        { 337.0f, 359.0f, -142.0f },
+        { 322.0f, 360.0f, 167.0f },
+    };
+    Vec3f local;
+    Vec3f position;
+    Vec3f projected;
+    Vec3f ahead;
+    Vec3f velocity;
+    Vec3f accel = { 0.0f, -0.24f, 0.0f };
+    Color_RGBA8 primColor = { 226, 246, 255, 232 };
+    Color_RGBA8 envColor = { 88, 156, 206, 72 };
+    f32 w;
+    bool inView;
+
+    if (!this->fittedTearPending || (this->fittedTearUpdateFrame != play->gameplayFrames)) {
+        return;
+    }
+
+    // Consume the update's emission before attempting to render it, even if this limb is drawn again.
+    this->fittedTearPending = false;
+    if (!AnjuRig_IsFittedPoseActive() || !EnAn_IsUmbrellaCry(this) || IS_PAUSED(&play->pauseCtx)) {
+        return;
+    }
+
+    local = sLowerLids[this->fittedTearEye];
+    Matrix_MultVec3f(&local, &position);
+    SkinMatrix_Vec3fMtxFMultXYZW(&play->viewProjectionMtxF, &position, &projected, &w);
+    inView = (w > 0.0f) && (fabsf(projected.x) <= w * Ship_GetExtendedAspectRatioMultiplier()) &&
+             (fabsf(projected.y) <= w) && (fabsf(projected.z) <= w);
+    if (!inView) {
+        return;
+    }
+
+    local.y += 36.0f; // Forward along the head's local axes.
+    local.z += this->fittedTearEye == 0 ? -9.0f : 9.0f;
+    Matrix_MultVec3f(&local, &ahead);
+    velocity.x = ahead.x - position.x;
+    velocity.y = -0.32f;
+    velocity.z = ahead.z - position.z;
+
+    EffectSsDtBubble_SpawnCustomColor(play, &position, &velocity, &accel, &primColor, &envColor, 10, 9, false);
+    this->fittedTearEye ^= 1;
+    this->fittedTearCooldown = ENAN_TEAR_INTERVAL;
+}
+
 void EnAn_DrawAccessory(EnAn* this, PlayState* play, EnAnAccessory accessoryId) {
     s32 pad;
     s8 originalObjectSlot = this->actor.objectSlot;
@@ -1793,8 +1881,7 @@ void EnAn_DrawAccessory(EnAn* this, PlayState* play, EnAnAccessory accessoryId) 
 
         case ENAN_ACCESSORY_UMBRELLA:
             otherObjectSlot = this->an2ObjectSlot;
-            if ((this->stateFlags & ENAN_STATE_DRAW_UMBRELLA) && !this->forceDraw &&
-                (otherObjectSlot > OBJECT_SLOT_NONE)) {
+            if (EnAn_DrawsUmbrella(this)) {
                 gSPSegment(POLY_OPA_DISP++, 0x06, play->objectCtx.slots[otherObjectSlot].segment);
                 gSPDisplayList(POLY_OPA_DISP++, gAnju2UmbrellaDL);
                 gSPSegment(POLY_OPA_DISP++, 0x06, play->objectCtx.slots[originalObjectSlot].segment);
@@ -3839,6 +3926,7 @@ void EnAn_Init(Actor* thisx, PlayState* play) {
 
     this->roomNum = -0x80;
     this->slotsInitialized = false;
+    this->fittedTearUpdateFrame = play->gameplayFrames - 1;
     if (temp_v1 == 0) {
         this->actor.room = -1;
     }
@@ -3856,6 +3944,7 @@ void EnAn_Update(Actor* thisx, PlayState* play) {
     EnAn* this = (EnAn*)thisx;
 
     if (EnAn_InitObjectSlots(this, play)) {
+        this->fittedTearPending = false;
         return;
     }
 
@@ -3864,6 +3953,7 @@ void EnAn_Update(Actor* thisx, PlayState* play) {
         EnAn_HandleCouplesMaskCutscene(this, play);
         EnAn_UpdateSkelAnime(this, play);
         EnAn_UpdateFace(this);
+        this->fittedTearPending = false;
         return;
     }
 
@@ -3882,6 +3972,8 @@ void EnAn_Update(Actor* thisx, PlayState* play) {
 
         EnAn_UpdateCollider(this, play);
     }
+
+    EnAn_UpdateFittedTearClock(this, play);
 }
 
 void EnAn_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, Actor* thisx) {
@@ -3892,6 +3984,7 @@ void EnAn_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, 
 
         Matrix_MultVec3f(&D_80B58ED4, &this->actor.focus.pos);
         Math_Vec3s_Copy(&this->actor.focus.rot, &this->actor.world.rot);
+        EnAn_DrawFittedTear(this, play);
         EnAn_DrawAccessory(this, play, ENAN_ACCESSORY_KAFEI_MASK);
     } else if (limbIndex == ANJU1_LIMB_RIGHT_HAND) {
         EnAn_DrawAccessory(this, play, ENAN_ACCESSORY_FOOD_TRAY);
@@ -3907,6 +4000,12 @@ void EnAn_TransformLimbDraw(PlayState* play, s32 limbIndex, Actor* thisx) {
     EnAn* this = (EnAn*)thisx;
     s32 stepRot;
     s32 overrideRot;
+
+    if ((limbIndex == ANJU1_LIMB_HEAD) && EnAn_IsUmbrellaCry(this) && AnjuRig_IsFittedPoseActive()) {
+        // Retain the fitted head bow and seed the attention state for the next animation.
+        SubS_UpdateLimb(0, 0, &this->headComputedPos, &this->headComputedRot, false, false);
+        return;
+    }
 
     if (!(this->stateFlags & ENAN_STATE_LOST_ATTENTION)) {
         if (this->stateFlags & ENAN_STATE_FACE_TARGET) {
@@ -3930,6 +4029,50 @@ void EnAn_TransformLimbDraw(PlayState* play, s32 limbIndex, Actor* thisx) {
         Matrix_RotateXS(this->headComputedRot.x, MTXMODE_APPLY);
         Matrix_RotateZS(this->headComputedRot.z, MTXMODE_APPLY);
         Matrix_Push();
+    }
+}
+
+static AnjuRigMotion EnAn_GetFittedMotion(const EnAn* this, const PlayState* play, bool rain, s32* transitionFrame) {
+    u32 stopFrame = play->gameplayFrames - this->fittedStopStartFrame;
+    bool stopping = this->fittedStopActive && (stopFrame < ENAN_FITTED_STOP_FRAMES);
+
+    *transitionFrame = stopping ? (s32)stopFrame : 0;
+    if (rain) {
+        switch (this->animIndex) {
+            case ENAN_ANIM_UMBRELLA_IDLE:
+                return stopping ? ANJU_RIG_MOTION_RAIN_STOP : ANJU_RIG_MOTION_UMBRELLA_IDLE;
+            case ENAN_ANIM_UMBRELLA_WALK:
+                return ANJU_RIG_MOTION_RAIN;
+            case ENAN_ANIM_UMBRELLA_SIT:
+                return ANJU_RIG_MOTION_UMBRELLA_SIT;
+            case ENAN_ANIM_UMBRELLA_CRY:
+                return ANJU_RIG_MOTION_UMBRELLA_CRY;
+            default:
+                return ANJU_RIG_MOTION_NONE;
+        }
+    }
+
+    switch (this->animIndex) {
+        case ENAN_ANIM_IDLE:
+        case ENAN_ANIM_IDLE_MORPH:
+            return stopping ? ANJU_RIG_MOTION_STOP : ANJU_RIG_MOTION_IDLE;
+        case ENAN_ANIM_BOW:
+        case ENAN_ANIM_BOW_MORPH:
+            return ANJU_RIG_MOTION_BOW;
+        case ENAN_ANIM_WALK:
+        case ENAN_ANIM_WALK2:
+            return ANJU_RIG_MOTION_WALK;
+        case ENAN_ANIM_SIT:
+        case ENAN_ANIM_SIT_MORPH:
+            return ANJU_RIG_MOTION_SIT;
+        case ENAN_ANIM_SITTING_IN_DISBELIEF:
+            return ANJU_RIG_MOTION_SITTING_IN_DISBELIEF;
+        case ENAN_ANIM_LOOK_UP_LOOP:
+            return ANJU_RIG_MOTION_LOOK_UP_LOOP;
+        case ENAN_ANIM_BROOM_SWEEP:
+            return ANJU_RIG_MOTION_BROOM_SWEEP;
+        default:
+            return ANJU_RIG_MOTION_NONE;
     }
 }
 
@@ -3959,9 +4102,13 @@ void EnAn_Draw(Actor* thisx, PlayState* play) {
         gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
         gSPSegment(POLY_OPA_DISP++, 0x09, Lib_SegmentedToVirtual(sMouthTextures[this->mouthTexIndex]));
 
-        SkelAnime_DrawTransformFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                       this->skelAnime.dListCount, NULL, EnAn_PostLimbDraw, EnAn_TransformLimbDraw,
-                                       &this->actor);
+        const bool rain = EnAn_DrawsUmbrella(this);
+        s32 transitionFrame;
+        AnjuRigMotion motion = EnAn_GetFittedMotion(this, play, rain, &transitionFrame);
+        const AnjuRigDrawOptions rig = {
+            gAnju1Skel, ANJU1_LIMB_HEAD, ANJU1_LIMB_SKIRT1, this->eyeTexIndex, motion, rain, transitionFrame,
+        };
+        AnjuRig_Draw(play, &this->skelAnime, EnAn_PostLimbDraw, EnAn_TransformLimbDraw, &this->actor, &rig);
 
         CLOSE_DISPS(play->state.gfxCtx);
     }

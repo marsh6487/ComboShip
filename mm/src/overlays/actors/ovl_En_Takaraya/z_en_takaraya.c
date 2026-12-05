@@ -65,7 +65,6 @@ static InitChainEntry sInitChain[] = {
 
 static s32 sTexturesDesegmented = false;
 
-
 static const ALIGN_ASSET(2) char sFittedIdle[] = "__OTR__alt/objects/object_bg/ShopGalMMDLevelIdleAnim";
 static const ALIGN_ASSET(2) char sFittedSway[] = "__OTR__alt/objects/object_bg/ShopGalMMDLevelSwayAnim";
 static const ALIGN_ASSET(2) char sFittedHeads[3][80] = {
@@ -138,8 +137,8 @@ void EnTakaraya_Init(Actor* thisx, PlayState* play) {
 
     Actor_ProcessInitChain(&this->actor, sInitChain);
     ActorShape_Init(&this->actor.shape, -60.0f, NULL, 0.0f);
-    SkelAnime_InitFlex(play, &this->skelAnime, &gTreasureChestShopGalSkel, EnTakaraya_LoopAnimation(false), this->jointTable,
-                       this->morphTable, TREASURE_CHEST_SHOP_GAL_LIMB_MAX);
+    SkelAnime_InitFlex(play, &this->skelAnime, &gTreasureChestShopGalSkel, EnTakaraya_LoopAnimation(false),
+                       this->jointTable, this->morphTable, TREASURE_CHEST_SHOP_GAL_LIMB_MAX);
     this->switchFlag = EN_TAKARAYA_GET_SWITCH_FLAG(thisx);
     thisx->params &= 0xFF;
 
@@ -455,7 +454,7 @@ void EnTakaraya_TransformLimbDraw(PlayState* play, s32 limbIndex, Actor* thisx) 
 }
 
 static s32 EnTakaraya_OverrideFittedHead(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
-                                       Actor* thisx) {
+                                         Actor* thisx) {
     EnTakaraya* this = (EnTakaraya*)thisx;
     if (limbIndex == TREASURE_CHEST_SHOP_GAL_LIMB_HEAD) {
         u8 eye = this->eyeTexIndex == 3 ? 1 : this->eyeTexIndex;
@@ -495,11 +494,11 @@ void EnTakaraya_Draw(Actor* thisx, PlayState* play) {
     }
 #ifdef COMBO_BUILD
     SkelAnime_DrawTransformFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                             this->skelAnime.dListCount, overrideLimbDraw, NULL, transformLimbDraw,
-                                             &this->actor, gTreasureChestShopGalSkel);
+                                              this->skelAnime.dListCount, overrideLimbDraw, NULL, transformLimbDraw,
+                                              &this->actor, gTreasureChestShopGalSkel);
 #else
     SkelAnime_DrawTransformFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                  this->skelAnime.dListCount, overrideLimbDraw, NULL, transformLimbDraw, &this->actor);
+                                   this->skelAnime.dListCount, overrideLimbDraw, NULL, transformLimbDraw, &this->actor);
 #endif
 
     CLOSE_DISPS(play->state.gfxCtx);

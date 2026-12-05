@@ -149,8 +149,8 @@ static Vec3f sGustSfxPosition;
 
 static void GustJar_PlaySfx(const Player* player, u16 sfxId) {
     sGustSfxPosition = player->actor.projectedPos;
-    Audio_PlaySoundGeneral(sfxId, &sGustSfxPosition, 4, &gSfxDefaultFreqAndVolScale,
-                           &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    Audio_PlaySoundGeneral(sfxId, &sGustSfxPosition, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                           &gSfxDefaultReverb);
 }
 
 static void GustJar_StopSfx(void) {

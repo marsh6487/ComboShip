@@ -49,6 +49,13 @@
     "run": "python3 -B tests/mm_rito_flight/run_tests.py\npython3 -B tests/mm_rito_flight/run_animation_tests.py"
   },
   {
+    "suite": "equipment",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Anju fitted motions, native stops and crying tear emission",
+    "run": "python3 -B tests/anju_rig/run_tests.py --sanitize"
+  },
+  {
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",

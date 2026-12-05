@@ -5,6 +5,7 @@
  */
 
 #include "z_dm_an.h"
+#include "mods/actors/anju_rig.h"
 #include "objects/object_an4/object_an4.h"
 #include "objects/object_msmo/object_msmo.h"
 
@@ -431,9 +432,10 @@ void DmAn_Draw(Actor* thisx, PlayState* play) {
     gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
     gSPSegment(POLY_OPA_DISP++, 0x09, Lib_SegmentedToVirtual(sMouthTextures[DMAN_MOUTH_CLOSED]));
 
-    SkelAnime_DrawTransformFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
-                                   this->skelAnime.dListCount, NULL, DmAn_PostLimbDraw, DmAn_TransformLimbDraw,
-                                   &this->actor);
+    const AnjuRigDrawOptions rig = {
+        gAnju1Skel, ANJU1_LIMB_HEAD, 0, this->eyeTexIndex, ANJU_RIG_MOTION_NONE, false,
+    };
+    AnjuRig_Draw(play, &this->skelAnime, DmAn_PostLimbDraw, DmAn_TransformLimbDraw, &this->actor, &rig);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

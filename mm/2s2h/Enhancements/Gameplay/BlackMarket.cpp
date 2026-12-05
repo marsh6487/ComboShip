@@ -691,9 +691,9 @@ AnimationHeader* KeeperAnimation(BlackMarketKeeperInteraction::Clip clip) {
         return &sKeeperWakeAnimation.animation;
     if (clip == Clip::Shop) {
         const auto* uncrossed = BlackMarketKeeper::kUncrossedAnimation;
-        const bool hasUncrossed = sCustomKeeper &&
-                                  (ResourceMgr_FileExists(uncrossed + 7) ||
-                                   (ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(uncrossed + 7)));
+        const bool hasUncrossed =
+            sCustomKeeper && (ResourceMgr_FileExists(uncrossed + 7) ||
+                              (ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(uncrossed + 7)));
         return reinterpret_cast<AnimationHeader*>(
             const_cast<char*>(hasUncrossed ? uncrossed : BlackMarketKeeperAssets::kNativeAnimation));
     }
@@ -719,8 +719,9 @@ void KeeperUpdate(Actor* actor, PlayState* play) {
                                    shop->skelAnime.morphWeight == 0.f;
     const auto priorAction = shop->actionFunc;
     const bool cancel = CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B);
-    const bool decline = (play->msgCtx.currentTextId == kContinueText || play->msgCtx.currentTextId == kKeeperMenuText) &&
-                         Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE && play->msgCtx.choiceIndex != 0;
+    const bool decline =
+        (play->msgCtx.currentTextId == kContinueText || play->msgCtx.currentTextId == kKeeperMenuText) &&
+        Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE && play->msgCtx.choiceIndex != 0;
     const bool nextPage = NativeShopDialog(shop) && Message_GetState(&play->msgCtx) == TEXT_STATE_NEXT &&
                           Message_ShouldAdvanceSilent(play);
     if (!Active() && shop->actionFunc != EnOssan_InitShop) {
@@ -743,21 +744,21 @@ void KeeperUpdate(Actor* actor, PlayState* play) {
         const bool refused = shop->actionFunc == EnOssan_CannotBuy && priorAction != EnOssan_CannotBuy;
         const bool dialog = NativeShopDialog(shop);
         const auto action = shop->actionFunc;
-        const bool shopping = action != EnOssan_Idle && action != EnOssan_BeginInteraction && action != EnOssan_Hello &&
-                              action != EnOssan_TalkToShopkeeper &&
-                              (action != EnOssan_FaceShopkeeper ||
-                               sKeeperInteraction.clip == BlackMarketKeeperInteraction::Clip::Shop);
-        sKeeperInteraction.Update(dialog, animationFinished, nextPage, refused,
-                                  [&](BlackMarketKeeperInteraction::Clip clip, float morph) {
-                                      using BlackMarketKeeperInteraction::Clip;
-                                      auto* animation = KeeperAnimation(clip);
-                                      if (clip == Clip::Idle || clip == Clip::Sleep || clip == Clip::Talk ||
-                                          clip == Clip::Shop)
-                                          Animation_MorphToLoop(&shop->skelAnime, animation, morph);
-                                      else
-                                          Animation_MorphToPlayOnce(&shop->skelAnime, animation, morph);
-                                  },
-                                  shopping);
+        const bool shopping =
+            action != EnOssan_Idle && action != EnOssan_BeginInteraction && action != EnOssan_Hello &&
+            action != EnOssan_TalkToShopkeeper &&
+            (action != EnOssan_FaceShopkeeper || sKeeperInteraction.clip == BlackMarketKeeperInteraction::Clip::Shop);
+        sKeeperInteraction.Update(
+            dialog, animationFinished, nextPage, refused,
+            [&](BlackMarketKeeperInteraction::Clip clip, float morph) {
+                using BlackMarketKeeperInteraction::Clip;
+                auto* animation = KeeperAnimation(clip);
+                if (clip == Clip::Idle || clip == Clip::Sleep || clip == Clip::Talk || clip == Clip::Shop)
+                    Animation_MorphToLoop(&shop->skelAnime, animation, morph);
+                else
+                    Animation_MorphToPlayOnce(&shop->skelAnime, animation, morph);
+            },
+            shopping);
     }
     Actor_SetFocus(actor, 55.0f);
     sSelected = shop->cursorIndex;

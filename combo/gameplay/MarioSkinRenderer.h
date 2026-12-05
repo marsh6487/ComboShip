@@ -111,7 +111,10 @@ static bool sMarioSkinEyesChecked;
 
 static MarioSkinEyeFrame MarioSkin_BlinkFrame(uint32_t tick) {
     static const MarioSkinEyeFrame blink[] = {
-        MARIO_SKIN_EYES_HALF_OPEN, MARIO_SKIN_EYES_CLOSED, MARIO_SKIN_EYES_CLOSED, MARIO_SKIN_EYES_HALF_OPEN,
+        MARIO_SKIN_EYES_HALF_OPEN,
+        MARIO_SKIN_EYES_CLOSED,
+        MARIO_SKIN_EYES_CLOSED,
+        MARIO_SKIN_EYES_HALF_OPEN,
     };
     const uint32_t phase = tick % 96;
     return phase < 92 ? MARIO_SKIN_EYES_OPEN : blink[phase - 92];
@@ -283,8 +286,8 @@ static uint8_t* MarioSkin_ReadEntry(zip_t* archive, const char* name, size_t* si
     zip_stat_t entry;
     zip_stat_init(&entry);
     const zip_uint64_t entryFields = ZIP_STAT_SIZE | ZIP_STAT_INDEX;
-    if (zip_stat(archive, name, 0, &entry) == 0 &&
-        (entry.valid & entryFields) == entryFields && entry.size > 0 && entry.size <= MARIO_SKIN_PACK_MAX_BYTES) {
+    if (zip_stat(archive, name, 0, &entry) == 0 && (entry.valid & entryFields) == entryFields && entry.size > 0 &&
+        entry.size <= MARIO_SKIN_PACK_MAX_BYTES) {
         zip_file_t* mesh = zip_fopen_index(archive, entry.index, 0);
         if (mesh != NULL) {
             size_t length = (size_t)entry.size;
@@ -344,7 +347,6 @@ static uint8_t* MarioSkin_ReadArchive(const char* path, const char* name, size_t
         zip_source_free(source);
         return NULL;
     }
-
 
     const zip_int64_t entryCount = zip_get_num_entries(archive, 0);
     uint8_t* data = NULL;
@@ -598,8 +600,8 @@ static const Gfx* MarioSkin_LoadOnce(MarioSkinVariant variant, uint32_t jointCou
         return NULL;
     }
     size_t size = 0;
-    uint8_t* data = MarioSkin_ReadArchive(path, sMarioSkinEntries[variant], &size,
-                                          jointCount == MARIO_SKIN_JOINT_COUNT);
+    uint8_t* data =
+        MarioSkin_ReadArchive(path, sMarioSkinEntries[variant], &size, jointCount == MARIO_SKIN_JOINT_COUNT);
     MarioSkinPack pack;
     if (data != NULL && MarioSkin_ParsePack(data, size, &pack)) {
         MarioSkin_CreateGeometry(&pack, geometry, jointCount);
@@ -620,7 +622,7 @@ static bool MarioSkin_HasArenaSpace(const TwoHeadGfxArena* arena, size_t size) {
 }
 
 static bool MarioSkin_CanSubmit(const GraphicsContext* context, uint32_t jointCount, bool vanish, bool heldCap,
-                               bool eyes) {
+                                bool eyes) {
     // Like ordinary flex skeletons, the reusable list needs one matrix per
     // joint. Matrices always come from the OPA tail, including for Vanish.
     const size_t matrixSpace = (jointCount + heldCap) * sizeof(Mtx) + 16;
@@ -840,7 +842,8 @@ static bool MarioSkin_TryDraw(PlayState* play, const uint8_t* rom, const struct 
         const uint32_t frame = (uint32_t)appearance->eyes;
         eyes = sMarioSkinEyes.frames[frame < MARIO_SKIN_EYE_FRAME_COUNT ? frame : MARIO_SKIN_EYES_OPEN];
     }
-    return MarioSkin_Submit(context, displayList, transforms, MARIO_SKIN_JOINT_COUNT, appearance->vanish, heldCap, eyes);
+    return MarioSkin_Submit(context, displayList, transforms, MARIO_SKIN_JOINT_COUNT, appearance->vanish, heldCap,
+                            eyes);
 }
 
 static bool MarioSkin_TryDrawLooseCap(PlayState* play, const Vec3f* origin, float yaw,

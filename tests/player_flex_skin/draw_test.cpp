@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +10,9 @@
 #include "combo/actors/PlayerFlexSkin.h"
 #include "combo/actors/SeasonalIdle.h"
 #include "combo/actors/PlayerFlexSkinPolicy.h"
+#ifdef PLAYER_SKIN_MM
+#include "mods/actors/anju_rig.h"
+#endif
 static MtxF current;
 static std::vector<MtxF> stack;
 static std::map<Mtx*, MtxF> values;
@@ -20,6 +24,13 @@ static bool nested, idleMode, rootMode;
 static bool sourceWristMode;
 static bool springMode;
 static bool npcMode, npcTransform;
+#ifdef PLAYER_SKIN_MM
+static bool anjuAlt, anjuRain, anjuMotion;
+static bool anjuFitted, anjuFittedActive;
+static s32 anjuBlendCount = 1;
+static Gfx anjuHead[1], anjuHeadWeighted[1], anjuMotionRigid[1], anjuMotionWeighted[1], anjuRainRigid[1];
+static Gfx anjuFittedBody[1], anjuFittedSkirt[1];
+#endif
 #ifndef PLAYER_SKIN_MM
 static bool npcLegacy;
 #endif
@@ -69,14 +80,60 @@ bool PlayerFlexSkin_LoadSeasonalRoot(PlayState*, const void* actor, void** skele
 const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 count) {
     return planFlag && skeleton == target && count == (idleMode ? 4 : 2) ? &planFlag : nullptr;
 }
-s32 PlayerFlexSkin_MatrixCount(const void* plan) { return plan ? 1 : 0; }
+s32 PlayerFlexSkin_MatrixCount(const void* plan) {
+#ifdef PLAYER_SKIN_MM
+    if (anjuFitted && plan == &npcMode)
+        return anjuBlendCount;
+#endif
+    return plan ? 1 : 0;
+}
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32, Gfx* selected, Gfx* original) {
     return plan && selected && selected == original ? weighted : selected;
 }
 const void* NpcFlexSkin_GetPlan(void** skeleton, s32 count, const char* path) {
-    return npcMode && skeleton == target && count == 2 && std::strcmp(path, "objects/test/Skel") == 0
+    s32 nativeCount = 2;
+#ifdef PLAYER_SKIN_MM
+    if (anjuFitted)
+        nativeCount = 19;
+#endif
+    return npcMode && skeleton == target && count == nativeCount && std::strcmp(path, "objects/test/Skel") == 0
                ? &npcMode : nullptr;
 }
+const void* NpcFlexSkin_GetPlanVariant(void** skeleton, s32 count, const char* path, bool rain) {
+#ifdef PLAYER_SKIN_MM
+    assert(rain && anjuRain);
+#endif
+    return NpcFlexSkin_GetPlan(skeleton, count, path);
+}
+Gfx* NpcFlexSkin_SelectRigidLimb(const void* plan, s32 index, Gfx* selected, Gfx* original) {
+#ifdef PLAYER_SKIN_MM
+    if (anjuRain && plan && index == 2 && selected == original)
+        return anjuRainRigid;
+#endif
+    return selected;
+}
+#ifdef PLAYER_SKIN_MM
+bool ResourceMgr_IsAltAssetsEnabled() { return anjuAlt; }
+void AnjuRig_LoadFrame(AnjuRigFrame* frame, const SkelAnime*, const AnjuRigDrawOptions* options) {
+    assert(anjuAlt && options->eyeIndex == 1 && options->rain == anjuRain);
+    *frame = {};
+    frame->head = anjuHead;
+    frame->weightedHead = anjuHeadWeighted;
+    if (anjuFitted) {
+        frame->fittedBody = anjuFittedBody;
+        frame->weightedSkirt = anjuFittedSkirt;
+        frame->limbs[0].position.y = 12;
+        frame->limbs[7].position.y = 57;
+        return;
+    }
+    if (anjuMotion) {
+        frame->skirt = anjuMotionRigid;
+        frame->weightedSkirt = anjuMotionWeighted;
+        frame->limbs[0].position.y = 12;
+        frame->limbs[1].position.y = 22;
+    }
+}
+#endif
 bool NpcFlexSkin_PrepareSprings(const void* plan, PlayState*, const Actor* actor, const MtxF* native, Vec3f* offsets) {
     if (!plan || !springMode)
         return false;
@@ -99,6 +156,14 @@ bool PlayerFlexSkin_HasSourceWrist(const void* plan, s32 limb) { return sourceWr
 f32 PlayerFlexSkin_SeasonalGroundOffset(struct PlayState* play, void** skeleton, const Vec3s* joints,
                                         const Vec3f* position) { return 0.0f; }
 void PlayerFlexSkin_BlendMatrix(const void*, s32 index, const MtxF* native, MtxF* out, const Vec3f* offsets) {
+#ifdef PLAYER_SKIN_MM
+    if (anjuFitted) {
+        *out = native[0];
+        if (index == 129 && failure)
+            out->xx = 1.e7f;
+        return;
+    }
+#endif
     assert(index == 0);
     PlayerFlexSkin::Plan plan;
     plan.inverse.resize(2);
@@ -314,6 +379,164 @@ static void CheckNpcDraw() {
     std::puts("PASS NPC Standard Flex: native callbacks, prop matrix restore, direct XLU, static and guarded fallbacks");
 }
 
+#ifdef PLAYER_SKIN_MM
+static void AnjuPost(PlayState* play, s32 index, Gfx** original, Vec3s*, Actor*) {
+    assert(*original == rigid);
+    if (index == 2) {
+        assert(current.yw == (anjuAlt && npcMode && anjuMotion ? 234.f : 230.f));
+        gSPDisplayList(play->state.gfxCtx->polyOpa.p++, prop);
+    }
+    ++postCount;
+}
+
+static void CheckAnjuDraw() {
+    PlayState play{};
+    GraphicsContext gfx{};
+    alignas(16) Gfx opa[512]{};
+    StandardLimb root{{0, 0, 0}, 1, LIMB_DONE, rigid};
+    StandardLimb child{{0, 20, 0}, LIMB_DONE, LIMB_DONE, rigid};
+    void* skeleton[2]{&root, &child};
+    Vec3s joints[3]{{0, 10, 0}, {}, {}};
+    SkelAnime skel{};
+    skel.skeleton = skeleton;
+    skel.jointTable = joints;
+    skel.dListCount = 2;
+    Actor actor{};
+    play.state.gfxCtx = &gfx;
+    target = skeleton;
+    springMode = false;
+    for (int test = 0; test < 6; ++test) {
+        current = {};
+        current.xx = current.yy = current.zz = current.ww = 1.f;
+        current.xw = 100.f;
+        current.yw = 200.f;
+        values.clear(); commands.clear(); segments.clear(); used = 0; postCount = 0;
+        gfx.polyOpa.p = opa;
+        gfx.polyOpa.d = opa + 512;
+        anjuAlt = test != 5;
+        npcMode = test != 4;
+        anjuRain = test == 1 || test == 2 || test == 3;
+        anjuMotion = test != 3;
+        failure = test == 2 || test == 3 ? 1 : 0;
+        const AnjuRigDrawOptions options = {
+            "objects/test/Skel", 1, 2, 1, anjuRain ? ANJU_RIG_MOTION_RAIN : ANJU_RIG_MOTION_WALK, anjuRain, 0,
+        };
+        AnjuRig_Draw(&play, &skel, AnjuPost, NpcTransform, &actor, &options);
+        assert(postCount == 2 && segments.size() == 1 && joints[0].y == 10);
+        assert(stack.empty() && current.xw == 100.f && current.yw == 200.f);
+        auto* base = reinterpret_cast<Mtx*>(segments[0]);
+        assert(values.at(base + 1).yw == (test < 3 ? 234.f : 230.f));
+        const auto has = [&](const Gfx* expected) {
+            return std::any_of(commands.begin(), commands.end(), [&](const Gfx* command) {
+                return command->words.w1 == reinterpret_cast<uintptr_t>(expected);
+            });
+        };
+        assert(has(anjuHead) == (test == 2 || test == 3));
+        assert(has(anjuHeadWeighted) == (test < 2));
+        assert(has(anjuMotionWeighted) == (test < 2));
+        assert(has(anjuMotionRigid) == (test == 2));
+        assert(has(anjuRainRigid) == (test == 3));
+        assert(has(rigid) == (test >= 4));
+        assert(has(prop));
+        if (test < 2)
+            assert((gfx.polyOpa.p - 2)->words.w1 == reinterpret_cast<uintptr_t>(base + 1));
+    }
+    anjuAlt = anjuRain = anjuMotion = false;
+    std::puts("PASS Anju NPC draw: dry/rain pose, blink, weighted skirt restore, and stock/rigid fallbacks");
+}
+
+static void AnjuFittedTransform(PlayState*, s32, Actor*) {
+    assert(AnjuRig_IsFittedPoseActive() == anjuFittedActive);
+}
+
+static void AnjuFittedPost(PlayState* play, s32 index, Gfx** original, Vec3s*, Actor*) {
+    assert(AnjuRig_IsFittedPoseActive() == anjuFittedActive);
+    assert(*original == (index == 1 ? nullptr : rigid));
+    if (index == 8) {
+        assert(current.yw == (anjuFittedActive ? 269.f : 230.f));
+        gSPDisplayList(play->state.gfxCtx->polyOpa.p++, prop);
+    }
+    ++postCount;
+}
+
+static void CheckAnjuFittedDraw() {
+    PlayState play{};
+    GraphicsContext gfx{};
+    alignas(16) Gfx opa[1024]{};
+    StandardLimb limbs[20]{};
+    void* skeleton[20];
+    limbs[0] = { { 0, 0, 0 }, 1, LIMB_DONE, nullptr };
+    skeleton[0] = &limbs[0];
+    for (u8 i = 1; i < 20; ++i) {
+        const u8 sibling = i == 19 ? LIMB_DONE : i + 1;
+        limbs[i] = { { 0, 20, 0 }, LIMB_DONE, sibling, rigid };
+        skeleton[i] = &limbs[i];
+    }
+    Vec3s joints[21]{ { 0, 10, 0 } };
+    SkelAnime skel{};
+    skel.skeleton = skeleton;
+    skel.jointTable = joints;
+    skel.limbCount = 21;
+    skel.dListCount = 19;
+    Actor actor{};
+    play.state.gfxCtx = &gfx;
+    target = skeleton;
+    npcMode = anjuFitted = anjuRain = true;
+    springMode = false;
+    const AnjuRigDrawOptions options = {
+        "objects/test/Skel", 9, 17, 1, ANJU_RIG_MOTION_UMBRELLA_IDLE, true, 0,
+    };
+
+    for (int test = 0; test < 4; ++test) {
+        current = {};
+        current.xx = current.yy = current.zz = current.ww = 1.f;
+        current.yw = 200.f;
+        values.clear(); commands.clear(); segments.clear(); used = 0; postCount = 0;
+        gfx.polyOpa.p = opa;
+        gfx.polyOpa.d = opa + 1024;
+        anjuAlt = test < 3;
+        anjuFittedActive = test < 2;
+        anjuBlendCount = test < 2 ? 130 : 1;
+        failure = test == 1;
+        assert(!AnjuRig_IsFittedPoseActive());
+        AnjuRig_Draw(&play, &skel, AnjuFittedPost, AnjuFittedTransform, &actor, &options);
+        assert(!AnjuRig_IsFittedPoseActive());
+        assert(postCount == 20 && joints[0].y == 10 && stack.empty());
+        // Rewriting a scheduled call updates its command in place.
+        std::sort(commands.begin(), commands.end());
+        commands.erase(std::unique(commands.begin(), commands.end()), commands.end());
+        assert(segments.size() == 1 && commands.size() == 20);
+        auto* base = reinterpret_cast<Mtx*>(segments[0]);
+        const auto allocated = reinterpret_cast<uintptr_t>(opa + 1024) - reinterpret_cast<uintptr_t>(base);
+        assert(allocated == sizeof(Mtx) * (19 + (anjuAlt ? anjuBlendCount : 0)));
+        assert(values.at(base + 6).yw == (anjuFittedActive ? 269.f : 230.f));
+        const auto draws = [&](const Gfx* display) {
+            return std::count_if(commands.begin(), commands.end(), [&](const Gfx* command) {
+                return command->words.w1 == reinterpret_cast<uintptr_t>(display);
+            });
+        };
+        assert(draws(anjuFittedBody) == (test == 0));
+        assert(draws(anjuFittedSkirt) == (test == 0));
+        assert(draws(prop) == 1);
+        if (test == 0) {
+            assert(values.size() == 149);
+            assert(commands[0]->words.w1 == reinterpret_cast<uintptr_t>(anjuFittedBody));
+            assert(commands[16]->words.w1 == reinterpret_cast<uintptr_t>(anjuFittedSkirt));
+            const auto* empty = reinterpret_cast<const Gfx*>(commands[1]->words.w1);
+            assert((empty->words.w0 >> 24) == G_ENDDL);
+            assert(draws(empty) == 17);
+            assert(commands[7]->words.w1 == reinterpret_cast<uintptr_t>(prop));
+            assert((commands[7] - 1)->words.w1 == reinterpret_cast<uintptr_t>(base + 6));
+        } else if (test == 1) {
+            assert(draws(anjuRainRigid) == 1 && draws(anjuHead) == 1 && draws(rigid) == 17);
+        }
+    }
+    anjuAlt = anjuRain = anjuFitted = anjuFittedActive = false;
+    anjuBlendCount = 1;
+    std::puts("PASS Anju fitted draw: aggregate body and skirt, original accessory restore, guarded rigid fallback");
+}
+#endif
+
 int main() {
     PlayState play{}; GraphicsContext gfx{}; Gfx opa[4096]{}, xlu[128]{};
     LodLimb root{{0, 0, 0}, 1, LIMB_DONE, {rigid, rigid}};
@@ -417,4 +640,8 @@ int main() {
     std::puts("PASS native player FlexLOD: palette slots, callback/pose preservation, opaque+XLU binding, arena fallback, packing rollback, nested scope");
     idleMode = rootMode = false;
     CheckNpcDraw();
+#ifdef PLAYER_SKIN_MM
+    CheckAnjuDraw();
+    CheckAnjuFittedDraw();
+#endif
 }
