@@ -23,6 +23,8 @@ static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
     minigames, timers;
 static int photoStarts, compressed, hooks;
 static int keyStrip, keyStripRight, keyIconDraws, keyDigitDraws;
+static int pickupCounter, hideWallet, rupeeIconDraws, rupeeLayoutRecords;
+static Color_RGBA8 rupeeIconPrim;
 static int layoutEditing, keyLayoutRecords;
 static float keyLayoutX, keyLayoutY, keyLayoutWidth, keyLayoutHeight;
 static HudEditorElementMode keyMode;
@@ -38,8 +40,7 @@ static Gfx buffer[8192];
 static Gfx work[512], xlu[512], overlay[8192], debug[512];
 static Vtx vertices[64];
 static TexturePtr sStoryTextures[2], sStoryTLUTs[2], sCounterTextures[10];
-static Color_RGB8 sRupeeCounterIconPrimColors[4], sRupeeCounterIconEnvColors[4];
-static Color_RGB8 sMinigameCountdownPrimColors[4];
+static Color_RGB16 sMinigameCountdownPrimColors[4];
 static TexturePtr sMinigameCountdownTextures[4];
 static s16 sMinigameCountdownTexWidths[4];
 static Gfx sScreenFillSetupDL[1];
@@ -67,6 +68,10 @@ s32 CVarGetInteger(const char *key, s32 fallback) {
     return minimal;
   if (!strcmp(key, "gEnhancements.Dpad.DpadEquips"))
     return 1;
+  if (!strcmp(key, "gEnhancements.PickupCounter"))
+    return pickupCounter;
+  if (!strcmp(key, "gEnhancements.PickupCounterHideHudRupees"))
+    return hideWallet;
   return fallback;
 }
 bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t result, ...) {
@@ -85,7 +90,10 @@ void gSPInvalidateTexCache(Gfx *p, uintptr_t value) {}
 void gSPDisplayList(Gfx *p, Gfx *list) {}
 void gSPVertex(Gfx *p, uintptr_t v, int n, int v0) {}
 void gDPSetPrimColorOverride(Gfx *p, u8 m, u8 l, u8 r, u8 g, u8 b, u8 a,
-                             const char *id) {}
+                             const char *id) {
+  if (!strcmp(id, COSMETIC_ID("HUD.RupeeIcon")))
+    rupeeIconPrim = (Color_RGBA8){r, g, b, a};
+}
 void Matrix_Translate(f32 x, f32 y, f32 z, MatrixMode mode) {}
 void Matrix_Scale(f32 x, f32 y, f32 z, MatrixMode mode) {}
 Mtx *Matrix_Finalize(GraphicsContext *gfx) { return (Mtx *)vertices; }
@@ -141,7 +149,13 @@ void MmHudLayout_Record(HudLayoutId id, float x, float y, float width,
   }
 }
 void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width,
-                                f32 height) {}
+                                f32 height) {
+  // The rupee digits share this layout ID with the square icon.
+  if (id == HUD_LAYOUT_RUPEES && width == 16 && height == 16) {
+    assert(x == 26 && y == 206);
+    ++rupeeLayoutRecords;
+  }
+}
 void HudEditor_SetActiveElement(HudEditorElementID id) {
   hudEditorActiveElement = id;
 }
@@ -169,6 +183,11 @@ Gfx *Gfx_DrawTexRectIA8(Gfx *p, TexturePtr tex, s16 w, s16 h, s16 x, s16 y,
     ++keyIconDraws;
     keyIconX = x;
     keyIconY = y;
+  } else if (tex == gRupeeCounterIconTex) {
+    assert(hudEditorActiveElement == HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
+    assert(w == 16 && h == 16 && x == 26 && y == 206 && rw == 16 && rh == 16);
+    assert(dx == (1 << 10) && dy == (1 << 10));
+    ++rupeeIconDraws;
   }
   return p + 1;
 }
@@ -195,6 +214,36 @@ Color_RGBA8 CosmeticEditor_GetChangedColor(u8 r, u8 g, u8 b, u8 a,
 }
 s32 GetItem_GetDungeonItemColor(s32 owner, Color_RGBA8 *color) { return false; }
 /* PRODUCTION */
+
+static void CheckWalletIcon(PlayState *play) {
+  const Color_RGB16 primary = {171, 83, 219};
+  const Color_RGB16 environment = {6, 50, 8};
+  Gfx commands[3] = {0};
+  play->state.running = true;
+  play->sceneId = SCENE_20SICHITAI2;
+  play->interfaceCtx.magicAlpha = 191;
+  rupeeIconDraws = rupeeLayoutRecords = 0;
+  hideWallet = 1;
+
+  assert(Interface_DrawRupeeIcon(play, commands, primary, environment) == commands + 3);
+  assert(rupeeIconDraws == 1 && rupeeLayoutRecords == 1);
+  assert(rupeeIconPrim.r == primary.r && rupeeIconPrim.g == primary.g &&
+         rupeeIconPrim.b == primary.b && rupeeIconPrim.a == 191);
+  assert((commands[1].words.w0 >> 24) == G_SETENVCOLOR);
+  assert(commands[1].words.w1 == 0x063208FF);
+
+  pickupCounter = 1;
+  assert(Interface_DrawRupeeIcon(play, commands, primary, environment) == commands + 2);
+  assert(rupeeIconDraws == 1 && rupeeLayoutRecords == 1);
+
+  play->sceneId = SCENE_8ITEMSHOP;
+  assert(Interface_DrawRupeeIcon(play, commands, primary, environment) == commands + 3);
+  assert(rupeeIconDraws == 2 && rupeeLayoutRecords == 2);
+
+  play->interfaceCtx.magicAlpha = 0;
+  Interface_DrawRupeeIcon(play, commands, primary, environment);
+  assert(rupeeIconPrim.a == 0 && rupeeLayoutRecords == 2);
+}
 
 int main(void) {
   GraphicsContext gfx = {0};
@@ -303,6 +352,8 @@ int main(void) {
   Interface_Draw(&play);
   assert(keyIconDraws == 3 && keyDigitDraws == 3 && keyLayoutRecords == 2);
 
+  CheckWalletIcon(&play);
+  puts("PASS native rupee icon colors, editor layout, optional hiding and shop override");
   puts("PASS dungeon key strip uses the Keys editor position and visibility");
   puts("PASS complete MM Interface_Draw: Minimal conditions, True priority, "
        "photo/clock progress, fade and restore");
