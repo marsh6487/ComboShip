@@ -107,13 +107,18 @@ cpp+='''void MagicRouteControls(){
    capability=false;REQUIRE(!GoronTrial()&&!Sirloin());capability=true;
   }
  }
- // An actual native pickup remains a floor under a one-unit RPG capacity.
- rpg.level[COMBO_RPG_MAGIC]=1;player.isMagicAcquired=true;player.magic=0;
+ // A native meter adds its capacity to the earned RPG unit.
+ constexpr int rpgCapacity=1;
+ rpg.level[COMBO_RPG_MAGIC]=rpgCapacity;player.isMagicAcquired=true;player.magic=0;
  for(int nativeTier:{1,2}){
-  rpg.nativeMagicLevel=nativeTier;gSaveContext.magicCapacity=nativeTier*MAGIC_NORMAL_METER;
+  const int combinedCapacity=nativeTier*MAGIC_NORMAL_METER+rpgCapacity;
+  player.isDoubleMagicAcquired=nativeTier==2;
+  rpg.nativeMagicLevel=nativeTier;gSaveContext.magicCapacity=combinedCapacity;
   for(int cape:{0,1}){
    gSaveContext.save.shipSaveInfo.nei.capeOwned=cape;
-   REQUIRE(ComboRpgState_MagicCapacity(&rpg,0)==nativeTier*MAGIC_NORMAL_METER);
+   REQUIRE(ComboRpgState_MagicCapacity(&rpg,0)==combinedCapacity);
+   REQUIRE(Rando::Logic::CanUseMagicAmount(combinedCapacity));
+   REQUIRE(!Rando::Logic::CanUseMagicAmount(combinedCapacity+1));
    REQUIRE(GoronTrial()&&Sirloin());
   }
  }
