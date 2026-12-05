@@ -17,6 +17,7 @@ static bool animationComplete;
 static int normalSwordEquipCalls, startModeHookCalls;
 static int cutsceneAudioFlag;
 static int postSwordDrawCalls, fireSwordDrawCalls;
+static const Gfx* capturedFireSwordHand;
 static int cameraCreates, cameraCopies, cameraClears, letterboxSize;
 static bool failSubCamera;
 static float restingSwordRotation;
@@ -60,8 +61,10 @@ void DinFireSword_DrawPedestal(PlayState*) {
     ++firePedestalDraws;
 }
 
-void DinFireSword_Draw(PlayState*, Player*) {
+void DinFireSword_DrawHand(PlayState* play, Player* player, void* selectedHand) {
+    REQUIRE(player == GET_PLAYER(play) && selectedHand != nullptr);
     ++fireSwordDrawCalls;
+    capturedFireSwordHand = static_cast<const Gfx*>(selectedHand);
 }
 
 void* DinFireSword_HandDL(PlayState*, Player*, void*, u8, u8, u8) {
@@ -465,6 +468,7 @@ static void Reset(PlayState& play, BgTokiSwd& sword, bool adult = false, bool ra
     normalSwordEquipCalls = startModeHookCalls = 0;
     cutsceneAudioFlag = 0;
     postSwordDrawCalls = fireSwordDrawCalls = 0;
+    capturedFireSwordHand = nullptr;
     cameraCreates = cameraCopies = cameraClears = letterboxSize = 0;
     failSubCamera = false;
     fixturePakEquipment.clear();
@@ -1153,7 +1157,7 @@ static void CheckChildSwordRendering() {
     BgTokiSwd_Destroy(&sword.actor, &play);
 }
 
-static void CheckFireSwordPostHand() {
+static void CheckFireSwordHandLod() {
     for (bool adult : { false, true }) {
         for (bool usePak : { false, true }) {
             PlayState play;
@@ -1162,27 +1166,29 @@ static void CheckFireSwordPostHand() {
             pakActive = usePak;
             play.player.actor.scale.y = 0.01f;
             play.player.leftHandType = PLAYER_MODELTYPE_LH_SWORD;
-            Gfx* dl = &nativeSword;
-            Fixture_DrawPostHand(&play, &play.player, &dl);
-            REQUIRE(fireSwordDrawCalls == 1 && dl == &nativeSword);
+            Gfx* hand = usePak ? &pakHandSword : &nativeSword;
+            Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &wrongSword, hand);
+            REQUIRE(fireSwordDrawCalls == 1 && capturedFireSwordHand == hand && drawnSword == hand);
             play.player.leftHandType = PLAYER_MODELTYPE_LH_BGS;
-            Fixture_DrawPostHand(&play, &play.player, &dl);
-            REQUIRE(fireSwordDrawCalls == 2 && dl == &nativeSword);
+            Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &wrongSword, hand);
+            REQUIRE(fireSwordDrawCalls == 2 && capturedFireSwordHand == hand && drawnSword == hand);
             // A different weapon owner, hidden hand or reflected pass still skips fire.
             play.player.leftHandType = PLAYER_MODELTYPE_LH_OPEN;
-            Fixture_DrawPostHand(&play, &play.player, &dl);
+            Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &wrongSword, hand);
             REQUIRE(fireSwordDrawCalls == 2);
             play.player.leftHandType = PLAYER_MODELTYPE_LH_SWORD;
-            dl = nullptr;
-            Fixture_DrawPostHand(&play, &play.player, &dl);
+            Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &wrongSword, nullptr);
             REQUIRE(fireSwordDrawCalls == 2);
-            dl = &nativeSword;
+            Player remote = play.player;
+            Fixture_DrawHandLod(&play, &remote, PLAYER_LIMB_L_HAND, &wrongSword, hand);
+            Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_R_HAND, &wrongSword, hand);
+            REQUIRE(fireSwordDrawCalls == 2);
             play.player.actor.scale.y = -0.01f;
-            Fixture_DrawPostHand(&play, &play.player, &dl);
+            Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &wrongSword, hand);
             REQUIRE(fireSwordDrawCalls == 2);
         }
     }
-    puts("PASS child/adult fire-sword hand hook with PAK slots, hidden hands and reflection guards");
+    puts("PASS child/adult fire-sword capture of the final native/PAK hand, with hidden, remote and reflection guards");
 }
 
 static void CheckAdultSwordRendering() {
@@ -1224,7 +1230,7 @@ static void CheckAdultSwordRendering() {
     }
     play.player.skelAnime.curFrame = 70;
     // The post-limb renderer must not layer Odolwa's sword over this weapon.
-    Fixture_DrawPostHand(&play, &play.player, &dl);
+    Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &nativeSword, dl);
     REQUIRE(postSwordDrawCalls == 0);
     REQUIRE(fireSwordDrawCalls == 0);
     func_80851A50(&play, &play.player, nullptr);
@@ -1234,7 +1240,7 @@ static void CheckAdultSwordRendering() {
     // The native insertion cue must also beat late PAK/custom sword overrides.
     Fixture_ApplyLateHandOverrides(&play, &play.player, PLAYER_LIMB_L_HAND, &dl);
     REQUIRE(dl == &emptyHand && !PakLoader_UsedCombinedDL(true));
-    Fixture_DrawPostHand(&play, &play.player, &dl);
+    Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &nativeSword, dl);
     REQUIRE(postSwordDrawCalls == 0); // Nor redraw a sword after the insertion.
     REQUIRE(fireSwordDrawCalls == 0);
     fixturePakEquipment.erase(0x50A0);
@@ -1245,7 +1251,7 @@ static void CheckAdultSwordRendering() {
     REQUIRE(memcmp(&before.equips, &gSaveContext.equips, sizeof(ItemEquips)) == 0);
     BgTokiSwd_Destroy(&sword.actor, &play);
     play.player.interactRangeActor = nullptr;
-    Fixture_DrawPostHand(&play, &play.player, &dl);
+    Fixture_DrawHandLod(&play, &play.player, PLAYER_LIMB_L_HAND, &nativeSword, dl);
     REQUIRE(postSwordDrawCalls == 1); // Ordinary Odolwa equipment still draws.
 }
 
@@ -1723,7 +1729,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "render") == 0) {
-        CheckFireSwordPostHand();
+        CheckFireSwordHandLod();
         CheckChildSwordRendering();
         CheckAdultSwordRendering();
         puts("PASS child/adult handoffs, late overrides, alternate assets and Pak Master Sword selection");
@@ -1741,7 +1747,7 @@ int main(int argc, char** argv) {
     CheckPedestalProximity();
     CheckPedestalCollisionClearance();
     CheckPedestalSwordSource();
-    CheckFireSwordPostHand();
+    CheckFireSwordHandLod();
     CheckChildSwordRendering();
     CheckChildRootMovement();
     CheckAdultSwordRendering();

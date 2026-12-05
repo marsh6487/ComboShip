@@ -35,6 +35,7 @@ typedef struct Actor Actor;
 #include "time_pedestal_collision_types.h"
 typedef void (*ActorFunc)(Actor*, PlayState*);
 typedef int Gfx;
+typedef int Mtx;
 typedef struct {
     u8 buttonItems[8];
     u8 cButtonSlots[7];
@@ -211,6 +212,7 @@ struct PlayState {
     CutsceneContext csCtx;
     InterfaceContext interfaceCtx;
     CollisionCheckContext colChkCtx;
+    Mtx** flexLimbOverrideMTX;
     int colCtx;
     u32 gameplayFrames;
     Player player;
@@ -482,8 +484,7 @@ extern const char gLinkChildLeftHandHoldingMasterSwordDL[];
 extern const char gLinkAdultLeftHandHoldingMasterSwordNearDL[], gLinkAdultLeftHandHoldingMasterSwordFarDL[];
 void Fixture_ApplyLateHandOverrides(PlayState*, Player*, s32, Gfx**);
 void Fixture_ApplyLateHandOverridesWithRot(PlayState*, Player*, s32, Gfx**, Vec3s*);
-void Fixture_DrawPostHand(PlayState*, Player*, Gfx**);
-void DinFireSword_Draw(PlayState*, Player*);
+void Fixture_DrawHandLod(PlayState*, Player*, s32, Gfx*, Gfx*);
 void* DinFireSword_HandDL(PlayState*, Player*, void*, u8, u8, u8);
 void DinFireSword_CopyHandModel(Player*, void*, void*);
 void DinFireSword_DrawHand(PlayState*, Player*, void*);
