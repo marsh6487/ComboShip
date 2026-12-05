@@ -9826,40 +9826,14 @@ Color_RGB16 sRupeeCounterIconEnvColors[] = {
     { 40, 10, 0 },
 };
 
-static u8 sRupeeCounterGlintTex[8 * 8] ALIGNED(8) = {
-    0, 0, 0,    0xF4, 0,    0,    0,    0,    0,    0, 0, 0xF9, 0,    0,    0,    0, 0, 0, 0xF3, 0xFD, 0xF3, 0,
-    0, 0, 0xF2, 0xF5, 0xFB, 0xFF, 0xFB, 0xF5, 0xF2, 0, 0, 0,    0xF3, 0xFD, 0xF3, 0, 0, 0, 0,    0,    0,    0xF9,
-    0, 0, 0,    0,    0,    0,    0,    0xF4, 0,    0, 0, 0,    0,    0,    0,    0, 0, 0, 0,    0,
-};
-
-static Gfx* Interface_DrawRupeeCounterGlint(Gfx* gfx, u32 frame, u8 alpha) {
-    const u32 phase = frame % 96;
-    if (phase == 0 || phase >= 12 || alpha == 0) {
-        return gfx;
-    }
-
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
-    if (!HudEditor_IsActiveElementHidden()) {
-        const u32 pulse = phase <= 4 ? phase * 2 : 12 - phase;
-        gDPSetPrimColor(gfx++, 0, 0, 255, 248, 209, alpha * pulse * 3 / 32);
-        gfx = Gfx_DrawTexRectIA8(gfx, sRupeeCounterGlintTex, 8, 8, 35, 202, 8, 8, 1 << 10, 1 << 10);
-        gDPPipeSync(gfx++);
-    }
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_NONE);
-    return gfx;
-}
-
 Gfx* Interface_DrawRupeeIcon(PlayState* play, Gfx* gfx, Color_RGB16 primary, Color_RGB16 environment) {
     const bool drawWallet = PickupCounter_ShouldDrawWallet(play);
     const u8 alpha = play->interfaceCtx.magicAlpha;
-    if (drawWallet) {
-        gfx = Interface_DrawRupeeCounterGlint(gfx, play->gameplayFrames, alpha);
-    }
     gDPSetPrimColorOverride(gfx++, 0, 0, primary.r, primary.g, primary.b, alpha, COSMETIC_ID("HUD.RupeeIcon"));
     gDPSetEnvColor(gfx++, environment.r, environment.g, environment.b, 255);
     if (drawWallet) {
         if (alpha != 0) {
-            HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 202, 17, 20);
+            HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 206, 16, 16);
         }
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_RUPEE_COUNTER);
         gfx = Gfx_DrawTexRectIA8(gfx, gRupeeCounterIconTex, 16, 16, 26, 206, 16, 16, 1 << 10, 1 << 10);

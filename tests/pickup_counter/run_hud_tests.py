@@ -35,7 +35,11 @@ native = sources["mm"]
 icon_guard = re.search(r"\bif\s*\([^;{}]*\bVB_DRAW_RUPEE_ICON\b[^;{}]*\)\s*\{", native)
 assert "Interface_DrawRupeeIcon(" in block(native, icon_guard.start())
 assert "Interface_DrawRupeeIcon(" in function(tycoon, "DrawTycoonRupeeIcon")
-assert "Interface_DrawRupeeCounterGlint(" in function(native, "Interface_DrawRupeeIcon")
+assert "Interface_DrawRupeeCounterGlint" not in native
+icon = function(native, "Interface_DrawRupeeIcon")
+assert "PickupCounter_ShouldDrawWallet(play)" in icon
+assert "HudEditor_RecordLayoutRect(HUD_LAYOUT_RUPEES, 26, 206, 16, 16)" in icon
+assert "gameplayFrames" not in icon and icon.count("Gfx_DrawTexRectIA8(") == 1
 guard = re.search(r"\bif\s*\([^;{}]*\bVB_DRAW_RUPEE_COUNTER\b[^;{}]*\)\s*\{", native)
 production = "void TestNativeDraw(PlayState* play, bool fullUi) {\n"
 production += "InterfaceContext* interfaceCtx = &play->interfaceCtx;\n"
