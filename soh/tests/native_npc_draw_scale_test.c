@@ -49,6 +49,10 @@ void PlayerFlexSkin_BlendMatrix(const void* plan, s32 index, const MtxF* native,
 Gfx* PlayerFlexSkin_SelectLimb(const void* plan, s32 index, Gfx* selected, Gfx* original) {
     return selected;
 }
+/* With no rigid companion, the native traversal keeps the selected display list. */
+Gfx* NpcFlexSkin_SelectRigidLimb(const void* plan, s32 index, Gfx* selected, Gfx* original) {
+    return selected;
+}
 bool PlayerFlexSkin_PrepareSprings(const void* plan, PlayState* play, const void* actor, const Vec3s* joints,
                                    const MtxF* native, Vec3f* offsets) {
     return false;
