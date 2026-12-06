@@ -312,7 +312,8 @@ const NeiRandoSetting kNeiRandoSettings[] = {
 
 static void NeiRando_EnableCrossover() {
     if (CVarGetInteger(CVAR_RANDOMIZER_SETTING("CrossoverPokeball"), 0) ||
-        CVarGetInteger(CVAR_RANDOMIZER_SETTING("CrossoverMarioMask"), 0)) {
+        CVarGetInteger(CVAR_RANDOMIZER_SETTING("CrossoverMarioMask"), 0) ||
+        CVarGetInteger(CVAR_RANDOMIZER_SETTING("CrossoverBanjoMask"), 0)) {
         CVarSetInteger("gBrokenItems.Enabled", 1);
     }
     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
@@ -1576,6 +1577,15 @@ void RegisterNEIMenu() {
             "MARIO MODE on the equipment page's Crossover Items sub-page (the same unlock the\n"
             "Peach's Castle set piece grants).\n\n"
             "Seed-locked rando setting (also enables the in-game form selector)."));
+
+    mSohMenu->AddWidget(path, "Include Banjo Mask", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverBanjoMask"))
+        .RaceDisable(false)
+        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
+        .Options(CheckboxOptions().Tooltip(
+            "Adds the Banjo Mask to the pool and unlocks Banjo Mode when found. Requires your own "
+            "Banjo-Kazooie USA or USA Rev 1 ROM named banjo.z64, banjo.v64, or banjo.n64. "
+            "Put it beside the game or in nei/. Uses native movement and has no logic requirements."));
 
     // ===================== Tab: Controls =====================
     path.sidebarName = "Controls";

@@ -40,7 +40,7 @@ def macro(path, name):
 
 def function(path, name, optional=False):
     text = source(path)
-    match = re.search(r"^(?:static\s+)?(?:bool|void|u16|ItemId|s32) " + name + r"\(", text, re.M)
+    match = re.search(r"^(?:static\s+)?(?:bool|void|u8|u16|ItemId|s32) " + name + r"\(", text, re.M)
     if not match:
         if optional:
             return ""
@@ -75,7 +75,7 @@ for path, names in [
     (item, ["ITEM_SWORD_MASTER", "ITEM_SWORD_BGS", "ITEM_SWORD_KNIFE", "ITEM_EXT_BUTTON",
             "ITEM_NET", "ITEM_ROD_FIRE", "ITEM_CANE_OF_SOMARIA"]),
     (equipment, ["ITEM_EXT_SWORD_1", "ITEM_EXT_SWORD_2", "ITEM_EXT_SWORD_3", "ITEM_EXT_SHIELD_1"]),
-    (save, ["CUR_FORM", "BUTTON_ITEM_EQUIP", "CUR_FORM_EQUIP"]),
+    (save, ["GET_PLAYER_FORM", "CUR_FORM", "BUTTON_ITEM_EQUIP", "CUR_FORM_EQUIP"]),
 ]:
     constants += "".join(macro(path, name) for name in names)
 
@@ -83,6 +83,7 @@ functions = "/* Exact production function bodies, with original source locations
 functions += function("mm/mods/extended_equipment.c", "ExtEquip_GetItemId")
 functions += function("mm/src/code/z_parameter.c", "Interface_IsExtraMaskActionSwordItem", optional=True)
 for path, name in [
+    ("mm/src/code/z_inventory.c", "Inventory_GetEquippedBItem"),
     ("mm/src/code/z_parameter.c", "Interface_SetBButtonPlayerDoAction"),
     ("mm/src/code/z_inventory.c", "Inventory_GetBtnBItem"),
     ("mm/src/code/z_player_lib.c", "Player_GetItemOnButton"),

@@ -224,7 +224,10 @@ void EffLastday_Update(Actor* thisx, PlayState* play) {
 }
 
 void EffLastday_SetVtxAlpha(s16 alpha) {
-    Vtx* vtx = ResourceMgr_LoadVtxByName(Lib_SegmentedToVirtual(object_lastday_Vtx_000000));
+    Vtx* vtx = ResourceMgr_LoadVtxByNameForEdit(object_lastday_Vtx_000000, 6);
+    if (vtx == NULL) {
+        return;
+    }
 
     vtx[0].v.cn[3] = alpha;
     vtx[3].v.cn[3] = alpha;

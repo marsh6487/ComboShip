@@ -33,6 +33,7 @@
 #include "soh/Enhancements/randomizer/static_data.h" // Rando::StaticData::RetrieveItem + GetGIEntry_Copy
 #include "soh/Enhancements/randomizer/randostatupgrade.h"
 #include "soh/ShipInit.hpp"
+#include "src/overlays/misc/ovl_kaleido_scope/z_kaleido_scope.h"
 
 #include <libultraship/bridge/consolevariablebridge.h> // CVar: persist last-saved game/slot for boot
 #include <algorithm>
@@ -62,6 +63,7 @@ extern "C" {
 #include "variables.h"
 #include "mods/nei_save.h"
 #include "mods/ext_buttons/ext_buttons.h"
+#include "mods/items/logic/weapon_upgrades.h"
 extern SaveContext gSaveContext;
 extern PlayState* gPlayState;
 void TradeAdult_ReconcileConsumed(void);
@@ -769,7 +771,7 @@ void ExtractShared(nlohmann::json& sh) {
 // ---------------------------------------------------------------------------------------------
 // Shared-state APPLY (canonical json -> live OoT state)
 // ---------------------------------------------------------------------------------------------
-void ApplyShared(const nlohmann::json& sh) {
+void ApplyShared(const nlohmann::json& sh, bool arriving = false) {
     if (Combo_IsVanilla()) {
         ApplyVanillaShared(sh);
         return;
@@ -886,7 +888,23 @@ void ApplyShared(const nlohmann::json& sh) {
     }
     if (sh.contains("equippedSword")) {
         int sw = sh["equippedSword"].get<int>();
-        if (sw >= 1 && sw <= 3) { // 4 (Deity) has no OoT equip: keep current
+        u8& bItem = gSaveContext.equips.buttonItems[0];
+        const bool hasGreatFairy = WeaponUpgrade_HasGreatFairy();
+        const bool keepLocalGreatFairy = !arriving && hasGreatFairy && bItem == ITEM_SWORD_BGS &&
+                                         (gSaveContext.equips.equipment & 0xF) == EQUIP_VALUE_SWORD_BIGGORON &&
+                                         CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON);
+        if (sw == EQUIP_VALUE_SWORD_BIGGORON && hasGreatFairy) {
+            const bool temporarilyOverridden = bItem == ITEM_SLINGSHOT || bItem == ITEM_BOW || bItem == ITEM_BOMBCHU ||
+                                               bItem == ITEM_FISHING_POLE ||
+                                               (bItem == ITEM_NONE && gSaveContext.buttonStatus[0] == ITEM_SWORD_BGS);
+            if (arriving && !temporarilyOverridden && CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON) &&
+                CHECK_AGE_REQ_EQUIP(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_BIGGORON)) {
+                ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
+                gSaveContext.equips.equipment = (gSaveContext.equips.equipment & ~0xF) | sw;
+                bItem = ITEM_SWORD_BGS;
+                Flags_UnsetInfTable(INFTABLE_SWORDLESS);
+            }
+        } else if (sw >= 1 && sw <= 3 && !keepLocalGreatFairy) { // 4 (Deity) has no OoT equip: keep current
             gSaveContext.equips.equipment = (gSaveContext.equips.equipment & ~0xF) | sw;
         }
     }
@@ -2160,7 +2178,8 @@ void FleetSync_ApplyArrival(int slot) {
         // ARRIVAL, and 2ship's host-death watchdog then exit(0)'d — so it LOOKED like 2ship closed after
         // "get a check + return to OoT". Catch + log so the host survives.
         try {
-            ApplyShared(temp["shared"]);
+            const bool transferSword = temp["shared"].contains("cEquips") && temp["shared"]["cEquips"].is_array();
+            ApplyShared(temp["shared"], transferSword);
             // Button equips: arrival only, and ONE-SHOT. Consuming them here means a stale temp block
             // (one whose departure we already absorbed) can never re-stamp the player's buttons later.
             ApplyEquips(temp["shared"]);

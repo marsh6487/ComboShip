@@ -41,7 +41,8 @@ def main():
         folder = Path(directory)
         (folder / "chest_size_production.inc").write_text(
             preamble + "\n" + prototypes + "\n" + "\n".join(selected))
-        (folder / "chest_foreign_category_production.inc").write_text(foreign_category)
+        (folder / "chest_fairy_production.inc").write_text(
+            foreign_category + "\n" + category["Randomizer_IsStrayFairyReward"])
         compiler = os.environ.get("CC", "cc")
         cxx = os.environ.get("CXX", "c++")
         cpp_flags = [flag for flag in flags if flag not in {
@@ -60,7 +61,7 @@ def main():
                            cwd=ROOT, check=True)
             subprocess.run([str(binary)], cwd=ROOT, check=True)
             subprocess.run([compiler, *flags, *defines, "-fsyntax-only", str(source_path)], cwd=ROOT, check=True)
-            print("PASS: complete chest actor and unchanged foreign-category bridge compile for " + mode)
+            print("PASS: complete chest actor compiles and reward categories resolve for " + mode)
 
 
 if __name__ == "__main__":

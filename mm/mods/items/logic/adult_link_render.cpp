@@ -28,6 +28,7 @@
 #include <spdlog/spdlog.h>
 #include <math.h>
 #include <string>
+#include <string_view>
 #include <cstring>
 #include <cstdlib>
 #include <unordered_set>
@@ -45,11 +46,10 @@ extern "C" {
 void* MmAssets_LoadFromOotArchive(const char* path, size_t* outSize);
 
 // Alt-assets (mod / texture-pack) resolution so appearance mods can override the adult model. BenPort.
-// ResourceMgr_LoadGfxByName dereferences a null resource -> only call it once FileExists confirms the
-// "alt/" path is present.
 bool ResourceMgr_IsAltAssetsEnabled(void);
 uint8_t ResourceMgr_FileExists(const char* path);
 Gfx* ResourceMgr_LoadGfxByName(const char* path);
+char* ResourceMgr_LoadIfDListByName(const char* path);
 int ResourceMgr_OTRSigCheck(char* path);
 // Loads a skeleton by name; with alt-assets on it resolves the "alt/" (mod) version first. Returns the
 // header or NULL (e.g. an un-indexed oot.o2r-only base with no mod present). See HarpoonDummyPlayer.
@@ -235,7 +235,19 @@ static void* sModMouth[PLAYER_MOUTH_MAX];
 static std::string sRigBase;
 
 static Gfx* AdultLink_LoadIndexedDL(const char* path, int* auraModel) {
-    Gfx* dl = ResourceMgr_LoadGfxByName(path);
+    constexpr std::string_view summer = "objects/seasonal_outfits/din/adult/summer/";
+    const std::string_view resource(path);
+    // The Din archive can mount after the extension index was built. Resolve
+    // Summer's fitted hand and first-person arm resources through the archive.
+    const bool mountedSummerWrist =
+        sIsSeasonalRig && resource.starts_with(summer) &&
+        (resource.find("Hand", summer.size()) != std::string_view::npos || resource.ends_with("ArmOutNearDL"));
+    Gfx* dl = nullptr;
+    if (mountedSummerWrist) {
+        dl = reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(path));
+    } else if (ResourceMgr_FileExists(path)) {
+        dl = ResourceMgr_LoadGfxByName(path);
+    }
     if (auraModel != nullptr && dl != nullptr) {
         const size_t size = ResourceGetDataByName(path) == dl ? ResourceGetSizeByName(path) : 0;
         *auraModel = SwordAura_ResourceModel(path, dl, size % sizeof(Gfx) == 0 ? size / sizeof(Gfx) : 0);
@@ -252,20 +264,14 @@ static Gfx* AdultLink_LoadDL(const char* otrPath, int* auraModel = nullptr) {
     sym = (sym != NULL) ? sym + 1 : p;
     if (!sRigBase.empty()) {
         std::string formPath = sRigBase + sym;
-        if (ResourceMgr_FileExists(formPath.c_str())) {
-            Gfx* dl = AdultLink_LoadIndexedDL(formPath.c_str(), auraModel);
-            if (dl != NULL) {
-                return dl;
-            }
+        if (Gfx* dl = AdultLink_LoadIndexedDL(formPath.c_str(), auraModel)) {
+            return dl;
         }
     }
     if (ResourceMgr_IsAltAssetsEnabled()) {
         std::string altPath = std::string("alt/") + p; // gAltAssetPrefix == "alt/"
-        if (ResourceMgr_FileExists(altPath.c_str())) {
-            Gfx* mod = AdultLink_LoadIndexedDL(altPath.c_str(), auraModel);
-            if (mod != NULL) {
-                return mod;
-            }
+        if (Gfx* mod = AdultLink_LoadIndexedDL(altPath.c_str(), auraModel)) {
+            return mod;
         }
     }
     Gfx* dl = (Gfx*)OotAssets_LoadGfxDirect(otrPath);
@@ -284,13 +290,11 @@ static Gfx* AdultLink_LoadModelDL(const char* otrPath, int* auraModel = nullptr)
     if (sIsForm) {
         const char* symbol = std::strrchr(path, '/');
         std::string formPath = sRigBase + (symbol != NULL ? symbol + 1 : path);
-        return ResourceMgr_FileExists(formPath.c_str()) ? AdultLink_LoadIndexedDL(formPath.c_str(), auraModel) : NULL;
+        return AdultLink_LoadIndexedDL(formPath.c_str(), auraModel);
     }
     if (sIsMod) {
         std::string altPath = std::string("alt/") + path;
-        return ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileExists(altPath.c_str())
-                   ? AdultLink_LoadIndexedDL(altPath.c_str(), auraModel)
-                   : NULL;
+        return ResourceMgr_IsAltAssetsEnabled() ? AdultLink_LoadIndexedDL(altPath.c_str(), auraModel) : NULL;
     }
     return AdultLink_LoadDL(otrPath, auraModel);
 }

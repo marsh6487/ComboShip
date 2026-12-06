@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--sanitize", action="store_true")
-parser.add_argument("--case", choices=("offsets", "mm", "packet", "lifetime", "bounds", "dso"))
+parser.add_argument("--case", choices=("offsets", "mm", "packet", "lifetime", "bounds", "moonfall", "dso"))
 args = parser.parse_args()
 
 
@@ -24,18 +24,24 @@ if args.case == "dso":
     shared_library_case()
     raise SystemExit(0)
 
-source = (ROOT / "libultraship/src/fast/interpreter.cpp").read_text()
-match = re.search(r"bool gfx_vtx_hash_handler_custom\([^;{]+\)\s*\{", source)
-assert match
-end, depth = match.end(), 1
-while depth:
-    depth += (source[end] == "{") - (source[end] == "}")
-    end += 1
-body = source[match.start():end]
+def source_block(path, signature):
+    source = (ROOT / path).read_text()
+    match = re.search(signature, source)
+    assert match
+    end, depth = match.end(), 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[match.start():end]
+
+
+body = source_block("libultraship/src/fast/interpreter.cpp", r"bool gfx_vtx_hash_handler_custom\([^;{]+\)\s*\{")
+edit = source_block("mm/2s2h/BenPort.cpp", r'extern "C" Vtx\* ResourceMgr_LoadVtxByNameForEdit\([^;{]+\)\s*\{')
 with tempfile.TemporaryDirectory(prefix="wide-vertex-hash-") as directory:
     build = Path(directory)
     cpp = build / "native.cpp"
-    cpp.write_text((ROOT / "tests/wide_vertex_hash/native_test.cpp").read_text().replace("/* PRODUCTION_HANDLER */", body))
+    fixture = (ROOT / "tests/wide_vertex_hash/native_test.cpp").read_text()
+    cpp.write_text(fixture.replace("/* PRODUCTION_HANDLER */", body).replace("/* PRODUCTION_VERTEX_EDIT */", edit))
     flags = ["-std=c++20", "-Wall", "-Wextra", "-Werror", "-DGBI_FLOAT_MTX=1", "-DGBI_S32_VTX=1",
              "-DF3DEX_GBI_2", "-DFMT_HEADER_ONLY", "-I" + str(ROOT),
              "-I" + str(ROOT / "libultraship/include")]

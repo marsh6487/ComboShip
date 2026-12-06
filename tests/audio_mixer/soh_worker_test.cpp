@@ -54,6 +54,8 @@ static void MidnaAudio_Mix(s16 *buffer, size_t frames) {
 static void MidnaAudio_Reset() { ++midnaResets; }
 [[maybe_unused]] static void SOHTwilightPrincessTargeting_Mix(s16 *, size_t) {}
 [[maybe_unused]] static void SOHTwilightPrincessTargeting_Reset() {}
+[[maybe_unused]] static void SOHTradingPostVoice_Mix(s16 *, size_t) {}
+[[maybe_unused]] static void SOHTradingPostVoice_Reset() {}
 [[maybe_unused]] static void PickupSfx_Mix(s16 *, size_t) {}
 [[maybe_unused]] static void PickupSfx_Reset() {}
 #if TEST_AUDIO_WORKER_EMOTES

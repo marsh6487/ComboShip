@@ -12,6 +12,7 @@
 #define ENOSSAN_LIMB_MAX MAX((s32)FSN_LIMB_MAX, (s32)ANI_LIMB_MAX)
 
 struct EnOssan;
+struct TradingPostShopkeeperModel;
 
 typedef void (*EnOssanActionFunc)(struct EnOssan*, PlayState*);
 typedef void (*EnOssanBlinkFunc)(struct EnOssan*);
@@ -61,7 +62,15 @@ typedef struct EnOssan {
     /* 0x402 */ s16 animIndex;
     /* 0x404 */ Vec3s partTimerHeadRot;
     /* 0x40A */ u16 flags;
-} EnOssan; // size = 0x40C
+    const struct TradingPostShopkeeperModel* tradingPostModel;
+    u16 tradingPostIdleTicks;
+    u16 tradingPostNoticeFrom;
+    s16 tradingPostNoticeTicks;
+    u8 tradingPostPoseBlend;
+    u8 tradingPostBlinkTicks;
+    bool tradingPostWasNear;
+    bool tradingPostModelChecked;
+} EnOssan;
 
 /* Note: 
 * Items on shelves are indexed as:

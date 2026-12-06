@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def flags(host, combo=False):
-    paths = [f"{host}/include", f"{host}/src", f"{host}/assets", host, "libultraship/include", "combo", "combo/menu"]
+    paths = [f"{host}/include", f"{host}/src", f"{host}/assets", host, "libultraship/include", "combo", "combo/menu", "."]
     result = ["-std=gnu2x", "-O1", "-g", "-DF3DEX_GBI_2", "-DLOG_LEVEL_GAME_PRINTS=0",
               "-ffunction-sections", "-fdata-sections", "-Werror=implicit-function-declaration",
               "-Wno-incompatible-pointer-types", "-Wno-int-conversion"]

@@ -8,6 +8,7 @@
 #include "soh/Enhancements/randomizer/randomizer.h"
 #include "soh/Enhancements/randomizer/RCToRandInf.h"
 #include "soh/ShipInit.hpp"
+#include "ContainerTint.h"
 
 extern "C" {
 #include "src/overlays/actors/ovl_Obj_Comb/z_obj_comb.h"
@@ -118,6 +119,17 @@ void ObjComb_RandomizerUpdate(void* actor) {
     combActor->actionFunc(combActor, play);
     combActor->actor.shape.rot.x = static_cast<s16>(Math_SinS(combActor->unk_1B2) * CLAMP_MIN(combActor->unk_1B0, 0)) +
                                    combActor->actor.home.rot.x;
+}
+
+u32 OOT_GetBeehiveContainerTint(Actor* actor) {
+    if (!Rando::ContainerTint::Enabled() || !RAND_GET_OPTION(RSK_SHUFFLE_BEEHIVES)) {
+        return 0;
+    }
+    const auto beehive = ObjectExtension::GetInstance().Get<CheckIdentity>(actor);
+    if (!beehive || beehive->randomizerInf == RAND_INF_MAX || Flags_GetRandomizerInf(beehive->randomizerInf)) {
+        return 0;
+    }
+    return Rando::ContainerTint::ForCheck(beehive->randomizerCheck);
 }
 
 void RegisterShuffleBeehives() {

@@ -1,4 +1,5 @@
 #include "z_en_sw.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_st/object_st.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/ResourceManagerHelpers.h"
@@ -981,12 +982,25 @@ s32 EnSw_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* po
 
     Collider_UpdateSpheres(limbIndex, &this->collider);
 
+    if (limbIndex == 4 || limbIndex == 5) {
+        u32 tint = OOT_GetGoldSkulltulaContainerTint(&this->actor, play);
+        POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
+    }
+
     CLOSE_DISPS(play->state.gfxCtx);
 
     return false;
 }
 
 void EnSw_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, void* thisx) {
+    EnSw* this = (EnSw*)thisx;
+
+    if (limbIndex == 4 || limbIndex == 5) {
+        OPEN_DISPS(play->state.gfxCtx);
+        u32 tint = OOT_GetGoldSkulltulaContainerTint(&this->actor, play);
+        POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, tint);
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
 }
 
 void func_80B0EDB8(PlayState* play, Color_RGBA8* arg1, s16 arg2, s16 arg3) {

@@ -1,7 +1,36 @@
 #include "soh/Enhancements/randomizer/particle_cmc.h"
 #include "combo/rando/ContainerCategoryColors.h"
+#include "combo/rando/ContainerTintColors.h"
 #include "tests/test_require.h"
 #include <cstdio>
+#include <cstring>
+
+static bool overrideMajorColor = false;
+
+extern "C" int32_t CVarGetInteger(const char* name, int32_t defaultValue) {
+    if (overrideMajorColor && std::strcmp(name, "gMods.ContainerColors.Major") == 0) {
+        return 0;
+    }
+    return defaultValue;
+}
+
+static void CheckContainerTintPalette() {
+    using ComboRando::ContainerTintColors::Category;
+    using ComboRando::ContainerTintColors::PackedColor;
+    constexpr uint32_t expectedTint[] = {
+        0, 0xFFFA7828, 0xFFFA283C, 0xFF00C8FF, 0xFFBEBEC8, 0xFFFFFABE, 0xFFFAB928, 0xFFB43CDC, 0xFFFF82DC,
+    };
+    for (unsigned index = 0; index < std::size(expectedTint); ++index) {
+        REQUIRE(PackedColor(static_cast<Category>(index)) == expectedTint[index]);
+    }
+    REQUIRE(PackedColor(static_cast<Category>(0xFF)) == 0);
+
+    overrideMajorColor = true;
+    REQUIRE(PackedColor(Category::Major) == 0xFF000000);
+    REQUIRE(PackedColor(Category::Junk) == 0);
+    puts("PASS Container Colors defaults and explicit black override");
+}
+
 static const unsigned char expected[3][7][4]={
  {{255,255,255,255},{170,50,0,255},{250,0,0,255},{255,255,0,255},{180,180,180,255},{0,0,0,255},{250,185,40,255}},
  {{255,255,255,255},{250,75,0,255},{0,0,255,255},{0,200,255,255},{130,130,130,255},{255,250,190,255},{255,220,135,255}},
@@ -19,4 +48,5 @@ int main(){
  REQUIRE(Get(Category::StrayFairy,0).g!=Get(Category::Junk,0).g);
  REQUIRE(Get(Category::Mask,0).b!=Get(Category::StrayFairy,0).b);
  puts("PASS actual OoT CSMC all7categories/all3RGBAcomponents and fallback unchanged; distinct MM mask/fairy semantics");
+ CheckContainerTintPalette();
 }

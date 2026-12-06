@@ -256,7 +256,89 @@ static void TickRange(EnAn* actor, PlayState* play, u32 first, u32 end) {
     }
 }
 
+static bool alternateAssets;
+static bool fittedEyes;
+
+bool ResourceMgr_IsAltAssetsEnabled(void) {
+    return alternateAssets;
+}
+
+u8 ResourceMgr_FileExists(const char* name) {
+    assert(strcmp(name, "alt/objects/object_an1/gAnju1Skel/Skin/Eyes/HalfSkin") == 0);
+    return fittedEyes;
+}
+
+s16 Rand_S16Offset(s16 base, s16 range) {
+    assert(base == 30 && range == 30);
+    return base;
+}
+
+static void CheckFittedBlink(EnAnAnimation animation, EnAnFace face, EnAnEyes resting) {
+    EnAn actor = { 0 };
+    actor.animIndex = animation;
+    actor.faceIndex = face;
+    actor.eyeTexIndex = resting;
+    actor.eyeTimer = 1;
+
+    for (int i = 0; i < 2; ++i) {
+        const int wait = actor.eyeTimer;
+        for (int tick = 0; tick < wait; ++tick) {
+            EnAn_UpdateFace(&actor);
+        }
+        assert(actor.eyeTexIndex == ENAN_EYES_HALF1);
+        EnAn_UpdateFace(&actor);
+        assert(actor.eyeTexIndex == ENAN_EYES_CLOSED);
+        EnAn_UpdateFace(&actor);
+        assert(actor.eyeTexIndex == ENAN_EYES_HALF2);
+        EnAn_UpdateFace(&actor);
+        assert(actor.eyeTexIndex == resting && actor.eyeTimer == 30);
+    }
+}
+
+static void CheckEyeStates(void) {
+    alternateAssets = true;
+    fittedEyes = true;
+    CheckFittedBlink(ENAN_ANIM_WALK, ENAN_FACE_0, ENAN_EYES_OPEN);
+    CheckFittedBlink(ENAN_ANIM_UMBRELLA_WALK, ENAN_FACE_2, ENAN_EYES_SAD);
+    CheckFittedBlink(ENAN_ANIM_UMBRELLA_SIT, ENAN_FACE_2, ENAN_EYES_SAD);
+    CheckFittedBlink(ENAN_ANIM_SIT, ENAN_FACE_8, ENAN_EYES_COMFORT);
+
+    EnAn actor = { 0 };
+    actor.animIndex = ENAN_ANIM_UMBRELLA_CRY;
+    actor.faceIndex = ENAN_FACE_4;
+    for (int i = 0; i < 120; ++i) {
+        EnAn_UpdateFace(&actor);
+        assert(actor.eyeTexIndex == ENAN_EYES_CLOSED && actor.mouthTexIndex == ENAN_MOUTH_OPEN);
+    }
+    actor.animIndex = ENAN_ANIM_UMBRELLA_SIT;
+    actor.faceIndex = ENAN_FACE_2;
+    EnAn_UpdateFace(&actor);
+    assert(actor.eyeTexIndex == ENAN_EYES_HALF2);
+    EnAn_UpdateFace(&actor);
+    assert(actor.eyeTexIndex == ENAN_EYES_SAD);
+
+    actor.faceIndex = ENAN_FACE_7;
+    actor.eyeTimer = 1;
+    EnAn_UpdateFace(&actor);
+    assert(actor.eyeTexIndex == ENAN_EYES_HALF1);
+    for (int i = 0; i < 80; ++i) {
+        EnAn_UpdateFace(&actor);
+        assert(actor.eyeTexIndex == ENAN_EYES_RELIEVED_CLOSED);
+    }
+
+    fittedEyes = false;
+    actor.faceIndex = ENAN_FACE_2;
+    actor.eyeTexIndex = ENAN_EYES_SAD;
+    actor.stateFlags = ENAN_STATE_UPDATE_EYES;
+    actor.eyeTimer = 0;
+    EnAn_UpdateFace(&actor);
+    assert(actor.eyeTexIndex == ENAN_EYES_SAD && actor.eyeTimer == 0);
+    alternateAssets = false;
+}
+
 int main(void) {
+    CheckEyeStates();
+    puts("PASS fitted blinks while walking and sitting, with held relief and crying eyes");
     static PlayState play;
     static GraphicsContext graphics;
     EnAn actor = { 0 };

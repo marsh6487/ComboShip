@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_yasi.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_obj_yasi/object_obj_yasi.h"
 #include "GameInteractor/GameInteractor.h"
 
@@ -96,5 +97,5 @@ void ObjYasi_Draw(Actor* thisx, PlayState* play) {
     }
 
     Matrix_Scale(0.1f, 0.1f, 0.1f, MTXMODE_APPLY);
-    Gfx_DrawDListOpa(play, gPalmTreeDL);
+    ContainerTint_DrawOpa(play, (Gfx*)gPalmTreeDL, MM_GetContainerTint(thisx, play));
 }

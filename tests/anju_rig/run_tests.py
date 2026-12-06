@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[2]
-INCLUDES = (".", "mm", "mm/2s2h", "mm/include", "mm/include/PR", "mm/src", "mm/assets", "libultraship/include")
+INCLUDES = (".", "combo", "mm", "mm/2s2h", "mm/include", "mm/include/PR", "mm/src", "mm/assets", "libultraship/include")
 FIXTURE = "tests/anju_rig/actor_tear_test.c"
 SOURCES = (
     FIXTURE,

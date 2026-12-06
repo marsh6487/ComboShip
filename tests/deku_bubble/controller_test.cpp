@@ -35,6 +35,7 @@ struct PlayState {
     struct { Input input[1]; int frames; GraphicsContext* gfxCtx; } state;
     int shootingGalleryStatus, bombchuBowlingStatus, actorCtx, colCtx, colChkCtx, gameplayFrames;
     MtxF viewProjectionMtxF;
+    struct { struct { int bButton; } restrictions; } interfaceCtx;
 };
 struct ColliderInfo { int elemType; ColliderInfo* atHitInfo; };
 struct Collider { u32 atFlags, ocFlags1; Actor* at; };
@@ -54,14 +55,14 @@ enum {
     MM_PLAYER_FORM_HUMAN, MM_PLAYER_FORM_GORON, MM_PLAYER_FORM_ZORA, MM_PLAYER_FORM_DEKU,
     MM_PLAYER_FORM_GARO = 7, MM_PLAYER_FORM_KEATON = 9,
     ITEM_NONE = 255, ITEM_NONE_FE = 254, ITEM_SLINGSHOT = 6, ITEM_BOOMERANG = 14,
-    ITEM_SWORD_KNIFE = 61, ITEM_SWORD_BGS = 62, ITEM_BOMBCHU = 9,
+    ITEM_SWORD_KOKIRI = 59, ITEM_SWORD_KNIFE = 61, ITEM_SWORD_BGS = 62, ITEM_BOMBCHU = 9,
     ITEM_EXT_BUTTON = 200, ITEM_EXT_SWORD_1 = 210, ITEM_EXT_BOOTS_2 = 224, ITEM_EXT_BOOTS_3 = 225,
     PLAYER_IA_NONE, PLAYER_IA_SLINGSHOT, PLAYER_IA_BOOMERANG,
     PLAYER_IA_BOW_FIRE = 110, PLAYER_IA_BOW_0E = 115, PLAYER_IA_FISHING_POLE = 120,
     PLAYER_IA_MASK_KEATON = 130, PLAYER_IA_MM_MASK_BUNNY, PLAYER_IA_MM_MASK_KEATON, PLAYER_IA_MM_MASK_TRUTH,
     PLAYER_MASK_NONE, PLAYER_MASK_BUNNY, PLAYER_MASK_KEATON, PLAYER_MASK_TRUTH,
     MMFORM_ACT_BOOMERANG_THROW = 1000,
-    BTN_B = 1, BTN_A = 2, BTN_R = 4, BTN_CUP = 8, BTN_CLEFT = 16, BTN_CDOWN = 32, BTN_CRIGHT = 64,
+    BTN_DISABLED = 255, BTN_B = 1, BTN_A = 2, BTN_R = 4, BTN_CUP = 8, BTN_CLEFT = 16, BTN_CDOWN = 32, BTN_CRIGHT = 64,
     BTN_DUP = 128, BTN_DDOWN = 256, BTN_DLEFT = 512, BTN_DRIGHT = 1024,
     PLAYER_STATE1_DAMAGED = 1 << 2, PLAYER_STATE1_DEAD = 1 << 7,
     PLAYER_STATE1_IN_CUTSCENE = 1 << 29, PLAYER_STATE1_ITEM_IN_HAND = 1 << 23,
@@ -127,6 +128,7 @@ static void MmForm_DrawDekuBubbleEffects(PlayState*);
 static s32 Player_IsDekuBubbleActive() { return sDekuBubbleActive; }
 static s32 Player_IsZoraBoomerangActive() { return sZoraBoomerangActive; }
 static bool TransformMasks_IsTransformed() { return transformed; }
+static bool TransformMasks_IsFDSkinMode() { return false; }
 static int MmForm_GetCurrentForm() { return gFormState.currentForm; }
 static bool MasterCycle_IsRiding() { return riding; }
 static bool MmMaskWear_BlocksSword() { return blocksSword; }

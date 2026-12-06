@@ -7,6 +7,9 @@
 #include "gui/UiVisibility.h"
 #include "z_en_fsn.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "2s2h/BenPort.h"
+#include "2s2h/Enhancements/Audio/TradingPostVoice.h"
+#include "2s2h/Enhancements/Graphics/TradingPostShopkeeper.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -414,6 +417,35 @@ void EnFsn_SpawnShopItems(EnFsn* this, PlayState* play) {
     }
 }
 
+static bool EnFsn_UsesPurahModel(EnFsn* this, PlayState* play) {
+    return ENFSN_IS_SHOP(&this->actor) && play->sceneId == SCENE_AYASHIISHOP && ResourceMgr_IsAltAssetsEnabled();
+}
+
+static bool EnFsn_HasPurahModel(EnFsn* this, PlayState* play) {
+    return this->purahModel != NULL && EnFsn_UsesPurahModel(this, play);
+}
+
+static void EnFsn_PlayPurahVoice(EnFsn* this, PlayState* play, MMTradingPostVoiceCue cue) {
+    if (EnFsn_HasPurahModel(this, play)) {
+        MMTradingPostVoice_Play(cue);
+    }
+}
+
+static void EnFsn_ShowExitText(EnFsn* this, PlayState* play) {
+    this->actor.textId = (CURRENT_DAY == 3) ? 0x29DF : 0x29D1;
+    Message_StartTextbox(play, this->actor.textId, &this->actor);
+    EnFsn_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_LEAVE);
+    Message_BombersNotebookQueueEvent(play, BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+}
+
+static bool EnFsn_CancelPurahPrompt(EnFsn* this, PlayState* play) {
+    if (EnFsn_HasPurahModel(this, play) && CHECK_BTN_ALL(CONTROLLER1(&play->state)->press.button, BTN_B)) {
+        EnFsn_ShowExitText(this, play);
+        return true;
+    }
+    return false;
+}
+
 void EnFsn_EndInteraction(EnFsn* this, PlayState* play) {
     if (this->cutsceneState == ENFSN_CUTSCENESTATE_PLAYING) {
         CutsceneManager_Stop(this->csId);
@@ -434,9 +466,7 @@ void EnFsn_EndInteraction(EnFsn* this, PlayState* play) {
 
 s32 EnFsn_TestEndInteraction(EnFsn* this, PlayState* play, Input* input) {
     if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
-        this->actor.textId = (CURRENT_DAY == 3) ? 0x29DF : 0x29D1;
-        Message_StartTextbox(play, this->actor.textId, &this->actor);
-        Message_BombersNotebookQueueEvent(play, BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+        EnFsn_ShowExitText(this, play);
         this->actionFunc = EnFsn_SetupEndInteraction;
         return true;
     }
@@ -487,9 +517,7 @@ s32 EnFsn_FacingShopkeeperDialogResult(EnFsn* this, PlayState* play) {
 
         case 1:
             Audio_PlaySfx_MessageCancel();
-            this->actor.textId = (CURRENT_DAY == 3) ? 0x29DF : 0x29D1;
-            Message_StartTextbox(play, this->actor.textId, &this->actor);
-            Message_BombersNotebookQueueEvent(play, BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+            EnFsn_ShowExitText(this, play);
             this->actionFunc = EnFsn_SetupEndInteraction;
             return true;
 
@@ -786,6 +814,7 @@ void EnFsn_Idle(EnFsn* this, PlayState* play) {
         }
         this->actor.textId = EnFsn_GetWelcome(play);
         Message_StartTextbox(play, this->actor.textId, &this->actor);
+        EnFsn_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_GREETING);
         player->actor.world.pos.x = 1.0f;
         player->actor.world.pos.z = -34.0f;
         this->actionFunc = EnFsn_BeginInteraction;
@@ -997,13 +1026,7 @@ void EnFsn_DeterminePrice(EnFsn* this, PlayState* play) {
             this->actor.textId = player->actor.textId;
             Message_CloseTextbox(play);
         } else if (itemAction <= PLAYER_IA_MINUS1) {
-            if (CURRENT_DAY == 3) {
-                this->actor.textId = 0x29DF;
-            } else {
-                this->actor.textId = 0x29D1;
-            }
-            Message_StartTextbox(play, this->actor.textId, &this->actor);
-            Message_BombersNotebookQueueEvent(play, BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+            EnFsn_ShowExitText(this, play);
             this->actionFunc = EnFsn_SetupEndInteraction;
         }
     }
@@ -1098,6 +1121,7 @@ void EnFsn_ResumeInteraction(EnFsn* this, PlayState* play) {
                 this->actor.textId = (this->numSellingItems <= 0) ? 0x29DE : 0x29D6;
             }
             Message_StartTextbox(play, this->actor.textId, &this->actor);
+            EnFsn_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_ASK_CONTINUE);
             if (CutsceneManager_GetCurrentCsId() == CS_ID_GLOBAL_TALK) {
                 CutsceneManager_Stop(CS_ID_GLOBAL_TALK);
             }
@@ -1324,10 +1348,11 @@ void EnFsn_AskCanBuyMore(EnFsn* this, PlayState* play) {
         }
     }
     if (talkState == TEXT_STATE_CHOICE) {
-        if (Message_ShouldAdvance(play)) {
+        if (!EnFsn_CancelPurahPrompt(this, play) && Message_ShouldAdvance(play)) {
             switch (play->msgCtx.choiceIndex) {
                 case 0:
                     Audio_PlaySfx_MessageDecide();
+                    EnFsn_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_CONTINUE);
                     this->actor.textId = 0xFF;
                     Message_StartTextbox(play, this->actor.textId, &this->actor);
                     this->actionFunc = EnFsn_DeterminePrice;
@@ -1335,9 +1360,7 @@ void EnFsn_AskCanBuyMore(EnFsn* this, PlayState* play) {
 
                 case 1:
                     Audio_PlaySfx_MessageCancel();
-                    this->actor.textId = (CURRENT_DAY == 3) ? 0x29DF : 0x29D1;
-                    Message_StartTextbox(play, this->actor.textId, &this->actor);
-                    Message_BombersNotebookQueueEvent(play, BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+                    EnFsn_ShowExitText(this, play);
                     break;
 
                 default:
@@ -1374,10 +1397,11 @@ void EnFsn_AskCanBuyAterRunningOutOfItems(EnFsn* this, PlayState* play) {
         }
     }
     if (talkState == TEXT_STATE_CHOICE) {
-        if (Message_ShouldAdvance(play)) {
+        if (!EnFsn_CancelPurahPrompt(this, play) && Message_ShouldAdvance(play)) {
             switch (play->msgCtx.choiceIndex) {
                 case 0:
                     Audio_PlaySfx_MessageDecide();
+                    EnFsn_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_CONTINUE);
                     this->isSelling = false;
                     this->actor.textId = 0x29CE;
                     Message_StartTextbox(play, this->actor.textId, &this->actor);
@@ -1386,9 +1410,7 @@ void EnFsn_AskCanBuyAterRunningOutOfItems(EnFsn* this, PlayState* play) {
 
                 case 1:
                     Audio_PlaySfx_MessageCancel();
-                    this->actor.textId = (CURRENT_DAY == 3) ? 0x29DF : 0x29D1;
-                    Message_StartTextbox(play, this->actor.textId, &this->actor);
-                    Message_BombersNotebookQueueEvent(play, BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+                    EnFsn_ShowExitText(this, play);
                     break;
 
                 default:
@@ -1495,6 +1517,8 @@ void EnFsn_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     EnFsn* this = (EnFsn*)thisx;
 
+    this->purahModel = NULL;
+    this->purahModelChecked = false;
     ActorShape_Init(&this->actor.shape, 0.0f, ActorShadow_DrawCircle, 20.0f);
 
     // #region 2S2H [Port] ENFSN_LIMB_MAX originally had a +1 because the game incorrectly thought the skel had 18 limbs
@@ -1529,6 +1553,11 @@ void EnFsn_Init(Actor* thisx, PlayState* play) {
 void EnFsn_Destroy(Actor* thisx, PlayState* play) {
     EnFsn* this = (EnFsn*)thisx;
 
+    if (this->purahModel != NULL) {
+        MMTradingPostVoice_Stop();
+        TradingPostShopkeeper_ReleaseModel(this->purahModel);
+        this->purahModel = NULL;
+    }
     Collider_DestroyCylinder(play, &this->collider);
 }
 
@@ -1701,7 +1730,7 @@ s32 EnFsn_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* p
             rot->z += TRUNCF_BINANG(Math_CosS(this->fidgetTableZ[fidgetIndex]) * 200.0f);
         }
     }
-    if (limbIndex == FSN_LIMB_TOUPEE) {
+    if (limbIndex == FSN_LIMB_TOUPEE && !EnFsn_HasPurahModel(this, play)) {
         *dList = NULL;
     }
     return false;
@@ -1715,28 +1744,54 @@ void EnFsn_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot,
         this->actor.focus.pos.y = this->actor.world.pos.y + 60.0f;
         this->actor.focus.pos.z = this->actor.world.pos.z;
 
-        OPEN_DISPS(play->state.gfxCtx);
+        if (!EnFsn_HasPurahModel(this, play)) {
+            OPEN_DISPS(play->state.gfxCtx);
 
-        gSPDisplayList(POLY_OPA_DISP++, gFsnGlassesFrameDL);
-        gSPDisplayList(POLY_OPA_DISP++, gFsnGlassesLensesDL);
+            gSPDisplayList(POLY_OPA_DISP++, gFsnGlassesFrameDL);
+            gSPDisplayList(POLY_OPA_DISP++, gFsnGlassesLensesDL);
 
-        CLOSE_DISPS(play->state.gfxCtx);
+            CLOSE_DISPS(play->state.gfxCtx);
+        }
     }
 }
 
-void EnFsn_Draw(Actor* thisx, PlayState* play) {
+static void EnFsn_DrawShopkeeper(EnFsn* this, PlayState* play) {
     static TexturePtr sEyeTextures[] = { gFsnEyeOpenTex, gFsnEyeHalfTex, gFsnEyeClosedTex };
-    s32 pad;
+
+    if (EnFsn_UsesPurahModel(this, play)) {
+        if (!this->purahModelChecked) {
+            this->purahModel = TradingPostShopkeeper_LoadModel(false);
+            this->purahModelChecked = true;
+        }
+        const TradingPostShopkeeperModel* model = this->purahModel;
+        if (model != NULL) {
+            const TradingPostShopkeeperVisual* visual = &model->eyes[this->eyeTexIndex];
+            if (visual->skeleton == NULL) {
+                visual = &model->eyes[TRADING_POST_EYE_OPEN];
+            }
+            SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, this->skelAnime.jointTable, model->dListCount,
+                                             EnFsn_OverrideLimbDraw, EnFsn_PostLimbDraw, &this->actor,
+                                             visual->skeletonPath);
+            return;
+        }
+    } else if (this->purahModel == NULL) {
+        this->purahModelChecked = false;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+    gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
+    gSPSegment(POLY_OPA_DISP++, 0x09, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
+    CLOSE_DISPS(play->state.gfxCtx);
+    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                          EnFsn_OverrideLimbDraw, EnFsn_PostLimbDraw, &this->actor);
+}
+
+void EnFsn_Draw(Actor* thisx, PlayState* play) {
     EnFsn* this = (EnFsn*)thisx;
     s16 i;
 
-    OPEN_DISPS(play->state.gfxCtx);
-
     Gfx_SetupDL37_Opa(play->state.gfxCtx);
-    gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
-    gSPSegment(POLY_OPA_DISP++, 0x09, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnFsn_OverrideLimbDraw, EnFsn_PostLimbDraw, &this->actor);
+    EnFsn_DrawShopkeeper(this, play);
 
     for (i = 0; i < this->totalSellingItems; i++) {
         this->items[i]->actor.scale.x = 0.2f;
@@ -1746,6 +1801,4 @@ void EnFsn_Draw(Actor* thisx, PlayState* play) {
 
     EnFsn_DrawCursor(this, play, this->cursorPos.x, this->cursorPos.y, this->cursorPos.z, this->drawCursor);
     EnFsn_DrawStickDirectionPrompts(this, play);
-
-    CLOSE_DISPS(play->state.gfxCtx);
 }

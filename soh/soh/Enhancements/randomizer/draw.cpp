@@ -2,6 +2,7 @@
 #include "ComboIkanaShieldResources.h"
 #include "mods/transformation_masks/assets/mm_asset_loader.h"
 #include "draw.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "objects/object_gi_sutaru/object_gi_sutaru.h"
 #include "NeiGiRender.h"
 #include "../../../../combo/NeiClockGI.h"
@@ -1911,6 +1912,12 @@ void Randomizer_DrawRitoMask(PlayState* play, GetItemEntry* getItemEntry) {
     Matrix_Pop();
     const uint8_t shimmerColor[4] = { 255, 212, 90, 255 };
     ComboDrawMaskShimmer(play, nullptr, shimmerColor, nullptr);
+}
+
+void Randomizer_DrawBanjoMask(PlayState* play, GetItemEntry* getItemEntry) {
+    if ((!BanjoMask_DrawGetItem(play)) && getItemEntry != nullptr) {
+        GetItem_Draw(play, GID_MASK_KEATON);
+    }
 }
 
 void Randomizer_DrawMarioMask(PlayState* play, GetItemEntry* getItemEntry) {

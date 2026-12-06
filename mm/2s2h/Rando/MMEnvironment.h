@@ -45,6 +45,8 @@ inline constexpr RandoOptionId OptionForType(RandoCheckType type) {
             return RO_SHUFFLE_RED_BOULDER_DROPS;
         case RCTYPE_SOIL:
             return RO_SHUFFLE_SOIL_DROPS;
+        case RCTYPE_SIGN:
+            return RO_SHUFFLE_SIGNS;
         default:
             return RO_MAX;
     }

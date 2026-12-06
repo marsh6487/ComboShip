@@ -10,6 +10,7 @@ extern "C" int32_t CVarGetInteger(const char* key,int32_t fallback){return !strc
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "Rando/MMEnvironment.h"
+#include "Rando/MMSignShuffle.h"
 #include "Rando/VanillaCompatibility.h"
 #include "rando/SongEvents.h"
 #include <cstdarg>
@@ -142,6 +143,23 @@ uint64_t gCurrentRegionTime;
 }
 bool HaveEnemySoul(ActorId) { std::abort(); }
 extern "C" unsigned char ExtEquip_HasItem(short, unsigned char) { return 0; }
+static void TestMMSignPlacements() {
+  using namespace Rando::MMSignShuffle;
+  const std::set<RandoCheckId> expected = {
+#define MM_SIGN_CHECK(id, scene) id,
+#include "Rando/MMSignChecks.inc"
+#undef MM_SIGN_CHECK
+  };
+  REQUIRE(expected.size() == 55);
+  REQUIRE(std::size(Placements) == 68);
+  std::set<RandoCheckId> identified;
+  for (const auto& placement : Placements) {
+    REQUIRE(Identify(placement.scene, placement.home) == placement.check);
+    REQUIRE(Identify(-1, placement.home) == RC_UNKNOWN);
+    identified.insert(placement.check);
+  }
+  REQUIRE(identified == expected);
+}
 static void TestActualEnvironmentalRules() {
   using namespace Rando;
   using namespace Rando::Logic;
@@ -200,6 +218,7 @@ int main() {
   TestAllEnvironmentFamilies();
   TestActualSourceAvailability();
   TestActualEnvironmentalRules();
+  TestMMSignPlacements();
   const RandoCheckType iconIndices[] = {
 #include "environment_category_indices.inc"
   };

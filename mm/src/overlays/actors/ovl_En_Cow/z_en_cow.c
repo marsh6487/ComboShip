@@ -5,6 +5,7 @@
  */
 
 #include "z_en_cow.h"
+#include "combo/rando/ContainerTint.h"
 #include "z64horse.h"
 #include "z64voice.h"
 
@@ -413,7 +414,14 @@ s32 EnCow_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* p
         rot->x += this->headTilt.x;
     }
     if (limbIndex == COW_LIMB_NOSE_RING) {
-        *dList = NULL;
+        u32 tint = MM_GetContainerTint(thisx, play);
+        if (!tint) {
+            *dList = NULL;
+        } else {
+            OPEN_DISPS(play->state.gfxCtx);
+            POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
+            CLOSE_DISPS(play->state.gfxCtx);
+        }
     }
 
     return false;
@@ -424,6 +432,11 @@ void EnCow_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot,
 
     if (limbIndex == COW_LIMB_HEAD) {
         Matrix_MultVec3f(&D_8099D63C, &this->actor.focus.pos);
+    }
+    if (limbIndex == COW_LIMB_NOSE_RING) {
+        OPEN_DISPS(play->state.gfxCtx);
+        POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, MM_GetContainerTint(thisx, play));
+        CLOSE_DISPS(play->state.gfxCtx);
     }
 }
 

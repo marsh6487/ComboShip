@@ -4,6 +4,7 @@
 #include "soh/Enhancements/randomizer/randomizer.h"
 #include "soh/Enhancements/randomizer/RCToRandInf.h"
 #include "soh/ShipInit.hpp"
+#include "ContainerTint.h"
 
 extern "C" {
 #include "src/overlays/actors/ovl_En_Cow/z_en_cow.h"
@@ -55,6 +56,18 @@ static CheckIdentity IdentifyCow(s32 sceneNum, s32 posX, s32 posZ) {
     IdentifyCheck(&cowIdentity, location);
 
     return cowIdentity;
+}
+
+u32 OOT_GetCowContainerTint(Actor* actor, PlayState* play) {
+    if (!Rando::ContainerTint::Enabled() || !RAND_GET_OPTION(RSK_SHUFFLE_COWS)) {
+        return 0;
+    }
+    const auto cow =
+        IdentifyCow(play->sceneNum, static_cast<s32>(actor->world.pos.x), static_cast<s32>(actor->world.pos.z));
+    if (cow.randomizerInf == RAND_INF_MAX || Flags_GetRandomizerInf(cow.randomizerInf)) {
+        return 0;
+    }
+    return Rando::ContainerTint::ForCheck(cow.randomizerCheck);
 }
 
 void RegisterShuffleCows() {

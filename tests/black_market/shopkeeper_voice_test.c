@@ -1,0 +1,134 @@
+#include "combo/actors/TradingPostShopkeeper.h"
+#include "combo/audio/TradingPostVoice.h"
+#include <assert.h>
+#include <stdio.h>
+
+static TradingPostShopkeeperModel fittedModel;
+static bool altAssets = true;
+static int lastCue = -1;
+static int cueCount;
+
+bool ResourceMgr_IsAltAssetsEnabled(void) {
+    return altAssets;
+}
+
+static void CaptureCue(MMTradingPostVoiceCue cue) {
+    lastCue = cue;
+    cueCount++;
+}
+
+#ifdef SHOPKEEPER_VOICE_OOT
+#include "soh/src/overlays/actors/ovl_En_Ossan/z_en_ossan.h"
+
+#undef osSyncPrintf
+#define osSyncPrintf(...) ((void)0)
+
+void SOHTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
+    CaptureCue(cue);
+}
+
+u32 Actor_ProcessTalkRequest(Actor* actor, PlayState* play) {
+    return true;
+}
+
+s32 Actor_OfferTalk(Actor* actor, PlayState* play, f32 range) {
+    return false;
+}
+
+void Play_SetShopBrowsingViewpoint(PlayState* play) {}
+void EnOssan_SetStateStartShopping(PlayState* play, EnOssan* shopkeeper, u8 skipHello) {}
+
+#include "shopkeeper_voice_actor.inc"
+
+int main(void) {
+    static PlayState play;
+    Player player = { 0 };
+    EnOssan shopkeeper = { 0 };
+    shopkeeper.fittedShopkeeper = &fittedModel;
+
+    play.sceneNum = SCENE_BAZAAR;
+    shopkeeper.actor.params = OSSAN_TYPE_BAZAAR;
+    assert(EnOssan_IsPurahRole(&shopkeeper, &play));
+    EnOssan_State_Idle(&shopkeeper, &play, &player);
+    assert(lastCue == MM_TRADING_POST_PURAH_GREETING && cueCount == 1);
+
+    shopkeeper.actor.params = OSSAN_TYPE_ADULT;
+    assert(EnOssan_IsPurahRole(&shopkeeper, &play));
+    EnOssan_PlayPurahVoice(&shopkeeper, &play, MM_TRADING_POST_PURAH_ASK_CONTINUE);
+    assert(lastCue == MM_TRADING_POST_PURAH_ASK_CONTINUE && cueCount == 2);
+    EnOssan_PlayPurahVoice(&shopkeeper, &play, MM_TRADING_POST_PURAH_CONTINUE);
+    assert(lastCue == MM_TRADING_POST_PURAH_CONTINUE && cueCount == 3);
+    EnOssan_PlayPurahVoice(&shopkeeper, &play, MM_TRADING_POST_PURAH_LEAVE);
+    assert(lastCue == MM_TRADING_POST_PURAH_LEAVE && cueCount == 4);
+
+    play.sceneNum = SCENE_POTION_SHOP_MARKET;
+    shopkeeper.actor.params = OSSAN_TYPE_MARKET_POTION;
+    assert(EnOssan_IsIreneRole(&shopkeeper, &play));
+    EnOssan_State_Idle(&shopkeeper, &play, &player);
+    assert(lastCue == MM_TRADING_POST_IRENE_GREETING && cueCount == 5);
+    play.sceneNum = SCENE_POTION_SHOP_KAKARIKO;
+    shopkeeper.actor.params = OSSAN_TYPE_KAKARIKO_POTION;
+    assert(EnOssan_IsIreneRole(&shopkeeper, &play));
+    EnOssan_State_Idle(&shopkeeper, &play, &player);
+    assert(lastCue == MM_TRADING_POST_IRENE_GREETING && cueCount == 6);
+
+    EnOssan_PlayPurahVoice(&shopkeeper, &play, MM_TRADING_POST_PURAH_CONTINUE);
+    altAssets = false;
+    EnOssan_State_Idle(&shopkeeper, &play, &player);
+    altAssets = true;
+    shopkeeper.fittedShopkeeper = NULL;
+    EnOssan_State_Idle(&shopkeeper, &play, &player);
+    assert(cueCount == 6 && player.stateFlags2 & PLAYER_STATE2_DISABLE_DRAW);
+    puts("PASS OoT Bazaar and Potion Shop greeting, cue and native fallback routing");
+}
+#else
+#include "mm/src/overlays/actors/ovl_En_Fsn/z_en_fsn.h"
+
+SaveContext gSaveContext;
+static int lastText;
+static int notebookEvents;
+
+void MMTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
+    CaptureCue(cue);
+}
+
+void Message_StartTextbox(PlayState* play, u16 textId, Actor* actor) {
+    lastText = textId;
+}
+
+void Message_BombersNotebookQueueEvent(PlayState* play, u8 event) {
+    assert(event == BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
+    notebookEvents++;
+}
+
+#include "shopkeeper_voice_actor.inc"
+
+int main(void) {
+    static PlayState play;
+    EnFsn shopkeeper = { 0 };
+    play.sceneId = SCENE_AYASHIISHOP;
+    shopkeeper.purahModel = &fittedModel;
+    EnFsn_PlayPurahVoice(&shopkeeper, &play, MM_TRADING_POST_PURAH_GREETING);
+    assert(lastCue == MM_TRADING_POST_PURAH_GREETING && cueCount == 1);
+
+    gSaveContext.save.day = 3;
+    assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    CONTROLLER1(&play.state)->press.button = BTN_B;
+    assert(EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    assert(lastCue == MM_TRADING_POST_PURAH_LEAVE && cueCount == 2);
+    assert(lastText == 0x29DF && notebookEvents == 1);
+
+    shopkeeper.actor.params = 1;
+    assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    shopkeeper.actor.params = 0;
+    altAssets = false;
+    assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    altAssets = true;
+    shopkeeper.purahModel = NULL;
+    assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    gSaveContext.save.day = 1;
+    EnFsn_ShowExitText(&shopkeeper, &play);
+    assert(cueCount == 2 && lastText == 0x29D1 && notebookEvents == 2);
+    puts("PASS MM Curiosity Shop cue, cancel, notebook and native fallback routing");
+}
+#endif

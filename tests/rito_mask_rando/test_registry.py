@@ -1,4 +1,4 @@
-"""Preserve R22 IDs and the cumulative append-only Solo MM, Rito and ZFG wallet identities."""
+"""Preserve R22 IDs and the cumulative append-only randomizer identities."""
 from pathlib import Path
 import json, re
 ROOT = Path(__file__).resolve().parents[2]
@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # This immutable prefix fixture records its exact source blob provenance.
 BASELINE = json.loads((Path(__file__).with_name('baseline_ids_r22.json')).read_text())
 assert BASELINE['baseline_commit'] == '191794e8c7534c30a55ee4ab4554e49356c6ca75'
-# The cumulative candidate keeps Solo MM's existing donor ordinals, then Rito, the ZFG wallet, and its mode.
+# Preserve the existing Solo MM, Rito and ZFG wallet IDs as Banjo and signs are appended.
 # These literals are a save/seed compatibility contract, not the current source's order.
 MM_OPTION_APPEND_IDS = [
  (100, 'RO_SHUFFLE_DUNGEON_ENTRANCES'),
@@ -28,14 +28,16 @@ MM_OPTION_APPEND_IDS = [
  (116, 'RO_SHUFFLE_RITO_MASK'),
  (117, 'RO_SHUFFLE_ZFG_WALLET'),
  (118, 'RO_ZFG_WALLET_MODE'),
+ (119, 'RO_CROSSOVER_BANJO_MASK'),
+ (120, 'RO_SHUFFLE_SIGNS'),
 ]
 def read(p): return (ROOT/p).read_text()
 for p, appended, end in [
  ('soh/soh/Enhancements/randomizer/randomizerEnums/RandomizerGet.h',
-  ['RG_RITO_MASK', 'RG_ZFG_WALLET'], 'RG_MAX'),
+  ['RG_RITO_MASK', 'RG_ZFG_WALLET', 'RG_BANJO_MASK'], 'RG_MAX'),
  ('soh/soh/Enhancements/randomizer/randomizerEnums/RandomizerSettingKey.h',
-  ['RSK_SHUFFLE_RITO_MASK', 'RSK_INCLUDE_ZFG_WALLET', 'RSK_ZFG_WALLET_MODE'], 'RSK_MAX'),
- ('mm/2s2h/Rando/Types.h', ['RI_OOT_NEI_RITO_MASK', 'RI_WALLET_ZFG'], 'RI_MAX'),
+  ['RSK_SHUFFLE_RITO_MASK', 'RSK_INCLUDE_ZFG_WALLET', 'RSK_ZFG_WALLET_MODE', 'RSK_CROSSOVER_BANJO_MASK'], 'RSK_MAX'),
+ ('mm/2s2h/Rando/Types.h', ['RI_OOT_NEI_RITO_MASK', 'RI_WALLET_ZFG', 'RI_BANJO_MASK'], 'RI_MAX'),
  ('mm/2s2h/Rando/Types.h', [name for _, name in MM_OPTION_APPEND_IDS], 'RO_MAX')]:
  current=read(p)
  prefix=end.split('_')[0]
@@ -54,7 +56,7 @@ for p, appended, end in [
 a=read('soh/soh/FleetShipCombo/FleetComboItems.h'); b=read('mm/2s2h/FleetShipCombo/FleetComboItems.h')
 assert a==b
 ids=lambda s:re.findall(r'X\((FCI_\w+),',s)
-assert ids(a)==BASELINE['identity_prefixes']['FCI']['names']+['FCI_RITO_MASK']
+assert ids(a)==BASELINE['identity_prefixes']['FCI']['names']+['FCI_RITO_MASK', 'FCI_BANJO_MASK']
 assert 'X(FCI_RITO_MASK, 1, FCI_F_NONE, RG_RITO_MASK, RI_OOT_NEI_RITO_MASK' in a
 for p,tok in [('soh/soh/Enhancements/randomizer/randomizer.cpp','RG_RITO_MASK'),('mm/2s2h/Rando/GiveItem.cpp','RI_OOT_NEI_RITO_MASK')]:
  assert re.search(r'case '+tok+r':\s*RitoMask_Grant\(\);\s*break;',read(p)),p

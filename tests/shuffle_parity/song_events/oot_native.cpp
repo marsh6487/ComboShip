@@ -12,7 +12,9 @@
 #include "tests/test_require.h"
 #include <nlohmann/json.hpp>
 #include <array>
+#include <map>
 #include <set>
+#include <vector>
 #include <memory>
 #include <algorithm>
 #include <string>
@@ -78,7 +80,7 @@ public:
 class Logic {
 public:
     std::set<RandomizerGet> available;
-    bool IsAdult = false, AtDay = false;
+    bool IsChild = false, IsAdult = false, AtDay = false, AtNight = false;
     bool CanUse(RandomizerGet item){return available.count(item);}
     bool HasItem(RandomizerGet item){return item==RG_CLOCK && (gSaveContext.ship.randomizerInf[RAND_INF_CLOCK/16]&(1<<(RAND_INF_CLOCK%16)));}
     bool CanPlaySongEvent(unsigned);bool ClockAllowsTimePass();
@@ -336,9 +338,12 @@ int main() {
     root.timePass = pedestal.timePass = false;
     root.adultNight = pedestal.adultNight = true;
     GetAccessibleLocationsStruct fromStart;
+    fromStart.trackerCheckRoutes = true;
+    fromStart.trackerRegionRoutes[{ &pedestal, RAT_ADULT_NIGHT }] = { { 42, RR_TOT_BEYOND_DOOR_OF_TIME, true } };
     PropagateTimeTravel(fromStart);
     REQUIRE(root.childNight && pedestal.childNight && fromStart.logicUpdated);
     REQUIRE(!root.childDay && !pedestal.childDay);
+    REQUIRE(fromStart.trackerRegionRoutes.at({ &root, RAT_CHILD_NIGHT }).front().source == 42);
     fromStart.logicUpdated = false;
     PropagateTimeTravel(fromStart);
     REQUIRE(!fromStart.logicUpdated);

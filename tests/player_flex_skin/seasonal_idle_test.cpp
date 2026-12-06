@@ -228,5 +228,34 @@ int main() {
     }
     active = routed = spring;
     assert(!resolve().ordinary[0][2]);
+
+    // Adult Summer ships the mounted open hands without legacy idle-arm assets.
+    const std::string summerRoot = "objects/seasonal_outfits/din/adult/summer";
+    resources.erase(summerRoot + "/Animations/FreeIdleArms");
+    resources.erase(summerRoot + "/IdleHands/Limb15");
+    resources.erase(summerRoot + "/IdleHands/Limb18");
+    resources[summerRoot + "/gLinkAdultLeftHandNearDL"] = mesh;
+    resources["alt/" + summerRoot + "/gLinkAdultLeftHandNearDL"] = altMesh;
+    resources[summerRoot + "/gLinkAdultRightHandNearDL"] = weighted;
+    resources[summerRoot + "/gLinkAdultLeftHandFarDL"] = weighted;
+    resources[summerRoot + "/gLinkAdultRightHandFarDL"] = mesh;
+    active = routed = summer;
+    anim.animation = const_cast<char*>(freeIdle);
+    anim.morphWeight = 0.f;
+    auto cuffs = resolve();
+    assert(!cuffs.active && !cuffs.rigid[0] && !cuffs.rigid[1]);
+    assert(cuffs.ordinary[0][0] == mesh->GetPointer() && cuffs.ordinary[0][1] == weighted->GetPointer());
+    assert(cuffs.ordinary[1][0] == weighted->GetPointer() && cuffs.ordinary[1][1] == mesh->GetPointer());
+
+    alt = true;
+    anim.animation = const_cast<char*>("__OTR__objects/gameplay_keep/gPlayerAnim_link_waitF_typeD_20f");
+    anim.morphWeight = .5f;
+    local.getItemId = 1;
+    cuffs = resolve();
+    assert(cuffs.ordinary[0][0] == altMesh->GetPointer() && cuffs.ordinary[1][0] == weighted->GetPointer());
+    assert(!cuffs.active && !cuffs.keepAuthoredRunHands && !cuffs.ordinary[0][2] && !cuffs.ordinary[1][2]);
+    assert(!resolve(&remote.actor).ordinary[0][0]);
+    assert(!resolve(nullptr, other).ordinary[0][0]);
+    assert(!resolve(nullptr, nullptr, pauseJoints).ordinary[0][0]);
     std::puts("PASS seasonal idle resolver: authored routes, phase, Alt Assets, missing/invalid payload, exact rig, local/gear gates");
 }

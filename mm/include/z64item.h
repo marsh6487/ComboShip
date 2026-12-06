@@ -328,6 +328,7 @@ typedef enum ItemId {
     /* 0xB3 */ ITEM_MAP_POINT_ZORA_CAPE,
     /* 0xB4 */ ITEM_SHIP, // 2S2H [Enhancement] Added to enable custom item gives
     /* 0xB5 */ ITEM_MARIO_MASK = 0xB5, // 2S2H [SM64 Mario Mode] C-Down slot toggle, gated by gSm64MarioMaskForce
+    /* 0xD3 */ ITEM_BANJO_MASK = 0xD3, // Crossover Items selector
     /* 0xB8 */ ITEM_B8 = 0xB8,
     /* 0xB9 */ ITEM_B9,
     /* 0xBA */ ITEM_BA,

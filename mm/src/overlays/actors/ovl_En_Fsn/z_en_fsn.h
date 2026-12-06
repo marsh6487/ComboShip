@@ -18,6 +18,7 @@
 #define ENFSN_LIMB_MAX FSN_LIMB_MAX
 
 struct EnFsn;
+struct TradingPostShopkeeperModel;
 
 typedef void (*EnFsnActionFunc)(struct EnFsn*, PlayState*);
 
@@ -70,6 +71,8 @@ typedef struct EnFsn {
     /* 0x448 */ f32 shopItemSelectedTween;
     /* 0x44C */ s16 animIndex;
     /* 0x44E */ u16 flags;
-} EnFsn; // size = 0x450
+    const struct TradingPostShopkeeperModel* purahModel;
+    bool purahModelChecked;
+} EnFsn;
 
 #endif // Z_EN_FSN_H

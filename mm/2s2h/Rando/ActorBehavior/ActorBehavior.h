@@ -58,6 +58,7 @@ void InitEnItem00Behavior();
 void InitEnJgameTsnBehavior();
 void InitEnJgBehavior();
 void InitEnJsBehavior();
+void InitEnKanbanBehavior();
 void InitEnKgyBehavior();
 void InitEnKitanBehavior();
 void InitEnKnightBehavior();

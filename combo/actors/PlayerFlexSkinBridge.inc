@@ -456,6 +456,14 @@ static void PlayerSkinStepSprings(PlayerSkinSpringState& history, const PlayerSk
     history.frame = frame;
 }
 
+static bool NpcFlexSkin_SharesSpringMotion(const PlayerSkinEntry& previous, const PlayerSkinEntry& next) {
+    const auto& before = previous.resource->Scalars;
+    const auto& after = next.resource->Scalars;
+    return previous.springs == next.springs &&
+           std::equal(before.begin(), before.end(), after.begin(), after.end(),
+                      [](const SOH::ScalarData& a, const SOH::ScalarData& b) { return a.u16 == b.u16; });
+}
+
 extern "C" bool NpcFlexSkin_PrepareSprings(const void* opaque, PlayState* play, const Actor* actor,
                                            const MtxF* native, Vec3f* offsets) {
     if (!play || play != gPlayState || !actor)
@@ -476,7 +484,13 @@ extern "C" bool NpcFlexSkin_PrepareSprings(const void* opaque, PlayState* play, 
         const auto& history = item.second;
         return history.play != play || history.scene != scene || frame - history.frame > 1;
     });
-    PlayerSkinStepSprings(npcSprings[actor], *entry, play, actor, native, offsets);
+    auto& history = npcSprings[actor];
+    // Blink variants use separate draw entries. A matching palette and profile
+    // attach to the same native matrices and can continue the current motion.
+    if (history.entry && history.entry != entry && NpcFlexSkin_SharesSpringMotion(*history.entry, *entry)) {
+        history.entry = entry;
+    }
+    PlayerSkinStepSprings(history, *entry, play, actor, native, offsets);
     return true;
 }
 

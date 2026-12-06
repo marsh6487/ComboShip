@@ -349,6 +349,7 @@ typedef struct NeiSaveData {
     // real consume/reacquire advances the revision; peers merge by max so old
     // ownership cannot resurrect a handed-in item. Append to preserve offsets.
     uint32_t tradeAdultRevision[23];
+    uint8_t banjoMaskOwned; // Crossover equipment unlock
 } NeiSaveData;
 
 // Hookshot-cell variant ids (which item currently fires from SLOT_HOOKSHOT). Returned by

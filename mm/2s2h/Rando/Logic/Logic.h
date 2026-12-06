@@ -149,7 +149,28 @@ void FindReachableRegionsWithExits(RandoRegionId currentRegion, std::set<RandoRe
                                    std::unordered_map<RandoRegionId, RegionTimeState>& regionTimeStates,
                                    const ResolveLogicExit& resolveExit);
 // Live inventory and discovered routes, with no item collection or save edits.
-std::set<RandoCheckId> GetAvailableChecks();
+struct AvailableCheckStep {
+    enum class Kind { Shuffled, SaveWarp, OwlWarp };
+    RandoRegionId from;
+    s32 source;
+    s32 destination;
+    int destinationGame;
+    bool discovered;
+    Kind kind = Kind::Shuffled;
+
+    bool operator==(const AvailableCheckStep&) const = default;
+};
+struct AvailableCheckDirection {
+    RandoRegionId region;
+    std::vector<AvailableCheckStep> entrances;
+    uint8_t honeyDays = 0;
+};
+struct AvailableCheckGuide {
+    std::map<RandoCheckId, AvailableCheckDirection> checks;
+    std::vector<AvailableCheckDirection> crossGameEntrances;
+    uint8_t honeyDaysCompleted = 0;
+};
+std::set<RandoCheckId> GetAvailableChecks(AvailableCheckGuide* guide = nullptr, bool includeUnvisited = false);
 RandoRegionId GetRegionIdFromEntrance(s32 entrance);
 // UI previews compute the same pools without replacing saved/imported oracle song mappings.
 void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool, std::vector<RandoItemId>& itemPool,

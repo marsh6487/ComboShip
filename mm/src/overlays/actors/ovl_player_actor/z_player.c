@@ -75,6 +75,7 @@
 // avoid double compilation. items.c is a stub until phase 4 rewrites it
 // against MM's native item dispatch.
 #include "expansions/sm64/sm64_mario.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "expansions/sm64/sm64_mario_surfaces.c"
 #include "expansions/sm64/sm64_mario_render.c"
 #include "expansions/sm64/sm64_mario.c"
@@ -14837,7 +14838,7 @@ void Player_Draw(Actor* thisx, PlayState* play) {
     if (wolfDrawn == 2) {
         return;
     }
-    if (wolfDrawn || PikachuForm_Draw(play, this)) {
+    if (wolfDrawn || PikachuForm_Draw(play, this) || BanjoMask_DrawPlayer(play, this)) {
         // Keep MM's freeze shell and item/effect presentation with replacement meshes.
         OPEN_DISPS(play->state.gfxCtx);
         if (this->stateFlags2 & PLAYER_STATE2_4000) {

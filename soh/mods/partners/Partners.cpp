@@ -165,6 +165,12 @@ void Menu() {
         ->AddWidget(path, "Lynel Encounters", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.CustomEnemies.Lynel")
         .Options(UIWidgets::CheckboxOptions().DefaultValue(true).Tooltip("Allow red-maned Lynel encounters."));
+    SohGui::GetSohMenu()
+        ->AddWidget(path, "Majora's Mask Enemies", WIDGET_CVAR_CHECKBOX)
+        .CVar(CUSTOM_ENEMIES_TERMINA_CVAR)
+        .Options(UIWidgets::CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use MM enemies in eligible OoT outdoor encounters and Enemy Randomizer. Requires mm.o2r and "
+            "the corresponding Custom Enemies setting. Arena enemies are available through Actor Viewer."));
     SohGui::GetSohMenu()->AddWidget(path, "Partners", WIDGET_SEPARATOR_TEXT);
     SohGui::GetSohMenu()
         ->AddWidget(path, "Malon Companion", WIDGET_CVAR_CHECKBOX)

@@ -145,52 +145,6 @@ bool Forest(PlayState* play) {
                                       gSaveContext.fileNum, gSaveContext.sceneLayer, gSaveContext.cutsceneIndex);
 #endif
 }
-bool AllowedScene(PlayState* play) {
-    if (!play)
-        return false;
-    if (Forest(play))
-        return true;
-#ifdef COMBO_MAGIC_MIRROR_MM
-    switch (play->sceneId) {
-        case SCENE_20SICHITAI2:
-        case SCENE_IKANA:
-        case SCENE_13HUBUKINOMITI:
-        case SCENE_ROMANYMAE:
-        case SCENE_22DEKUCITY:
-        case SCENE_00KEIKOKU:
-        case SCENE_F01:
-        case SCENE_30GYOSON:
-        case SCENE_31MISAKI:
-        case SCENE_24KEMONOMITI:
-        case SCENE_BOTI:
-        case SCENE_20SICHITAI:
-        case SCENE_21MITURINMAE:
-        case SCENE_11GORONNOSATO2:
-        case SCENE_35TAKI:
-        case SCENE_11GORONNOSATO:
-        case SCENE_10YUKIYAMANOMURA:
-        case SCENE_IKANAMAE:
-        case SCENE_F40:
-        case SCENE_F41:
-        case SCENE_10YUKIYAMANOMURA2:
-        case SCENE_14YUKIDAMANOMITI:
-        case SCENE_12HAKUGINMAE:
-        case SCENE_17SETUGEN:
-        case SCENE_17SETUGEN2:
-        case SCENE_26SARUNOMORI:
-        case SCENE_TOWN:
-        case SCENE_ICHIBA:
-        case SCENE_BACKTOWN:
-        case SCENE_CLOCKTOWER:
-        case SCENE_ALLEY:
-            return true;
-        default:
-            return false;
-    }
-#else
-    return play->sceneNum >= SCENE_HYRULE_FIELD && play->sceneNum <= SCENE_OUTSIDE_GANONS_CASTLE;
-#endif
-}
 bool Safe(PlayState* play, bool ownMessage) {
     if (!Mode() || !play || gGameState != &play->state || !play->state.running ||
         gSaveContext.gameMode != GAMEMODE_NORMAL || !ComboLostWoods_IsPlayableSlot(gSaveContext.fileNum) ||
@@ -250,7 +204,7 @@ bool Travel(PlayState* play, bool casting = false) {
     if (casting && (!play || play != sCastPlay || GET_PLAYER(play) != sCastPlayer ||
                     MagicMirrorPlayer_State(sCastPlayer) != MAGIC_MIRROR_CAST_READY))
         return false;
-    if (!MagicMirror_IsOwned() || !Safe(play, casting) || !AllowedScene(play) || !MirrorHost::PackAvailable())
+    if (!MagicMirror_IsOwned() || !Safe(play, casting) || !MirrorHost::PackAvailable())
         return false;
 #ifndef COMBO_MAGIC_MIRROR_MM
     if (Combo_IsCombinedGame()) {
@@ -519,8 +473,8 @@ void Update() {
         const auto text = CurrentText(play);
         const bool finished = sPromptAccepted && play->msgCtx.msgMode == MSGMODE_NONE && play->msgCtx.msgLength == 0;
         if (play != sPromptPlay || GET_PLAYER(play) != sPromptPlayer || (text != kPromptText && !finished) ||
-            !Safe(play, true) || !MagicMirror_IsOwned() || !AllowedScene(play) || !MirrorHost::PackAvailable() ||
-            play != sCastPlay || GET_PLAYER(play) != sCastPlayer || !MagicMirrorPlayer_State(sCastPlayer)) {
+            !Safe(play, true) || !MagicMirror_IsOwned() || !MirrorHost::PackAvailable() || play != sCastPlay ||
+            GET_PLAYER(play) != sCastPlayer || !MagicMirrorPlayer_State(sCastPlayer)) {
             MirrorHost::Trace("prompt-invalidated", play);
             ReleasePrompt(text == kPromptText);
             return;
@@ -550,7 +504,7 @@ void Update() {
         if (Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE && Message_ShouldAdvance(play)) {
             const bool yes = play->msgCtx.choiceIndex == 0;
             ConsumePromptInput(play);
-            if (yes && Safe(play, true) && AllowedScene(play) && MirrorHost::PackAvailable()) {
+            if (yes && Safe(play, true) && MirrorHost::PackAvailable()) {
                 sPromptAccepted = true;
                 Message_CloseTextbox(play);
                 MirrorHost::Trace("yes-closing", play);
@@ -567,7 +521,7 @@ void Update() {
         if (play != sCastPlay || GET_PLAYER(play) != sCastPlayer || !MagicMirrorPlayer_State(sCastPlayer) ||
             ++sCastTicks > 160 ||
             (!sDeparted && (!MagicMirror_IsOwned() || !Safe(play, true) || play->msgCtx.msgMode != MSGMODE_NONE ||
-                            !AllowedScene(play) || !MirrorHost::PackAvailable()))) {
+                            !MirrorHost::PackAvailable()))) {
             MirrorHost::Trace("cast-cancel", play);
             ReleaseCast();
         } else {
@@ -602,7 +556,7 @@ void Update() {
     const u16 pressed = PressedButton(play);
     if (!pressed)
         return;
-    if (!Safe(play, false) || !AllowedScene(play) || !MirrorHost::PackAvailable()) {
+    if (!Safe(play, false) || !MirrorHost::PackAvailable()) {
         MirrorHost::Error();
         return;
     }

@@ -92,6 +92,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_CLOCK_TOWN_EAST] = RandoRegion{ .sceneId = SCENE_TOWN,
         .checks = {
+            CHECK(RC_EAST_CLOCK_TOWN_SIGN, true),
             CHECK(RC_CLOCK_TOWN_EAST_SMALL_CRATE_01, true),
             CHECK(RC_CLOCK_TOWN_EAST_SMALL_CRATE_02, true),
             CHECK(RC_CLOCK_TOWN_EAST_POSTMAN_HAT, RANDO_EVENTS[RE_POSTMAN_FREEDOM] && BETWEEN(TIME_NIGHT3_PM_06_00, TIME_NIGHT3_AM_05_00)),
@@ -161,6 +162,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_CLOCK_TOWN_NORTH] = RandoRegion{ .sceneId = SCENE_BACKTOWN,
         .checks = {
+            CHECK(RC_NORTH_CLOCK_TOWN_SIGN, true),
             CHECK(RC_CLOCK_TOWN_NORTH_KEATON_GRASS_01, true),
             CHECK(RC_CLOCK_TOWN_NORTH_KEATON_GRASS_02, true),
             CHECK(RC_CLOCK_TOWN_NORTH_KEATON_GRASS_03, true),

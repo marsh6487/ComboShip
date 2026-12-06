@@ -177,7 +177,7 @@ void OpenMirrorText(u16* text, bool* fromTable) {
         *text == MirrorRuntime::kReceiptText
             // OoT's native newline is 0x01; C++ '\n' is its persistent-text
             // control (0x0A), which cannot close the native get-item receipt.
-            ? "You found the Magic Mirror!&Equip it to a C Button to return&to the Lost Woods from outdoors.\x04"
+            ? "You found the Magic Mirror!&Equip it to a C Button to return&to the Lost Woods.\x04"
               "Its reflection bridges worlds.&Use the item selector to switch&between Mirror and Time Gate."
             : "Return to the Lost Woods?\x01\x1B\x05\x42"
               "Yes\x01No\x05\x40";

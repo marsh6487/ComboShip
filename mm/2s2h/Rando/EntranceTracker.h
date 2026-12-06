@@ -5,6 +5,8 @@
 #include <ship/window/gui/GuiWindow.h>
 
 namespace Rando::EntranceTracker {
+std::string GetRouteSourceLabel(int32_t entrance);
+
 class Window final : public Ship::GuiWindow {
   public:
     using GuiWindow::GuiWindow;

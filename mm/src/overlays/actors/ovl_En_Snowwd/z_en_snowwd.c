@@ -5,6 +5,7 @@
  */
 
 #include "z_en_snowwd.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_snowwd/object_snowwd.h"
 #include "GameInteractor/GameInteractor.h"
 
@@ -127,7 +128,10 @@ void EnSnowwd_Draw(Actor* thisx, PlayState* play) {
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(gSnowTreeSnowLeavesTex));
+    u32 tint = MM_GetContainerTint(thisx, play);
+    POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
     gSPDisplayList(POLY_OPA_DISP++, gSnowTreeDL);
+    POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, tint);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

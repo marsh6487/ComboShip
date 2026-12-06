@@ -19,7 +19,9 @@ def declaration(source, name):
 def main():
     source = (ROOT / "mm/src/code/z_parameter.c").read_text()
     inventory = (ROOT / "mm/src/code/z_inventory.c").read_text()
-    bodies = [declaration(source, "gPlayerFormItemRestrictions["),
+    bodies = ['#include "mods/extended_equipment.h"',
+              '#include "mods/items/helpers/sword_equip.h"',
+              declaration(source, "gPlayerFormItemRestrictions["),
               declaration(inventory, "gEquipMasks["), declaration(inventory, "gEquipShifts["),
               source[source.rfind("typedef enum {", 0, source.index("PICTO_BOX_STATE_OFF")):
                      source.index("Input sPostmanTimerInput")],
@@ -27,6 +29,8 @@ def main():
                      source.index("s16 sPictoState")],
               function(source, "Interface_SetSceneRestrictions"),
               function(source, "Interface_UpdateDekuFlightBButton"),
+              function(inventory, "Inventory_GetEquippedBItem"),
+              function(source, "Interface_RestoreStashedLongsword"),
               function(source, "Interface_UpdateButtonsPart2")]
     flags = ["-DF3DEX_GBI_2", "-DCOMBO_BUILD", "-DMM_BUILD_DLL", "-DCONTROLLERBUTTONS_T=uint32_t",
              "-DNON_EQUIVALENT", "-DNON_MATCHING", "-Wno-int-conversion", "-Wno-incompatible-pointer-types",

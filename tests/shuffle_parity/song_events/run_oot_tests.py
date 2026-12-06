@@ -49,7 +49,11 @@ with tempfile.TemporaryDirectory(prefix='song-event-oot-') as td:
     code+='#undef osSyncPrintf\n#define osSyncPrintf(...) ((void)0)\n'
     code+='void DispatchNativeEventCheck(PlayState*play){auto*msgCtx=&play->msgCtx;'+owned+'\n'+choose+'\n'+dispatch+'}\n'
     access=(ROOT/'soh/soh/Enhancements/randomizer/location_access.cpp').read_text()
+    fill=(ROOT/'soh/soh/Enhancements/randomizer/3drando/fill.cpp').read_text()
+    fill_types=(ROOT/'soh/soh/Enhancements/randomizer/3drando/fill.hpp').read_text()
+    code+='\n'+function(fill_types, 'struct AvailableCheckEntrance')+';\n'
     code += '''
+using Rando::Logic;
 struct Region {
     bool timePass=true, childDay=false, childNight=false, adultDay=false, adultNight=false;
     bool Child() const { return childDay || childNight; }
@@ -68,14 +72,19 @@ void StopPerformanceTimer(int) {}
 struct GetAccessibleLocationsStruct {
     bool haveTimeAccess=true, foundTempleOfTime=true, validatedStartingRegion=true, logicUpdated=false;
     bool timePassChildDay=false, timePassChildNight=false, timePassAdultDay=false, timePassAdultNight=false;
+    bool trackerCheckRoutes=false;
+    std::map<std::pair<const Region*, RandoAgeTime>, std::vector<AvailableCheckEntrance>> trackerRegionRoutes;
 };
 void ProcessRegion(Region*, GetAccessibleLocationsStruct&, RandomizerGet, bool, bool) {}
 '''
     code += function(access, 'bool Region::TimePass(') + '\n' + function(access, 'void Region::ApplyTimePass(')
-    fill=(ROOT/'soh/soh/Enhancements/randomizer/3drando/fill.cpp').read_text()
+    code += '\n' + function(fill, 'struct TrackerAgeTimeAccess') + ';\n'
+    code += function(fill, 'static constexpr TrackerAgeTimeAccess TrackerAgeTimes[]') + ';\n'
+    code += function(fill, 'static void TrackRouteStep(') + '\n'
+    code += function(fill, 'static void TrackWaiting(') + '\n'
     code += '\n' + function(fill, 'static void SeedRegionAgeTime(') + '\n'
     code += function(fill, 'static void PropagateTimeTravel(') + '\n'
-    search = function(fill, 'static std::vector<RandomizerCheck> RunReachabilitySearch(')
+    search = function(fill, 'RunReachabilitySearch(')
     code += 'void NativeTrackerSeedRoot(RandoAgeTime startingAgeTime){' + function(
         search, 'if (startingAgeTime != RAT_NONE)') + '}\n'
     process = function(fill, 'void ProcessRegion(Region* region')

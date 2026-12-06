@@ -20,26 +20,47 @@ struct PlayState{int sceneNum=81,sceneId=45;struct{ActorListEntry actorLists[12]
  struct{struct{int num=0;}curRoom;}roomCtx;struct{int state=0;}pauseCtx,csCtx;
  struct{int msgMode=0;}msgCtx;int transitionTrigger=0,transitionMode=0,colCtx=0;};
 struct CollisionPoly{struct{int y=32767;}normal;};struct WaterBox{};
-constexpr int ACTOR_EN_TITE=1,ACTOR_EN_DEKUBABA=2,ACTOR_EN_ENCOUNT1=3;
+constexpr int ACTOR_EN_TITE=1,ACTOR_EN_DEKUBABA=2,ACTOR_EN_ENCOUNT1=3,ACTOR_EN_OKUTA=4;
 constexpr int ACTOR_EN_MINIBLIN=101,ACTOR_EN_HAMMERGEIST=102,ACTOR_EN_SBEETLE=103,ACTOR_EN_NEI_LYNEL=104;
 constexpr int ACTORCAT_NPC=4,ACTORCAT_DOOR=5,ACTORCAT_ENEMY=6,BGCHECK_SCENE=50;
 constexpr int MSGMODE_NONE=0,CS_STATE_IDLE=0,TRANS_TRIGGER_OFF=0,TRANS_MODE_OFF=0;
 PlayState state;PlayState*gPlayState=&state;Player testPlayer;
 #define GET_PLAYER(play) (&testPlayer)
-std::map<std::string,int>cv;bool assets=true,ground=true,wall=false,active=true;
+#define LINK_IS_ADULT adult
+#define CHECK_OWNED_EQUIP(type, value) ironBoots
+#define INV_CONTENT(item) items[item]
+constexpr int ITEM_NONE=0,ITEM_HOOKSHOT=1,ITEM_BOMB=2,ITEM_BOMBCHU=3,ITEM_HAMMER=4;
+int items[5]{};
+bool adult=true,ironBoots=false;
+std::map<std::string,int>cv;bool assets=true,ground=true,wall=false,active=true,badBatAssets=true,boeAssets=true;
 int CVarGetInteger(const char*key,int fallback){auto i=cv.find(key);return i==cv.end()?fallback:i->second;}
 bool Partners_IsActive(){return active;}
 extern "C" void CustomEnemies_ReportSkipped(int,int,int,int){}
 extern "C" uint8_t ResourceMgr_FileExists(const char*){return assets;}
 extern "C" int NativeLynel_Register(){return assets?104:-1;}
 extern "C" int NativeLynel_Id(){return assets?104:-1;}
+#include "combo/encounters/NativeCustomEnemies.h"
+bool available[CUSTOM_ENEMY_COUNT+1]{};
+bool waterPresent=false;
+int registrationAttempts=0;
+#define TERMINA_ENEMY(key, stem, text, name, habitat, params, height, radius, clearance, hint) \
+ extern "C" int NativeMm##stem##_Register() { \
+   ++registrationAttempts; return available[CUSTOM_ENEMY_##key] ? 100 + CUSTOM_ENEMY_##key : -1; \
+ } \
+ extern "C" int NativeMm##stem##_Id() { \
+   return available[CUSTOM_ENEMY_##key] ? 100 + CUSTOM_ENEMY_##key : -1; \
+ }
+#include "combo/encounters/TerminaEnemyList.inc.h"
+#undef TERMINA_ENEMY
 extern "C" {s16 gEnMiniblinId=101,gEnHammergeistId=102,gEnSbeetleId=103;void Trutefel_EnsureActorsRegistered(){}}
 CollisionPoly poly;
 float floorStub(CollisionPoly**p,int*bg){*p=ground?&poly:nullptr;*bg=BGCHECK_SCENE;return 0;}
 float BgCheck_EntityRaycastFloor5(int*,CollisionPoly**p,int*bg,Actor*,Vec3f*){return floorStub(p,bg);}
 float BgCheck_EntityRaycastFloor5(PlayState*,int*,CollisionPoly**p,int*bg,Actor*,Vec3f*){return floorStub(p,bg);}
 bool BgCheck_EntityCheckCeiling(int*,float*,Vec3f*,float,CollisionPoly**,int*,Actor*){return false;}
-bool WaterBox_GetSurface1(PlayState*,int*,float,float,float*,WaterBox**){return false;}
+bool WaterBox_GetSurface1(PlayState*,int*,float,float,float*y,WaterBox**box){
+ static WaterBox fixtureBox;*y=220;*box=&fixtureBox;return waterPresent;
+}
 bool BgCheck_EntityLineTest1(int*,Vec3f*,Vec3f*,Vec3f*,CollisionPoly**,bool,bool,bool,bool,int*){return wall;}
 void update(){}
 Actor pool[32];int spawned=0,killed=0;
@@ -92,6 +113,40 @@ int main(){
  CustomEnemies_ActorDestroyed(&pool[spawned-1]);pool[spawned-1].update=update;
  CustomEnemies_Tick();assert(spawned==before); // destroyed identity cannot alias a reused allocation
  id=999;CustomEnemies_ReplaceEntry(&state,&id,&params,0,0,0);assert(id==999);
+#if !NEI_MM
+ assert(registrationAttempts==0);
+ for (int kind=CUSTOM_ENEMY_BAD_BAT;kind<=CUSTOM_ENEMY_COUNT;++kind) {
+     available[kind]=true;
+     const auto* hint=FindEnemyHint(CustomEnemies_Id(kind));
+     assert(hint && *hint->name && *hint->advice && !seenHints[hint->ootId]++);
+     available[kind]=false;
+ }
+ assert(!(Selected() & CustomEncounters::TerminaMask));
+ CustomEnemies_Reset();CustomEnemies_RecordEntry(&state,ACTOR_EN_TITE,0,0,0,-1);
+ cv["gEnhancements.CustomEnemies.Miniblin"]=0;cv[CUSTOM_ENEMIES_TERMINA_CVAR]=1;
+ CustomEnemies_Tick();assert(spawned==before);
+ available[CUSTOM_ENEMY_BAD_BAT]=true;
+ CustomEnemies_Tick();assert(spawned==before+1);
+ assert(pool[before].id==105 && pool[before].world.pos.y==80);
+ cv[CUSTOM_ENEMIES_TERMINA_CVAR]=0;
+ CustomEnemies_Tick();assert(!pool[before].update);
+
+ cv[CUSTOM_ENEMIES_TERMINA_CVAR]=1;
+ available[CUSTOM_ENEMY_BIO_BABA]=available[CUSTOM_ENEMY_WART]=true;
+ assert(!CustomEnemies_CanSpawn(&state,CUSTOM_ENEMY_BIO_BABA,0,0,0));
+ assert(!CustomEnemies_CanSpawn(&state,CUSTOM_ENEMY_WART,0,0,0));
+ assert(!CustomEnemies_CanSpawn(&state,CUSTOM_ENEMY_SNAPPER,0,0,0));
+ assert(CustomEnemies_SpawnParams(CUSTOM_ENEMY_REAL_BOMBCHU)==255);
+ CustomEnemies_Reset();CustomEnemies_RecordEntry(&state,ACTOR_EN_OKUTA,0,150,0,0);
+ waterPresent=true;
+ CustomEnemies_Tick();assert(spawned==before+1); // Gear guard for aquatic encounters
+ ironBoots=true;items[ITEM_HOOKSHOT]=ITEM_HOOKSHOT;
+ CustomEnemies_Tick();assert(spawned==before+2);
+ assert(pool[before+1].id==100+CUSTOM_ENEMY_BIO_BABA && pool[before+1].world.pos.y==220);
+
+#else
+ assert(CustomEnemies_Id(CUSTOM_ENEMY_BAD_BAT)==-1 && CustomEnemies_Id(CUSTOM_ENEMY_BOE)==-1);
+#endif
 }
 '''
 

@@ -53,6 +53,8 @@ def main():
             if re.search(r"\b" + name + r"\([^;{}]*\)\s*\{", dependency):
                 production += function(dependency, name) + "\n"
     production += buttons[buttons.index('extern "C" {'):]
+    if "static bool Inventory_IsGreatFairySwordEquipped(" in parameter:
+        production += "\n" + function(parameter, "Inventory_IsGreatFairySwordEquipped")
     production += "\n" + "\n".join(function(parameter, name) for name in (
         "Rando_Inventory_SwapAgeEquipment", "Inventory_SwapAgeEquipment"))
     production += "\n" + function(age, "SwitchAge_HandleNonLogicEquipmentSwap")
@@ -107,7 +109,7 @@ def main():
             subprocess.run([os.environ.get("CXX", "c++"), *flags, *(["-DCOMBO_BUILD"] if combined else []),
                             *includes, str(ROOT / "tests/combo_button_transfer/age_shadow_test.cpp"),
                             "-o", str(binary)], check=True)
-            for mode in ("native", "nonlogic", "storage", "empty-hud", "trade-age"):
+            for mode in ("native", "nonlogic", "storage", "empty-hud", "trade-age", "great-fairy-sword"):
                 result = subprocess.run([str(binary), mode], env={**os.environ,
                     "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "halt_on_error=1"})
                 failures += bool(result.returncode)

@@ -17,6 +17,7 @@
 #include "ComboSettingsSync.h" // combo-owned cross-game settings sync
 #include "BlackMarketAppearance.h"
 #include "WhatsNew.h"
+#include "rando/CheckRouteGuide.h"
 #include "rando/ComboPlaythrough.h" // plando: ParseSpoilerPlacements + Suffix/BuildForeignArray + slot paths
 #include <imgui.h>
 #include <libultraship/libultraship.h>         // CVar bridge (CVarGet/Set* incl. color) + color.h (Color_RGBA8)
@@ -790,6 +791,28 @@ void DrawCheckTrackerSharedPanel() {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
             ImGui::SetTooltip("Use your current inventory and discovered shuffled entrances.");
         }
+
+        namespace Guide = ComboRando::CheckRouteGuide;
+        bool guide = CVarGetInteger(Guide::ShowCVar, 0) != 0;
+        ComboRando::ComboMenu_PushCheckbox(theme);
+        if (ImGui::Checkbox(Guide::ShowLabel, &guide)) {
+            CVarSetInteger(Guide::ShowCVar, guide);
+            changed = true;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+            ImGui::SetTooltip("%s", Guide::ShowHelp);
+        }
+        if (guide && !CVarGetInteger("gSettings.DisableChanges", 0)) {
+            bool reveal = CVarGetInteger(Guide::UnvisitedCVar, 0) != 0;
+            if (ImGui::Checkbox(Guide::UnvisitedLabel, &reveal)) {
+                CVarSetInteger(Guide::UnvisitedCVar, reveal);
+                changed = true;
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                ImGui::SetTooltip("%s", Guide::UnvisitedHelp);
+            }
+        }
+        ComboRando::ComboMenu_PopCheckbox();
 
         ImGui::SeparatorText("Appearance (both games)");
         const char* kWindowTypes[] = { "Floating (overlay)", "Window" };

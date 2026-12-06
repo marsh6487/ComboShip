@@ -1,6 +1,7 @@
 #include "global.h"
 #include "gameplay/ComboFaroresWind.h"
 #include "z64horse.h"
+#include "mods/items/helpers/sword_equip.h"
 #include "overlays/gamestates/ovl_file_choose/z_file_select.h"
 #include <string.h>
 #include "BenPort.h"
@@ -607,7 +608,9 @@ void Sram_SaveEndOfCycle(PlayState* play) {
 
     // NEI: a bare sword slot (ext sword taken off) must stay bare — the vanilla reset assumes Link
     // always owns the Kokiri Sword and would hand one out here.
-    if ((GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_NONE) &&
+    // A selected longsword lives on human B and may still have a native short-sword tier.
+    if (!MmSword_IsLongsword(BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B)) &&
+        (GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_NONE) &&
         (GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) <= EQUIP_VALUE_SWORD_RAZOR)) {
         SET_EQUIP_VALUE(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_KOKIRI);
 

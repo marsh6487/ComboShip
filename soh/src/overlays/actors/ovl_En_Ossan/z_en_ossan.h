@@ -7,6 +7,7 @@
 #include "overlays/actors/ovl_En_GirlA/z_en_girla.h"
 
 struct EnOssan;
+struct TradingPostShopkeeperModel;
 
 typedef void (*EnOssanActionFunc)(struct EnOssan*, PlayState*);
 typedef void (*EnOssanTalkOwnerFunc)(PlayState*);
@@ -64,7 +65,12 @@ typedef struct EnOssan {
     /* 0x02CD */ u8 stickAnimState;
     /* 0x02D0 */ f32 shopItemSelectedTween;
     /* 0x02D4 */ f32 cameraFaceAngle; // stored in degrees
-} EnOssan; // size = 0x02D8
+    const struct TradingPostShopkeeperModel* fittedShopkeeper;
+    s16 fittedIdleFrame;
+    s16 fittedNoticeFrame;
+    bool fittedModelChecked;
+    bool fittedWasNear;
+} EnOssan;
 
 typedef enum {
     /* 00 */ OSSAN_TYPE_KOKIRI,

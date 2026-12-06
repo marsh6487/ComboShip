@@ -33,6 +33,9 @@ void Rando::RemoveItem(RandoItemId randoItemId) {
     // Soul catalog mm_remove end
 
     switch (randoItemId) {
+        case RI_BANJO_MASK:
+            Nei_Save()->banjoMaskOwned = 0;
+            break;
         case RI_OOT_NEI_RITO_MASK:
             RitoMask_Remove();
             break;

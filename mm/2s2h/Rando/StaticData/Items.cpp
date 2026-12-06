@@ -418,6 +418,7 @@ std::map<RandoItemId, RandoStaticItem> Items = {
     RI(RI_OOT_NEI_MOGMA_MITTS,        "the",  "Mogma Mitts",                RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE),
     RI(RI_OOT_NEI_POKE_BALL,          "a",    "Poke Ball",                  RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE), // soh English is "Poké Ball"; é dropped (MM charmap-safe)
     RI(RI_OOT_NEI_MARIO_MASK,         "the",  "Mario Mask",                 RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE),
+    RI(RI_BANJO_MASK, "the", "Banjo Mask", RITYPE_MAJOR, ITEM_NONE, GI_NONE, GID_NONE),
     RI(RI_OOT_NEI_SHOVEL,             "the",  "Shovel",                     RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE),
     RI(RI_OOT_NEI_SPINNER,            "the",  "Spinner",                    RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE),
     RI(RI_OOT_NEI_SWITCH_HOOK,        "the",  "Switch Hook",                RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_NONE),
@@ -1371,6 +1372,8 @@ const char* GetIconTexturePath(RandoItemId randoItemId) {
             return "__OTR__textures/icon_item_custom/gItemIconMinishCapTex";
         case RI_OOT_NEI_MOGMA_MITTS:
             return "__OTR__textures/icon_item_custom/gItemIconMogmaMittsTex";
+        case RI_BANJO_MASK:
+            return "__OTR__textures/icon_item_custom/gItemIconBanjoMaskTex";
         case RI_OOT_NEI_MARIO_MASK:
             return "__OTR__textures/icon_item_custom/gItemIconMarioMaskTex";
         case RI_OOT_NEI_POKE_BALL:

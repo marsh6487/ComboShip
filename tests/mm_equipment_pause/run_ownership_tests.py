@@ -298,9 +298,9 @@ void RecordPrimColor(u8, u8, u8, u8 alpha) { primAlpha = alpha; }
     # without wiring it into ExtractShared must still fail the publishing test.
     kokiri_expression = re.search(r'\{\s*"kokiri"\s*,\s*(.*?)\s*\}', sync, re.S)
     sword_nibble = re.search(r'int swordNibble\s*=\s*MM_EQ\.equipment\s*&\s*0xF\s*;', sync)
-    if not kokiri_expression or not sword_nibble:
+    if not kokiri_expression:
         raise ValueError("MM ExtractShared kokiri expression")
-    export_body = ("NeiSaveData* nei = Nei_Save();\n" + sword_nibble.group(0) +
+    export_body = ("NeiSaveData* nei = Nei_Save();\n" + (sword_nibble.group(0) if sword_nibble else "") +
                    "\nreturn " + kokiri_expression.group(1) + ";\n")
     if re.search(r"^(?:static\s+)?bool\s+NativeKokiriOwned\(", sync, re.M):
         code += production_function(sync, "NativeKokiriOwned") + "\n"

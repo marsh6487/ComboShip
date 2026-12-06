@@ -13,6 +13,11 @@ extern "C" {
 extern s16 gEnMiniblinId, gEnHammergeistId, gEnSbeetleId;
 }
 extern "C" void Trutefel_EnsureActorsRegistered(void);
+#define TERMINA_ENEMY(key, stem, text, name, habitat, params, height, radius, clearance, hint) \
+    extern "C" int NativeMm##stem##_Register(void);                                            \
+    extern "C" int NativeMm##stem##_Id(void);
+#include "TerminaEnemyList.inc.h"
+#undef TERMINA_ENEMY
 #endif
 #if NEI_MM
 #define EncounterScene(play) ((play)->sceneId)
@@ -20,7 +25,56 @@ extern "C" void Trutefel_EnsureActorsRegistered(void);
 #define EncounterScene(play) ((play)->sceneNum)
 #endif
 namespace {
-using CustomEncounters::Enemy;
+enum class Terrain { Ground, Air, Water, Arena };
+
+struct TerminaEnemy {
+    Terrain terrain;
+    int params;
+    int height;
+    float radius;
+    float clearance;
+#if !NEI_MM
+    int (*registerActor)();
+    int (*actorId)();
+#endif
+};
+
+constexpr TerminaEnemy terminaEnemies[] = {
+#if !NEI_MM
+#define TERMINA_ENEMY(key, stem, text, name, habitat, params, height, radius, clearance, hint) \
+    { Terrain::habitat, params, height, radius, clearance, NativeMm##stem##_Register, NativeMm##stem##_Id },
+#else
+#define TERMINA_ENEMY(key, stem, text, name, habitat, params, height, radius, clearance, hint) \
+    { Terrain::habitat, params, height, radius, clearance },
+#endif
+#include "TerminaEnemyList.inc.h"
+#undef TERMINA_ENEMY
+};
+static_assert(std::size(terminaEnemies) == CUSTOM_ENEMY_COUNT - CUSTOM_ENEMY_LAST_LEGACY);
+
+const TerminaEnemy* Termina(int kind) {
+    if (kind < CUSTOM_ENEMY_BAD_BAT || kind > CUSTOM_ENEMY_COUNT)
+        return nullptr;
+    return &terminaEnemies[kind - CUSTOM_ENEMY_BAD_BAT];
+}
+
+#if !NEI_MM
+bool TerminaEnabled() {
+    return CVarGetInteger(CUSTOM_ENEMIES_TERMINA_CVAR, 0) != 0;
+}
+
+bool CanUseDeepWater() {
+    return LINK_IS_ADULT && CHECK_OWNED_EQUIP(EQUIP_TYPE_BOOTS, EQUIP_INV_BOOTS_IRON) &&
+           INV_CONTENT(ITEM_HOOKSHOT) != ITEM_NONE;
+}
+
+bool CanFight(int kind) {
+    if (kind == CUSTOM_ENEMY_SNAPPER)
+        return INV_CONTENT(ITEM_BOMB) == ITEM_BOMB || INV_CONTENT(ITEM_BOMBCHU) == ITEM_BOMBCHU ||
+               (LINK_IS_ADULT && INV_CONTENT(ITEM_HAMMER) == ITEM_HAMMER);
+    return true;
+}
+#endif
 struct Habitat {
     int scene;
     unsigned mask;
@@ -46,6 +100,7 @@ struct Anchor {
     int room = -1;
     Actor* actor = nullptr;
     int kind = 0;
+    bool water = false;
 };
 std::array<Anchor, 64> anchors{};
 size_t anchorCount = 0;
@@ -55,7 +110,11 @@ CustomEncounters::Visit encounterVisit;
 unsigned RegionMask(int scene) {
     for (auto h : habitats)
         if (h.scene == scene)
+#if NEI_MM
             return h.mask;
+#else
+            return h.mask | CustomEncounters::TerminaMask;
+#endif
     return 0;
 }
 bool Source(int id, int params) {
@@ -87,11 +146,28 @@ bool Live(Actor* actor) {
 }
 unsigned Selected() {
     unsigned mask = 0;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < CUSTOM_ENEMY_LAST_LEGACY; ++i)
         if (CVarGetInteger(keys[i], 1) && CustomEnemies_Id(i + 1) >= 0)
             mask |= 1u << i;
+#if !NEI_MM
+    if (TerminaEnabled()) {
+        for (int kind = CUSTOM_ENEMY_BAD_BAT; kind <= CUSTOM_ENEMY_COUNT; ++kind)
+            if (Termina(kind)->actorId() >= 0 && CanFight(kind))
+                mask |= 1u << (kind - 1);
+    }
+#endif
     return mask;
 }
+
+unsigned TerrainMask(unsigned mask, bool water) {
+    for (int kind = CUSTOM_ENEMY_BAD_BAT; kind <= CUSTOM_ENEMY_COUNT; ++kind) {
+        const auto terrain = Termina(kind)->terrain;
+        if (terrain == Terrain::Arena || (terrain == Terrain::Water) != water)
+            mask &= ~(1u << (kind - 1));
+    }
+    return water ? mask & CustomEncounters::TerminaMask : mask;
+}
+
 float Floor(PlayState* play, Vec3f p, CollisionPoly** poly, int* bg) {
     p.y += 120;
 #if NEI_MM
@@ -110,14 +186,17 @@ bool Ground(PlayState* play, Vec3f& p, int kind) {
     float ceilingY;
     CollisionPoly* ceiling = nullptr;
     int ceilingBg;
-    if (BgCheck_EntityCheckCeiling(&play->colCtx, &ceilingY, &ceilingPos, (kind == 2 || kind == 4) ? 220 : 80, &ceiling,
-                                   &ceilingBg, &GET_PLAYER(play)->actor))
+    const auto* species = Termina(kind);
+    const bool large = kind == 2 || kind == 4;
+    const float clearance = species ? species->clearance : (large ? 220.0f : 80.0f);
+    if (BgCheck_EntityCheckCeiling(&play->colCtx, &ceilingY, &ceilingPos, clearance, &ceiling, &ceilingBg,
+                                   &GET_PLAYER(play)->actor))
         return false;
     float water;
     WaterBox* box = nullptr;
     if (WaterBox_GetSurface1(play, &play->colCtx, p.x, p.z, &water, &box) && water > y - 5)
         return false;
-    const float radius = (kind == 2 || kind == 4) ? 180.0f : 65.0f;
+    const float radius = species ? species->radius : (large ? 180.0f : 65.0f);
     for (int i = 0; i < 8; ++i) {
         float angle = i * 0.785398163f;
         Vec3f q = { p.x + std::cos(angle) * radius, y, p.z + std::sin(angle) * radius };
@@ -135,6 +214,51 @@ bool Ground(PlayState* play, Vec3f& p, int kind) {
     p.y = y;
     return true;
 }
+#if !NEI_MM
+bool DeepWater(PlayState* play, Vec3f& p, int kind) {
+    float surface;
+    WaterBox* box = nullptr;
+    if (!WaterBox_GetSurface1(play, &play->colCtx, p.x, p.z, &surface, &box))
+        return false;
+
+    const auto waterDepthAt = [&](Vec3f sample, float* floor) {
+        CollisionPoly* poly = nullptr;
+        int bg = 0;
+        sample.y = surface + 5.0f;
+        *floor = Floor(play, sample, &poly, &bg);
+        float edgeSurface;
+        WaterBox* edge = nullptr;
+        return poly && bg == BGCHECK_SCENE &&
+               WaterBox_GetSurface1(play, &play->colCtx, sample.x, sample.z, &edgeSurface, &edge) && edge == box &&
+               edgeSurface - *floor >= 120.0f;
+    };
+
+    float floor;
+    if (!waterDepthAt(p, &floor))
+        return false;
+    const float radius = Termina(kind)->radius;
+    for (int i = 0; i < 8; ++i) {
+        const float angle = i * 0.785398163f;
+        const Vec3f edge = { p.x + std::cos(angle) * radius, surface, p.z + std::sin(angle) * radius };
+        float edgeFloor;
+        if (!waterDepthAt(edge, &edgeFloor))
+            return false;
+        Vec3f start = { p.x, surface - 45.0f, p.z }, end = { edge.x, surface - 45.0f, edge.z }, hit;
+        CollisionPoly* wall = nullptr;
+        int bg;
+        if (BgCheck_EntityLineTest1(&play->colCtx, &start, &end, &hit, &wall, true, false, false, true, &bg))
+            return false;
+    }
+    if (kind == CUSTOM_ENEMY_BIO_BABA)
+        p.y = surface;
+    else if (kind == CUSTOM_ENEMY_DEXIHAND)
+        p.y = floor + 3.0f;
+    else
+        p.y = (surface + floor) * 0.5f;
+    return true;
+}
+#endif
+
 void EnsureVisit(PlayState* play) {
     if (encounterPlay != play || encounterScene != EncounterScene(play)) {
         CustomEnemies_Reset();
@@ -145,6 +269,10 @@ void EnsureVisit(PlayState* play) {
 }
 } // namespace
 extern "C" int CustomEnemies_Id(int kind) {
+#if !NEI_MM
+    if (const auto* species = Termina(kind))
+        return species->registerActor();
+#endif
     if (kind < 1 || kind > 4 || !ResourceMgr_FileExists(gates[kind - 1]))
         return -1;
     if (kind == 4)
@@ -158,11 +286,33 @@ extern "C" int CustomEnemies_Id(int kind) {
     return ids[kind - 1];
 #endif
 }
+extern "C" int CustomEnemies_SpawnHeight(int kind) {
+    const auto* species = Termina(kind);
+    return species ? species->height : 0;
+}
+extern "C" int16_t CustomEnemies_SpawnParams(int kind) {
+    const auto* species = Termina(kind);
+    return species ? static_cast<int16_t>(species->params) : 0;
+}
+extern "C" const char* CustomEnemies_Name(int kind) {
+    if (Termina(kind))
+        return CustomEncounters::TerminaEnemyHints[kind - CUSTOM_ENEMY_BAD_BAT].name;
+    return kind >= 1 && kind <= CUSTOM_ENEMY_LAST_LEGACY ? CustomEncounters::EnemyHints[kind - 1].name : nullptr;
+}
 extern "C" int CustomEnemies_CanSpawn(PlayState* play, int kind, float x, float y, float z) {
-    if (!play || kind < 1 || kind > 4 || !GET_PLAYER(play) || CustomEnemies_Id(kind) < 0)
+    if (!play || kind < 1 || kind > CUSTOM_ENEMY_COUNT || !GET_PLAYER(play))
         return false;
+    if (const auto* species = Termina(kind)) {
+#if !NEI_MM
+        if (!CanFight(kind))
+            return false;
+#endif
+        if (species->terrain == Terrain::Water || species->terrain == Terrain::Arena ||
+            !RegionMask(EncounterScene(play)))
+            return false;
+    }
     Vec3f p = { x, y, z };
-    return Ground(play, p, kind);
+    return Ground(play, p, kind) && CustomEnemies_Id(kind) >= 0;
 }
 extern "C" int CustomEnemies_Kind(int id) {
     // ID lookup never registers actors or touches resources in the frame loop.
@@ -170,15 +320,20 @@ extern "C" int CustomEnemies_Kind(int id) {
     const int ids[] = { ACTOR_EN_MINIBLIN, ACTOR_EN_HAMMERGEIST, ACTOR_EN_SBEETLE, ACTOR_EN_NEI_LYNEL };
 #else
 
+    for (int kind = CUSTOM_ENEMY_BAD_BAT; kind <= CUSTOM_ENEMY_COUNT; ++kind)
+        if (id >= 0 && Termina(kind)->actorId() == id)
+            return kind;
     const int ids[] = { gEnMiniblinId, gEnHammergeistId, gEnSbeetleId, NativeLynel_Id() };
 #endif
-    for (int i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i)
         if (ids[i] >= 0 && ids[i] == id)
             return i + 1;
     return 0;
 }
 static const CustomEncounters::EnemyHint* FindEnemyHint(int id) {
     const int kind = CustomEnemies_Kind(id);
+    if (kind >= CUSTOM_ENEMY_BAD_BAT)
+        return &CustomEncounters::TerminaEnemyHints[kind - CUSTOM_ENEMY_BAD_BAT];
     return kind == 0 ? nullptr : &CustomEncounters::EnemyHints[kind - 1];
 }
 extern "C" void CustomEnemies_ActorDestroyed(Actor* actor) {
@@ -201,15 +356,19 @@ extern "C" void CustomEnemies_Reset(void) {
 }
 extern "C" void CustomEnemies_RecordEntry(PlayState* play, int16_t id, float x, float y, float z, int16_t params) {
     EnsureVisit(play);
-    if (!RegionMask(EncounterScene(play)) || !(Source(id, params) || id == ACTOR_EN_ENCOUNT1) ||
+    bool water = false;
+#if !NEI_MM
+    water = id == ACTOR_EN_OKUTA;
+#endif
+    if (!RegionMask(EncounterScene(play)) || !(Source(id, params) || id == ACTOR_EN_ENCOUNT1 || water) ||
         anchorCount == anchors.size())
         return;
     for (size_t i = 0; i < anchorCount; ++i)
-        if (anchors[i].pos.x == x && anchors[i].pos.y == y && anchors[i].pos.z == z)
+        if ((water && anchors[i].water) || (anchors[i].pos.x == x && anchors[i].pos.y == y && anchors[i].pos.z == z))
             return;
     // Cache native spawn locations at scene load, including when disabled. This allows later opt-in
     // and simultaneous randomization without scanning actor pointers or editing scene resources.
-    anchors[anchorCount++] = { { x, y, z }, play->roomCtx.curRoom.num, nullptr, 0 };
+    anchors[anchorCount++] = { { x, y, z }, play->roomCtx.curRoom.num, nullptr, 0, water };
 }
 extern "C" void CustomEnemies_ReplaceEntry(PlayState* play, int16_t* id, int16_t* params, float x, float y, float z) {
 #if NEI_MM
@@ -231,7 +390,18 @@ extern "C" void CustomEnemies_Tick(void) {
         return;
     auto* play = gPlayState;
     EnsureVisit(play);
-    bool enabled = CVarGetInteger("gEnhancements.CustomEnemies.NaturalEncounters", 0);
+    const bool enabled = CVarGetInteger("gEnhancements.CustomEnemies.NaturalEncounters", 0);
+#if !NEI_MM
+    const bool terminaEnabled = TerminaEnabled();
+    static bool registeredTermina = false;
+    if (terminaEnabled && !registeredTermina) {
+        for (const auto& species : terminaEnemies)
+            species.registerActor();
+    }
+    registeredTermina = terminaEnabled;
+#else
+    constexpr bool terminaEnabled = false;
+#endif
     if (!enabled) {
         for (size_t i = 0; i < anchorCount; ++i) {
             auto& a = anchors[i];
@@ -245,15 +415,31 @@ extern "C" void CustomEnemies_Tick(void) {
         encounterVisit.Disable();
         return;
     }
-    if (!anchorCount || play->pauseCtx.state || play->msgCtx.msgMode != MSGMODE_NONE ||
+    if (!anchorCount || !GET_PLAYER(play) || play->pauseCtx.state || play->msgCtx.msgMode != MSGMODE_NONE ||
         play->csCtx.state != CS_STATE_IDLE || play->transitionTrigger != TRANS_TRIGGER_OFF ||
         play->transitionMode != TRANS_MODE_OFF)
         return;
-    // At most two additions per outdoor region, far from Link and authored NPCs/doors.
-    unsigned mask = RegionMask(EncounterScene(play)) & Selected();
-    size_t count = anchorCount < 2 ? anchorCount : 2;
-    for (size_t i = 0; i < count; ++i) {
+    // Use two dry anchors and one deep-water anchor at most, far from Link and authored NPCs/doors.
+    const unsigned mask = RegionMask(EncounterScene(play)) & Selected();
+    const unsigned dryMask = TerrainMask(mask, false);
+#if !NEI_MM
+    const unsigned waterMask = terminaEnabled && CanUseDeepWater() ? TerrainMask(mask, true) : 0;
+#else
+    constexpr unsigned waterMask = 0;
+#endif
+    size_t dryAnchors = 0;
+    size_t waterAnchors = 0;
+    for (size_t i = 0; i < anchorCount; ++i) {
         auto& a = anchors[i];
+        if (a.water ? ++waterAnchors > 1 : ++dryAnchors > 2)
+            continue;
+        if (a.actor && a.kind >= CUSTOM_ENEMY_BAD_BAT && !terminaEnabled) {
+            if (Live(a.actor))
+                Actor_Kill(a.actor);
+            a.actor = nullptr;
+            encounterVisit.Retire(i);
+            continue;
+        }
         if (a.actor) {
             if (!Live(a.actor)) {
                 encounterVisit.Defeated(i);
@@ -263,7 +449,9 @@ extern "C" void CustomEnemies_Tick(void) {
         }
         if (a.room != play->roomCtx.curRoom.num || !encounterVisit.Available(i))
             continue;
-        int kind = static_cast<int>(CustomEncounters::Choose(EncounterScene(play) * 7 + i, mask, false));
+        int kind = static_cast<int>(
+            CustomEncounters::Choose(EncounterScene(play) * 7 + (a.water ? waterAnchors : dryAnchors) - 1,
+                                     a.water ? waterMask : dryMask, false));
         if (!kind)
             continue;
         Vec3f pos = a.pos;
@@ -288,7 +476,11 @@ extern "C" void CustomEnemies_Tick(void) {
             }
         if (blocked)
             continue;
+#if !NEI_MM
+        bool valid = a.water ? DeepWater(play, pos, kind) : Ground(play, pos, kind);
+#else
         bool valid = Ground(play, pos, kind);
+#endif
         if (!valid)
             CustomEnemies_ReportSkipped(EncounterScene(play), a.room, static_cast<int>(i), kind);
         if (!encounterVisit.Request(i, true, valid, true))
@@ -296,7 +488,8 @@ extern "C" void CustomEnemies_Tick(void) {
         int id = CustomEnemies_Id(kind);
         if (id < 0)
             continue;
-        a.actor = Actor_Spawn(&play->actorCtx, play, id, pos.x, pos.y, pos.z, 0, 0, 0, 0);
+        a.actor = Actor_Spawn(&play->actorCtx, play, id, pos.x, pos.y + CustomEnemies_SpawnHeight(kind), pos.z, 0, 0, 0,
+                              CustomEnemies_SpawnParams(kind));
         if (a.actor) {
             a.actor->room = -1;
             a.kind = kind;

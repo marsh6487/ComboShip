@@ -7,6 +7,25 @@
 #include <vector>
 
 // RANDOTODO merge into Logic once Logic is a class passed to logic funtions
+struct AvailableCheckEntrance {
+    int16_t source;
+    RandomizerRegion destination;
+    bool discovered;
+};
+
+struct AvailableCheckRoute {
+    RandomizerRegion region;
+    RandoAgeTime ageTime;
+    std::vector<AvailableCheckEntrance> entrances;
+};
+
+struct AvailableCheckForeignExit {
+    int32_t source;
+    int32_t targetGame;
+    int32_t targetIndex;
+    bool discovered;
+};
+
 struct GetAccessibleLocationsStruct {
     std::vector<RandomizerCheck> accessibleLocations;
     std::vector<RandomizerRegion> regionPool;
@@ -35,8 +54,13 @@ struct GetAccessibleLocationsStruct {
     std::list<Rando::Entrance*> entranceSphere;
 
     bool checkTrackerSearch = false;
+    bool trackerAllowUnvisited = false;
+    RandoAgeTime trackerStartingAgeTime = RAT_NONE;
     std::map<const Region*, int16_t> trackerRegionEntrances;
     std::map<RandomizerCheck, int16_t>* trackerCheckEntrances = nullptr;
+    std::map<std::pair<const Region*, RandoAgeTime>, std::vector<AvailableCheckEntrance>> trackerRegionRoutes;
+    std::map<RandomizerCheck, AvailableCheckRoute>* trackerCheckRoutes = nullptr;
+    std::vector<AvailableCheckForeignExit>* trackerForeignExits = nullptr;
 #ifdef COMBO_BUILD
     std::map<int16_t, int16_t> trackerNativeOverrides;
 #endif
@@ -82,7 +106,10 @@ std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerChec
                                                 RandoAgeTime startingAgeTime = RAT_NONE);
 std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerCheck>& allowedLocations,
                                                  RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
-                                                 std::map<RandomizerCheck, int16_t>& discoveredEntrances);
+                                                 std::map<RandomizerCheck, int16_t>& discoveredEntrances,
+                                                 std::map<RandomizerCheck, AvailableCheckRoute>* routes = nullptr,
+                                                 bool allowUnvisited = false,
+                                                 std::vector<AvailableCheckForeignExit>* foreignExits = nullptr);
 
 std::vector<RandomizerCheck> GeneratePlaythrough();
 

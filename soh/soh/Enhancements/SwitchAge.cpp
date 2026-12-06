@@ -7,6 +7,7 @@ extern "C" {
 #include "variables.h"
 #include "functions.h"
 #include "mods/extended_equipment.h"
+#include "mods/items/logic/weapon_upgrades.h"
 #include "mods/nei_save.h"
 #include "mods/ext_buttons/ext_buttons.h"
 
@@ -126,7 +127,11 @@ int SwitchAge_HandleNonLogicEquipmentSwap(void) {
         bool owned = value >= 1 && value <= 3 && CHECK_OWNED_EQUIP(type, value - 1);
         bool ageAllowed = true;
         if (type == EQUIP_TYPE_SWORD) {
-            ageAllowed = becomingAdult ? value != EQUIP_VALUE_SWORD_KOKIRI : value == EQUIP_VALUE_SWORD_KOKIRI;
+            const bool greatFairySword = value == EQUIP_VALUE_SWORD_BIGGORON &&
+                                         gSaveContext.equips.buttonItems[0] == ITEM_SWORD_BGS &&
+                                         WeaponUpgrade_HasGreatFairy();
+            ageAllowed = becomingAdult ? value != EQUIP_VALUE_SWORD_KOKIRI
+                                       : (value == EQUIP_VALUE_SWORD_KOKIRI || greatFairySword);
         } else if (type == EQUIP_TYPE_SHIELD) {
             ageAllowed = becomingAdult ? value != EQUIP_VALUE_SHIELD_DEKU : value != EQUIP_VALUE_SHIELD_MIRROR;
         } else if (!becomingAdult) {
@@ -151,7 +156,8 @@ int SwitchAge_HandleNonLogicEquipmentSwap(void) {
     static const u8 swordItems[] = { ITEM_NONE, ITEM_SWORD_KOKIRI, ITEM_SWORD_MASTER, ITEM_SWORD_BGS };
     u16 sword = gSaveContext.equips.equipment & 0xF;
     gSaveContext.equips.buttonItems[0] = swordItems[sword];
-    if (sword == EQUIP_VALUE_SWORD_BIGGORON && CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)) {
+    if (sword == EQUIP_VALUE_SWORD_BIGGORON && !WeaponUpgrade_HasGreatFairy() &&
+        CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)) {
         gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KNIFE;
     }
     // Refresh saved bottle/trade slots and remove stale unowned vanilla items;

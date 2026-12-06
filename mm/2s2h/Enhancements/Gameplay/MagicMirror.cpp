@@ -129,7 +129,7 @@ void GivePickup(Actor* actor, PlayState*) {
                                            : MirrorRuntime::FinishPickup(CUSTOM_ITEM_PARAM);
     CustomMessage::Entry entry;
     entry.textboxType = TEXTBOX_TYPE_2;
-    entry.msg = "You found the %gMagic Mirror%w!\nEquip it to a C Button to return\nto the Lost Woods from outdoors."
+    entry.msg = "You found the %gMagic Mirror%w!\nEquip it to a C Button to return\nto the Lost Woods."
                 "\x10Its reflection bridges worlds.\nUse the item selector to switch\nbetween Mirror and Time Gate.";
     if (!claimed)
         entry.msg = "The reward could not be saved.\nPlease try again.";

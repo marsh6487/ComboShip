@@ -95,6 +95,12 @@ s32 Player_UpdateHostileLockOn(Player *p);
 s32 Player_TryRoll(Player *p, PlayState *s);
 s32 Player_IsFDHoldingSword(Player *p);
 void Player_UseItem(PlayState *s, Player *p, s32 item);
+#ifdef TEST_FIERCE_DEITY_BUTTON
+u8 TransformMasks_IsFDSkinMode(void) { return fdSword; }
+static u8 MmMaskWear_BlocksSword(void) { return 0; }
+s32 Player_IsZoraBoomerangActive(void) { return 0; }
+s32 Player_IsDekuBubbleActive(void) { return 0; }
+#endif
 #include "stow_player.inc"
 
 static void Reset(void) {
@@ -351,8 +357,26 @@ static void TestHudCandidateAndCooldown(void) {
   player.heldItemAction = PLAYER_IA_SWORD_MASTER;
   assert(Fixture_HudPutAway(&play, &player) == DO_ACTION_PUTAWAY);
   fdSword = 1;
-  assert(Fixture_HudPutAway(&play, &player) == DO_ACTION_NONE);
+  assert(Fixture_HudPutAway(&play, &player) == DO_ACTION_PUTAWAY);
 }
+
+#ifdef TEST_FIERCE_DEITY_BUTTON
+static void TestDeitySwordOnB(void) {
+  Reset();
+  assert(ResolveItemOnButton(&play, 0, ITEM_NONE) == ITEM_NONE);
+  fdSword = 1;
+  assert(ResolveItemOnButton(&play, 0, ITEM_NONE) == ITEM_SWORD_KOKIRI);
+  assert(gSaveContext.equips.buttonItems[0] == ITEM_NONE);
+  gSaveContext.buttonStatus[0] = BTN_DISABLED;
+  assert(ResolveItemOnButton(&play, 0, ITEM_NONE) == ITEM_NONE);
+  gSaveContext.buttonStatus[0] = BTN_ENABLED;
+  play.interfaceCtx.restrictions.bButton = 1;
+  assert(ResolveItemOnButton(&play, 0, ITEM_NONE) == ITEM_NONE);
+  play.interfaceCtx.restrictions.bButton = 0;
+  play.bombchuBowlingStatus = 1;
+  assert(ResolveItemOnButton(&play, 0, ITEM_BOMBCHU) == ITEM_BOMBCHU);
+}
+#endif
 
 static void TestInputSuppression(void) {
   ItemInputState input;
@@ -475,6 +499,9 @@ int main(void) {
   TestMittsClimb();
   TestPlayerEntries();
   TestHudCandidateAndCooldown();
+#ifdef TEST_FIERCE_DEITY_BUTTON
+  TestDeitySwordOnB();
+#endif
   TestInputSuppression();
   puts("Custom stow: actual classifier/cleanup, player guards, HUD cooldown, "
        "and release suppression passed");

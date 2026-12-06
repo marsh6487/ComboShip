@@ -127,6 +127,12 @@ static s32 ResolveItemOnButton(PlayState* play, s32 index, s32 item) {
     if (TransformMasks_IsTransformed() && MmForm_GetCurrentForm() == MM_PLAYER_FORM_DEKU) {
         return ITEM_NONE;
     }
+    // Borrow OoT's sword action while the form is active, even with an empty saved B slot.
+    if (item == ITEM_NONE && TransformMasks_IsFDSkinMode() && gSaveContext.buttonStatus[0] != BTN_DISABLED &&
+        play->interfaceCtx.restrictions.bButton == 0 && play->shootingGalleryStatus == 0 &&
+        play->bombchuBowlingStatus == 0) {
+        return ITEM_SWORD_KOKIRI;
+    }
     return item;
 }
 
@@ -258,11 +264,19 @@ static void RegisterPlayerHooks() {
         *item = ResolveItemOnButton(play, index, *item);
     });
 
+    REGISTER_VB_SHOULD(VB_PUTAWAY_BECAUSE_DISABLED_ITEM_BUTTONS, {
+        Player* player = va_arg(args, Player*);
+        PlayState* play = va_arg(args, PlayState*);
+        if (Player_IsFDHoldingSword(player) && gSaveContext.equips.buttonItems[0] == ITEM_NONE &&
+            Player_GetItemOnButton(play, 0) == ITEM_SWORD_KOKIRI) {
+            *should = false;
+        }
+    });
+
     REGISTER_VB_SHOULD(VB_PLAYER_PUTAWAY_HELD_ITEM, {
         Player* player = va_arg(args, Player*);
-        // FD's SHEATH limb is nulled, so his sword would sheathe into nothing; Zora's fin
-        // boomerang parks PLAYER_IA_BOOMERANG in heldItemAction, so A unequipped his real sword.
-        if (GerudoMhr_OwnsPutaway(player) || Player_IsFDHoldingSword(player) ||
+        // Zora's fin boomerang parks PLAYER_IA_BOOMERANG in heldItemAction.
+        if (GerudoMhr_OwnsPutaway(player) ||
             (TransformMasks_IsTransformed() && MmForm_GetCurrentForm() == MM_PLAYER_FORM_ZORA)) {
             *should = false;
         }

@@ -5,6 +5,7 @@
  */
 
 #include "z_en_wood02.h"
+#include "combo/rando/ContainerTint.h"
 #include "mods/items/objects/object_autumn_leaves.h"
 #include "objects/object_wood02/object_wood02.h"
 #include "2s2h/BenPort.h"
@@ -580,6 +581,7 @@ void EnWood02_Draw(Actor* thisx, PlayState* play) {
         return;
     }
 
+    const u32 tint = MM_GetContainerTint(thisx, play);
     OPEN_DISPS(gfxCtx);
 
     if ((thisx->params == WOOD_TREE_OVAL_GREEN_SPAWNER) || (thisx->params == WOOD_TREE_OVAL_GREEN_SPAWNED) ||
@@ -596,14 +598,14 @@ void EnWood02_Draw(Actor* thisx, PlayState* play) {
         red = green = blue = 255;
     }
 
-    if (autumn) {
+    if (!tint && autumn) {
         // Stable per-tree copper/gold variation, without replacing native art
         // or mutating the resource's palette. The native opaque trunk stays as-is.
         u32 variant = ((u32)(s32)thisx->home.pos.x ^ (u32)(s32)thisx->home.pos.z) & 1;
         red = variant ? 220 : 195;
         green = variant ? 145 : 90;
         blue = variant ? 35 : 25;
-    } else if (frost) {
+    } else if (!tint && frost) {
         red = 204;
         green = 220;
         blue = 238;
@@ -629,7 +631,9 @@ void EnWood02_Draw(Actor* thisx, PlayState* play) {
 
         gDPSetEnvColor(POLY_XLU_DISP++, red, green, blue, 0);
         MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, gfxCtx);
-        if (spring || autumn || frost) {
+        if (tint) {
+            POLY_XLU_DISP = ContainerTint_Begin(POLY_XLU_DISP, tint);
+        } else if (spring || autumn || frost) {
             // Some native canopies bake green into their own commands. Scope
             // the renderer tint to the canopy so those trees change as well.
             // Lift the dark actor canopies into readable blossom pink without
@@ -648,14 +652,18 @@ void EnWood02_Draw(Actor* thisx, PlayState* play) {
             gSPGrayscale(POLY_XLU_DISP++, spring || frost ? 3 : 2);
         }
         gSPDisplayList(POLY_XLU_DISP++, D_808C4D70[this->drawType & 0xF]);
-        if (spring || autumn || frost) {
+        if (tint) {
+            POLY_XLU_DISP = ContainerTint_End(POLY_XLU_DISP, tint);
+        } else if (spring || autumn || frost) {
             gSPGrayscale(POLY_XLU_DISP++, false);
         }
     } else {
         Gfx_SetupDL25_Xlu(gfxCtx);
 
         MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, gfxCtx);
+        POLY_XLU_DISP = ContainerTint_Begin(POLY_XLU_DISP, tint);
         gSPDisplayList(POLY_XLU_DISP++, D_808C4D54[this->drawType & 0xF]);
+        POLY_XLU_DISP = ContainerTint_End(POLY_XLU_DISP, tint);
     }
 
     CLOSE_DISPS(gfxCtx);

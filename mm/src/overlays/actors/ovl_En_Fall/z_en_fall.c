@@ -585,17 +585,19 @@ static u8 sAlphaTableIndices[] = {
 void EnFall_Fireball_SetPerVertexAlpha(f32 fireballAlpha) {
     s32 pad;
     u8 perVertexAlphaTable[5];
-    Vtx* vertices = ResourceMgr_LoadVtxByName(Lib_SegmentedToVirtual(gMoonFireballVtx));
+    Vtx* vertices = ResourceMgr_LoadVtxByNameForEdit(gMoonFireballVtx, ARRAY_COUNT(sAlphaTableIndices));
     s32 i;
 
-    if (fireballAlpha > 1.0f) {
-        fireballAlpha = 1.0f;
+    if (vertices == NULL) {
+        return;
     }
+
+    fireballAlpha = CLAMP(fireballAlpha, 0.0f, 1.0f);
     perVertexAlphaTable[0] = 0;
-    perVertexAlphaTable[1] = (s8)(255.0f * fireballAlpha);
-    perVertexAlphaTable[2] = (s8)(155.0f * fireballAlpha);
-    perVertexAlphaTable[3] = (s8)(104.0f * fireballAlpha);
-    perVertexAlphaTable[4] = (s8)(54.0f * fireballAlpha);
+    perVertexAlphaTable[1] = (u8)(255.0f * fireballAlpha);
+    perVertexAlphaTable[2] = (u8)(155.0f * fireballAlpha);
+    perVertexAlphaTable[3] = (u8)(104.0f * fireballAlpha);
+    perVertexAlphaTable[4] = (u8)(54.0f * fireballAlpha);
 
     for (i = 0; i < ARRAY_COUNT(sAlphaTableIndices); i++, vertices++) {
         vertices->v.cn[3] = perVertexAlphaTable[sAlphaTableIndices[i]];

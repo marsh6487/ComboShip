@@ -270,6 +270,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_TERMINA_FIELD] = RandoRegion{ .sceneId = SCENE_00KEIKOKU,
         .checks = {
+            CHECK(RC_TERMINA_FIELD_SIGN, true),
             CHECK(RC_TERMINA_FIELD_ROCK_WALL_MOUNTAIN_1, CAN_USE_EXPLOSIVE),
             CHECK(RC_TERMINA_FIELD_ROCK_WALL_MOUNTAIN_2, CAN_USE_EXPLOSIVE),
             CHECK(RC_TERMINA_FIELD_ROCK_WALL_MOUNTAIN_3, CAN_USE_EXPLOSIVE),

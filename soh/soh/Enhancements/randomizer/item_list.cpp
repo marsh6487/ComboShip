@@ -7,6 +7,7 @@
 #include "z64object.h"
 #include "soh/Enhancements/custom-message/CustomMessageTypes.h"
 #include "draw.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "mods/extended_equipment.h"
 #include "mods/extended_inventory.h" // Nei_FindByRg (Skijer's NEI)
 
@@ -779,6 +780,11 @@ void Rando::StaticData::InitItemTable() {
     itemTable[RG_POKEBALL] =                            Item(RG_POKEBALL,                         Text{ "Poké Ball", "Poké Ball", "Pokéball" },                                                                                        ITEMTYPE_ITEM,              0xDF,                 true,  LOGIC_NONE,                         RHT_NONE,                              ITEM_POKEBALL,                        OBJECT_GI_LONGSWORD,    0,                    TEXT_RANDOMIZER_CUSTOM_ITEM, 0x80, CHEST_ANIM_LONG,  ITEM_CATEGORY_MAJOR,  MOD_RANDOMIZER).CustomIcon(gItemIconPokeballTex);
     itemTable[RG_MARIO_MASK] =                          Item(RG_MARIO_MASK,                       Text{ "Mario Mask", "Masque de Mario", "Mario-Maske" },                                                                              ITEMTYPE_ITEM,              0xD6,                 true,  LOGIC_NONE,                         RHT_NONE,                              ITEM_MARIO_MASK,                      OBJECT_GI_SKJ_MASK,     0,                 TEXT_RANDOMIZER_CUSTOM_ITEM, 0x80, CHEST_ANIM_LONG,  ITEM_CATEGORY_MAJOR,  MOD_RANDOMIZER).CustomIcon(gItemIconMarioMaskTex);
     itemTable[RG_MARIO_MASK].SetCustomDrawFunc(Randomizer_DrawMarioMask);
+    itemTable[RG_BANJO_MASK] = Item(RG_BANJO_MASK, Text{ "Banjo Mask", "Masque de Banjo", "Banjo-Maske" },
+                                   ITEMTYPE_ITEM, RG_BANJO_MASK, false, LOGIC_NONE, RHT_NONE, ITEM_BANJO_MASK,
+                                   OBJECT_GI_KI_TAN_MASK, GID_MASK_KEATON, TEXT_RANDOMIZER_CUSTOM_ITEM, 0x80,
+                                   CHEST_ANIM_LONG, ITEM_CATEGORY_MAJOR, MOD_RANDOMIZER).CustomIcon(BANJO_MASK_ICON);
+    itemTable[RG_BANJO_MASK].SetCustomDrawFunc(Randomizer_DrawBanjoMask);
     itemTable[RG_CANE_OF_SOMARIA] =                     Item(RG_CANE_OF_SOMARIA,                Text{ "Cane of Somaria", "Canne de Somaria", "Stab von Somaria" },                                                                   ITEMTYPE_ITEM,              0xE0,                 true,  LOGIC_NONE,                         RHT_NONE,                              ITEM_CANE_OF_SOMARIA,                 OBJECT_GI_BOOMERANG,    0,                    TEXT_RANDOMIZER_CUSTOM_ITEM, 0x80, CHEST_ANIM_LONG,  ITEM_CATEGORY_MAJOR,  MOD_RANDOMIZER).CustomIcon(gItemIconCaneOfSomariaTex);
     itemTable[RG_SHOVEL] =                              Item(RG_SHOVEL,                           Text{ "Shovel", "Pelle", "Schaufel" },                                                                                               ITEMTYPE_ITEM,              0xE1,                 true,  LOGIC_NONE,                         RHT_NONE,                              ITEM_SHOVEL,                          OBJECT_GI_BOW,          0,                    TEXT_RANDOMIZER_CUSTOM_ITEM, 0x80, CHEST_ANIM_LONG,  ITEM_CATEGORY_MAJOR,  MOD_RANDOMIZER).CustomIcon(gItemIconShovelTex);
     itemTable[RG_DOMINION_ROD] =                        Item(RG_DOMINION_ROD,                     Text{ "Dominion Rod", "Sceptre Ancestral", "Herrscherstab" },                                                                        ITEMTYPE_ITEM,              0xE2,                 true,  LOGIC_NONE,                         RHT_NONE,                              ITEM_DOMINION_ROD,                    OBJECT_GI_LETTER,       0,                    TEXT_RANDOMIZER_CUSTOM_ITEM, 0x80, CHEST_ANIM_LONG,  ITEM_CATEGORY_MAJOR,  MOD_RANDOMIZER).CustomIcon(gItemIconDominionRodTex);

@@ -1,4 +1,5 @@
 #include "rando/CrossEntranceBoss.h"
+#include "audio/TradingPostVoice.h"
 #include "ui_visibility.h"
 #include "z_en_ossan.h"
 #include "vt.h"
@@ -17,6 +18,7 @@
 #include "objects/object_masterkokirihead/object_masterkokirihead.h"
 #include "soh/Enhancements/randomizer/randomizer_entrance.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
+#include "soh/Enhancements/cosmetics/FittedShopkeepers.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <assert.h>
 #include "soh/OTRGlobals.h"
@@ -27,6 +29,8 @@
 #define FLAGS (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_FRIENDLY | ACTOR_FLAG_UPDATE_CULLING_DISABLED)
 #define NAYRU_BOMBCHU_PATH "objects/object_rs/NayruShopkeeper/"
 #define NAYRU_BOMBCHU_LIMB_COUNT 9
+#define FITTED_SHOPKEEPER_MAX_JOINTS 18
+#define FITTED_SHOPKEEPER_NOTICE_BLEND 4
 
 static const ALIGN_ASSET(2) char sNayruBombchuSkel[] = "__OTR__" NAYRU_BOMBCHU_PATH "Skel";
 static const ALIGN_ASSET(2) char sNayruBombchuIdle[] = "__OTR__" NAYRU_BOMBCHU_PATH "IdleAnim";
@@ -609,6 +613,12 @@ void EnOssan_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     s16* objectIds;
 
+    this->fittedShopkeeper = NULL;
+    this->fittedModelChecked = false;
+    this->fittedIdleFrame = 0;
+    this->fittedNoticeFrame = -1;
+    this->fittedWasNear = false;
+
     if (this->actor.params == OSSAN_TYPE_TALON && (LINK_AGE_IN_YEARS != YEARS_CHILD)) {
         this->actor.params = OSSAN_TYPE_INGO;
     }
@@ -672,6 +682,11 @@ void EnOssan_Init(Actor* thisx, PlayState* play) {
 
 void EnOssan_Destroy(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
+    if (this->fittedShopkeeper != NULL) {
+        SOHTradingPostVoice_Stop();
+        SOHFittedShopkeeper_Release(this->fittedShopkeeper);
+        this->fittedShopkeeper = NULL;
+    }
     SkelAnime_Free(&this->skelAnime, play);
     Collider_DestroyCylinder(play, &this->collider);
 }
@@ -689,9 +704,30 @@ void EnOssan_UpdateCursorPos(PlayState* play, EnOssan* this) {
     }
 }
 
+static bool EnOssan_IsPurahRole(const EnOssan* this, const PlayState* play) {
+    return play->sceneNum == SCENE_BAZAAR &&
+           (this->actor.params == OSSAN_TYPE_BAZAAR || this->actor.params == OSSAN_TYPE_ADULT);
+}
+
+static bool EnOssan_IsIreneRole(const EnOssan* this, const PlayState* play) {
+    return (play->sceneNum == SCENE_POTION_SHOP_MARKET && this->actor.params == OSSAN_TYPE_MARKET_POTION) ||
+           (play->sceneNum == SCENE_POTION_SHOP_KAKARIKO && this->actor.params == OSSAN_TYPE_KAKARIKO_POTION);
+}
+
+static bool EnOssan_HasFittedShopkeeper(const EnOssan* this) {
+    return this->fittedShopkeeper != NULL && ResourceMgr_IsAltAssetsEnabled();
+}
+
+static void EnOssan_PlayPurahVoice(EnOssan* this, PlayState* play, MMTradingPostVoiceCue cue) {
+    if (EnOssan_IsPurahRole(this, play) && EnOssan_HasFittedShopkeeper(this)) {
+        SOHTradingPostVoice_Play(cue);
+    }
+}
+
 void EnOssan_EndInteraction(PlayState* play, EnOssan* this) {
     Player* player = GET_PLAYER(play);
 
+    EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_LEAVE);
     // "End of conversation!"
     osSyncPrintf(VT_FGCOL(YELLOW) "%s[%d]:★★★ 会話終了！！ ★★★" VT_RST "\n", __FILE__, __LINE__);
     YREG(31) = 0;
@@ -780,6 +816,10 @@ void EnOssan_State_Idle(EnOssan* this, PlayState* play, Player* player) {
     this->headTargetRot = this->actor.yawTowardsPlayer - this->actor.shape.rot.y;
 
     if (Actor_ProcessTalkRequest(&this->actor, play)) {
+        if (EnOssan_HasFittedShopkeeper(this)) {
+            SOHTradingPostVoice_Play(EnOssan_IsIreneRole(this, play) ? MM_TRADING_POST_IRENE_GREETING
+                                                                     : MM_TRADING_POST_PURAH_GREETING);
+        }
         // "Start conversation!!"
         osSyncPrintf(VT_FGCOL(YELLOW) "★★★ 会話開始！！ ★★★" VT_RST "\n");
         player->stateFlags2 |= PLAYER_STATE2_DISABLE_DRAW;
@@ -1781,6 +1821,7 @@ void EnOssan_State_ItemPurchased(EnOssan* this, PlayState* play, Player* player)
         item->buyEventFunc(play, item);
         this->stateFlag = OSSAN_STATE_CONTINUE_SHOPPING_PROMPT;
         Message_ContinueTextbox(play, 0x6B);
+        EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_ASK_CONTINUE);
     }
 }
 
@@ -1789,14 +1830,23 @@ void EnOssan_State_ContinueShoppingPrompt(EnOssan* this, PlayState* play, Player
     u8 talkState = Message_GetState(&play->msgCtx);
 
     if (talkState == TEXT_STATE_CHOICE) {
-        if (Message_ShouldAdvance(play)) {
+        Input* input = &play->state.input[0];
+        const bool cancel = EnOssan_IsPurahRole(this, play) && EnOssan_HasFittedShopkeeper(this) &&
+                            CHECK_BTN_ALL(input->press.button, BTN_B) &&
+                            GameInteractor_Should(VB_SHOULD_OSSAN_CANCEL, true, input);
+        if (cancel || Message_ShouldAdvance(play)) {
             EnOssan_ResetItemPosition(this);
             selectedItem = this->shelfSlots[this->cursorIndex];
             selectedItem->updateStockedItemFunc(play, selectedItem);
-            if (!EnOssan_TestEndInteraction(this, play, &play->state.input[0])) {
+            if (cancel) {
+                EnOssan_EndInteraction(play, this);
+                return;
+            }
+            if (!EnOssan_TestEndInteraction(this, play, input)) {
                 switch (play->msgCtx.choiceIndex) {
                     case 0:
                         osSyncPrintf(VT_FGCOL(YELLOW) "★★★ 続けるよ！！ ★★★" VT_RST "\n");
+                        EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_CONTINUE);
                         player->actor.shape.rot.y += 0x8000;
                         player->stateFlags2 |= PLAYER_STATE2_DISABLE_DRAW;
                         Play_SetViewpoint(play, 2);
@@ -2374,11 +2424,32 @@ void EnOssan_MainActionFunc(EnOssan* this, PlayState* play) {
     SkelAnime_Update(&this->skelAnime);
 }
 
+static void EnOssan_UpdateFittedShopkeeper(EnOssan* this) {
+    const TradingPostShopkeeperModel* model = this->fittedShopkeeper;
+    if (model == NULL) {
+        return;
+    }
+
+    const bool near = this->actor.xzDistToPlayer < 100.0f;
+    if (this->fittedNoticeFrame >= 0) {
+        if (++this->fittedNoticeFrame >= model->notice.frameCount) {
+            this->fittedNoticeFrame = -1;
+            this->fittedIdleFrame = 1;
+        }
+    } else if (model->notice.samples != NULL && near && !this->fittedWasNear) {
+        this->fittedNoticeFrame = 0;
+    } else {
+        this->fittedIdleFrame = (this->fittedIdleFrame + 1) % model->idle.frameCount;
+    }
+    this->fittedWasNear = near;
+}
+
 void EnOssan_Update(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
 
     this->timer++;
     this->actionFunc(this, play);
+    EnOssan_UpdateFittedShopkeeper(this);
 }
 
 s32 EnOssan_OverrideLimbDrawDefaultShopkeeper(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
@@ -2499,6 +2570,65 @@ void EnOssan_DrawStickDirectionPrompts(PlayState* play, EnOssan* this) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static s16 EnOssan_BlendFittedJoint(s16 from, s16 to, s32 frame, bool translation) {
+    const s32 delta = translation ? (s32)to - from : (s16)(to - from);
+    return (s16)(from + delta * frame / FITTED_SHOPKEEPER_NOTICE_BLEND);
+}
+
+static void EnOssan_SampleFittedPose(const EnOssan* this, Vec3s* joints) {
+    const TradingPostShopkeeperModel* model = this->fittedShopkeeper;
+    const s32 jointCount = model->idle.jointCount;
+    const s16* idle = model->idle.samples + this->fittedIdleFrame * jointCount * 3;
+    const s16* samples = idle;
+    if (this->fittedNoticeFrame >= 0) {
+        samples = model->notice.samples + this->fittedNoticeFrame * jointCount * 3;
+    }
+    for (s32 i = 0; i < jointCount; ++i, samples += 3, idle += 3) {
+        if (this->fittedNoticeFrame >= 0 && this->fittedNoticeFrame < FITTED_SHOPKEEPER_NOTICE_BLEND) {
+            const s32 frame = this->fittedNoticeFrame;
+            joints[i].x = EnOssan_BlendFittedJoint(idle[0], samples[0], frame, i == 0);
+            joints[i].y = EnOssan_BlendFittedJoint(idle[1], samples[1], frame, i == 0);
+            joints[i].z = EnOssan_BlendFittedJoint(idle[2], samples[2], frame, i == 0);
+        } else {
+            joints[i] = (Vec3s){ samples[0], samples[1], samples[2] };
+        }
+    }
+}
+
+static bool EnOssan_DrawFittedShopkeeper(EnOssan* this, PlayState* play) {
+    if (!ResourceMgr_IsAltAssetsEnabled()) {
+        if (this->fittedShopkeeper == NULL) {
+            this->fittedModelChecked = false;
+        }
+        return false;
+    }
+    if (!this->fittedModelChecked) {
+        const bool irene = EnOssan_IsIreneRole(this, play);
+        if (irene || EnOssan_IsPurahRole(this, play)) {
+            this->fittedShopkeeper = SOHFittedShopkeeper_Load(irene);
+        }
+        this->fittedModelChecked = true;
+    }
+    const TradingPostShopkeeperModel* model = this->fittedShopkeeper;
+    if (model == NULL) {
+        return false;
+    }
+
+    const TradingPostShopkeeperVisual* visual = &model->eyes[this->eyeTextureIdx];
+    if (visual->skeleton == NULL) {
+        visual = &model->eyes[TRADING_POST_EYE_OPEN];
+    }
+    Vec3s joints[FITTED_SHOPKEEPER_MAX_JOINTS];
+    EnOssan_SampleFittedPose(this, joints);
+    const f32 scale = 0.01f / sShopkeeperScale[this->actor.params];
+    Matrix_Push();
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, NULL, NULL, &this->actor,
+                                     visual->skeletonPath);
+    Matrix_Pop();
+    return true;
+}
+
 void EnOssan_DrawBazaarShopkeeper(Actor* thisx, PlayState* play) {
     static void* sBazaarShopkeeperEyeTextures[] = { gOssanEyeOpenTex, gOssanEyeHalfTex, gOssanEyeClosedTex };
     EnOssan* this = (EnOssan*)thisx;
@@ -2507,8 +2637,10 @@ void EnOssan_DrawBazaarShopkeeper(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
-    gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sBazaarShopkeeperEyeTextures[this->eyeTextureIdx]));
-    SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, EnOssan_OverrideLimbDrawDefaultShopkeeper, NULL, this);
+    if (!EnOssan_DrawFittedShopkeeper(this, play)) {
+        gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sBazaarShopkeeperEyeTextures[this->eyeTextureIdx]));
+        SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, EnOssan_OverrideLimbDrawDefaultShopkeeper, NULL, this);
+    }
     EnOssan_DrawCursor(play, this, this->cursorX, this->cursorY, this->cursorZ, this->drawCursor);
     EnOssan_DrawStickDirectionPrompts(play, this);
 
@@ -2637,8 +2769,10 @@ void EnOssan_DrawPotionShopkeeper(Actor* thisx, PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
-    gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sPotionShopkeeperEyeTextures[this->eyeTextureIdx]));
-    SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, this);
+    if (!EnOssan_DrawFittedShopkeeper(this, play)) {
+        gSPSegment(POLY_OPA_DISP++, 0x08, SEGMENTED_TO_VIRTUAL(sPotionShopkeeperEyeTextures[this->eyeTextureIdx]));
+        SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, this);
+    }
     EnOssan_DrawCursor(play, this, this->cursorX, this->cursorY, this->cursorZ, this->drawCursor);
     EnOssan_DrawStickDirectionPrompts(play, this);
 

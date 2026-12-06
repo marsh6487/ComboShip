@@ -734,6 +734,7 @@ void Camera_InitPlayerSettings(Camera* camera, Player* player);
 s16 Camera_ChangeStatus(Camera* camera, s16 status);
 Vec3s Camera_Update(Camera* camera);
 void Camera_Finish(Camera* camera);
+s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange, bool playAttentionSfx);
 s32 Camera_RequestMode(Camera* camera, s16 mode);
 s32 Camera_RequestModeWithAttentionSfx(Camera* camera, s16 mode, bool playAttentionSfx);
 // Compatibility for preserved cor mods using the pre-9.3 API name.
@@ -1149,6 +1150,7 @@ s32 Player_ActionToMeleeWeapon(s32 itemAction);
 // Skijer's NEI: Fierce Deity skin active AND a real sword (Master/Kokiri/Biggoron) in
 // hand — the gate for FD's always-two-handed Deity sword. See z_player_lib.c.
 s32 Player_IsFDHoldingSword(Player* player);
+s32 Player_GetItemOnButton(PlayState* play, s32 index);
 // Skijer's NEI: exposed to environmental heat. Shared so z_player.c and z_player_lib.c
 // cannot drift apart on it again. See z_player_lib.c.
 s32 Player_SuffersHeat(Player* player);

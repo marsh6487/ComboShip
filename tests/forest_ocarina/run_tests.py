@@ -23,7 +23,14 @@ from run_oot_tests import main as run_oot_tests
 
 
 def array(source, signature):
-    return block_from(source, source.index(signature)) + ";\n"
+    body = block_from(source, source.index(signature))
+    # Preserve the native C initializer values under C++ list initialization.
+    if signature == "u32 gBitFlags[":
+        body = body.replace("(1 << ", "(1u << ")
+    elif signature.startswith("CameraModeValue "):
+        body = re.sub(r"\b0x[89A-Fa-f][0-9A-Fa-f]{3}\b", r"static_cast<s16>(\g<0>)", body)
+        body = re.sub(r"\bCAM_INTERFACE_FLAGS\([^()]*\)", r"static_cast<s16>(\g<0>)", body)
+    return body + ";\n"
 
 
 def build_source():

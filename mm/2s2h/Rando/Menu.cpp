@@ -1,6 +1,7 @@
 #include "combo/rando/SongEventDisplay.h"
 #include "../../../combo/rando/ZfgWalletMode.h"
 #include "combo/rando/SongEventsMenu.h"
+#include "combo/gui/ContainerColorsMenu.h"
 #include "Rando/Rando.h"
 #include "MMEnvironment.h"
 #include "2s2h/FleetShipCombo/FleetShipCombo.h"
@@ -240,6 +241,7 @@ static std::map<RandoCheckType, const char*> checkTypeNames = {
     { RCTYPE_POT, "Pots" },
     { RCTYPE_REMAINS, "Boss Remains" },
     { RCTYPE_SHOP, "Shop Items" },
+    { RCTYPE_SIGN, "Signs" },
     { RCTYPE_SKULL_TOKEN, "Skulltula Tokens" },
     { RCTYPE_SNOWBALL, "Snowballs" },
     { RCTYPE_ICICLE, "Icicles" },
@@ -473,6 +475,7 @@ static RegisterShipInitFunc refreshMetricsInit(RefreshMetrics,
                                                    "gRando.Options.RO_SHUFFLE_OWL_STATUES",
                                                    "gRando.Options.RO_SHUFFLE_POT_DROPS",
                                                    "gRando.Options.RO_SHUFFLE_SHOPS",
+                                                   "gRando.Options.RO_SHUFFLE_SIGNS",
                                                    "gRando.Options.RO_SHUFFLE_SKELETON_KEY",
                                                    "gRando.Options.RO_SHUFFLE_SNOWBALL_DROPS",
                                                    "gRando.Options.RO_SHUFFLE_SONG_EVENTS",
@@ -720,8 +723,11 @@ static void DrawGeneralTab() {
             "Container Style Matches Contents", "gRando.CSMC",
             UIWidgets::CheckboxOptions().Tooltip(
                 "Show the assigned reward's category on shuffled containers and environmental checks. "
-                "Includes chests, pots, crates, grass, rocks, boulders, icicles and soft soil, "
-                "including cross-game rewards. Environmental checks keep a generic gold marker when this is off."));
+                "Cow rings, beehives, Gold Skulltulas, snowballs and tree foliage can also show reward colors. "
+                "Environmental checks keep a generic gold marker when this is off."));
+    }
+    if (CVarGetInteger("gRando.CSMC", 0)) {
+        ComboRando::ContainerColorsMenu::Draw(ComboRando::ContainerTintColors::Category::StrayFairy);
     }
 
     UIWidgets::CVarCombobox(
@@ -899,6 +905,8 @@ static void DrawCheckPoolTab() {
     CheckPoolCheckbox("Tingle Maps", RO_SHUFFLE_TINGLE_SHOPS, RCTYPE_TINGLE_SHOP,
                       "Maps sold by Tingle are checks, with randomized prices.");
     CheckPoolCheckbox("Cows", RO_SHUFFLE_COWS, RCTYPE_COW, "Playing Epona's Song to a cow is a check.");
+    CheckPoolCheckbox("Shuffle Signs", RO_SHUFFLE_SIGNS, RCTYPE_SIGN,
+                      "Reading each marked sign in Majora's Mask is a check.");
     UIWidgets::EndCard();
 
     UIWidgets::BeginCard("checkPoolCreatures");
@@ -1135,7 +1143,8 @@ static const NeiRandoOption kNeiRandoOptions[] = {
 // checkbox's value would let unchecking one switch the selector off while the other is shuffled.
 static void NeiRando_EnableCrossover() {
     if (CVarGetInteger(Rando::StaticData::Options[RO_CROSSOVER_POKEBALL].cvar, RO_GENERIC_OFF) ||
-        CVarGetInteger(Rando::StaticData::Options[RO_CROSSOVER_MARIO_MASK].cvar, RO_GENERIC_OFF)) {
+        CVarGetInteger(Rando::StaticData::Options[RO_CROSSOVER_MARIO_MASK].cvar, RO_GENERIC_OFF) ||
+        CVarGetInteger(Rando::StaticData::Options[RO_CROSSOVER_BANJO_MASK].cvar, RO_GENERIC_OFF)) {
         CVarSetInteger("gBrokenItems.Enabled", 1);
     }
     Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
@@ -1673,6 +1682,14 @@ static void DrawItemPoolTab() {
                                                "Not considered by logic." } }))) {
             NeiRando_EnableCrossover();
         }
+    }
+    if (CVarCheckbox(
+            "Include Banjo Mask", Rando::StaticData::Options[RO_CROSSOVER_BANJO_MASK].cvar,
+            CheckboxOptions({ { .tooltip = "Adds the Banjo Mask to the pool and unlocks Banjo Mode when found. "
+                                           "Requires your own Banjo-Kazooie USA or USA Rev 1 ROM named "
+                                           "banjo.z64, banjo.v64, or banjo.n64 beside the game or in nei/. "
+                                           "Uses native movement and has no logic requirements." } }))) {
+        NeiRando_EnableCrossover();
     }
     if (CVarGetInteger(Rando::StaticData::Options[RO_SHUFFLE_NEI_ITEMS].cvar, RO_GENERIC_OFF)) {
         static std::unordered_map<int32_t, const char*> graceOptions = {

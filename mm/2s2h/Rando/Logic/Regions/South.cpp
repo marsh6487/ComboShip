@@ -170,6 +170,9 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_DEKU_PALACE_OUTSIDE] = RandoRegion{ .name = "Outside", .sceneId = SCENE_22DEKUCITY,
         .checks = {
+            CHECK(RC_DEKU_PALACE_SIGN_1, true),
+            CHECK(RC_DEKU_PALACE_SIGN_2, true),
+            CHECK(RC_DEKU_PALACE_SIGN_3, true),
             CHECK(RC_DEKU_PALACE_SOIL_ITEM_1, (Rando::Logic::CanReturnToHuman() && HAS_BOTTLE && CAN_ACCESS(BUGS)) && (CAN_BE_DEKU || (CAN_USE_ABILITY(SWIM) && Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE])))),
             CHECK(RC_DEKU_PALACE_SOIL_ITEM_2, (Rando::Logic::CanReturnToHuman() && HAS_BOTTLE && CAN_ACCESS(BUGS)) && (CAN_BE_DEKU || (CAN_USE_ABILITY(SWIM) && Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE])))),
             CHECK(RC_DEKU_PALACE_SOIL_ITEM_3, (Rando::Logic::CanReturnToHuman() && HAS_BOTTLE && CAN_ACCESS(BUGS)) && (CAN_BE_DEKU || (CAN_USE_ABILITY(SWIM) && Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE])))),
@@ -277,6 +280,8 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_ROAD_TO_SOUTHERN_SWAMP] = RandoRegion{ .sceneId = SCENE_24KEMONOMITI,
         .checks = {
+            CHECK(RC_ROAD_TO_SOUTHERN_SWAMP_SIGN_1, true),
+            CHECK(RC_ROAD_TO_SOUTHERN_SWAMP_SIGN_2, true),
             CHECK(RC_ROAD_TO_SOUTHERN_SWAMP_PIECE_OF_HEART, CanKillEnemy(ACTOR_EN_BAT) && (CAN_USE_PROJECTILE || HAS_ITEM(ITEM_BOMBCHU))),
             CHECK(RC_ROAD_TO_SOUTHERN_SWAMP_TINGLE_MAP_01, CAN_USE_PROJECTILE && CAN_AFFORD(RC_ROAD_TO_SOUTHERN_SWAMP_TINGLE_MAP_01)),
             CHECK(RC_ROAD_TO_SOUTHERN_SWAMP_TINGLE_MAP_02, CAN_USE_PROJECTILE && CAN_AFFORD(RC_ROAD_TO_SOUTHERN_SWAMP_TINGLE_MAP_02)),
@@ -347,6 +352,8 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_SOUTHERN_SWAMP_NORTH] = RandoRegion{ .name = "North Tourist Section", .sceneId = SCENE_20SICHITAI,
         .checks = {
+            CHECK(RC_SOUTHERN_SWAMP_NORTH_SIGN_1, true),
+            CHECK(RC_SOUTHERN_SWAMP_NORTH_SIGN_2, true),
             CHECK(RC_SOUTHERN_SWAMP_POISON_TOURIST_GRASS_01, true),
             CHECK(RC_SOUTHERN_SWAMP_POISON_TOURIST_GRASS_02, true),
             CHECK(RC_SOUTHERN_SWAMP_CLEARED_TOURIST_GRASS_01, Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE])),
@@ -423,6 +430,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_SOUTHERN_SWAMP_NEAR_WOODS] = RandoRegion{ .name = "North Woods Section", .sceneId = SCENE_20SICHITAI,
         .checks = {
+            CHECK(RC_SOUTHERN_SWAMP_WOODS_SIGN, true),
             CHECK(RC_SOUTHERN_SWAMP_CLEARED_WOODS_GRASS_01, Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE])),
             CHECK(RC_SOUTHERN_SWAMP_CLEARED_WOODS_GRASS_02, Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE])),
             CHECK(RC_SOUTHERN_SWAMP_POISON_WOODS_GRASS_01, true),
@@ -489,6 +497,10 @@ static RegisterShipInitFunc initFunc([]() {
         }
     };
     Regions[RR_SOUTHERN_SWAMP_SOUTH] = RandoRegion{ .name = "South Section", .sceneId = SCENE_20SICHITAI,
+        .checks = {
+            CHECK(RC_SOUTHERN_SWAMP_SOUTH_SIGN_1, true),
+            CHECK(RC_SOUTHERN_SWAMP_SOUTH_SIGN_2, true),
+        },
         .exits = { //     TO                                         FROM
             EXIT(ENTRANCE(GROTTOS, 21),                     ENTRANCE(SOUTHERN_SWAMP_POISONED, 3), CAN_BE_DEKU || (Combo_MM_CrossBossLogicalClear(8, RANDO_EVENTS[RE_CLEARED_WOODFALL_TEMPLE]) && CAN_TRAVERSE_WAIST_DEEP_WATER)),
             EXIT(ENTRANCE(DEKU_PALACE, 0),                  ENTRANCE(SOUTHERN_SWAMP_POISONED, 3), true),
@@ -622,6 +634,15 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_WOODS_OF_MYSTERY] = RandoRegion{ .sceneId = SCENE_26SARUNOMORI,
         .checks = {
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_1, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_2, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_3, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_4, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_5, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_6, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_7, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_8, true),
+            CHECK(RC_WOODS_OF_MYSTERY_SIGN_9, true),
             // The authored cross-game forest is a convenience outside the Combo logic graph.
             CHECK(RC_LOST_WOODS_MAGIC_MIRROR_STUMP, !Combo_IsCombinedGame()),
             CHECK(RC_WOODS_OF_MYSTERY_GRASS_01, true),

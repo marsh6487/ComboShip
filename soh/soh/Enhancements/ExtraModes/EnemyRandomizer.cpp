@@ -33,6 +33,7 @@ extern "C" {
 
 extern PlayState* gPlayState;
 extern int gMapLoading;
+u8 Randomizer_GetSettingValue(RandomizerSettingKey key);
 }
 
 namespace SohGui {
@@ -311,6 +312,10 @@ static bool IsTimedRoom(bool mq, s16 sceneNum, s16 roomNum) {
 static bool IsEnemyAllowedToSpawn(s16 sceneNum, s16 roomNum, EnemyEntry enemy, f32 posY, bool fromBari) {
     bool mq = ResourceMgr_IsSceneMasterQuest(sceneNum);
     int customKind = CustomEnemies_Kind(enemy.id);
+    if (customKind >= CUSTOM_ENEMY_BAD_BAT &&
+        (fromBari || IsTimedRoom(mq, sceneNum, roomNum) || IsClearRoom(mq, sceneNum, roomNum))) {
+        return false;
+    }
     if (customKind == 2 || customKind == 4) {
         if (IsTimedRoom(mq, sceneNum, roomNum))
             return false;
@@ -432,6 +437,20 @@ static EnemyEntry GetRandomizedEnemyEntry(u32 seed, PlayState* play, f32 posX, f
                     IsEnemyAllowedToSpawn(play->sceneNum, play->roomCtx.curRoom.num, enemy, posY, fromBari))
                     filteredEnemyList.push_back(enemy);
             }
+        // These are optional encounters; the imported species must not displace
+        // native enemies referenced by soul or first-defeat check logic.
+        if (CVarGetInteger(CUSTOM_ENEMIES_TERMINA_CVAR, 0) &&
+            (!IS_RANDO || (!Randomizer_GetSettingValue(RSK_SHUFFLE_ENEMY_SOULS) &&
+                           !Randomizer_GetSettingValue(RSK_SHUFFLE_ENEMY_DROPS)))) {
+            for (int kind = CUSTOM_ENEMY_BAD_BAT; kind <= CUSTOM_ENEMY_COUNT; ++kind) {
+                if (!CustomEnemies_CanSpawn(play, kind, posX, posY, posZ))
+                    continue;
+                const EnemyEntry enemy = { CUSTOM_ENEMIES_TERMINA_CVAR, CustomEnemies_Name(kind),
+                                           static_cast<s16>(CustomEnemies_Id(kind)), CustomEnemies_SpawnParams(kind) };
+                if (IsEnemyAllowedToSpawn(play->sceneNum, play->roomCtx.curRoom.num, enemy, posY, fromBari))
+                    filteredEnemyList.push_back(enemy);
+            }
+        }
     }
 
     if (CVAR_ENEMY_RANDOMIZER_VALUE == ENEMY_RANDOMIZER_RANDOM_SEEDED) {
@@ -632,6 +651,7 @@ static u8 GetRandomizedEnemy(PlayState* play, s16* actorId, f32* posX, f32* posY
         // Straighten out enemies so they aren't flipped on their sides when the original spawn is.
         *rotX = 0;
 
+        *posY += CustomEnemies_SpawnHeight(CustomEnemies_Kind(*actorId));
         switch (*actorId) {
             // When spawning big jellyfish, spawn it up high.
             case ACTOR_EN_VALI:

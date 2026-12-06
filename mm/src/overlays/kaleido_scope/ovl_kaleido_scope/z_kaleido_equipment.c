@@ -857,7 +857,7 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
         KaleidoEquip_CycleSubPage();
     }
 
-    // --- Transform sub-page: forms on row 0, cols 1..count ---
+    // Transform sub-page: four forms on row 0.
     if (sEquipSubPage == EQUIP_SUBPAGE_TRANSFORM) {
         s32 count = BrokenItems_FormCount();
 
@@ -906,9 +906,9 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
             u16 formItem = BrokenItems_FormItem(sTransformCursor);
             pauseCtx->cursorItem[PAUSE_MASK] = (formItem < 0xE0) ? formItem : PAUSE_ITEM_NONE;
         }
-        pauseCtx->cursorSlot[PAUSE_MASK] = EQUIP_CELL(0, sTransformCursor + 1);
+        pauseCtx->cursorSlot[PAUSE_MASK] = EQUIP_CELL(0, sTransformCursor);
         pauseCtx->cursorPoint[PAUSE_MASK] = pauseCtx->cursorSlot[PAUSE_MASK];
-        pauseCtx->cursorXIndex[PAUSE_MASK] = sTransformCursor + 1 + EQUIP_GRID_COL_BASE;
+        pauseCtx->cursorXIndex[PAUSE_MASK] = sTransformCursor + EQUIP_GRID_COL_BASE;
         pauseCtx->cursorYIndex[PAUSE_MASK] = 0;
         KaleidoScope_SetCursorVtxPos(pauseCtx, pauseCtx->cursorSlot[PAUSE_MASK] * 4, pauseCtx->maskVtx);
         return;
@@ -1036,10 +1036,8 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
                 } else {
                     Audio_PlaySfx(NA_SE_SY_ERROR);
                 }
-            } else {
-                if (!KaleidoEquip_OpenSwordElement(play)) {
-                    KaleidoEquip_EquipCell(play, sEquipCursorY, sEquipCursorX);
-                }
+            } else if (sEquipSubPage == EQUIP_SUBPAGE_VANILLA || !KaleidoEquip_OpenSwordElement(play)) {
+                KaleidoEquip_EquipCell(play, sEquipCursorY, sEquipCursorX);
             }
         } else if ((sEquipSubPage == EQUIP_SUBPAGE_EXT) && (sEquipCursorX != 0) &&
                    CHECK_BTN_ANY(input->press.button,
@@ -1304,7 +1302,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
 
     if (sEquipSubPage == EQUIP_SUBPAGE_TRANSFORM) {
-        // Form selector: form icons on row 0, cols 1..count
+        // Form icons occupy the four cells of the first row.
         s32 i;
         for (i = 0; i < BrokenItems_FormCount(); i++) {
             void* tex = BrokenItems_FormIconTex(i);
@@ -1314,7 +1312,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
             u8 locked = !BrokenItems_FormUnlocked(i);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, locked ? 90 : 255, locked ? 90 : 255, locked ? 90 : 255,
                             (i == BrokenItems_CurrentForm()) ? pauseCtx->alpha : (pauseCtx->alpha * 2) / 3);
-            gSPVertex(POLY_OPA_DISP++, &pauseCtx->maskVtx[EQUIP_CELL(0, i + 1) * 4], 4, 0);
+            gSPVertex(POLY_OPA_DISP++, &pauseCtx->maskVtx[EQUIP_CELL(0, i) * 4], 4, 0);
             KaleidoScope_DrawTexQuadRGBA32(play->state.gfxCtx, tex, 32, 32, 0);
         }
     } else {

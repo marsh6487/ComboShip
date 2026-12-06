@@ -4,6 +4,7 @@
 #include "gui/UiVisibility.h"
 #include "ui_visibility.h"
 #include "mods/combo_rpg.h"
+#include "mods/items/helpers/sword_equip.h"
 #include "PR/gs2dex.h"
 #include "sys_cfb.h"
 #include "z64malloc.h"
@@ -2977,6 +2978,18 @@ static bool Interface_UpdateDekuFlightBButton(PlayState* play) {
  * A continuation of the if-else chain from Interface_UpdateButtonsPart1
  * Also used directly when opening the pause menu i.e. skips part 1
  */
+static void Interface_RestoreStashedLongsword(PlayState* play) {
+    // B may be empty during horseback play without a bow. The temporary B
+    // assignment saved the actual sword in buttonStatus; the short-sword tier
+    // cannot identify that sword after a dismount or a scene change.
+    if (GET_PLAYER_FORM == PLAYER_FORM_HUMAN && MmSword_IsLongsword(gSaveContext.buttonStatus[EQUIP_SLOT_B]) &&
+        (CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_NONE || MmSword_IsTemporaryBItem(CUR_FORM_EQUIP(EQUIP_SLOT_B)))) {
+        CUR_FORM_EQUIP(EQUIP_SLOT_B) = gSaveContext.buttonStatus[EQUIP_SLOT_B];
+        gSaveContext.buttonStatus[EQUIP_SLOT_B] = BTN_ENABLED;
+        Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
+    }
+}
+
 void Interface_UpdateButtonsPart2(PlayState* play) {
     MessageContext* msgCtx = &play->msgCtx;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
@@ -3350,6 +3363,7 @@ void Interface_UpdateButtonsPart2(PlayState* play) {
         }
     } else {
         // End of special event cases
+        Interface_RestoreStashedLongsword(play);
 
         // B button
         if ((interfaceCtx->bButtonPlayerDoAction == DO_ACTION_EXPLODE) && (player->currentMask == PLAYER_MASK_BLAST) &&
@@ -3382,11 +3396,11 @@ void Interface_UpdateButtonsPart2(PlayState* play) {
 
                     BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) = gSaveContext.buttonStatus[EQUIP_SLOT_B];
 
-                    if (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) != ITEM_NONE) {
+                    if (Inventory_GetEquippedBItem() != ITEM_NONE) {
                         Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
                     }
                     restoreHudVisibility = true;
-                } else if (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_NONE) {
+                } else if (Inventory_GetEquippedBItem() == ITEM_NONE) {
                     if (interfaceCtx->bButtonPlayerDoAction != 0) {
                         if (gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_DISABLED) {
                             restoreHudVisibility = true;
@@ -3419,7 +3433,7 @@ void Interface_UpdateButtonsPart2(PlayState* play) {
 
                     BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) = gSaveContext.buttonStatus[EQUIP_SLOT_B];
 
-                    if (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) != ITEM_NONE) {
+                    if (Inventory_GetEquippedBItem() != ITEM_NONE) {
                         Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
                     }
                     restoreHudVisibility = true;
@@ -4246,7 +4260,7 @@ void Interface_LoadItemIconImpl(PlayState* play, u8 btn) {
     // Behavior-preserving for plain vanilla items — ExtInv itself returns gItemIcons[id] for those.
     {
         extern void* ExtInv_GetItemIcon(unsigned short itemId);
-        u8 it = GET_CUR_FORM_BTN_ITEM(btn);
+        u8 it = btn == EQUIP_SLOT_B ? Inventory_GetEquippedBItem() : GET_CUR_FORM_BTN_ITEM(btn);
         // Extended-button infra: a u8 marker (ITEM_EXT_BUTTON) stands in for a real u16 id parked in
         // extButtons. Resolve to the real id for icon lookup (C-button ext items live at form 0).
         u16 eff = (it == ITEM_EXT_BUTTON) ? EXT_BUTTON_ITEM(0, btn) : it;
@@ -4272,6 +4286,7 @@ void Interface_LoadItemIcon(PlayState* play, u8 btn) {
  */
 void Interface_UpdateButtonsAlt(PlayState* play, u16 flag) {
     if (flag) {
+        Interface_RestoreStashedLongsword(play);
         if ((BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_BOW) ||
             (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_BOMB) ||
             (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_BOMBCHU) ||
@@ -5063,29 +5078,21 @@ s32 Inventory_ReplaceItem(PlayState* play, u8 oldItem, u8 newItem) {
 
 void Inventory_UpdateDeitySwordEquip(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
-    u8 btn;
 
-    if (CUR_FORM == PLAYER_FORM_FIERCE_DEITY) {
+    if (CUR_FORM == 0) {
         interfaceCtx->bButtonPlayerDoActionActive = false;
         interfaceCtx->bButtonPlayerDoAction = 0;
-
-        // Is simply checking if (GET_PLAYER_FORM == PLAYER_FORM_FIERCE_DEITY)
-        if ((((GET_PLAYER_FORM > 0) && (GET_PLAYER_FORM < 4)) ? 1 : GET_PLAYER_FORM >> 1) == 0) {
-            CUR_FORM_EQUIP(EQUIP_SLOT_B) = ITEM_SWORD_DEITY;
-        } else if (CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_SWORD_DEITY) {
-            if (GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_NONE) {
-                CUR_FORM_EQUIP(EQUIP_SLOT_B) = ITEM_NONE;
-            } else {
-                CUR_FORM_EQUIP(EQUIP_SLOT_B) =
-                    GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) - EQUIP_VALUE_SWORD_KOKIRI + ITEM_SWORD_KOKIRI;
-            }
-        }
+    }
+    if (GET_PLAYER_FORM == PLAYER_FORM_HUMAN && CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_SWORD_DEITY) {
+        // Older saves can still have the form sword written into the shared slot.
+        u8 sword = GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD);
+        CUR_FORM_EQUIP(EQUIP_SLOT_B) =
+            sword == EQUIP_VALUE_SWORD_NONE ? ITEM_NONE : sword - EQUIP_VALUE_SWORD_KOKIRI + ITEM_SWORD_KOKIRI;
     }
 
-    for (btn = EQUIP_SLOT_B; btn <= EQUIP_SLOT_B; btn++) {
-        if ((GET_CUR_FORM_BTN_ITEM(btn) != ITEM_NONE) && (GET_CUR_FORM_BTN_ITEM(btn) != ITEM_FD)) {
-            Interface_LoadItemIconImpl(play, btn);
-        }
+    u8 bItem = Inventory_GetEquippedBItem();
+    if (bItem != ITEM_NONE && bItem != ITEM_FD) {
+        Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
     }
 }
 
@@ -5288,7 +5295,7 @@ static bool Interface_IsExtraMaskActionSwordItem(ItemId item) {
 void Interface_SetBButtonPlayerDoAction(PlayState* play, s16 bButtonDoAction) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
-    ItemId bItem = BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B);
+    ItemId bItem = Inventory_GetEquippedBItem();
 
     // Human masks also replace imported/extended swords carried on B as their own IDs.
     // Keep the native form and temporary B-item rules for all other requests.
@@ -7208,6 +7215,7 @@ void Interface_DrawBButtonIcons(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
     bool fullUi = Interface_IsFullUi(play);
+    u8 bItem = Inventory_GetEquippedBItem();
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -7226,12 +7234,10 @@ void Interface_DrawBButtonIcons(PlayState* play) {
         }
     } else if ((!interfaceCtx->bButtonPlayerDoActionActive && !interfaceCtx->bButtonInterfaceDoActionActive) ||
                ((interfaceCtx->bButtonPlayerDoActionActive &&
-                 ((BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) < ITEM_SWORD_KOKIRI) ||
-                  (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) > ITEM_SWORD_GILDED)) &&
-                 BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) != ITEM_NONE) &&
-                (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) != ITEM_DEKU_NUT))) {
+                 ((bItem < ITEM_SWORD_KOKIRI) || (bItem > ITEM_SWORD_GILDED)) && bItem != ITEM_NONE) &&
+                (bItem != ITEM_DEKU_NUT))) {
         if ((player->transformation == PLAYER_FORM_FIERCE_DEITY) || (player->transformation == PLAYER_FORM_HUMAN)) {
-            if (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) != ITEM_NONE) {
+            if (bItem != ITEM_NONE) {
                 if (fullUi || PLAYER_ON_REAL_HORSE(player) || CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01) ||
                     play->bButtonAmmoPlusOne >= 2) {
                     Interface_DrawItemIconTexture(play, interfaceCtx->iconItemSegment[EQUIP_SLOT_B], EQUIP_SLOT_B);
@@ -11126,9 +11132,8 @@ void Interface_Init(PlayState* play) {
     // #endregion [Dpad]
     // #endregion [Port]
 
-    if (CUR_FORM_EQUIP(EQUIP_SLOT_B) < ITEM_F0) {
-        Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
-    } else if ((CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_NONE) && (CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_FD)) {
+    u8 bItem = Inventory_GetEquippedBItem();
+    if (bItem != ITEM_NONE && bItem != ITEM_FD) {
         Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
     }
 

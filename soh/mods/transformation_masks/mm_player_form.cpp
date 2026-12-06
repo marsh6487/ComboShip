@@ -18532,70 +18532,6 @@ void MmForm_DevTransformTo(PlayState* play, Player* player, MmPlayerTransformati
     gFormState.flashAlpha = 0;
 }
 
-// =============================================================================
-// Fierce Deity: the Deity sword is PERMANENT (Skijer 2026-07-28)
-//
-// In MM the Fierce Deity never sheathes — and here he literally can't, because
-// MmForm_OverrideLimbDraw nulls PLAYER_LIMB_SHEATH (no scabbard, no shield on the
-// back). So on any frame where OOT leaves Link's hands empty, the Deity sword is
-// simply GONE from the model, and everything gated on "a sword is in hand"
-// (Player_IsFDHoldingSword → two-handed BGS guard on R, BGS damage/reach/trail, the
-// sword beam) switches off with it. OOT empties the hands constantly: after using a
-// C-button item, on scene load / respawn, through the disabled-item-buttons putaway
-// in Player_ProcessItemButtons, after cutscenes. That is the "FD sword model isn't
-// showing, and I can't shield unless I equip a sword" report — the A-button putaway
-// block added earlier only covered ONE of those paths.
-//
-// Fix at the source: whenever FD's hands are free and the B button carries a sword,
-// put it straight back in his hand. heldItemId + heldItemAction + itemAction are all
-// written together and the model group is rebuilt through func_8008EC70 — writing
-// heldItemAction alone is what caused the historical equip/unequip animation loop
-// (OOT re-detects the mismatch every frame in Player_UpperAction_ChangeHeldItem).
-//
-// Swordless FD (no sword on B at all) is left alone: nothing to restore, and per the
-// design rule he then has no sword AI either.
-// =============================================================================
-extern "C" s8 Player_ItemToItemAction(s32 item);                   // z_player.c, not in functions.h
-extern "C" void Player_Action_WaitForPutAway(Player*, PlayState*); // z_player.c
-
-static void MmForm_FDKeepSwordInHand(Player* player) {
-    s8 swordIA;
-    s32 meleeWeapon;
-
-    // Something is already in hand (bottle, bow, hammer, rod…) — never override it.
-    if (player->heldItemAction != PLAYER_IA_NONE) {
-        return;
-    }
-    // Don't re-arm mid-cutscene / mid-pickup / while aiming or talking, and never while
-    // an item change is already in flight (that would fight OOT's own transition).
-    if (player->stateFlags1 &
-        (PLAYER_STATE1_DEAD | PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_LOADING | PLAYER_STATE1_IN_ITEM_CS |
-         PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_TALKING |
-         PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_START_CHANGING_HELD_ITEM)) {
-        return;
-    }
-    // CRITICAL: Player_Action_WaitForPutAway spins until the held item is gone and only
-    // then runs afterPutAwayFunc (lifting, climbing, cutscene entry…). Re-arming the
-    // sword under it would make that wait never finish — a hard softlock. Same for the
-    // door actions, which put the item away for the knob/walk-through animation.
-    if ((player->actionFunc == Player_Action_WaitForPutAway) || (player->actionFunc == Player_Action_80845EF8) ||
-        (player->actionFunc == Player_Action_80845CA4)) {
-        return;
-    }
-
-    swordIA = Player_ItemToItemAction(gSaveContext.equips.buttonItems[0]);
-    meleeWeapon = Player_ActionToMeleeWeapon(swordIA);
-    // Swords only (Master 1 / Kokiri 2 / Biggoron 3) — a Deku Stick or Hammer sitting on
-    // B is not the Deity sword and must not be force-drawn.
-    if ((meleeWeapon < 1) || (meleeWeapon > 3)) {
-        return;
-    }
-
-    player->heldItemId = gSaveContext.equips.buttonItems[0];
-    player->heldItemAction = swordIA;
-    func_8008EC70(player); // itemAction = heldItemAction, then rebuild the model group
-}
-
 // FD skin mode: runs AFTER OOT's actionFunc sets linearVelocity and playSpeed.
 // - Sets actor.scale to 0.015f (MM uses 0.015f for FD vs 0.01f for human)
 // - Leaves modelAnimType at OOT's default so FD uses normal Adult Link locomotion/item anims
@@ -18605,9 +18541,6 @@ static void MmForm_FDSkinSpeedBoost(Player* player, PlayState* play) {
     // MM FD actor.scale = 0.015f (z_player_lib.c func_80123140 line 638)
     // OOT default = 0.01f. Set every frame to prevent OOT from resetting it.
     Actor_SetScale(&player->actor, 0.015f);
-
-    // The Deity sword never leaves his hand — see MmForm_FDKeepSwordInHand.
-    MmForm_FDKeepSwordInHand(player);
 
     // Locomotion (idle / walk / run / sidestep / turn) uses Adult Link's NORMAL animations, not
     // the two-handed fighter set. We intentionally do NOT force PLAYER_ANIMTYPE_3 here: with no
@@ -18624,9 +18557,7 @@ static void MmForm_FDSkinSpeedBoost(Player* player, PlayState* play) {
 
     // FD BGS-equivalent behavior (damage, reach, trail, two-handed) is handled by overriding
     // Player_GetMeleeWeaponHeld and Player_HoldsTwoHandedWeapon in z_player_lib.c.
-    // Do NOT force heldItemAction here — it causes an infinite equip/unequip animation loop
-    // because OOT detects the mismatch between heldItemAction and itemAction each frame,
-    // triggering Player_UpperAction_ChangeHeldItem endlessly.
+    // The native item action handles drawing and putting the sword away.
 
     // Cylinder height: FD is tallest form (124.0 in MM vs 60 normal)
     // From MM z_actor.c:1385: Player_GetHeight returns 124.0 for FIERCE_DEITY
@@ -18665,7 +18596,7 @@ static void MmForm_FDSkinSpeedBoost(Player* player, PlayState* play) {
     // Use focusActor check instead of PLAYER_STATE1_HOSTILE_LOCK_ON (which may not be set
     // yet at this point in the frame — it's updated by Player_UpdateHostileLockOn AFTER
     // the action handler list runs in some action functions).
-    if (player->focusActor != NULL) {
+    if (player->focusActor != NULL && Player_IsFDHoldingSword(player)) {
         for (int i = 0; i < 2; i++) {
             Vec3f sparklePos;
             f32 t = Rand_ZeroFloat(1.0f);

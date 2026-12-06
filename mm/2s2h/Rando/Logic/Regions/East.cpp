@@ -140,6 +140,9 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_IKANA_CANYON_LOWER] = RandoRegion{ .name = "Lower", .sceneId = SCENE_IKANA,
         .checks = {
+            CHECK(RC_IKANA_CANYON_LOWER_SIGN_1, true),
+            CHECK(RC_IKANA_CANYON_LOWER_SIGN_2, true),
+            CHECK(RC_IKANA_CANYON_LOWER_SIGN_3, true),
             CHECK(RC_IKANA_CANYON_SCRUB_PIECE_OF_HEART, Flags_GetRandoInf(RANDO_INF_OBTAINED_DEED_OCEAN) && CAN_BE_ZORA && CAN_BE_DEKU),
             CHECK(RC_IKANA_CANYON_SCRUB_HUGE_RUPEE, Flags_GetRandoInf(RANDO_INF_OBTAINED_DEED_OCEAN) && CAN_BE_ZORA),
             CHECK(RC_IKANA_CANYON_SCRUB_POTION_REFILL, CUR_UPG_VALUE(UPG_WALLET) >= 1),
@@ -168,6 +171,10 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_IKANA_CANYON_UPPER] = RandoRegion{ .name = "Upper", .sceneId = SCENE_IKANA,
         .checks = {
+            CHECK(RC_IKANA_CANYON_UPPER_SIGN_1, true),
+            CHECK(RC_IKANA_CANYON_UPPER_SIGN_2, true),
+            CHECK(RC_IKANA_CANYON_UPPER_SIGN_3, true),
+            CHECK(RC_IKANA_CANYON_UPPER_SIGN_4, true),
             CHECK(RC_IKANA_CANYON_GRASS_01, true),
             CHECK(RC_IKANA_CANYON_GRASS_02, true),
             CHECK(RC_IKANA_CANYON_GRASS_03, true),

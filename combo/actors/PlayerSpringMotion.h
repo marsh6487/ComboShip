@@ -20,16 +20,22 @@ struct Spring {
     float stiffness;
     float damping;
     float limit;
+
+    bool operator==(const Spring&) const = default;
 };
 
 struct Binding {
     uint16_t spring;
     float weight;
+
+    bool operator==(const Binding&) const = default;
 };
 
 struct Profile {
     std::vector<Spring> springs;
     std::vector<Binding> bindings;
+
+    bool operator==(const Profile&) const = default;
 };
 
 inline uint32_t PaletteFingerprint(const std::vector<uint16_t>& words) {

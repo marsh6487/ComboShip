@@ -840,16 +840,31 @@ void MMAnchor::HandlePacket_UpdateTeamState(nlohmann::json& payload) {
         return;
     }
 
-    // Unpack the compact rando check array back into the shape from_json(Save) expects.
-    // Both conditions are guaranteed by the guards above.
+    // Check and option IDs are append-only. Keep local values for IDs that an older peer did not send.
     {
-        auto stuff =
-            payload["state"]["shipSaveInfo"]["rando"]["randoSaveChecksCopy"].get<std::vector<std::vector<s32>>>();
-        for (int i = 0; i < RC_MAX; i++) {
-            payload["state"]["shipSaveInfo"]["rando"]["randoSaveChecks"][i] = RandoSaveCheck{
-                (RandoItemId)stuff[i][0], (bool)stuff[i][1], (bool)stuff[i][2], (bool)stuff[i][3],
-                (bool)stuff[i][4],        (bool)stuff[i][5], (u16)stuff[i][6],
-            };
+        auto& rando = payload["state"]["shipSaveInfo"]["rando"];
+        const auto compact = rando.at("randoSaveChecksCopy").get<std::vector<std::vector<s32>>>();
+        auto& options = rando.at("randoSaveOptions");
+        if (!options.is_array()) {
+            SPDLOG_WARN("[MMAnchor] dropping team state with invalid randomizer options");
+            return;
+        }
+        auto& checks = rando["randoSaveChecks"] = nlohmann::json::array();
+        for (size_t i = 0; i < RC_MAX; ++i) {
+            if (i >= compact.size()) {
+                checks.push_back(RANDO_SAVE_CHECKS[i]);
+                continue;
+            }
+            const auto& row = compact[i];
+            if (row.size() < 7) {
+                SPDLOG_WARN("[MMAnchor] dropping team state with incomplete randomizer check {}", i);
+                return;
+            }
+            checks.push_back(RandoSaveCheck{ (RandoItemId)row[0], (bool)row[1], (bool)row[2], (bool)row[3],
+                                             (bool)row[4], (bool)row[5], (u16)row[6] });
+        }
+        for (size_t i = options.size(); i < RO_MAX; ++i) {
+            options.push_back(RANDO_SAVE_OPTIONS[i]);
         }
     }
 

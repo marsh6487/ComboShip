@@ -1658,13 +1658,13 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, "Chest Style Matches Contents", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.ChestStyleMatchesContentsMM")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Use the installed 3DS chest models to show the type of item inside. "
-            "Requires the MM chest pack in mods/2ship. Boss-key chests keep the active pack's model."));
+            "Show the type of item inside. Stray Fairy chests have a built-in lavender style. "
+            "Other custom models use the MM chest pack in mods/2ship. Boss-key chests use the active model."));
     AddWidget(path, "Chest Size Matches Contents", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.ChestSizeMatchesContentsMM")
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Display larger chests for important items and smaller chests for minor pickups. "
-            "Works independently of chest style."));
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Display small chests for Stray Fairies and minor pickups. "
+                                                          "Works independently of chest style."));
     AddWidget(path, "Use Alternate Assets", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Mods.AlternateAssets")
         .Options(CheckboxOptions().Tooltip(

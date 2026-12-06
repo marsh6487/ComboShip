@@ -6,6 +6,7 @@
 
 #include "z_en_an.h"
 #include "overlays/actors/ovl_En_Door/z_en_door.h"
+#include "2s2h/BenPort.h"
 #include "2s2h/ShipUtils.h"
 #include "mods/actors/anju_rig.h"
 
@@ -1681,6 +1682,60 @@ typedef enum EnAnFace {
     /* 10 */ ENAN_FACE_MAX
 } EnAnFace;
 
+static void EnAn_UpdateFittedEyes(EnAn* this) {
+    static const s16 sRestingEyes[ENAN_FACE_MAX] = {
+        ENAN_EYES_OPEN,    ENAN_EYES_OPEN,
+        ENAN_EYES_SAD,     ENAN_EYES_OPEN,
+        ENAN_EYES_SAD,     ENAN_EYES_RELIEVED_CLOSED,
+        ENAN_EYES_SAD,     ENAN_EYES_RELIEVED_CLOSED,
+        ENAN_EYES_COMFORT, ENAN_EYES_OPEN,
+    };
+
+    if (this->animIndex == ENAN_ANIM_UMBRELLA_CRY) {
+        this->eyeTexIndex = ENAN_EYES_CLOSED;
+        this->eyeTimer = 0;
+        return;
+    }
+
+    if (DECR(this->eyeTimer) != 0) {
+        return;
+    }
+
+    const s16 restingEye = sRestingEyes[this->faceIndex];
+    if (restingEye == ENAN_EYES_RELIEVED_CLOSED) {
+        switch (this->eyeTexIndex) {
+            case ENAN_EYES_OPEN:
+            case ENAN_EYES_COMFORT:
+            case ENAN_EYES_SAD:
+                this->eyeTexIndex = ENAN_EYES_HALF1;
+                break;
+            default:
+                this->eyeTexIndex = ENAN_EYES_RELIEVED_CLOSED;
+                break;
+        }
+        return;
+    }
+
+    switch (this->eyeTexIndex) {
+        case ENAN_EYES_OPEN:
+        case ENAN_EYES_COMFORT:
+        case ENAN_EYES_SAD:
+            this->eyeTexIndex = ENAN_EYES_HALF1;
+            break;
+        case ENAN_EYES_HALF1:
+            this->eyeTexIndex = ENAN_EYES_CLOSED;
+            break;
+        case ENAN_EYES_CLOSED:
+        case ENAN_EYES_RELIEVED_CLOSED:
+            this->eyeTexIndex = ENAN_EYES_HALF2;
+            break;
+        default:
+            this->eyeTexIndex = restingEye;
+            this->eyeTimer = Rand_S16Offset(30, 30);
+            break;
+    }
+}
+
 void EnAn_UpdateFace(EnAn* this) {
     static s16 sMouthIndices[ENAN_FACE_MAX] = {
         ENAN_MOUTH_CLOSED, // ENAN_FACE_0
@@ -1695,6 +1750,14 @@ void EnAn_UpdateFace(EnAn* this) {
         ENAN_MOUTH_HAPPY,  // ENAN_FACE_9
     };
     s32 skipBlink = false;
+
+    this->mouthTexIndex = sMouthIndices[this->faceIndex];
+    // The fitted face can return to a sad or comforting expression after a blink.
+    if (ResourceMgr_IsAltAssetsEnabled() &&
+        ResourceMgr_FileExists("alt/objects/object_an1/gAnju1Skel/Skin/Eyes/HalfSkin")) {
+        EnAn_UpdateFittedEyes(this);
+        return;
+    }
 
     if (this->stateFlags & ENAN_STATE_UPDATE_EYES) {
         if (DECR(this->eyeTimer) == 0) {
@@ -1747,8 +1810,6 @@ void EnAn_UpdateFace(EnAn* this) {
             }
         }
     }
-
-    this->mouthTexIndex = sMouthIndices[this->faceIndex];
 }
 
 typedef enum EnAnAccessory {

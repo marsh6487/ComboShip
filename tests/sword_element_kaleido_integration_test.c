@@ -17,17 +17,23 @@ Vec3f gSfxDefaultPos;
 f32 gSfxDefaultFreqAndVolScale = 1.0f;
 s8 gSfxDefaultReverb;
 static PlayState sPlay;
+static Vtx sEquipmentVertices[4 * 24];
 static uint8_t sAvailable = (1 << SWORD_ELEMENT_FIRE) | (1 << SWORD_ELEMENT_LIGHT);
 static uint8_t sSaved;
 static unsigned sWrites;
 static u16 sLastSound;
 static int sRemoveEquipment;
 static int sSwordToggle;
+static u8 sSwordAgeRequirement;
 static u8 sKokiriLevel;
 static u8 sFairyOwned;
 static unsigned sIconLoads;
 
-int SwordElement_SlotForItem(uint16_t item) { return item == ITEM_SWORD_KOKIRI ? 0 : -1; }
+int SwordElement_SlotForItem(uint16_t item) {
+    if (item == ITEM_SWORD_KOKIRI) return 0;
+    if (item == ITEM_SWORD_BGS || item == ITEM_SWORD_KNIFE) return 1;
+    return -1;
+}
 uint8_t SwordElement_IsAvailable(uint8_t element) {
     return element == SWORD_ELEMENT_NONE || (element < SWORD_ELEMENT_COUNT && (sAvailable & (1 << element)));
 }
@@ -69,7 +75,9 @@ void Interface_LoadItemIconImpl(PlayState* play, u8 button) { assert(button == E
 void Audio_PlaySfx(u16 sound) { sLastSound = sound; }
 s32 BrokenItems_FormCount(void) { return 1; }
 #else
-uint8_t ExtInv_GetEquipAgeReq(uint8_t row, uint8_t col) { return 9; }
+uint8_t ExtInv_GetEquipAgeReq(uint8_t row, uint8_t col) {
+    return row == EQUIP_TYPE_SWORD ? sSwordAgeRequirement : AGE_REQ_NONE;
+}
 bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t result, ...) { return result; }
 u32 gBitFlags[32] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048 };
 u8 gEquipAgeRequirements[4][4] = { { 9, 9, 9, 9 }, { 9, 9, 9, 9 }, { 9, 9, 9, 9 }, { 9, 9, 9, 9 } };
@@ -90,6 +98,7 @@ static void setup(void) {
     sLastSound = 0;
     sKokiriLevel = sFairyOwned = 0;
     sRemoveEquipment = 1;
+    sSwordAgeRequirement = 9;
 #ifdef SWORD_KALEIDO_MM
     memset(&sNei, 0, sizeof(sNei));
     sActiveGame = 0;
@@ -100,6 +109,7 @@ static void setup(void) {
     sPlay.pauseCtx.state = PAUSE_STATE_MAIN;
     sPlay.pauseCtx.mainState = PAUSE_MAIN_STATE_IDLE;
     sPlay.pauseCtx.pageIndex = PAUSE_MASK;
+    sPlay.pauseCtx.maskVtx = sEquipmentVertices;
     BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B) = ITEM_SWORD_KOKIRI;
     BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_C_LEFT) = ITEM_BOW;
     BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_C_DOWN) = ITEM_ARROW_LIGHT;
@@ -113,6 +123,7 @@ static void setup(void) {
     sBrokenTransformPage = 0;
     sPlay.pauseCtx.state = 6;
     sPlay.pauseCtx.pageIndex = PAUSE_EQUIP;
+    sPlay.pauseCtx.equipVtx = sEquipmentVertices;
     sPlay.pauseCtx.cursorX[PAUSE_EQUIP] = 1;
     sPlay.pauseCtx.cursorY[PAUSE_EQUIP] = 0;
     sPlay.pauseCtx.cursorItem[PAUSE_EQUIP] = ITEM_SWORD_KOKIRI;
@@ -130,11 +141,13 @@ static void setup(void) {
     SwordElementKaleido_Reset(&sSwordElementMenu);
 }
 static void begin(void) {
+#ifdef SWORD_KALEIDO_MM
+    assert(KaleidoEquip_OpenSwordElement(&sPlay));
+#else
     assert(SwordElementKaleido_Open(&sSwordElementMenu, ITEM_SWORD_KOKIRI, 1, 0, 0));
     sSwordElementRow = 0;
     sSwordElementCol = 1;
     sSwordElementPage = 0;
-#ifndef SWORD_KALEIDO_MM
     sSwordElementCursorItem = ITEM_SWORD_KOKIRI;
 #endif
 }
@@ -254,11 +267,107 @@ static void test_native_sword_families_and_upgrades(void) {
 #endif
 }
 #ifndef SWORD_KALEIDO_MM
-static void test_native_toggle_still_applies_outside_chooser(void) {
+static u8 press_sword_cell(u16 button) {
+    return KaleidoEquip_TryRemoveSword(&sPlay, sPlay.pauseCtx.cursorItem[PAUSE_EQUIP], false, button);
+}
+
+static void hover_childs_knife(void) {
+    sPlay.pauseCtx.cursorX[PAUSE_EQUIP] = 3;
+    sPlay.pauseCtx.cursorItem[PAUSE_EQUIP] = ITEM_SWORD_BGS;
+    gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_BIGGORON;
+    gSaveContext.equips.equipment = EQUIP_VALUE_SWORD_BIGGORON;
+    gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
+    sSwordToggle = SWORD_TOGGLE_CHILD;
+}
+
+static void test_a_removes_equipped_sword_before_chooser(void) {
     setup();
-    assert(KaleidoEquip_EquipNative(&sPlay, ITEM_SWORD_KOKIRI, true));
+    hover_childs_knife();
+    assert(strcmp(KaleidoEquip_GetSwordPrompt(&sPlay), "A: Unequip") == 0);
+    assert(press_sword_cell(BTN_A));
+    assert(!sSwordElementMenu.phase && !sWrites);
     assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_NONE);
     assert(gSaveContext.equips.buttonItems[0] == ITEM_NONE);
+    assert(CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON));
+    assert(sIconLoads == 1);
+    assert_c_buttons();
+
+    setup();
+    hover_childs_knife();
+    sSwordAgeRequirement = AGE_REQ_ADULT;
+    assert(strcmp(KaleidoEquip_GetSwordPrompt(&sPlay), "A: Unequip") == 0);
+    assert(!press_sword_cell(BTN_CDOWN));
+    assert(press_sword_cell(BTN_A));
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_NONE);
+
+    setup();
+    hover_childs_knife();
+    sSwordAgeRequirement = AGE_REQ_ADULT;
+    sRemoveEquipment = 0;
+    assert(!KaleidoEquip_GetSwordPrompt(&sPlay) && !press_sword_cell(BTN_A));
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON);
+
+    setup();
+    hover_childs_knife();
+    sSwordToggle = SWORD_TOGGLE_NONE;
+    gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_MASTER;
+    assert(press_sword_cell(BTN_A));
+    assert(!sSwordElementMenu.phase && !sWrites);
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_MASTER);
+    assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_MASTER);
+
+    setup();
+    hover_childs_knife();
+    sSwordToggle = SWORD_TOGGLE_NONE;
+    sSwordAgeRequirement = AGE_REQ_ADULT;
+    gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_MASTER;
+    assert(!press_sword_cell(BTN_A));
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON);
+}
+
+static void test_c_down_preserves_native_sword_equipment(void) {
+    setup();
+    hover_childs_knife();
+    assert(SwordElementKaleido_CanOpen(ITEM_SWORD_BGS, true));
+    sSaved = SWORD_ELEMENT_FIRE;
+
+    assert(!press_sword_cell(BTN_CDOWN));
+    assert(sSwordElementMenu.phase == SWORD_ELEMENT_MENU_CLOSED);
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON);
+    assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_BGS);
+    assert(sSaved == SWORD_ELEMENT_FIRE && !sWrites && !sIconLoads);
+    assert_c_buttons();
+
+    sPlay.pauseCtx.cursorX[PAUSE_EQUIP] = 1;
+    sPlay.pauseCtx.cursorItem[PAUSE_EQUIP] = ITEM_SWORD_KOKIRI;
+    assert(SwordElementKaleido_CanOpen(ITEM_SWORD_KOKIRI, true));
+    assert(KaleidoEquip_GetSwordPrompt(&sPlay) == NULL);
+    assert(!press_sword_cell(BTN_CDOWN));
+    assert(sSwordElementMenu.phase == SWORD_ELEMENT_MENU_CLOSED);
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON);
+    assert(sSaved == SWORD_ELEMENT_FIRE && !sWrites && !sIconLoads);
+    assert_c_buttons();
+}
+
+static void test_a_leaves_default_equipping_to_native_handler(void) {
+    setup();
+    sSwordToggle = SWORD_TOGGLE_NONE;
+    sRemoveEquipment = 0;
+    gSaveContext.equips.equipment = EQUIP_VALUE_SWORD_NONE;
+    gSaveContext.equips.buttonItems[0] = ITEM_NONE;
+    sSaved = SWORD_ELEMENT_FIRE;
+
+    assert(KaleidoEquip_GetSwordPrompt(&sPlay) == NULL);
+    assert(!press_sword_cell(BTN_A));
+    assert(KaleidoEquip_EquipNative(&sPlay, ITEM_SWORD_KOKIRI, true));
+    assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_KOKIRI);
+    assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_KOKIRI);
+
+    sRemoveEquipment = 1;
+    assert(!press_sword_cell(BTN_A));
+    assert(KaleidoEquip_EquipNative(&sPlay, ITEM_SWORD_KOKIRI, true));
+    assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_KOKIRI);
+    assert(!sSwordElementMenu.phase && !sWrites && sSaved == SWORD_ELEMENT_FIRE);
     assert_c_buttons();
 }
 #endif
@@ -290,7 +399,9 @@ int main(void) {
     test_native_sword_families_and_upgrades();
     test_page_departure_and_shoulders_reset_without_consumption();
 #ifndef SWORD_KALEIDO_MM
-    test_native_toggle_still_applies_outside_chooser();
+    test_a_removes_equipped_sword_before_chooser();
+    test_c_down_preserves_native_sword_equipment();
+    test_a_leaves_default_equipping_to_native_handler();
 #endif
     puts("sword elemental Kaleido native input/equip: PASS");
 }

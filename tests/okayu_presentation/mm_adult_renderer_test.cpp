@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <map>
 #include <set>
 #include <unordered_set>
@@ -77,9 +78,24 @@ PlayerModelType sPlayerLeftHandType, sPlayerRightHandType;
 s32 sPlayerLod;
 bool ResourceMgr_IsAltAssetsEnabled() { return alt; }
 int ResourceMgr_OTRSigCheck(char* path) { return path && std::strncmp(path, "__OTR__", 7) == 0; }
-u8 ResourceMgr_FileExists(const char* path) { return meshes.contains(path); }
+u8 ResourceMgr_FileExists(const char* path) {
+    // These fitted resources were mounted after the extension index was built.
+    constexpr std::string_view summer = "objects/seasonal_outfits/din/adult/summer/";
+    const std::string_view resource(path);
+    if (resource.starts_with(summer)) {
+        const std::string_view symbol = resource.substr(summer.size());
+        if (symbol.starts_with("gLinkAdultLeftHand") || symbol.starts_with("gLinkAdultRightHand") ||
+            symbol == "gLinkAdultLeftArmOutNearDL" || symbol == "gLinkAdultRightArmOutNearDL" ||
+            symbol == "gLinkHumanLeftHandHoldingGreatFairysSwordDL")
+            return false;
+    }
+    return meshes.contains(path);
+}
 u8 ResourceMgr_FileAltExists(const char*) { return 0; }
 Gfx* ResourceMgr_LoadGfxByName(const char* path) { return meshes.contains(path) ? Mesh(path) : nullptr; }
+char* ResourceMgr_LoadIfDListByName(const char* path) {
+    return reinterpret_cast<char*>(ResourceMgr_LoadGfxByName(path));
+}
 void* ResourceGetDataByName(const char* path) { return ResourceMgr_LoadGfxByName(path); }
 size_t ResourceGetSizeByName(const char* path) { return meshes.contains(path) ? sizeof(Gfx) : 0; }
 int ResourceMgr_IsModAsset(const char* path) { return selected.contains(path); }
@@ -275,9 +291,8 @@ static void Sword(int item,int action,int model,int kokiriTier=0,int trueMaster=
         CHECK(lastLeft[1].words.w1 == reinterpret_cast<uintptr_t>(sDL_LHClosed));
     } else CHECK(false);
 }
-static void ActualSeasonalSetup() {
+static void ActualSeasonalSetup(const std::string& base, bool lateMounted) {
   Reset();
-  const std::string base = "objects/seasonal_outfits/public_set/adult/winter/";
   seasonalSkeleton = "__OTR__" + base + "gLinkAdultSkel";
   for (const char *symbol :
        {"gLinkAdultLeftHandNearDL",
@@ -304,7 +319,8 @@ static void ActualSeasonalSetup() {
         "gLinkAdultRightHandHoldingBowFirstPersonDL",
         "gLinkAdultRightHandHoldingHookshotFarDL",
         "gLinkAdultRightHandHoldingSlingshotNearDL",
-        "gLinkAdultRightHandHoldingSlingshotFirstPersonDL"})
+        "gLinkAdultRightHandHoldingSlingshotFirstPersonDL",
+        "gLinkHumanLeftHandHoldingGreatFairysSwordDL"})
     Mesh((base + symbol).c_str());
   model.sh.limbCount = 21;
   model.dListCount = 18;
@@ -313,6 +329,37 @@ static void ActualSeasonalSetup() {
   CHECK(AdultLink_Setup());
   CHECK(sIsSeasonalRig && sIsForm && sIsMod && !sIsChildRig &&
         sRigBase == base && sSkel == &model);
+  const std::string biggoron = base + "gLinkAdultLeftHandHoldingBgsNearDL";
+  CHECK(ResourceMgr_FileExists(biggoron.c_str()) == !lateMounted);
+  CHECK(sDL_LHBgs == Mesh(biggoron.c_str()));
+  player.leftHandType = PLAYER_MODELTYPE_LH_TWO_HAND_SWORD;
+  player.rightHandType = PLAYER_MODELTYPE_RH_CLOSED;
+  player.heldItemAction = PLAYER_IA_SWORD_TWO_HANDED;
+  player.heldItemId = ITEM_SWORD_BGS;
+  Draw();
+  CHECK(lastLeft == Mesh(biggoron.c_str()) && lastRight ==
+        Mesh((base + "gLinkAdultRightHandClosedNearDL").c_str()) && lastHead && lastTorso);
+  player.leftHandType = PLAYER_MODELTYPE_LH_ONE_HAND_SWORD;
+  player.rightHandType = PLAYER_MODELTYPE_RH_SHIELD;
+  player.currentShield = PLAYER_SHIELD_HEROS_SHIELD;
+  player.heldItemAction = PLAYER_IA_SWORD_MASTER;
+  player.heldItemId = ITEM_SWORD_MASTER;
+  Draw();
+  CHECK(lastLeft == Mesh((base + "gLinkAdultLeftHandHoldingMasterSwordNearDL").c_str()));
+  CHECK(lastRight == Mesh((base + "gLinkAdultRightHandHoldingHylianShieldNearDL").c_str()));
+  player.leftHandType = PLAYER_MODELTYPE_LH_TWO_HAND_SWORD;
+  player.rightHandType = PLAYER_MODELTYPE_RH_CLOSED;
+  player.heldItemAction = PLAYER_IA_SWORD_TWO_HANDED;
+  player.heldItemId = ITEM_SWORD_GREAT_FAIRY;
+  Draw();
+  CHECK(lastLeft == Mesh((base + "gLinkHumanLeftHandHoldingGreatFairysSwordDL").c_str()));
+  CHECK(lastRight == Mesh((base + "gLinkAdultRightHandClosedNearDL").c_str()));
+  player.leftHandType = PLAYER_MODELTYPE_LH_OPEN;
+  player.rightHandType = PLAYER_MODELTYPE_RH_OPEN;
+  player.heldItemAction = PLAYER_IA_NONE;
+  player.heldItemId = ITEM_NONE;
+  Draw();
+  CHECK(lastLeft == &original && lastRight == &original && lastHead && lastTorso);
   player.heldItemAction = PLAYER_IA_BOW;
   player.heldItemId = ITEM_BOW;
   player.rightHandType = PLAYER_MODELTYPE_RH_BOW;
@@ -429,7 +476,8 @@ int main() {
     CHECK(!WeaponUpgrade_ApplyHeldSwordDLForModel(&out,nullptr,&player,30,105,27));
     ActualRitoSetup();
 #endif
+    ActualSeasonalSetup("objects/seasonal_outfits/public_set/adult/winter/", false);
+    ActualSeasonalSetup("objects/seasonal_outfits/din/adult/summer/", true);
     if(failures) { std::fprintf(stderr,"%d renderer regression failures (%d frames)\n",failures,cases); return 1; }
-    ActualSeasonalSetup();
     std::printf("PASS %d native-struct adult renderer frames\n",cases);
 }

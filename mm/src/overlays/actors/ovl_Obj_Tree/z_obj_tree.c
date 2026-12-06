@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_tree.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_tree/object_tree.h"
 #include "2s2h/BenPort.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
@@ -186,6 +187,7 @@ void ObjTree_Draw(Actor* thisx, PlayState* play) {
     s32 spring = season == SEASON_SPRING;
     s32 frost = season == SEASON_WINTER;
     s32 autumn = season == SEASON_AUTUMN;
+    u32 tint = MM_GetContainerTint(thisx, play);
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -195,7 +197,9 @@ void ObjTree_Draw(Actor* thisx, PlayState* play) {
 
     Matrix_RotateZYX(xRot, 0, zRot, MTXMODE_APPLY);
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
-    if (spring || autumn || frost) {
+    if (tint) {
+        POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
+    } else if (spring || autumn || frost) {
         // This tree has its own canopy draw, outside En_Wood02. Tint only the
         // selected canopy, including Alt leaves; preserve trunk, sway and collision.
         // Full spring/winter color with the existing brightness lift makes
@@ -214,7 +218,9 @@ void ObjTree_Draw(Actor* thisx, PlayState* play) {
         gSPGrayscale(POLY_OPA_DISP++, spring || frost ? 3 : 2);
     }
     gSPDisplayList(POLY_OPA_DISP++, gTreeLeavesDL);
-    if (spring || autumn || frost) {
+    if (tint) {
+        POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, tint);
+    } else if (spring || autumn || frost) {
         gSPGrayscale(POLY_OPA_DISP++, false);
     }
 

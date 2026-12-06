@@ -174,6 +174,7 @@ inline void to_json(json& j, const NeiSaveData& n) {
         { "ootCanGrab", n.ootCanGrab },
         { "activeCustomForm", n.activeCustomForm },
         { "marioMaskOwned", n.marioMaskOwned },
+        { "banjoMaskOwned", n.banjoMaskOwned },
         { "comboSpeedUpgrades", n.comboSpeedUpgrades },
         { "comboSpeedRequired", n.comboSpeedRequired },
         { "comboRpg", ComboRpg::ToJson(n.comboRpg) },
@@ -343,6 +344,7 @@ inline void from_json(const json& j, NeiSaveData& n) {
     n.ootCanGrab = j.value("ootCanGrab", (uint8_t)0);
     n.activeCustomForm = j.value("activeCustomForm", (uint8_t)0);
     n.marioMaskOwned = j.value("marioMaskOwned", (uint8_t)0);
+    n.banjoMaskOwned = j.value("banjoMaskOwned", (uint8_t)0);
     n.comboSpeedUpgrades = j.value("comboSpeedUpgrades", (uint8_t)0);
     n.comboSpeedRequired = j.value("comboSpeedRequired", (uint8_t)0);
     if (j.contains("comboRpg"))

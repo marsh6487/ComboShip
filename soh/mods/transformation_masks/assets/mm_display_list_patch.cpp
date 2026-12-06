@@ -48,7 +48,7 @@ bool MmDisplayList_SelectVertexResource(void* fastVertexPointer, size_t fastVert
 
 bool MmDisplayList_PatchCommands(MmDisplayListCommand* commands, size_t commandCount,
                                  MmDisplayListResolveResource resolveResource, void* context,
-                                 MmDisplayListPatchStats* stats) {
+                                 MmDisplayListPatchStats* stats, bool useSegmentRenderMode) {
     MmDisplayListPatchStats localStats = {};
     MmDisplayListPatchStats& result = stats != nullptr ? *stats : localStats;
 
@@ -77,6 +77,11 @@ bool MmDisplayList_PatchCommands(MmDisplayListCommand* commands, size_t commandC
             if (index != 0 && index != 2) {
                 ++result.malformed;
                 return false;
+            }
+            if (useSegmentRenderMode) {
+                // The actor supplies its own opaque and translucent tables.
+                ++i;
+                continue;
             }
             const uintptr_t target =
                 resolveResource(context, MM_DISPLAY_LIST_REFERENCE_RENDER_MODE, index, &vertexView);

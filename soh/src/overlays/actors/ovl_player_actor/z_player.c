@@ -112,6 +112,7 @@ void func_8083C0E8(Player* this, PlayState* play);
 #include "expansions/ssbb/ssbb_global.c"
 #include "expansions/ssbb/ssbb_spawn.c"
 #include "expansions/sm64/sm64_mario.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "expansions/sm64/sm64_mario_surfaces.c"
 #include "expansions/sm64/sm64_mario_render.c"
 #include "expansions/sm64/sm64_mario.c"
@@ -3011,7 +3012,7 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
                 // B_BTN_ITEM still names whatever the player really has equipped there.
                 if (sZoraBoomerangActive || sDekuBubbleActive) {
                     // Skip Player_UseItem(ITEM_NONE) — keep boomerang active
-                } else if (GameInteractor_Should(VB_PUTAWAY_BECAUSE_DISABLED_ITEM_BUTTONS, true)) {
+                } else if (GameInteractor_Should(VB_PUTAWAY_BECAUSE_DISABLED_ITEM_BUTTONS, true, this, play)) {
                     Player_UseItem(play, this, ITEM_NONE);
                     return;
                 }
@@ -12707,6 +12708,7 @@ void Player_Init(Actor* thisx, PlayState* play2) {
     // persists through this scene transition. The new actor starts unarmed.
     sDekuBubbleActive = 0;
     sZoraBoomerangActive = 0;
+    Beetle_ResetTransient(this, play);
 
     // TRANSFORMATION MASKS: Init BEFORE Player_UseItem so IsTransformed() returns false.
     // Reset transformation state before Player_UseItem to avoid stale state from old scene
@@ -12992,10 +12994,7 @@ void Player_UpdateInterface(PlayState* play, Player* this) {
                     } else if ((play->roomCtx.curRoom.behaviorType1 != ROOM_BEHAVIOR_TYPE1_2) &&
                                Player_IsZTargeting(this) && (controlStickDirection >= PLAYER_STICK_DIR_LEFT)) {
                         doAction = DO_ACTION_JUMP;
-                        // Fierce Deity can't sheathe his sword (no scabbard, it would just
-                        // disappear) — the putaway is blocked in Player_ActionHandler_Roll,
-                        // so don't advertise it on the A button either.
-                    } else if (((this->heldItemAction >= PLAYER_IA_SWORD_MASTER) && !Player_IsFDHoldingSword(this)) ||
+                    } else if ((this->heldItemAction >= PLAYER_IA_SWORD_MASTER) ||
                                CustomItems_HasStowableHeldItem(this) ||
                                ((this->stateFlags2 & PLAYER_STATE2_NAVI_ACTIVE) &&
                                 (play->actorCtx.targetCtx.arrowPointedActor == NULL))) {
@@ -13485,6 +13484,7 @@ void Player_UpdateCamAndSeqModes(PlayState* play, Player* this, bool targetCamer
     Actor* focusActor;
     s32 camMode;
 
+    // The Beetle can use focusActor for its reticle while its subcamera owns the view.
     if (this->actor.category == ACTORCAT_PLAYER) {
         seqMode = SEQ_MODE_DEFAULT;
 
@@ -13498,7 +13498,7 @@ void Player_UpdateCamAndSeqModes(PlayState* play, Player* this, bool targetCamer
                 camMode = CAM_MODE_STILL;
             } else if (this->stateFlags2 & PLAYER_STATE2_GRABBING_DYNAPOLY) {
                 camMode = CAM_MODE_PUSHPULL;
-            } else if ((focusActor = this->focusActor) != NULL) {
+            } else if (!Beetle_HasFlightCamera(play) && (focusActor = this->focusActor) != NULL) {
                 if (CHECK_FLAG_ALL(this->actor.flags, ACTOR_FLAG_TALK)) {
                     camMode = CAM_MODE_TALK;
                 } else if (this->stateFlags1 & PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS) {
@@ -14426,6 +14426,9 @@ void Player_Update(Actor* thisx, PlayState* play) {
         // logic reads play->state.input[0] (untouched) so cycling still works.
         // Mirrors the TransformMasks_FilterB pattern above.
         GustJar_FilterPlayerInput(&input);
+        if (this == GET_PLAYER(play) && Beetle_HasFlightCamera(play)) {
+            memset(&input, 0, sizeof(input));
+        }
         Partners_Filter(this, &input);
 
         if (CVarGetFloat(CVAR_CHEAT("SpeedModifier.Value"), 1.0f) != 1.0f &&
@@ -14921,6 +14924,12 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
         return;
     }
 
+    if (BanjoMask_DrawPlayer(play, this)) {
+        CustomItems_OverrideDraw(this, play);
+        ExtEquip_DrawBehavior(this, play);
+        return;
+    }
+
     // Skijer's NEI: pak skeleton swap (local + remote dummies); transform exclusion is local-only.
     u8 isLocalPlayer = (thisx == &GET_PLAYER(play2)->actor);
     u8 transformBlocks = isLocalPlayer && (TransformMasks_IsTransformed() || TransformMasks_IsFDSkinMode());
@@ -15117,6 +15126,7 @@ void Player_Destroy(Actor* thisx, PlayState* play) {
 
     if (this == GET_PLAYER(play)) {
         GustJar_StopSfx();
+        Beetle_ResetTransient(this, play);
     }
 
     BgTokiSwd_EndTimePedestalArrival(play, this);

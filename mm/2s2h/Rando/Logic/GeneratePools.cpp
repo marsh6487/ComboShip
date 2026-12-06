@@ -807,6 +807,9 @@ void GeneratePools(RandoSaveInfo& saveInfo, std::vector<RandoCheckId>& checkPool
     if (saveInfo.randoSaveOptions[RO_CROSSOVER_MARIO_MASK] == RO_GENERIC_YES) {
         itemPool.push_back(RI_OOT_NEI_MARIO_MASK);
     }
+    if (saveInfo.randoSaveOptions[RO_CROSSOVER_BANJO_MASK] == RO_GENERIC_YES) {
+        itemPool.push_back(RI_BANJO_MASK);
+    }
     if (saveInfo.randoSaveOptions[RO_SHUFFLE_SONGS] == RO_SONG_SHUFFLE_SONG_LOCATIONS) {
         size_t songItems = std::count_if(itemPool.begin(), itemPool.end(), IsSongLocationItem);
 

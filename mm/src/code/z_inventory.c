@@ -1,4 +1,5 @@
 #include "global.h"
+#include "mods/extended_equipment.h"
 #include "interface/parameter_static/parameter_static.h"
 #include "archives/icon_item_static/icon_item_static_yar.h"
 #include "archives/icon_item_24_static/icon_item_24_static_yar.h"
@@ -472,12 +473,26 @@ u16 gSceneIdsPerRegion[REGION_MAX][27] = {
     },
 };
 
+u8 Inventory_GetEquippedBItem(void) {
+    u8 item = CUR_FORM_EQUIP(EQUIP_SLOT_B);
+    // Human and Fierce Deity share the saved equipment row. Resolve the Deity
+    // sword for this form while keeping the human selection and temporary B items.
+    if (GET_PLAYER_FORM == PLAYER_FORM_FIERCE_DEITY &&
+        (item == ITEM_NONE || (item >= ITEM_SWORD_KOKIRI && item <= ITEM_SWORD_GILDED) || item == ITEM_SWORD_MASTER ||
+         item == ITEM_SWORD_BGS || item == ITEM_SWORD_GREAT_FAIRY || item == ITEM_SWORD_KNIFE ||
+         (item >= ITEM_EXT_SWORD_1 && item <= ITEM_EXT_SWORD_3))) {
+        return ITEM_SWORD_DEITY;
+    }
+    return item;
+}
+
 s32 Inventory_GetBtnBItem(PlayState* play) {
+    u8 item = Inventory_GetEquippedBItem();
     if (gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_DISABLED) {
         return ITEM_NONE;
     } else if (gSaveContext.bButtonStatus == BTN_DISABLED) {
         return ITEM_NONE;
-    } else if (CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_NONE) {
+    } else if (item == ITEM_NONE) {
         //! @bug "Weird B": If the B button is empty and there's a B do action text displaying, pressing B will use the
         //! item with the same id as the current do action. It's unclear what this code was originally intended for.
         if (play->interfaceCtx.bButtonPlayerDoActionActive &&
@@ -486,7 +501,7 @@ s32 Inventory_GetBtnBItem(PlayState* play) {
         }
         return ITEM_NONE;
     } else {
-        return CUR_FORM_EQUIP(EQUIP_SLOT_B);
+        return item;
     }
 }
 

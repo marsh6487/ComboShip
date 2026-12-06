@@ -780,6 +780,9 @@ void AudioMmSfx_StopByPosAndBank(u8 bankId, Vec3f* pos) {
 }
 
 void AudioMmSfx_StopByPos(Vec3f* pos) {
+    if (!sMmSfxEngineReady || pos == nullptr) {
+        return;
+    }
     u8 bankId;
     MmSfxBankEntry entryToRemove;
 
