@@ -35,7 +35,7 @@ def _write_adapter(path, command):
         f"command = {command!r}\n"
         "if os.environ.get('COMBO_NATIVE_TEST_ABI') != 'explicit':\n"
         f"    command += {list(ABI_FLAGS)!r}\n"
-        f"os.execv(command[0], [*command, *sys.argv[1:], '-I', {str(REPO_ROOT)!r}])\n"
+        f"os.execv(command[0], [*command, '-idirafter', {str(REPO_ROOT)!r}, *sys.argv[1:]])\n"
     )
     path.chmod(0o755)
 
