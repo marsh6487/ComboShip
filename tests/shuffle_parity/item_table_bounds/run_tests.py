@@ -35,6 +35,7 @@ def native_fixture():
 #include "soh/Enhancements/randomizer/draw.h"
 #include "mods/extended_equipment.h"
 #include "mods/extended_inventory.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include <cassert>
 #include <cstdio>
 using namespace Rando;

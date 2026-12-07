@@ -118,8 +118,14 @@ def main():
             offers[name] for name in ("Actor_OfferGetItem", "Actor_OfferGetItemNearby", "Actor_OfferCarry")) + '\n' +
             functions((ROOT / "soh/src/overlays/actors/ovl_En_Viewer/static_story_actor.c").read_text())["StaticStoryActor_GetType"])
         parameter = functions((ROOT / "soh/src/code/z_parameter.c").read_text())
-        (build / "parameter.c").write_text('#include "time_pedestal_fixture.h"\n' +
-            parameter["Rando_Inventory_SwapAgeEquipment"] + "\n" + parameter["Inventory_SwapAgeEquipment"])
+        weapon_upgrades = ROOT / "soh/mods/items/logic/weapon_upgrades"
+        great_fairy_flag = re.search(r"^#define WEAPON_UPGRADE_BGS_GREAT_FAIRY\b[^\n]*",
+                                    weapon_upgrades.with_suffix(".h").read_text(), re.M)[0]
+        great_fairy_query = functions(weapon_upgrades.with_suffix(".c").read_text())["WeaponUpgrade_HasGreatFairy"]
+        (build / "parameter.c").write_text("\n".join((
+            '#include "time_pedestal_fixture.h"', great_fairy_flag, great_fairy_query,
+            parameter["Inventory_IsGreatFairySwordEquipped"], parameter["Rando_Inventory_SwapAgeEquipment"],
+            parameter["Inventory_SwapAgeEquipment"])))
         hud_source = parameter["func_80083108"]
         hud_start = hud_source.index("if (interfaceCtx->restrictions.bButton == 0)")
         hud_zero = block_from(hud_source, hud_start)
@@ -306,6 +312,7 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
         ext_body += "\n" + "\n".join(ext[name] for name in ext_names)
         (build / "extended.c").write_text('#include "time_pedestal_fixture.h"\n' + ext_body)
         (build / "switch.cpp").write_text('#include "time_pedestal_fixture.h"\n' +
+            'extern "C" u8 WeaponUpgrade_HasGreatFairy(void);\n' +
             without_includes((ROOT / "soh/soh/Enhancements/SwitchAge.cpp").read_text()))
         buttons_source = (ROOT / "soh/mods/ext_buttons/ext_buttons.cpp").read_text()
         (build / "buttons.cpp").write_text('#include "time_pedestal_fixture.h"\n' +

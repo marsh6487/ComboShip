@@ -86,7 +86,13 @@ for game in ('soh', 'mm'):
             function = extract(sync, signature)
             pos = function.index('    if (Combo_IsVanilla()) {')
             guard = extract(function[pos:], '    if (Combo_IsVanilla()) {')
-            unused = '    (void)sh;\n' if 'Equips(' in signature else ''
+            # These parameters are used only in the native branches replaced by the fixture.
+            unused_parameter = {
+                'void ApplyShared(': 'arriving',
+                'void ExtractEquips(': 'sh',
+                'void ApplyEquips(': 'sh',
+            }.get(signature)
+            unused = f'    (void){unused_parameter};\n' if unused_parameter else ''
             snippets.append(function[:pos] + guard + '\n' + unused + '    ++legacyCalls;\n}')
         shared = sync_path.with_name('FleetSharedItems.cpp').read_text()
         # Keep the actual soul receipt/reconciliation wrappers and complete

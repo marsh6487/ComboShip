@@ -18,6 +18,10 @@ typedef union ScalarData {
     int64_t s64;
     float f32;
     double f64;
+
+    ::uint16_t GetU16() const {
+        return u16;
+    }
 } ScalarData;
 
 enum class ScalarType {

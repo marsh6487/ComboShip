@@ -396,6 +396,12 @@ static void ExtEquip_Init() {
 }
 static void Sw97_MigrateLayout(PlayState*) {
 }
+static int beetleResetCalls;
+// The Beetle's camera and collider are separate from this fixture's form state.
+static void Beetle_ResetTransient(Player* currentPlayer, PlayState* currentPlay) {
+    Require(currentPlayer == &player && currentPlay == &play, "Beetle reset used the wrong player or scene");
+    ++beetleResetCalls;
+}
 static void TransformMasks_Init(PlayState* play, Player* player) {
     Require(!sDekuBubbleActive && !sZoraBoomerangActive, "Player_Init retained departed form aim aliases");
     MmForm_Init(play, player);
@@ -502,6 +508,7 @@ int main(int argc, char** argv) {
     } else if (test == "aim") {
         sDekuBubbleActive = sZoraBoomerangActive = 1;
         Player_Init(&player.actor, &play);
+        Require(beetleResetCalls == 1, "Player_Init did not reset Beetle state exactly once");
         Require(!sDekuBubbleActive && !sZoraBoomerangActive, "new player inherited form aim aliases");
         Require(gFormState.currentForm == MM_PLAYER_FORM_FIERCE_DEITY, "per-player aim reset discarded logical form");
     } else if (test == "file-switch" || test == "same-slot-load") {

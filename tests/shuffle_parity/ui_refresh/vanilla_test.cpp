@@ -36,26 +36,35 @@ static constexpr RandoOptionId newOptions[] = {
     RO_SHUFFLE_ZFG_WALLET,
     RO_INFINITE_UPGRADES, RO_SHUFFLE_RUSTY_KEYS, RO_SHUFFLE_KEY_RINGS, RO_SHUFFLE_SONG_EVENTS,
     RO_SHUFFLE_ICICLE_DROPS, RO_SHUFFLE_ROCK_DROPS, RO_SHUFFLE_BOULDER_DROPS,
-    RO_SHUFFLE_RED_BOULDER_DROPS, RO_SHUFFLE_SOIL_DROPS, RO_SHUFFLE_LOTTERY_NIGHTS,
+    RO_SHUFFLE_RED_BOULDER_DROPS, RO_SHUFFLE_SOIL_DROPS, RO_SHUFFLE_SIGNS, RO_SHUFFLE_LOTTERY_NIGHTS,
 };
 static void Configure(int logic, bool enabled) {
     values.clear();
     values[Rando::StaticData::Options[RO_LOGIC].cvar]=logic;
     for(auto option:newOptions) values[Rando::StaticData::Options[option].cvar]=enabled;
 }
-static void CheckDynamicChecks(const RandoSaveInfo& save, bool shuffled, bool obtained) {
-#define CHECK_ENV(id) REQUIRE(save.randoSaveChecks[id].shuffled==shuffled); REQUIRE(save.randoSaveChecks[id].obtained==obtained); if(!shuffled) REQUIRE(!save.randoSaveChecks[id].eligible);
-#define MM_ICICLE(id,scene,room,index,region) CHECK_ENV(id)
+static constexpr RandoCheckId dynamicVanillaChecks[] = {
+#define MM_ICICLE(id, scene, room, index, region) id,
 #include "Rando/MMEnvironmentIcicles.inc"
 #undef MM_ICICLE
-#define MM_ENVIRONMENT_CHECK(id,type,scene,region) CHECK_ENV(id)
+#define MM_ENVIRONMENT_CHECK(id, type, scene, region) id,
 #include "Rando/MMEnvironmentChecks.inc"
 #undef MM_ENVIRONMENT_CHECK
-#undef CHECK_ENV
-    for(auto id:{RC_CLOCK_TOWN_WEST_LOTTERY_NIGHT_2,RC_CLOCK_TOWN_WEST_LOTTERY_NIGHT_3}) {
-        REQUIRE(save.randoSaveChecks[id].shuffled==shuffled);
-        REQUIRE(save.randoSaveChecks[id].obtained==obtained);
-        if(!shuffled) REQUIRE(!save.randoSaveChecks[id].eligible);
+#define MM_SIGN_CHECK(id, scene) id,
+#include "Rando/MMSignChecks.inc"
+#undef MM_SIGN_CHECK
+    RC_CLOCK_TOWN_WEST_LOTTERY_NIGHT_2,
+    RC_CLOCK_TOWN_WEST_LOTTERY_NIGHT_3,
+};
+
+static void CheckDynamicChecks(const RandoSaveInfo& save, bool shuffled, bool obtained) {
+    for (auto id : dynamicVanillaChecks) {
+        const auto& check = save.randoSaveChecks[id];
+        REQUIRE(check.shuffled == shuffled);
+        REQUIRE(check.obtained == obtained);
+        if (!shuffled) {
+            REQUIRE(!check.eligible);
+        }
     }
 }
 int main() {

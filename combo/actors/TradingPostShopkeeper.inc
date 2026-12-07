@@ -89,15 +89,20 @@ bool MatchesPalette(const std::shared_ptr<SOH::Array>& palette, int matrices, co
     }
     // Native flex palettes encode magic, version, native matrices and blend
     // matrices, followed by 24 words per inverse transform and 3 per blend.
+    // Read through the resource type because GBI headers can define u16 as
+    // a macro after the array resource has been declared.
     const auto& words = palette->Scalars;
-    if (words.size() < 4 || words[0].u16 != 0x4E53 || (words[1].u16 != 1 && words[1].u16 != 2) ||
-        words[2].u16 != matrices ||
-        words[3].u16 > 256 - matrices || words.size() != 4 + size_t(matrices) * 24 + size_t(words[3].u16) * 3) {
+    if (words.size() < 4 || words[0].GetU16() != 0x4E53 ||
+        (words[1].GetU16() != 1 && words[1].GetU16() != 2) || words[2].GetU16() != matrices ||
+        words[3].GetU16() > 256 - matrices ||
+        words.size() != 4 + size_t(matrices) * 24 + size_t(words[3].GetU16()) * 3) {
         return false;
     }
     return !openRig || std::equal(words.begin(), words.end(), openRig->palette->Scalars.begin(),
                                   openRig->palette->Scalars.end(),
-                                  [](const SOH::ScalarData& a, const SOH::ScalarData& b) { return a.u16 == b.u16; });
+                                  [](const SOH::ScalarData& a, const SOH::ScalarData& b) {
+                                      return a.GetU16() == b.GetU16();
+                                  });
 }
 
 RigResources LoadRig(Ship::ResourceManager& manager, const std::string& root, const ModelPaths& paths,
@@ -185,13 +190,14 @@ std::vector<int16_t> LoadMotion(Ship::ResourceManager& manager, const std::strin
             return {};
         }
         const auto& words = array->Scalars;
-        if (words[0].u16 != kMotionMagic || words[1].u16 != 1 || words[2].u16 != frames || words[3].u16 != joints) {
+        if (words[0].GetU16() != kMotionMagic || words[1].GetU16() != 1 || words[2].GetU16() != frames ||
+            words[3].GetU16() != joints) {
             return {};
         }
         std::vector<int16_t> samples;
         samples.reserve(sampleCount);
         for (size_t i = 4; i < words.size(); ++i) {
-            samples.push_back(std::bit_cast<int16_t>(words[i].u16));
+            samples.push_back(std::bit_cast<int16_t>(words[i].GetU16()));
         }
         return samples;
     } catch (const std::exception&) {
