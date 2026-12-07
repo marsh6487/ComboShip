@@ -488,9 +488,8 @@ void BuildCustomItemMessage(Player* player, CustomMessage& msg) {
         return;
     }
     if (rgid == RG_MAGIC_MIRROR) {
-        msg = CustomMessage(
-            "You found the %gMagic Mirror%w!&Equip it to a C Button to return&to the Lost Woods from outdoors.",
-            TEXTBOX_TYPE_BLUE);
+        msg = CustomMessage("You found the %gMagic Mirror%w!&Equip it to a C Button to return&to the Lost Woods.",
+                            TEXTBOX_TYPE_BLUE);
         msg.receiptPresentation.singleBox = 1;
         msg.receiptPresentation.rewardLine = 0;
         std::snprintf(msg.receiptPresentation.iconPath, sizeof(msg.receiptPresentation.iconPath), "%s",

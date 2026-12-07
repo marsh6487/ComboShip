@@ -148,6 +148,15 @@ int main() {
     REQUIRE(cull[0].w0 == UINT32_C(0xDE000000));
     REQUIRE(cull[0].w1 == UINT64_C(0x30000020));
     REQUIRE(stats.renderModePatched == 1);
+    MmDisplayListCommand actorRenderMode[] = {
+        { UINT32_C(0x3D000000), UINT32_C(0x0C000002) },
+        { UINT32_C(0x3D010000), UINT32_C(0x0C000000) },
+        { UINT32_C(0xDF000000), 0 },
+    };
+    REQUIRE(MmDisplayList_PatchCommands(actorRenderMode, 3, ResolveResource, &fixture, &stats, true));
+    REQUIRE(actorRenderMode[0].w0 == UINT32_C(0x3D000000) && actorRenderMode[0].w1 == UINT32_C(0x0C000002));
+    REQUIRE(actorRenderMode[1].w0 == UINT32_C(0x3D010000) && actorRenderMode[1].w1 == UINT32_C(0x0C000000));
+    REQUIRE(stats.renderModePatched == 0 && stats.malformed == 0 && stats.unresolved == 0);
     MmDisplayListCommand backCull[] = {
         { UINT32_C(0x3D010000), UINT32_C(0x0C000000) },
         { UINT32_C(0xDF000000), 0 },
@@ -160,6 +169,8 @@ int main() {
         { UINT32_C(0xDF000000), 0 },
     };
     REQUIRE(!MmDisplayList_PatchCommands(invalidCull, 2, ResolveResource, &fixture, &stats));
+    REQUIRE(stats.malformed == 1);
+    REQUIRE(!MmDisplayList_PatchCommands(invalidCull, 2, ResolveResource, &fixture, &stats, true));
     REQUIRE(stats.malformed == 1);
     // A hash payload that looks like G_DL_INDEX is data, not a cull call.
     MmDisplayListCommand payload[] = {

@@ -81,6 +81,7 @@ void Randomizer_DrawCryonis(PlayState* play, GetItemEntry* getItemEntry);
 void Randomizer_DrawPokeball(PlayState* play, GetItemEntry* getItemEntry);
 void Randomizer_DrawMinishCap(PlayState* play, GetItemEntry* getItemEntry);
 void Randomizer_DrawMarioMask(PlayState* play, GetItemEntry* getItemEntry);
+void Randomizer_DrawBanjoMask(PlayState* play, GetItemEntry* getItemEntry);
 void Randomizer_DrawRitoMask(PlayState* play, GetItemEntry* getItemEntry);
 // Bottle Randomizer Net (RG_NET) — soh.o2r object_nei_net held model as the get-item
 void Randomizer_DrawNet(PlayState* play, GetItemEntry* getItemEntry);

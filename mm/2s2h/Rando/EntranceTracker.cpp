@@ -284,6 +284,24 @@ void DrawRoutes(int expectedSlot, bool foreground) {
 }
 } // namespace
 
+std::string GetRouteSourceLabel(int32_t entrance) {
+    uint64_t revision;
+    const auto& runtime = GetRuntime(revision);
+    const Endpoint endpoint{ 1, entrance };
+    const auto* portal = FindTrackerPortal(runtime.Catalogue(), endpoint);
+    if (!portal) {
+        return {};
+    }
+    if (endpoint == portal->entrance) {
+        if (const auto* doorway = NamedDoorway(portal->id)) {
+            return doorway->source;
+        }
+        return PortalSourceName(*portal);
+    }
+    auto name = MmArrivalName(portal->entrance, runtime.Catalogue());
+    return name.empty() ? name : "Exit from " + name;
+}
+
 void Window::DrawElement() {
     DrawRoutes(gSaveContext.fileNum, true);
 }

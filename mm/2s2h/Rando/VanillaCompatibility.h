@@ -37,6 +37,7 @@ inline constexpr RandoOptionId UnsupportedOptions[] = {
     RO_SHUFFLE_BOULDER_DROPS,
     RO_SHUFFLE_RED_BOULDER_DROPS,
     RO_SHUFFLE_SOIL_DROPS,
+    RO_SHUFFLE_SIGNS,
     RO_SHUFFLE_LOTTERY_NIGHTS,
     RO_SHUFFLE_DUNGEON_ENTRANCES,
     RO_SHUFFLE_EXPANDED_DUNGEON_ENTRANCES,
@@ -88,6 +89,9 @@ inline void NormalizeSavedState(RandoSaveInfo& save) {
 #define MM_ENVIRONMENT_CHECK(id, type, scene, region) disable(id);
 #include "Rando/MMEnvironmentChecks.inc"
 #undef MM_ENVIRONMENT_CHECK
+#define MM_SIGN_CHECK(id, scene) disable(id);
+#include "Rando/MMSignChecks.inc"
+#undef MM_SIGN_CHECK
     disable(RC_CLOCK_TOWN_WEST_LOTTERY_NIGHT_2);
     disable(RC_CLOCK_TOWN_WEST_LOTTERY_NIGHT_3);
     const auto map = ComboRando::SongEvents::Defaults(ComboRando::SongEvents::Game::Mm);

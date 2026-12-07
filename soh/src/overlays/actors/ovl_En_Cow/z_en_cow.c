@@ -5,6 +5,7 @@
  */
 
 #include "z_en_cow.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_cow/object_cow.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/item-tables/ItemTableTypes.h"
@@ -428,7 +429,14 @@ s32 EnCow_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* p
         rot->x += this->someRot.x;
     }
     if (limbIndex == 5) {
-        *dList = NULL;
+        u32 tint = OOT_GetCowContainerTint(&this->actor, play);
+        if (!tint) {
+            *dList = NULL;
+        } else {
+            OPEN_DISPS(play->state.gfxCtx);
+            POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
+            CLOSE_DISPS(play->state.gfxCtx);
+        }
     }
     return false;
 }
@@ -438,6 +446,11 @@ void EnCow_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot,
 
     if (limbIndex == 2) {
         Matrix_MultVec3f(&D_809E010C, &this->actor.focus.pos);
+    }
+    if (limbIndex == 5) {
+        OPEN_DISPS(play->state.gfxCtx);
+        POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, OOT_GetCowContainerTint(&this->actor, play));
+        CLOSE_DISPS(play->state.gfxCtx);
     }
 }
 

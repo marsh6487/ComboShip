@@ -2,9 +2,13 @@
 
 #include "CompanionStyle.h"
 #include "MidnaAudioResources.h"
+#include "2s2h/Enhancements/Audio/TradingPostVoice.h"
 #include "audio/OptionalSfxArchive.h"
 #include "audio/OptionalSfxMixer.h"
+#include "audio/TradingPostVoiceClips.h"
 #include "audio/TwilightPrincessTargeting.h"
+#include <array>
+#include <utility>
 
 namespace {
 enum Clip {
@@ -14,9 +18,10 @@ enum Clip {
     Look,
     Hey,
     Listen,
-    ClipCount,
+    FirstTradingPostClip,
+    ClipCount = FirstTradingPostClip + MM_TRADING_POST_VOICE_COUNT,
 };
-enum Voice { CameraVoice, Speech, VoiceCount };
+enum Voice { CameraVoice, Speech, ShopkeeperSpeech, VoiceCount };
 ComboOptionalSfx::Mixer<ClipCount, VoiceCount> sMixer;
 
 std::vector<int16_t> ReadNaviCue(const std::shared_ptr<Ship::ArchiveManager>& mmArchives,
@@ -43,14 +48,29 @@ void MMOptionalSfx_Init() {
 #else
     const std::shared_ptr<Ship::ArchiveManager> ootArchives;
 #endif
-    sMixer.SetBank({
+    decltype(sMixer)::Bank bank = {
         ComboOptionalSfx::ReadCameraCue(mmArchives, "audio/samples/ZTarget_META"),
         ReadNaviCue(mmArchives, ootArchives, "audio/samples/Navi - Hello!_META"),
         ReadNaviCue(mmArchives, ootArchives, "audio/samples/Navi - Watch Out!_META"),
         ReadNaviCue(mmArchives, ootArchives, "audio/samples/Navi - Look!_META"),
         ReadNaviCue(mmArchives, ootArchives, "audio/samples/Navi - Hey!_META"),
         ReadNaviCue(mmArchives, ootArchives, "audio/samples/Navi - Listen!_META"),
-    });
+    };
+    for (size_t i = 0; i < TradingPostVoice::kTradingPostClips.size(); ++i) {
+        bank[FirstTradingPostClip + i] =
+            TradingPostVoice::ReadTradingPostClip(mmArchives, TradingPostVoice::kTradingPostClips[i]);
+    }
+    sMixer.SetBank(std::move(bank));
+}
+
+extern "C" void MMTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
+    if (static_cast<unsigned>(cue) < MM_TRADING_POST_VOICE_COUNT) {
+        sMixer.Play(FirstTradingPostClip + static_cast<size_t>(cue), ShopkeeperSpeech);
+    }
+}
+
+extern "C" void MMTradingPostVoice_Stop(void) {
+    sMixer.Stop(ShopkeeperSpeech);
 }
 
 extern "C" bool MMTwilightPrincessTargeting_TryPlayCamera(void) {

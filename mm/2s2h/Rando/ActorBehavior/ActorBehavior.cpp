@@ -1,9 +1,14 @@
 #include "ActorBehavior.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "2s2h/ObjectExtension/ObjectExtension.h"
+#include "Rando/MMEnvironmentCSMC.h"
+#include "combo/rando/ContainerTint.h"
+#include "combo/rando/ContainerTintColors.h"
 
 extern "C" {
 #include "variables.h"
+#include "overlays/actors/ovl_En_Si/z_en_si.h"
+#include "overlays/actors/ovl_En_Sw/z_en_sw.h"
 }
 
 struct ActorRandoCheckId {
@@ -35,6 +40,35 @@ RandoCheckId Rando::ActorBehavior::GetObjectRandoCheckId(void* object) {
 
 void Rando::ActorBehavior::SetObjectRandoCheckId(const void* object, RandoCheckId rc) {
     ObjectExtension::GetInstance().Set<ActorRandoCheckId>(object, ActorRandoCheckId{ rc });
+}
+
+u32 MM_GetContainerTint(Actor* actor, PlayState* play) {
+    if (!IS_RANDO || !CVarGetInteger("gRando.CSMC", 0)) {
+        return 0;
+    }
+
+    RandoCheckId check;
+    if (actor->id == ACTOR_EN_SW) {
+        if (!ENSW_GET_3(actor)) {
+            return 0;
+        }
+        // A Gold Skulltula passes its params to the token it spawns.
+        check = Rando::StaticData::GetCheckFromFlag(FLAG_CYCL_SCENE_CHEST, ENSI_GET_CHEST_FLAG(actor), play->sceneId)
+                    .randoCheckId;
+    } else {
+        check = Rando::ActorBehavior::GetObjectRandoCheckId(actor);
+    }
+
+    if (check <= RC_UNKNOWN || check >= RC_MAX) {
+        return 0;
+    }
+    const auto& saved = RANDO_SAVE_CHECKS[check];
+    if (!saved.shuffled || saved.cycleObtained || saved.skipped || saved.randoItemId <= RI_UNKNOWN ||
+        saved.randoItemId >= RI_MAX) {
+        return 0;
+    }
+    return ComboRando::ContainerTintColors::PackedColor(
+        Rando::MMEnvironmentCSMC::CategoryForType(Rando::GetItemTypeForCheck(saved.randoItemId, check)));
 }
 
 // Entry point for the module, run once on game boot
@@ -84,6 +118,7 @@ void Rando::ActorBehavior::OnFileLoad() {
     Rando::ActorBehavior::InitEnJgameTsnBehavior();
     Rando::ActorBehavior::InitEnJgBehavior();
     Rando::ActorBehavior::InitEnJsBehavior();
+    Rando::ActorBehavior::InitEnKanbanBehavior();
     Rando::ActorBehavior::InitEnKgyBehavior();
     Rando::ActorBehavior::InitEnKitanBehavior();
     Rando::ActorBehavior::InitEnKnightBehavior();

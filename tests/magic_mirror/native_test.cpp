@@ -1289,7 +1289,42 @@ void TestMarioOwnsMirrorDpad() {
   puts("PASS Mirror leaves Mario's D-pad edges available and accepts C-buttons");
 }
 
+void TestIndoorRecall() {
+#ifdef MIRROR_OOT
+  constexpr int interiors[] = {SCENE_LINKS_HOUSE, SCENE_DEKU_TREE};
+#else
+  constexpr int interiors[] = {SCENE_8ITEMSHOP, SCENE_MITURIN};
+#endif
+  for (int scene : interiors) {
+    for (bool combined : {false, true}) {
+      Reset();
+      Scene(scene);
+      if (combined)
+        gComboGameMode = COMBO_GAME_BOTH;
+      ConfirmCast();
+      for (int tick = 0; tick < 80 && !MirrorRuntime::sDeparted; ++tick) {
+        player.actionFunc(&player, &play);
+        MirrorRuntime::Update();
+      }
+      assert(MirrorRuntime::sDeparted && prompts == 1 && errors == 0);
+#ifdef MIRROR_OOT
+      if (combined) {
+        assert(handoffs == 1 && play.transitionTrigger == TRANS_TRIGGER_OFF);
+      } else {
+        assert(play.nextEntranceIndex == COMBO_SOLO_FOREST_OOT_ENTRANCE);
+        assert(play.transitionTrigger == TRANS_TRIGGER_START);
+      }
+#else
+      assert(play.nextEntrance ==
+             (combined ? ENTRANCE(LOST_WOODS, 0) : COMBO_SOLO_FOREST_MM_ENTRANCE));
+      assert(play.transitionTrigger == TRANS_TRIGGER_START);
+#endif
+    }
+  }
+}
+
 int main() {
+  TestIndoorRecall();
   TestOcarinaOwnsMirrorShortcut();
   TestMarioOwnsMirrorDpad();
   TestArrivalRetainsPreparedItemCamera();
@@ -1544,7 +1579,6 @@ int main() {
   assert(!MirrorRuntime::sCastPlay && idleRestores == 0);
   Reset();
   assert(MirrorRuntime::Safe(&play, false));
-  assert(MirrorRuntime::AllowedScene(&play));
   const auto previousReturn = gSaveContext.respawn[RESPAWN_MODE_RETURN];
   const auto previousTop = gSaveContext.respawn[RESPAWN_MODE_TOP];
 #ifdef MIRROR_OOT

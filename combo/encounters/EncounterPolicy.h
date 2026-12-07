@@ -1,16 +1,27 @@
 #pragma once
+#include "NativeCustomEnemies.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
 namespace CustomEncounters {
-enum class Enemy : uint8_t { None, Miniblin, Molmauk, Beetle, Lynel };
+enum class Enemy : uint8_t {
+    None,
+    Miniblin,
+    Molmauk,
+    Beetle,
+    Lynel,
+    BadBat = CUSTOM_ENEMY_BAD_BAT,
+    Boe = CUSTOM_ENEMY_BOE,
+};
+static_assert(CUSTOM_ENEMY_COUNT < 32);
+inline constexpr uint32_t TerminaMask = ((1u << CUSTOM_ENEMY_COUNT) - 1) & ~((1u << CUSTOM_ENEMY_LAST_LEGACY) - 1);
 inline Enemy Choose(uint32_t seed, unsigned mask, bool timed) {
     if (timed)
         mask &= 5; // Long guarded fights do not belong in timed rooms.
-    std::array<Enemy, 4> pool{};
+    std::array<Enemy, CUSTOM_ENEMY_COUNT> pool{};
     unsigned count = 0;
-    for (unsigned i = 0; i < 4; ++i)
+    for (unsigned i = 0; i < pool.size(); ++i)
         if (mask & (1u << i))
             pool[count++] = static_cast<Enemy>(i + 1);
     if (!count)
@@ -56,6 +67,10 @@ class Visit {
     void Defeated(size_t i) {
         if (i < slots.size())
             slots[i] = State::Defeated;
+    }
+    void Retire(size_t i) {
+        if (i < slots.size() && slots[i] == State::Alive)
+            slots[i] = State::Ready;
     }
     void Disable() {
         for (auto& s : slots)

@@ -591,8 +591,9 @@ void EnBombers_Draw(Actor* thisx, PlayState* play) {
     gSPSegment(POLY_OPA_DISP++, 0x0A, Lib_SegmentedToVirtual(D_80C04818[this->unk_2BE]));
 
     Scene_SetRenderModeXlu(play, 0, 1);
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnBombers_OverrideLimbDraw, NULL, &this->actor);
+    SkelAnime_DrawFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
+                                     this->skelAnime.dListCount, EnBombers_OverrideLimbDraw, NULL, &this->actor,
+                                     object_cs_Skel_00F82C);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

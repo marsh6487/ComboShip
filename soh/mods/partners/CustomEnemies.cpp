@@ -24,7 +24,7 @@ void RegisterEnemyHints() {
                 }
             }
         });
-        for (const auto& hint : CustomEncounters::EnemyHints) {
+        const auto registerHint = [](const CustomEncounters::EnemyHint& hint) {
             GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnOpenText>(
                 CustomEncounters::OotHintTextBase + hint.ootId, [hint](u16*, bool* loadFromMessageTable) {
                     if (*loadFromMessageTable) {
@@ -36,7 +36,11 @@ void RegisterEnemyHints() {
                         *loadFromMessageTable = false;
                     }
                 });
-        }
+        };
+        for (const auto& hint : CustomEncounters::EnemyHints)
+            registerHint(hint);
+        for (const auto& hint : CustomEncounters::TerminaEnemyHints)
+            registerHint(hint);
         return true;
     }();
 }

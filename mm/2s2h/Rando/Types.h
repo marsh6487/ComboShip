@@ -32,6 +32,7 @@ typedef enum {
     RCTYPE_BOULDER,
     RCTYPE_RED_BOULDER,
     RCTYPE_SOIL,
+    RCTYPE_SIGN,
     RCTYPE_MAX,
 } RandoCheckType;
 
@@ -2704,6 +2705,9 @@ typedef enum {
 #define MM_ENVIRONMENT_CHECK(id, type, scene, region) id,
 #include "MMEnvironmentChecks.inc"
 #undef MM_ENVIRONMENT_CHECK
+#define MM_SIGN_CHECK(id, scene) id,
+#include "MMSignChecks.inc"
+#undef MM_SIGN_CHECK
     RC_MAX,
 } RandoCheckId;
 
@@ -3392,6 +3396,7 @@ typedef enum {
     RI_RUSTY_KEY_STOCK_POT_INN_DORMITORY,
     RI_OOT_NEI_RITO_MASK,
     RI_WALLET_ZFG,
+    RI_BANJO_MASK,
     RI_MAX,
 } RandoItemId;
 
@@ -3852,6 +3857,8 @@ typedef enum {
     RO_SHUFFLE_RITO_MASK,
     RO_SHUFFLE_ZFG_WALLET,
     RO_ZFG_WALLET_MODE,
+    RO_CROSSOVER_BANJO_MASK,
+    RO_SHUFFLE_SIGNS,
     RO_MAX,
 } RandoOptionId;
 

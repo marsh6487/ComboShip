@@ -18,6 +18,11 @@ int BlastTest_BIconCount;
 
 u8 MasterCycle_IsRiding(void) { return 0; }
 u8 TransformMasks_IsTransformed(void) { return 0; }
+u8 TransformMasks_IsFDSkinMode(void) { return 0; }
+s32 Player_GetItemOnButton(PlayState* play, s32 index) {
+    assert(false && "Fierce Deity sword fallback must stay inactive in the Blast Mask HUD fixture");
+    return ITEM_NONE;
+}
 u16 ExtButton_GetItem(s32 button) { return gSaveContext.equips.buttonItems[button]; }
 void* ExtInv_GetItemIcon(u16 item) { return NULL; }
 void* PikaMode_ButtonIcon(s32 button, void* texture) { return texture; }

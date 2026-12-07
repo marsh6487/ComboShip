@@ -1,4 +1,4 @@
-"""Keep standalone native regressions on the combined game's graphics ABI."""
+"""Give native regression compilers the shared header root and graphics ABI."""
 
 import os
 from pathlib import Path
@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPILER_NAMES = ("cc", "c++", "gcc", "g++", "clang", "clang++")
 ABI_FLAGS = ("-DGBI_FLOAT_MTX", "-DGBI_S32_VTX")
 
@@ -34,7 +35,7 @@ def _write_adapter(path, command):
         f"command = {command!r}\n"
         "if os.environ.get('COMBO_NATIVE_TEST_ABI') != 'explicit':\n"
         f"    command += {list(ABI_FLAGS)!r}\n"
-        "os.execv(command[0], [*command, *sys.argv[1:]])\n"
+        f"os.execv(command[0], [*command, '-idirafter', {str(REPO_ROOT)!r}, *sys.argv[1:]])\n"
     )
     path.chmod(0o755)
 

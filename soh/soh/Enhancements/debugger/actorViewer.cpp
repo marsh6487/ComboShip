@@ -6,6 +6,7 @@
 #include <ship/window/Window.h>
 
 #include "actorViewer.h"
+#include "combo/encounters/NativeCustomEnemies.h"
 #include "../../util.h"
 #include "soh/SohGui/UIWidgets.hpp"
 #include "soh/SohGui/SohGui.hpp"
@@ -1083,6 +1084,10 @@ void ActorViewerWindow::DrawElement() {
                                               (s16)i == currentSelectedInDropdown)) {
                             currentSelectedInDropdown = (s16)i;
                             newActor.id = actorSearchResults[i];
+                            const int kind = CustomEnemies_Kind(newActor.id);
+                            if (kind >= CUSTOM_ENEMY_BAD_BAT) {
+                                newActor.params = CustomEnemies_SpawnParams(kind);
+                            }
                         }
                     }
                     ImGui::EndCombo();
@@ -1092,7 +1097,7 @@ void ActorViewerWindow::DrawElement() {
 
             ImGui::Text("%s", GetActorDescription(newActor.id).c_str());
             if (ImGui::InputScalar("ID", ImGuiDataType_S16, &newActor.id, &one)) {
-                newActor.params = 0;
+                newActor.params = CustomEnemies_SpawnParams(CustomEnemies_Kind(newActor.id));
             }
 
             CVarCheckbox("Advanced mode", CVAR_DEVELOPER_TOOLS("ActorViewer.AdvancedParams"),

@@ -8,6 +8,9 @@
 #include "z_en_ossan.h"
 #include "black_market_shop_adapter.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
+#include "2s2h/BenPort.h"
+#include "2s2h/Enhancements/Audio/TradingPostVoice.h"
+#include "2s2h/Enhancements/Graphics/TradingPostShopkeeper.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "2s2h/BenGui/CosmeticEditor.h"
@@ -17,6 +20,9 @@
 
 #define LOOKED_AT_PLAYER (1 << 0)
 #define END_INTERACTION (1 << 1)
+#define TRADING_POST_FRAME_TICKS 3
+#define TRADING_POST_BLEND_TICKS (4 * TRADING_POST_FRAME_TICKS)
+#define TRADING_POST_BLINK_TICKS (4 * TRADING_POST_FRAME_TICKS)
 
 void EnOssan_Init(Actor* thisx, PlayState* play);
 void EnOssan_Destroy(Actor* thisx, PlayState* play);
@@ -201,6 +207,90 @@ static const ComboBlackMarketShopAdapter* EnOssan_GetShopAdapter(EnOssan* this, 
 #endif
 }
 
+static bool EnOssan_UsesTradingPostModel(EnOssan* this, PlayState* play) {
+    return play->sceneId == SCENE_8ITEMSHOP && ResourceMgr_IsAltAssetsEnabled() &&
+           (this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN || this->actor.params == ENOSSAN_PART_TIME_WORKER) &&
+           EnOssan_GetShopAdapter(this, play) == NULL;
+}
+
+static bool EnOssan_HasTradingPostModel(EnOssan* this, PlayState* play) {
+    return this->tradingPostModel != NULL && EnOssan_UsesTradingPostModel(this, play);
+}
+
+static bool EnOssan_IsPurah(EnOssan* this, PlayState* play) {
+    return this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN && EnOssan_HasTradingPostModel(this, play);
+}
+
+static void EnOssan_PlayPurahVoice(EnOssan* this, PlayState* play, MMTradingPostVoiceCue cue) {
+    if (EnOssan_IsPurah(this, play)) {
+        MMTradingPostVoice_Play(cue);
+    }
+}
+
+static bool EnOssan_IsAtCounter(const EnOssan* this, const Player* player) {
+    return this->actor.xzDistToPlayer < 100.0f && player->actor.world.pos.x >= -40.0f &&
+           player->actor.world.pos.x <= 40.0f && player->actor.world.pos.z >= -91.0f &&
+           player->actor.world.pos.z <= -60.0f;
+}
+
+static void EnOssan_ResetTradingPostMotion(EnOssan* this) {
+    this->tradingPostIdleTicks = 0;
+    this->tradingPostNoticeFrom = 0;
+    this->tradingPostNoticeTicks = -1;
+    this->tradingPostPoseBlend = 0;
+    this->tradingPostBlinkTicks = 0;
+    this->tradingPostWasNear = false;
+}
+
+static bool EnOssan_UsesTradingPostPose(const EnOssan* this) {
+    if (this->actor.params == ENOSSAN_PART_TIME_WORKER) {
+        return this->animIndex != ANI_ANIM_APOLOGY_START && this->animIndex != ANI_ANIM_APOLOGY_LOOP;
+    }
+    return this->actionFunc == EnOssan_Idle;
+}
+
+static void EnOssan_UpdateTradingPostMotion(EnOssan* this, PlayState* play, bool blinkStarted) {
+    const TradingPostShopkeeperModel* model = this->tradingPostModel;
+    if (model == NULL || !EnOssan_UsesTradingPostModel(this, play)) {
+        EnOssan_ResetTradingPostMotion(this);
+        return;
+    }
+
+    // A 20 Hz animation frame lasts three video refreshes, as in SkelAnime.
+    const s32 step = MAX(1, play->state.framerateDivisor);
+    if (blinkStarted) {
+        this->tradingPostBlinkTicks = TRADING_POST_BLINK_TICKS;
+    } else {
+        this->tradingPostBlinkTicks = MAX(0, this->tradingPostBlinkTicks - step);
+    }
+
+    if (model->idle.samples == NULL) {
+        return;
+    }
+    const bool fitted = EnOssan_UsesTradingPostPose(this);
+    this->tradingPostPoseBlend = fitted ? MIN(TRADING_POST_BLEND_TICKS, this->tradingPostPoseBlend + step)
+                                        : MAX(0, this->tradingPostPoseBlend - step);
+    const s32 idleLength = model->idle.frameCount * TRADING_POST_FRAME_TICKS;
+    const bool near = model->notice.samples != NULL && EnOssan_IsAtCounter(this, GET_PLAYER(play));
+    if (this->tradingPostNoticeTicks >= 0) {
+        const s32 elapsed = this->tradingPostNoticeTicks + step;
+        if (elapsed < model->notice.frameCount * TRADING_POST_FRAME_TICKS) {
+            this->tradingPostNoticeTicks = elapsed;
+        } else {
+            // The notice ends on idle frame zero, which has already been shown.
+            this->tradingPostNoticeTicks = -1;
+            this->tradingPostIdleTicks =
+                (elapsed - (model->notice.frameCount - 1) * TRADING_POST_FRAME_TICKS) % idleLength;
+        }
+    } else if (fitted && near && !this->tradingPostWasNear) {
+        this->tradingPostNoticeFrom = this->tradingPostIdleTicks;
+        this->tradingPostNoticeTicks = 0;
+    } else {
+        this->tradingPostIdleTicks = (this->tradingPostIdleTicks + step) % idleLength;
+    }
+    this->tradingPostWasNear = near;
+}
+
 static u16 EnOssan_ResolveShopText(EnOssan* this, u16 textId) {
     const ComboBlackMarketShopAdapter* adapter = EnOssan_GetShopAdapter(this, gPlayState);
 
@@ -308,6 +398,9 @@ void EnOssan_Init(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
     s16 objectId;
 
+    this->tradingPostModel = NULL;
+    this->tradingPostModelChecked = false;
+    EnOssan_ResetTradingPostMotion(this);
     if (EnOssan_GetShopAdapter(this, play) != NULL) {
         this->objectSlot = this->actor.objectSlot;
         Actor_ProcessInitChain(&this->actor, sInitChain);
@@ -333,6 +426,11 @@ void EnOssan_Init(Actor* thisx, PlayState* play) {
 void EnOssan_Destroy(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
 
+    if (this->tradingPostModel != NULL) {
+        MMTradingPostVoice_Stop();
+        TradingPostShopkeeper_ReleaseModel(this->tradingPostModel);
+        this->tradingPostModel = NULL;
+    }
     Collider_DestroyCylinder(play, &this->collider);
 }
 
@@ -374,9 +472,14 @@ void EnOssan_EndInteraction(PlayState* play, EnOssan* this) {
     }
 }
 
+static void EnOssan_LeaveShopping(PlayState* play, EnOssan* this) {
+    EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_LEAVE);
+    EnOssan_EndInteraction(play, this);
+}
+
 s32 EnOssan_TestEndInteraction(EnOssan* this, PlayState* play, Input* input) {
     if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
-        EnOssan_EndInteraction(play, this);
+        EnOssan_LeaveShopping(play, this);
         return true;
     }
     return false;
@@ -436,9 +539,7 @@ void EnOssan_Idle(EnOssan* this, PlayState* play) {
         }
     } else {
         if (adapter != NULL ? ((adapter->canOfferTalk != NULL) && adapter->canOfferTalk(this, play))
-                            : ((this->actor.xzDistToPlayer < 100.0f) && (player->actor.world.pos.x >= -40.0f) &&
-                               (player->actor.world.pos.x <= 40.0f) && (player->actor.world.pos.z >= -91.0f) &&
-                               (player->actor.world.pos.z <= -60.0f))) {
+                            : EnOssan_IsAtCounter(this, player)) {
             Actor_OfferTalk(&this->actor, play, 100.0f);
         }
         if (this->actor.params == ENOSSAN_PART_TIME_WORKER) {
@@ -496,6 +597,7 @@ void EnOssan_BeginInteraction(EnOssan* this, PlayState* play) {
                     this->animIndex++;
                     SubS_ChangeAnimationByInfoS(&this->skelAnime, animationInfo, this->animIndex);
                     Message_StartTextbox(play, this->textId, &this->actor);
+                    EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_GREETING);
                     EnOssan_SetupStartShopping(play, this, false);
                     break;
 
@@ -524,6 +626,9 @@ void EnOssan_BeginInteraction(EnOssan* this, PlayState* play) {
         EnOssan_SetTalked(this);
         this->textId = EnOssan_PartTimer_GetWelcome(this, play);
         Message_StartTextbox(play, this->textId, &this->actor);
+        if (EnOssan_HasTradingPostModel(this, play)) {
+            MMTradingPostVoice_Play(MM_TRADING_POST_IRENE_GREETING);
+        }
         EnOssan_SetupStartShopping(play, this, false);
     }
 }
@@ -694,7 +799,7 @@ s32 EnOssan_FacingShopkeeperDialogResult(EnOssan* this, PlayState* play) {
 
         case 1:
             Audio_PlaySfx_MessageCancel();
-            EnOssan_EndInteraction(play, this);
+            EnOssan_LeaveShopping(play, this);
             return true;
 
         default:
@@ -1286,7 +1391,11 @@ void EnOssan_ContinueShopping(EnOssan* this, PlayState* play) {
 
     if (talkState == TEXT_STATE_CHOICE) {
         Interface_SetAButtonDoAction(play, DO_ACTION_DECIDE);
-        if (Message_ShouldAdvance(play)) {
+        // Native two-choice text accepts A only. Purah also lets B leave here,
+        // with the same restock and exit handling as an explicit No.
+        const bool cancel =
+            EnOssan_IsPurah(this, play) && CHECK_BTN_ALL(CONTROLLER1(&play->state)->press.button, BTN_B);
+        if (cancel || Message_ShouldAdvance(play)) {
             EnOssan_ResetItemPosition(this);
             item = this->items[this->cursorIndex];
             item->restockFunc(play, item);
@@ -1294,6 +1403,7 @@ void EnOssan_ContinueShopping(EnOssan* this, PlayState* play) {
                 switch (play->msgCtx.choiceIndex) {
                     case 0:
                         Audio_PlaySfx_MessageDecide();
+                        EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_CONTINUE);
                         player->actor.shape.rot.y = BINANG_ROT180(player->actor.shape.rot.y);
                         player->stateFlags2 |= PLAYER_STATE2_20000000;
                         Message_StartTextbox(play, this->textId, &this->actor);
@@ -1304,7 +1414,7 @@ void EnOssan_ContinueShopping(EnOssan* this, PlayState* play) {
                     case 1:
                     default:
                         Audio_PlaySfx_MessageCancel();
-                        EnOssan_EndInteraction(play, this);
+                        EnOssan_LeaveShopping(play, this);
                         break;
                 }
             }
@@ -1339,6 +1449,7 @@ void EnOssan_ItemPurchased(EnOssan* this, PlayState* play) {
     }
     if (Actor_TalkOfferAccepted(&this->actor, &play->state)) {
         Message_ContinueTextbox(play, EnOssan_ResolveShopText(this, 0x642));
+        EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_ASK_CONTINUE);
     } else {
         Actor_OfferTalkExchangeEquiCylinder(&this->actor, play, 400.0f, PLAYER_IA_MINUS1);
     }
@@ -1755,6 +1866,7 @@ void EnOssan_Update(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
 
     if (this->actionFunc != EnOssan_InitShop) {
+        const s16 previousEye = this->eyeTexIndex;
         this->blinkFunc(this);
         EnOssan_UpdateJoystickInputState(play, this);
         EnOssan_UpdateItemSelectedProperty(this);
@@ -1764,6 +1876,7 @@ void EnOssan_Update(Actor* thisx, PlayState* play) {
         this->actionFunc(this, play);
         Actor_SetFocus(&this->actor, 90.0f);
         SkelAnime_Update(&this->skelAnime);
+        EnOssan_UpdateTradingPostMotion(this, play, previousEye == 0 && this->eyeTexIndex == 1);
     } else {
         this->actionFunc(this, play);
     }
@@ -1936,6 +2049,108 @@ void EnOssan_PartTimer_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList,
     }
 }
 
+static TradingPostShopkeeperEye EnOssan_GetTradingPostEye(const EnOssan* this) {
+    static const TradingPostShopkeeperEye phases[] = {
+        TRADING_POST_EYE_HALF,
+        TRADING_POST_EYE_CLOSED,
+        TRADING_POST_EYE_CLOSED,
+        TRADING_POST_EYE_HALF,
+    };
+    return this->tradingPostBlinkTicks == 0
+               ? TRADING_POST_EYE_OPEN
+               : phases[(TRADING_POST_BLINK_TICKS - this->tradingPostBlinkTicks) / TRADING_POST_FRAME_TICKS];
+}
+
+static void EnOssan_SampleTradingPostFrame(const TradingPostShopkeeperMotion* motion, s32 frame, Vec3s* joints) {
+    const s16* samples = motion->samples + frame * motion->jointCount * 3;
+    for (s32 i = 0; i < motion->jointCount; ++i, samples += 3) {
+        joints[i] = (Vec3s){ samples[0], samples[1], samples[2] };
+    }
+}
+
+static s16 EnOssan_BlendTradingPostChannel(s16 from, s16 to, s32 weight) {
+    const s16 delta = to - from;
+    return from + delta * weight / TRADING_POST_BLEND_TICKS;
+}
+
+static void EnOssan_BlendTradingPostPose(Vec3s* joints, const Vec3s* from, s32 count, s32 weight) {
+    for (s32 i = 0; i < count; ++i) {
+        joints[i].x = EnOssan_BlendTradingPostChannel(from[i].x, joints[i].x, weight);
+        joints[i].y = EnOssan_BlendTradingPostChannel(from[i].y, joints[i].y, weight);
+        joints[i].z = EnOssan_BlendTradingPostChannel(from[i].z, joints[i].z, weight);
+    }
+}
+
+static bool EnOssan_GetTradingPostPose(const EnOssan* this, const TradingPostShopkeeperModel* model, Vec3s* joints) {
+    if (model->idle.samples == NULL || this->tradingPostPoseBlend == 0) {
+        return false;
+    }
+
+    if (this->tradingPostNoticeTicks >= 0 && model->notice.samples != NULL) {
+        EnOssan_SampleTradingPostFrame(&model->notice, this->tradingPostNoticeTicks / TRADING_POST_FRAME_TICKS, joints);
+        if (this->tradingPostNoticeTicks < TRADING_POST_BLEND_TICKS) {
+            Vec3s start[ENOSSAN_LIMB_MAX];
+            EnOssan_SampleTradingPostFrame(&model->idle, this->tradingPostNoticeFrom / TRADING_POST_FRAME_TICKS, start);
+            EnOssan_BlendTradingPostPose(joints, start, model->idle.jointCount, this->tradingPostNoticeTicks);
+        }
+    } else {
+        EnOssan_SampleTradingPostFrame(&model->idle, this->tradingPostIdleTicks / TRADING_POST_FRAME_TICKS, joints);
+    }
+    if (this->tradingPostPoseBlend < TRADING_POST_BLEND_TICKS) {
+        EnOssan_BlendTradingPostPose(joints, this->skelAnime.jointTable, model->idle.jointCount,
+                                     this->tradingPostPoseBlend);
+    }
+    return true;
+}
+
+static s32 EnOssan_TradingPostPoseOverride(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
+                                           Actor* thisx) {
+    EnOssan* this = (EnOssan*)thisx;
+    const s32 head = this->actor.params == ENOSSAN_PART_TIME_WORKER ? ANI_LIMB_HEAD : FSN_LIMB_HEAD;
+    if (limbIndex == head) {
+        // The fitted head is already posed but still supports the neck cosmetic.
+        Matrix_Translate(CVarGetFloat(CVAR_COSMETIC("Silly.GoronNeckLength"), 0.0f), 0.0f, 0.0f, MTXMODE_APPLY);
+    }
+    return false;
+}
+
+static void EnOssan_DrawShopkeeperModel(EnOssan* this, PlayState* play, EnOssanWorker worker,
+                                        OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw) {
+    if (this->actor.params == worker && EnOssan_UsesTradingPostModel(this, play)) {
+        if (!this->tradingPostModelChecked) {
+            this->tradingPostModel = TradingPostShopkeeper_LoadModel(worker == ENOSSAN_PART_TIME_WORKER);
+            this->tradingPostModelChecked = true;
+            if (this->tradingPostModel != NULL && EnOssan_UsesTradingPostPose(this)) {
+                this->tradingPostPoseBlend = TRADING_POST_BLEND_TICKS;
+            }
+        }
+        const TradingPostShopkeeperModel* model = this->tradingPostModel;
+        if (model != NULL) {
+            const TradingPostShopkeeperVisual* visual = &model->eyes[EnOssan_GetTradingPostEye(this)];
+            if (visual->skeleton == NULL) {
+                visual = &model->eyes[TRADING_POST_EYE_OPEN];
+            }
+            // Only the draw consumes fitted joints. The shop still advances its own animations and actions.
+            Vec3s pose[ENOSSAN_LIMB_MAX];
+            Vec3s* joints = this->skelAnime.jointTable;
+            if (EnOssan_GetTradingPostPose(this, model, pose)) {
+                joints = pose;
+                overrideLimbDraw = EnOssan_TradingPostPoseOverride;
+                if (worker == ENOSSAN_CURIOSITY_SHOP_MAN) {
+                    postLimbDraw = NULL;
+                }
+            }
+            SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, overrideLimbDraw,
+                                             postLimbDraw, &this->actor, visual->skeletonPath);
+            return;
+        }
+    } else if (this->tradingPostModel == NULL) {
+        this->tradingPostModelChecked = false;
+    }
+    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
+                          overrideLimbDraw, postLimbDraw, &this->actor);
+}
+
 void EnOssan_CuriosityShopMan_Draw(Actor* thisx, PlayState* play) {
     static TexturePtr sEyeTextures[] = { gFsnEyeOpenTex, gFsnEyeHalfTex, gFsnEyeClosedTex };
     s32 pad;
@@ -1945,9 +2160,8 @@ void EnOssan_CuriosityShopMan_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnOssan_CuriosityShopMan_OverrideLimbDraw, EnOssan_CuriosityShopMan_PostLimbDraw,
-                          &this->actor);
+    EnOssan_DrawShopkeeperModel(this, play, ENOSSAN_CURIOSITY_SHOP_MAN, EnOssan_CuriosityShopMan_OverrideLimbDraw,
+                                EnOssan_CuriosityShopMan_PostLimbDraw);
     EnOssan_DrawCursor(play, this, this->cursorPos.x, this->cursorPos.y, this->cursorPos.z, this->drawCursor);
     EnOssan_DrawStickDirectionPrompts(play, this);
 
@@ -1963,8 +2177,8 @@ void EnOssan_PartTimer_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
     gSPSegment(POLY_OPA_DISP++, 0x08, Lib_SegmentedToVirtual(sEyeTextures[this->eyeTexIndex]));
-    SkelAnime_DrawFlexOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount,
-                          EnOssan_PartTimer_OverrideLimbDraw, EnOssan_PartTimer_PostLimbDraw, &this->actor);
+    EnOssan_DrawShopkeeperModel(this, play, ENOSSAN_PART_TIME_WORKER, EnOssan_PartTimer_OverrideLimbDraw,
+                                EnOssan_PartTimer_PostLimbDraw);
     EnOssan_DrawCursor(play, this, this->cursorPos.x, this->cursorPos.y, this->cursorPos.z, this->drawCursor);
     EnOssan_DrawStickDirectionPrompts(play, this);
 

@@ -83,9 +83,10 @@ parts.append(re.search(r'^#define ITEM_EXT_BOOTS_2[^\n]*',src['equip'],re.M).gro
 
 parts.extend(func(src['inv'],name) for name in ('ExtInv_GetSlotItem','ExtInv_SetSlotItem'))
 trade=src['trade']
+parameter=(ROOT/'soh/src/code/z_parameter.c').read_text()
 parts.append(trade[trade.index('#define TRADE_ADULT_COUNT'):trade.index('extern void* MmAssets_LoadResource')])
 parts.extend(func(src['forms'],name) for name in forms_names)
-parts.append(func((ROOT/'soh/src/code/z_parameter.c').read_text(), 'Inventory_ReplaceItem'))
+parts.append(func(parameter, 'Inventory_ReplaceItem'))
 parts.append(func(src['pause'],'KaleidoScope_HandleItemCycleExtras'))
 # Execute the first TWO complete production page-0 blocks, ending before the
 # unrelated bottle/custom-item wheels. Neither block's body is rewritten.
@@ -105,11 +106,15 @@ for combined in (True,False):
     subprocess.run(command,check=True)
     subprocess.run([str(OUT/'test')],check=True)
 
+weapon_upgrades=(ROOT/'soh/mods/items/logic/weapon_upgrades.c').read_text()
 for combined in (True,False):
     source=(ROOT/'tests/unified_trade_slots/native_test.cpp').read_text()
     production=re.search(r'^#define ITEM_EXT_BOOTS_2[^\n]*',src['equip'],re.M).group()+'\n'+trade[trade.index('#define TRADE_ADULT_COUNT'):trade.index('extern void* MmAssets_LoadResource')]
     production+='\n'+'\n'.join(func(src['forms'],name) for name in forms_names[:-1])
-    production+='\n'+'\n'.join(func((ROOT/'soh/src/code/z_parameter.c').read_text(),name) for name in ('Rando_Inventory_SwapAgeEquipment','Inventory_ReplaceItem','Inventory_HatchWeirdEgg','Inventory_HatchPocketCucco'))
+    production += '\n#include "mods/items/logic/weapon_upgrades.h"\n' + func(weapon_upgrades, 'WeaponUpgrade_HasGreatFairy')
+    production += '\n' + '\n'.join(func(parameter, name) for name in (
+        'Inventory_IsGreatFairySwordEquipped', 'Rando_Inventory_SwapAgeEquipment',
+        'Inventory_ReplaceItem', 'Inventory_HatchWeirdEgg', 'Inventory_HatchPocketCucco'))
     production+='\n'+re.search(r'u8 gItemSlots\[\] = \{.*?\n\};',(ROOT/'soh/src/code/z_inventory.c').read_text(),re.S).group()
     production+='\n'+func((ROOT/'soh/mods/extended_inventory.c').read_text(),'ExtInv_GetItemSlot')
     production+='\n'+func((ROOT/'soh/soh/FleetShipCombo/FleetSync.cpp').read_text(),'FoldNativesIntoRegistry')

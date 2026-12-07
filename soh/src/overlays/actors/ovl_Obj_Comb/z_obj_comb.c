@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_comb.h"
+#include "combo/rando/ContainerTint.h"
 #include "din_fire_sword.h"
 #include "overlays/effects/ovl_Effect_Ss_Kakera/z_eff_ss_kakera.h"
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
@@ -221,7 +222,10 @@ void ObjComb_Draw(Actor* thisx, PlayState* play) {
 
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
+    u32 tint = OOT_GetBeehiveContainerTint(thisx);
+    POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
     gSPDisplayList(POLY_OPA_DISP++, gFieldBeehiveDL);
+    POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, tint);
 
     Collider_UpdateSpheres(0, &this->collider);
 

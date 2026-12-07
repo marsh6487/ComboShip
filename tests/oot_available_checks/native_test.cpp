@@ -10,11 +10,13 @@
 #include <set>
 #include <vector>
 
-enum RandomizerRegion { RR_NONE, RR_ROOT, RR_NATIVE, RR_DISPLACED, RR_COMPOSED, RR_FOREIGN, RR_MAX };
+enum RandomizerRegion {
+    RR_NONE, RR_ROOT, RR_NATIVE, RR_DISPLACED, RR_DOMAIN_ENTRY, RR_DOMAIN, RR_DOMAIN_SHOP, RR_FOREIGN, RR_MAX
+};
 constexpr auto RR_GANONS_TOWER_STAIRS_1 = RR_NONE;
 enum RandomizerCheck {
     RC_UNKNOWN_CHECK, RC_REWARD, RC_NEEDS_ITEM, RC_STOCK, RC_NEEDS_STOCK, RC_NATIVE, RC_DISPLACED,
-    RC_COMPOSED, RC_FOREIGN, RC_NEEDS_SCARECROW, RC_MAX
+    RC_DOMAIN_ENTRY, RC_DOMAIN, RC_DOMAIN_SHOP, RC_FOREIGN, RC_NEEDS_SCARECROW, RC_MAX
 };
 enum RandomizerGet {
     RG_NONE, RG_TRIFORCE, RG_GOLD_SKULLTULA_TOKEN, RG_REWARD, RG_REFILL, RG_SCARECROWS_SONG, RG_FAIRY_OCARINA
@@ -31,6 +33,7 @@ enum { PT_TOD_ACCESS, PT_LOCATION_LOGIC };
 constexpr int EVENTCHKINF_PLAYED_SONG_FOR_SCARECROW_AS_ADULT = 0x9C;
 constexpr int16_t ENTR_ZORAS_RIVER_WEST_EXIT = 20, ENTR_ZORAS_RIVER_3 = 21,
                   ENTR_HYRULE_FIELD_RIVER_EXIT = 22, ENTR_HYRULE_FIELD_14 = 23;
+constexpr int16_t ENTR_POTION_SHOP_MARKET_0 = 30, ENTR_ZORAS_DOMAIN_SHOP = 70;
 using s16 = int16_t;
 
 #define CVAR_ENHANCEMENT(name) name
@@ -100,7 +103,7 @@ struct Entrance {
     Entrance* GetReverse() const { return nullptr; }
     Entrance* GetReplacement() const { return nullptr; }
     bool IsDecoupled() const { return false; }
-    bool CheckConditionAtAgeTime(bool&, bool&) const;
+    bool CheckConditionAtAgeTime(bool&, bool&, bool = false) const;
 };
 struct Item {
     RandomizerGet id;
@@ -121,9 +124,9 @@ struct ItemLocation {
 };
 struct EntranceShuffler {
     struct Override { int type, index, destination, override, overrideDestination; };
-    std::array<Override, 2> entranceOverrides{{ { 1, 30, 0, 40, 0 }, {} }};
+    std::array<Override, 2> entranceOverrides{{ { 1, ENTR_POTION_SHOP_MARKET_0, 0, 40, 0 }, {} }};
     static const Entrance* GetEntranceByIndex(int32_t id) {
-        static const Entrance remapped{50, RR_ROOT, RR_COMPOSED};
+        static const Entrance remapped{50, RR_ROOT, RR_DOMAIN_ENTRY};
         return id == remapped.index ? &remapped : nullptr;
     }
     bool HasNoRandomEntrances() const { return false; }
@@ -157,8 +160,8 @@ const auto& GetItemTable() { return items; }
 using namespace Rando;
 std::shared_ptr<Logic> logic = std::make_shared<Logic>();
 
-bool Entrance::CheckConditionAtAgeTime(bool&, bool&) const {
-    return !requiresItem || logic->save->ownsItem;
+bool Entrance::CheckConditionAtAgeTime(bool&, bool&, bool passAnyway) const {
+    return (connected != RR_NONE || passAnyway) && (!requiresItem || logic->save->ownsItem);
 }
 
 void ItemLocation::ApplyPlacedItemEffect() const {
@@ -170,14 +173,23 @@ void ItemLocation::ApplyPlacedItemEffect() const {
 struct LocationAccess {
     RandomizerCheck check;
     bool ConditionsMet(Region*, bool) const;
+    bool CheckConditionAtAgeTime(bool&, bool&) const;
     RandomizerCheck GetLocation() const { return check; }
 };
 struct Region {
     int scene = 0;
+    RandomizerRegion randomizerRegionKey = RR_NONE;
     bool childDay = false, childNight = false, adultDay = false, adultNight = false, addedToPool = false;
+    bool timePass = false;
     std::list<Entrance> exits;
     std::vector<LocationAccess> checks;
-    bool TimePass() const { return false; }
+    bool TimePass() const { return timePass; }
+    void ApplyTimePass() {
+        if (TimePass() && (childDay || childNight)) {
+            childDay = childNight = true;
+            RegionTable(RR_ROOT)->childDay = RegionTable(RR_ROOT)->childNight = true;
+        }
+    }
     void ResetVariables() {
         childDay = childNight = adultDay = adultNight = addedToPool = false;
         for (auto& exit : exits)
@@ -187,9 +199,17 @@ struct Region {
 std::array<Region, RR_MAX> map;
 Region* RegionTable(RandomizerRegion region) { return region == RR_NONE ? nullptr : &map[region]; }
 bool LocationAccess::ConditionsMet(Region* region, bool) const {
-    if (!region->childDay)
-        return false;
+    return (region->childDay && CheckConditionAtAgeTime(logic->IsChild, logic->AtDay)) ||
+           (region->childNight && CheckConditionAtAgeTime(logic->IsChild, logic->AtNight)) ||
+           (region->adultDay && CheckConditionAtAgeTime(logic->IsAdult, logic->AtDay)) ||
+           (region->adultNight && CheckConditionAtAgeTime(logic->IsAdult, logic->AtNight));
+}
+bool LocationAccess::CheckConditionAtAgeTime(bool& age, bool& time) const {
+    logic->IsChild = logic->IsAdult = logic->AtDay = logic->AtNight = false;
+    age = time = true;
     switch (check) {
+        case RC_DOMAIN:
+            return logic->IsChild && logic->AtNight;
         case RC_NEEDS_ITEM:
             return logic->save->ownsItem || Context::GetInstance()->GetOption(RSK_NO_LOGIC).Get();
         case RC_NEEDS_STOCK:
@@ -210,7 +230,7 @@ bool IsEntranceDiscovered(s16 index);
 bool Combo_IsCombinedGame() { return true; }
 int Combo_SOH_GetTrackerDestination(int32_t source, int32_t nativeIndex, int* game, int32_t* index,
                                     const char**, int*, int32_t*, int*) {
-    if (source == 30) {
+    if (source == ENTR_POTION_SHOP_MARKET_0) {
         assert(nativeIndex == 40);
         *game = 0;
         *index = 50;
@@ -239,6 +259,8 @@ void AccessReset() { for (auto& region : map) region.ResetVariables(); }
 #include "production.inc"
 
 void ProcessRegion(Region* region, GetAccessibleLocationsStruct& search, RandomizerGet ignore, bool, bool) {
+    region->ApplyTimePass();
+    TrackWaiting(search, region);
     ProcessExits(region, search, ignore);
     for (auto& check : region->checks)
         AddCheckToLogic(check, search, ignore, false, region);
@@ -249,25 +271,37 @@ int main() {
     ctx->GetLogic()->ctx = ctx.get();
     assert(ctx->GetLogic()->ScarecrowsSong());
     auto previouslyActiveLogic = logic;
+    for (size_t region = 0; region < map.size(); ++region) {
+        map[region].randomizerRegionKey = static_cast<RandomizerRegion>(region);
+    }
     map[RR_ROOT].exits = { {ENTR_ZORAS_RIVER_WEST_EXIT, RR_ROOT, RR_NATIVE, true, true, true},
-                           {30, RR_ROOT, RR_DISPLACED},
-                           {60, RR_ROOT, RR_FOREIGN} };
+                           {ENTR_POTION_SHOP_MARKET_0, RR_ROOT, RR_DISPLACED},
+                           {60, RR_ROOT, RR_FOREIGN, false, false, true} };
     map[RR_ROOT].checks = { {RC_REWARD}, {RC_NEEDS_ITEM}, {RC_STOCK}, {RC_NEEDS_STOCK}, {RC_NEEDS_SCARECROW} };
     map[RR_ROOT].adultNight = true;
     map[RR_ROOT].addedToPool = true;
     map[RR_NATIVE].checks = { {RC_NATIVE} };
     map[RR_DISPLACED].checks = { {RC_DISPLACED} };
-    map[RR_COMPOSED].checks = { {RC_COMPOSED} };
+    map[RR_DOMAIN_ENTRY].exits = { {-1, RR_DOMAIN_ENTRY, RR_DOMAIN} };
+    map[RR_DOMAIN_ENTRY].checks = { {RC_DOMAIN_ENTRY} };
+    map[RR_DOMAIN].timePass = true;
+    map[RR_DOMAIN].exits = { {ENTR_ZORAS_DOMAIN_SHOP, RR_DOMAIN, RR_DOMAIN_SHOP, true} };
+    map[RR_DOMAIN].checks = { {RC_DOMAIN} };
+    map[RR_DOMAIN_SHOP].checks = { {RC_DOMAIN_SHOP} };
     map[RR_FOREIGN].checks = { {RC_FOREIGN} };
     ctx->checks[RC_REWARD].placed.id = RG_REWARD;
     ctx->checks[RC_STOCK].placed.id = RG_REFILL;
     ctx->checks[RC_NEEDS_ITEM].pooled = true;
     ctx->rules[RSK_NO_LOGIC].Set(RO_GENERIC_ON);
     const std::vector<RandomizerCheck> targets = { RC_REWARD, RC_NEEDS_ITEM, RC_STOCK, RC_NEEDS_STOCK, RC_NATIVE,
-                                                   RC_DISPLACED, RC_COMPOSED, RC_FOREIGN, RC_NEEDS_SCARECROW };
+                                                   RC_DISPLACED, RC_DOMAIN_ENTRY, RC_DOMAIN, RC_DOMAIN_SHOP, RC_FOREIGN,
+                                                   RC_NEEDS_SCARECROW };
     std::map<RandomizerCheck, int16_t> discoveredAccess;
-    auto search = [&] {
-        const auto results = FindAvailableChecks(targets, RR_ROOT, RAT_CHILD_DAY, discoveredAccess);
+    std::map<RandomizerCheck, AvailableCheckRoute> routes;
+    std::vector<AvailableCheckForeignExit> foreignExits;
+    auto search = [&](bool unvisited = false) {
+        const auto results = FindAvailableChecks(targets, RR_ROOT, RAT_CHILD_DAY, discoveredAccess, &routes, unvisited,
+                                                &foreignExits);
         return std::set(results.begin(), results.end());
     };
     auto checks = search();
@@ -280,22 +314,35 @@ int main() {
     assert(map[RR_ROOT].adultNight && !map[RR_ROOT].childDay && map[RR_ROOT].addedToPool &&
            map[RR_ROOT].exits.front().pooled && ctx->checks[RC_NEEDS_ITEM].pooled);
 #ifdef COMBO_BUILD
-    assert(!checks.contains(RC_DISPLACED) && !checks.contains(RC_COMPOSED) && !checks.contains(RC_FOREIGN));
+    assert(!checks.contains(RC_DISPLACED) && !checks.contains(RC_DOMAIN_ENTRY) && !checks.contains(RC_FOREIGN));
 #else
-    assert(checks.contains(RC_DISPLACED) && checks.contains(RC_FOREIGN));
+    assert(checks.contains(RC_DISPLACED) && !checks.contains(RC_FOREIGN));
 #endif
 
-    discovered = {ENTR_ZORAS_RIVER_3, 30, 60};
+    discovered = {ENTR_ZORAS_RIVER_3, ENTR_POTION_SHOP_MARKET_0, ENTR_ZORAS_DOMAIN_SHOP, 60};
     ctx->checks[RC_STOCK].status = RCSHOW_IDENTIFIED;
     assert(!search().contains(RC_NATIVE));
     assert(!discoveredAccess.contains(RC_NATIVE));
+    assert(foreignExits.empty());
     gSaveContext.ownsItem = true;
     checks = search();
     assert(checks.contains(RC_NEEDS_ITEM) && checks.contains(RC_NEEDS_STOCK) && checks.contains(RC_NATIVE));
     assert(discoveredAccess.at(RC_NATIVE) == ENTR_ZORAS_RIVER_WEST_EXIT);
+    assert(routes.at(RC_NATIVE).entrances.front().source == ENTR_ZORAS_RIVER_WEST_EXIT);
 #ifdef COMBO_BUILD
-    assert(checks.contains(RC_COMPOSED) && !checks.contains(RC_DISPLACED) && !checks.contains(RC_FOREIGN));
-    assert(discoveredAccess.at(RC_COMPOSED) == 30);
+    assert(checks.contains(RC_DOMAIN_ENTRY) && checks.contains(RC_DOMAIN) && checks.contains(RC_DOMAIN_SHOP));
+    assert(!checks.contains(RC_DISPLACED) && !checks.contains(RC_FOREIGN));
+    assert(discoveredAccess.at(RC_DOMAIN_ENTRY) == ENTR_POTION_SHOP_MARKET_0);
+    const auto& domain = routes.at(RC_DOMAIN);
+    assert(domain.region == RR_DOMAIN && domain.ageTime == RAT_CHILD_NIGHT && domain.entrances.size() == 1);
+    const auto& potionShop = domain.entrances.front();
+    assert(potionShop.source == ENTR_POTION_SHOP_MARKET_0 && potionShop.destination == RR_DOMAIN_ENTRY &&
+           potionShop.discovered);
+    const auto& shop = routes.at(RC_DOMAIN_SHOP);
+    assert(shop.entrances.size() == 2 && shop.entrances.front().source == ENTR_POTION_SHOP_MARKET_0 &&
+           shop.entrances.back().source == ENTR_ZORAS_DOMAIN_SHOP && shop.entrances.back().discovered);
+    assert(foreignExits.size() == 1 && foreignExits.front().source == 60 && foreignExits.front().targetGame == 1 &&
+           foreignExits.front().targetIndex == 4 && foreignExits.front().discovered);
 #endif
     assert(!discoveredAccess.contains(RC_FOREIGN));
     assert(!ctx->GetLogic()->knowsRefill);
@@ -318,5 +365,15 @@ int main() {
     discovered.clear();
     assert(!search().contains(RC_NATIVE));
     assert(discoveredAccess.empty());
-    puts("OoT live inventory, recorded Scarecrow's Song, discovered entrances and isolated search state passed.");
+    assert(!routes.contains(RC_NATIVE) && foreignExits.empty());
+    checks = search(true);
+    assert(checks.contains(RC_NATIVE) && !routes.at(RC_NATIVE).entrances.front().discovered);
+#ifdef COMBO_BUILD
+    assert(checks.contains(RC_DOMAIN_SHOP) && !checks.contains(RC_FOREIGN));
+    assert(!routes.at(RC_DOMAIN_SHOP).entrances.front().discovered &&
+           !routes.at(RC_DOMAIN_SHOP).entrances.back().discovered);
+    assert(foreignExits.size() == 1 && !foreignExits.front().discovered);
+#endif
+    assert(!search().contains(RC_NATIVE) && !routes.contains(RC_DOMAIN_SHOP) && foreignExits.empty());
+    puts("OoT live inventory, Scarecrow's Song, shuffled route witnesses, and isolated search state passed.");
 }

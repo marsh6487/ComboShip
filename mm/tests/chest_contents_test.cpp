@@ -185,7 +185,8 @@ int main() {
         { GI_KEY_SMALL, "SmallKey", 1.0f },
         { GI_SKULL_TOKEN, "Token", 1.0f },
         { GI_RUPEE_RED, "Junk", 1.0f },
-        { GI_STRAY_FAIRY, "Major", 4.0f / 3.0f },
+        { GI_STRAY_FAIRY, "Fairy", 1.0f },
+        { GI_FAIRY, "Junk", 1.0f }, // Bottled fairies have their own item type.
     };
     matchSize = 1;
     for (const auto& category : categories) {
@@ -206,10 +207,10 @@ int main() {
 
     for (int type = ENBOX_TYPE_BIG; type <= ENBOX_TYPE_SMALL_SWITCH_FLAG; ++type) {
         chest = Chest(type, GI_STRAY_FAIRY);
-        ExpectModel(Draw(chest), "Major");
-        REQUIRE(fabsf(drawScale - (Actor_IsSmallChest(&chest) ? 4.0f / 3.0f : 1.0f)) < 0.00001f);
+        ExpectModel(Draw(chest), "Fairy");
+        REQUIRE(fabsf(drawScale - (Actor_IsSmallChest(&chest) ? 1.0f : 0.75f)) < 0.00001f);
         matchSize = 0;
-        ExpectModel(Draw(chest), "Major");
+        ExpectModel(Draw(chest), "Fairy");
         REQUIRE(drawScale == 1.0f);
         matchSize = 1;
     }
@@ -217,12 +218,12 @@ int main() {
     chest = Chest(ENBOX_TYPE_BIG, GI_STRAY_FAIRY);
     lists = Draw(chest);
     REQUIRE(!strcmp((const char*)lists[0], gBoxChestBaseGildedDL));
-    REQUIRE(drawScale == 1.0f);
+    REQUIRE(drawScale == 0.75f);
     matchSize = 0;
     lists = Draw(chest);
     REQUIRE(!strcmp((const char*)lists[0], gBoxChestBaseGildedDL) && drawScale == 1.0f);
     matchStyle = matchSize = 1;
-    puts("PASS: native fairy chests use Major art and optional large size independently");
+    puts("PASS: native Stray Fairy chests use Fairy art and optional small size independently");
 
     for (int item = GI_MASK_DEKU; item <= GI_MASK_KAFEIS_MASK; ++item) {
         chest = Chest(ENBOX_TYPE_SMALL, item);
@@ -248,7 +249,7 @@ int main() {
         }
     }
     chest = Chest(ENBOX_TYPE_SMALL, GI_STRAY_FAIRY);
-    for (const char* part : { "BodyMajor", "LidMajor" }) {
+    for (const char* part : { "BodyFairy", "LidFairy" }) {
         missingResource = part;
         lists = Draw(chest);
         REQUIRE(!strcmp((const char*)lists[0], gBoxChestBaseDL));
@@ -259,7 +260,7 @@ int main() {
         REQUIRE(!strcmp((const char*)lists[0], gBoxChestBaseDL));
         REQUIRE(!strcmp((const char*)lists[1], gBoxChestLidDL));
         failedResource = nullptr;
-        ExpectModel(Draw(chest), "Major");
+        ExpectModel(Draw(chest), "Fairy");
     }
     for (int item : { GI_KEY_BOSS, GI_NONE, GI_0B, GI_ICE_TRAP }) {
         chest = Chest(ENBOX_TYPE_BIG_ORNATE, item);
@@ -324,7 +325,7 @@ int main() {
     } randoCategories[] = {
         { RITYPE_MAJOR, "Major" },        { RITYPE_LESSER, "Minor" },          { RITYPE_HEALTH, "Heart" },
         { RITYPE_SMALL_KEY, "SmallKey" }, { RITYPE_SKULLTULA_TOKEN, "Token" }, { RITYPE_JUNK, "Junk" },
-        { RITYPE_MASK, "Major" },         { RITYPE_STRAY_FAIRY, "Major" },
+        { RITYPE_MASK, "Major" },         { RITYPE_STRAY_FAIRY, "Fairy" },
     };
     for (const auto& category : randoCategories) {
         resolvedType = category.type;
@@ -332,23 +333,23 @@ int main() {
     }
     resolvedType = RITYPE_STRAY_FAIRY;
     REQUIRE(MMChest_GetRandoItemType(&chest) == RITYPE_STRAY_FAIRY);
-    ExpectModel(Draw(chest, true), "Major");
-    REQUIRE(fabsf(drawScale - 4.0f / 3.0f) < 0.00001f);
+    ExpectModel(Draw(chest, true), "Fairy");
+    REQUIRE(drawScale == 1.0f);
     EnBox largeFairyChest = Chest(ENBOX_TYPE_BIG, GI_RECOVERY_HEART);
     largeFairyChest.contentsRandoCheck = chest.contentsRandoCheck;
-    ExpectModel(Draw(largeFairyChest, true), "Major");
-    REQUIRE(drawScale == 1.0f);
+    ExpectModel(Draw(largeFairyChest, true), "Fairy");
+    REQUIRE(drawScale == 0.75f);
     matchSize = 0;
-    ExpectModel(Draw(largeFairyChest, true), "Major");
+    ExpectModel(Draw(largeFairyChest, true), "Fairy");
     REQUIRE(drawScale == 1.0f);
     matchSize = 1;
-    missingResource = "LidMajor";
+    missingResource = "LidFairy";
     lists = Draw(largeFairyChest, true);
     REQUIRE(lists.size() == 2 && lists[0] == gBoxChestBaseOrnateCopyDL && lists[1] == gBoxChestLidOrnateCopyDL);
-    REQUIRE(drawScale == 1.0f);
+    REQUIRE(drawScale == 0.75f);
     missingResource = nullptr;
     REQUIRE(saved.randoItemId == RI_COMBO_FOREIGN);
-    puts("PASS: randomizer fairy category/reward retained with Major art and optional large size");
+    puts("PASS: shuffled Stray Fairy rewards use Fairy art and optional small size");
     resolvedType = RITYPE_MAJOR;
     ExpectModel(Draw(chest), "Major"); // size/style still classify the shuffled reward in native draw
     missingResource = "LidMajor";

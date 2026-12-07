@@ -129,6 +129,12 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_GREAT_BAY_COAST] = RandoRegion{ .sceneId = SCENE_30GYOSON,
         .checks = {
+            CHECK(RC_GREAT_BAY_COAST_SIGN_1, true),
+            CHECK(RC_GREAT_BAY_COAST_SIGN_2, true),
+            CHECK(RC_GREAT_BAY_COAST_SIGN_3, true),
+            CHECK(RC_GREAT_BAY_COAST_SIGN_4, true),
+            CHECK(RC_GREAT_BAY_COAST_SIGN_5, true),
+            CHECK(RC_GREAT_BAY_COAST_SIGN_6, true),
             CHECK(RC_GREAT_BAY_COAST_ROCK_WATER_CLEARED_1, (Rando::Logic::CanReturnToHuman() && CAN_USE_ABILITY(SWIM) && HAS_ITEM(ITEM_MASK_BLAST) && HAS_ANY_SHIELD && gSaveContext.save.shipSaveInfo.nei.comboObtained[FC_OOT_BOOTS_IRON]) && Combo_MM_CrossBossLogicalClear(10, RANDO_EVENTS[RE_CLEARED_GREAT_BAY_TEMPLE])),
             CHECK(RC_GREAT_BAY_COAST_ROCK_WATER_CLEARED_2, (Rando::Logic::CanReturnToHuman() && CAN_USE_ABILITY(SWIM) && HAS_ITEM(ITEM_MASK_BLAST) && HAS_ANY_SHIELD && gSaveContext.save.shipSaveInfo.nei.comboObtained[FC_OOT_BOOTS_IRON]) && Combo_MM_CrossBossLogicalClear(10, RANDO_EVENTS[RE_CLEARED_GREAT_BAY_TEMPLE])),
             CHECK(RC_GREAT_BAY_COAST_ROCK_WATER_01, (Rando::Logic::CanReturnToHuman() && CAN_USE_ABILITY(SWIM) && HAS_ITEM(ITEM_MASK_BLAST) && HAS_ANY_SHIELD && gSaveContext.save.shipSaveInfo.nei.comboObtained[FC_OOT_BOOTS_IRON])),
@@ -230,6 +236,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_GREAT_BAY_COAST_CLIFFSIDE] = RandoRegion{ .sceneId = SCENE_30GYOSON,
         .checks = {
+            CHECK(RC_GREAT_BAY_COAST_CLIFF_SIGN, true),
             CHECK(RC_GREAT_BAY_COAST_ROCK_CLIFFS_1, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE)),
             CHECK(RC_GREAT_BAY_COAST_ROCK_CLIFFS_2, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE)),
             CHECK(RC_GREAT_BAY_COAST_ROCK_CLIFFS_3, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE)),
@@ -385,6 +392,9 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_ZORA_CAPE] = RandoRegion{ .sceneId = SCENE_31MISAKI,
         .checks = {
+            CHECK(RC_ZORA_CAPE_SIGN_1, true),
+            CHECK(RC_ZORA_CAPE_SIGN_2, true),
+            CHECK(RC_ZORA_CAPE_SIGN_3, true),
             CHECK(RC_ZORA_CAPE_ROCK_ISLAND_1, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE) && (HAS_ITEM(ITEM_HOOKSHOT) || (CAN_USE_MAGIC_ARROW(ICE) && (CAN_BE_GORON || CAN_BE_ZORA)))),
             CHECK(RC_ZORA_CAPE_ROCK_ISLAND_2, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE) && (HAS_ITEM(ITEM_HOOKSHOT) || (CAN_USE_MAGIC_ARROW(ICE) && (CAN_BE_GORON || CAN_BE_ZORA)))),
             CHECK(RC_ZORA_CAPE_ROCK_ISLAND_3, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE) && (HAS_ITEM(ITEM_HOOKSHOT) || (CAN_USE_MAGIC_ARROW(ICE) && (CAN_BE_GORON || CAN_BE_ZORA)))),

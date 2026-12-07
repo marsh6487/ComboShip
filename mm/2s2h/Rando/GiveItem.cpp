@@ -1,4 +1,5 @@
 #include <optional>
+#include "libultraship/bridge/consolevariablebridge.h"
 #include "Rando/SoulShuffle.h"
 #include "Rando/KeyRings.h"
 #include "Rando/RustyDoorKeys.h"
@@ -1208,6 +1209,10 @@ void Rando::GiveItem(RandoItemId randoItemId, RandoCheckId randoCheckId) {
             break;
         case RI_OOT_NEI_MARIO_MASK:
             Nei_Save()->marioMaskOwned = 1;
+            break;
+        case RI_BANJO_MASK:
+            Nei_Save()->banjoMaskOwned = 1;
+            CVarSetInteger("gBrokenItems.Enabled", 1);
             break;
         // Dual Cane: six separate skills on ONE slot. Cane_GiveSkill lights that
         // skill's bit and, if this is the first one found, drops the cane itself

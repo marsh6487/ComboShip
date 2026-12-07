@@ -63,6 +63,16 @@ class CommandRunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("Unknown or empty", result.stderr)
 
+    def test_native_compilers_find_repository_relative_headers(self):
+        header = "printf '%s\\n' '#include <combo/gameplay/banjo/BanjoMask.h>'"
+        result, _ = self.run_suite([
+            {"suite": "items", "origin": "gate", "name": "native C header",
+             "run": f'{header} | "$CC" -x c -fsyntax-only -'},
+            {"suite": "items", "origin": "nei", "name": "native C++ header",
+             "run": f'{header} | c++ -x c++ -fsyntax-only -'},
+        ])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_pinned_headers_keep_their_original_nei_only_scope(self):
         result, _ = self.run_suite([
             {"suite": "items", "origin": "gate", "name": "original scope", "run": 'test "$CPATH" = original'},

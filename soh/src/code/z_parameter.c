@@ -17,6 +17,7 @@
 #include "soh/ShipUtils.h"
 #include "mods/extended_equipment.h"
 #include "mods/nei_save.h"
+#include "mods/items/logic/weapon_upgrades.h"
 #include "sword_element.h"
 #include "../../../combo/render/sword_element_ui_art.h"
 #include "din_fire_sword.h"
@@ -1514,6 +1515,11 @@ Gfx* Gfx_TextureI8(Gfx* displayListHead, void* texture, s16 textureWidth, s16 te
 #undef DUNGEON_KEY_DRAW_IA8
 #undef DUNGEON_KEY_DRAW_I8
 
+static bool Inventory_IsGreatFairySwordEquipped(const ItemEquips* equips) {
+    return equips->buttonItems[0] == ITEM_SWORD_BGS && (equips->equipment & 0xF) == EQUIP_VALUE_SWORD_BIGGORON &&
+           CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON) && WeaponUpgrade_HasGreatFairy();
+}
+
 void Rando_Inventory_SwapAgeEquipment(void) {
     s16 i;
     u16 shieldEquipValue;
@@ -1525,7 +1531,8 @@ void Rando_Inventory_SwapAgeEquipment(void) {
             if (i != 0) {
                 gSaveContext.childEquips.buttonItems[i] = gSaveContext.equips.buttonItems[i];
             } else {
-                gSaveContext.childEquips.buttonItems[i] = ITEM_SWORD_KOKIRI;
+                gSaveContext.childEquips.buttonItems[i] =
+                    Inventory_IsGreatFairySwordEquipped(&gSaveContext.equips) ? ITEM_SWORD_BGS : ITEM_SWORD_KOKIRI;
             }
 
             if (i != 0) {
@@ -1682,7 +1689,11 @@ void Rando_Inventory_SwapAgeEquipment(void) {
 
         // When becoming child in rando, set swordless flag and clear B button if player doesn't have kokiri sword
         // Otherwise, equip sword and unset flag
-        if (!CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI)) {
+        if (Inventory_IsGreatFairySwordEquipped(&gSaveContext.childEquips)) {
+            gSaveContext.equips.equipment = (gSaveContext.equips.equipment & ~0xF) | EQUIP_VALUE_SWORD_BIGGORON;
+            gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
+            Flags_UnsetInfTable(INFTABLE_SWORDLESS);
+        } else if (!CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_KOKIRI)) {
             gSaveContext.equips.equipment &= (u16) ~(0xF << (EQUIP_TYPE_SWORD * 4));
             gSaveContext.equips.buttonItems[0] = ITEM_NONE;
             Flags_SetInfTable(INFTABLE_SWORDLESS);
@@ -1719,7 +1730,8 @@ void Inventory_SwapAgeEquipment(void) {
             if (i != 0) {
                 gSaveContext.childEquips.buttonItems[i] = gSaveContext.equips.buttonItems[i];
             } else {
-                gSaveContext.childEquips.buttonItems[i] = ITEM_SWORD_KOKIRI;
+                gSaveContext.childEquips.buttonItems[i] =
+                    Inventory_IsGreatFairySwordEquipped(&gSaveContext.equips) ? ITEM_SWORD_BGS : ITEM_SWORD_KOKIRI;
             }
 
             if (i != 0) {
@@ -1809,8 +1821,10 @@ void Inventory_SwapAgeEquipment(void) {
             }
 
             gSaveContext.equips.equipment = gSaveContext.childEquips.equipment;
-            gSaveContext.equips.equipment &= (u16) ~(0xF << (EQUIP_TYPE_SWORD * 4));
-            gSaveContext.equips.equipment |= EQUIP_VALUE_SWORD_KOKIRI << (EQUIP_TYPE_SWORD * 4);
+            if (!Inventory_IsGreatFairySwordEquipped(&gSaveContext.childEquips)) {
+                gSaveContext.equips.equipment = (gSaveContext.equips.equipment & ~0xF) | EQUIP_VALUE_SWORD_KOKIRI;
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KOKIRI;
+            }
             ExtButton_LoadAgeItems(LINK_AGE_CHILD);
         }
     }
@@ -6574,17 +6588,18 @@ void Interface_Draw(PlayState* play) {
                                         : NULL;
         if (!interfaceCtx->unk_1FA && playerBAction == NULL) {
             // B Button Icon & Ammo Count
-            if (gSaveContext.equips.buttonItems[0] != ITEM_NONE) {
+            u16 bItem = ExtButton_GetItem(0);
+            if (bItem == ITEM_NONE && TransformMasks_IsFDSkinMode() && !bButtonHasAmmo) {
+                bItem = Player_GetItemOnButton(play, 0);
+            }
+            if (bItem != ITEM_NONE) {
                 if (fullUi && !TransformMasks_IsTransformed()) {
-                    Interface_DrawItemIconTexture(play,
-                                                  PikaMode_ButtonIcon(0, ExtInv_GetItemIcon(ExtButton_GetItem(0))), 0);
+                    Interface_DrawItemIconTexture(play, PikaMode_ButtonIcon(0, ExtInv_GetItemIcon(bItem)), 0);
                 }
 
                 if (bButtonHasAmmo) {
-
                     if (!fullUi && !TransformMasks_IsTransformed()) {
-                        Interface_DrawItemIconTexture(
-                            play, PikaMode_ButtonIcon(0, ExtInv_GetItemIcon(ExtButton_GetItem(0))), 0);
+                        Interface_DrawItemIconTexture(play, PikaMode_ButtonIcon(0, ExtInv_GetItemIcon(bItem)), 0);
                     }
 
                     gDPPipeSync(OVERLAY_DISP++);

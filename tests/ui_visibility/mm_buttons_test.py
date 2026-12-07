@@ -13,6 +13,7 @@ fixture=(ROOT/'tests/ui_visibility/mm_interface_fixture.c').read_text().split('/
 for name in ['Interface_DrawAButton','Interface_DrawBButtonIcons']:
     fixture=fixture.replace(function(fixture,name).strip(),'')
 fixture += r'''
+#include "mods/extended_equipment.h"
 static int itemIcons, ammo, actionLabels;
 static s16 sAButtonDoActionTexScales[LANGUAGE_MAX] = {100,100,100,100,100};
 static f32 sBButtonDoActionTextureScales[LANGUAGE_MAX] = {100,100,100,100,100};
@@ -49,6 +50,11 @@ action=function(player_source,'Player_Action_94')
 # Exercise the live landing and pending-action dispatch before airborne movement.
 fixture+=action[:action.index('    if ((this->actor.velocity.y > 0.0f)')]+ '}\n'
 fixture+=function(player_source,'Player_IsDekuFlowerFlying')
+inventory_source=(ROOT/'mm/src/code/z_inventory.c').read_text()
+fixture+=function(inventory_source,'Inventory_GetEquippedBItem')
+if "static void Interface_RestoreStashedLongsword(" in source:
+    fixture+='#include "mods/items/helpers/sword_equip.h"\n'
+    fixture+=function(source,'Interface_RestoreStashedLongsword')
 fixture+='\n'.join(function(source,name) for name in ['Interface_IsFullUi','Interface_DrawBButtonIcons','Interface_DrawAButton',
                                                        'Interface_UpdateDekuFlightBButton','Interface_UpdateButtonsPart2'])
 fixture+=r'''

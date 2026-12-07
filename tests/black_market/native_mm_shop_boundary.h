@@ -15,7 +15,9 @@ s32 FixtureTalk(Actor *, GameState *);
 s32 FixtureOfferTalk(Actor *, PlayState *, f32);
 void FixtureSkeleton(PlayState *, SkelAnime *, FlexSkeletonHeader *,
                      AnimationHeader *, Vec3s *, Vec3s *, s32);
+void FixtureDrawShopSkeleton(void **, Vec3s *, s32, const char *, OverrideLimbDrawOpa, PostLimbDrawOpa);
 void EnOssan_Init(Actor *, PlayState *);
+void EnOssan_Destroy(Actor *, PlayState *);
 void EnOssan_InitShop(EnOssan *, PlayState *);
 void EnOssan_Update(Actor *, PlayState *);
 void EnOssan_Idle(EnOssan *, PlayState *);
@@ -37,6 +39,10 @@ void EnOssan_SetupItemPurchased(EnOssan *, PlayState *);
 void EnOssan_ItemPurchased(EnOssan *, PlayState *);
 void EnOssan_ContinueShopping(EnOssan *, PlayState *);
 void EnOssan_WaitForBlink(EnOssan *);
+void EnOssan_Blink(EnOssan *);
+s32 EnOssan_CuriosityShopMan_OverrideLimbDraw(PlayState *, s32, Gfx **, Vec3f *, Vec3s *, Actor *);
+s32 EnOssan_PartTimer_OverrideLimbDraw(PlayState *, s32, Gfx **, Vec3f *, Vec3s *, Actor *);
+void EnOssan_PartTimer_PostLimbDraw(PlayState *, s32, Gfx **, Vec3s *, Actor *);
 void EnOssan_DrawCursor(PlayState *, EnOssan *, f32, f32, f32, u8);
 void EnOssan_DrawStickDirectionPrompts(PlayState *, EnOssan *);
 void EnOssan_EndInteraction(PlayState *, EnOssan *);
@@ -55,6 +61,8 @@ void EnGirlA_Update(Actor *, PlayState *);
 #define Actor_TalkOfferAccepted FixtureTalk
 #define Actor_OfferTalk FixtureOfferTalk
 #define SkelAnime_InitFlex FixtureSkeleton
-#define SkelAnime_DrawFlexOpa(...) ((void)0)
-#define SkelAnime_DrawFlexOpaWithNpcSkin(...) ((void)0)
+#define SkelAnime_DrawFlexOpa(play, skeleton, joints, count, override, post, actor) \
+  FixtureDrawShopSkeleton(skeleton, joints, count, NULL, override, post)
+#define SkelAnime_DrawFlexOpaWithNpcSkin(play, skeleton, joints, count, override, post, actor, path) \
+  FixtureDrawShopSkeleton(skeleton, joints, count, path, override, post)
 #endif

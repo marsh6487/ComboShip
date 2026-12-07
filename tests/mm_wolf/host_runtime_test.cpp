@@ -7,6 +7,7 @@
 #include "mods/forms/custom_forms.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
+#include "combo/gameplay/banjo/BanjoMask.h"
 
 static GameInteractor fixtureInteractor;
 GameInteractor* GameInteractor::Instance = &fixtureInteractor;
@@ -100,6 +101,9 @@ s32 PikachuForm_IsSelected(void) {
 }
 extern "C" s32 PikachuForm_Draw(PlayState*, Player*) {
     return 0;
+}
+bool BanjoMask_DrawPlayer(PlayState*, Player*) {
+    return false;
 }
 s32 CustomItems_BlocksMovement(Player*) {
     return customItemBlock;

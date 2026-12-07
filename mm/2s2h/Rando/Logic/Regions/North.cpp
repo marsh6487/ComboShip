@@ -124,6 +124,9 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_GORON_VILLAGE] = RandoRegion{ .sceneId = SCENE_11GORONNOSATO,
         .checks = {
+            CHECK(RC_GORON_VILLAGE_SIGN_1, true),
+            CHECK(RC_GORON_VILLAGE_SIGN_2, true),
+            CHECK(RC_GORON_VILLAGE_SIGN_3, true),
             CHECK(RC_GORON_VILLAGE_PIECE_OF_HEART, Flags_GetRandoInf(RANDO_INF_OBTAINED_DEED_SWAMP) && CAN_BE_DEKU),
             CHECK(RC_GORON_VILLAGE_LARGE_CRATE, CAN_USE_MAGIC_ARROW(FIRE) || Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
             // FIXME: Update logic for Entrance Rando to account for being able to access the Racetrack Boulder
@@ -247,6 +250,11 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_MOUNTAIN_VILLAGE] = RandoRegion{ .sceneId = SCENE_10YUKIYAMANOMURA,
         .checks = {
+            CHECK(RC_MOUNTAIN_VILLAGE_SIGN_1, true),
+            CHECK(RC_MOUNTAIN_VILLAGE_SIGN_2, true),
+            CHECK(RC_MOUNTAIN_VILLAGE_SIGN_3, true),
+            CHECK(RC_MOUNTAIN_VILLAGE_SIGN_4, true),
+            CHECK(RC_MOUNTAIN_VILLAGE_SIGN_5, true),
             CHECK(RC_MOUNTAIN_VILLAGE_SPRING_RED_BOULDER_1, CAN_BE_GORON && Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
             CHECK(RC_MOUNTAIN_VILLAGE_SPRING_RED_BOULDER_2, CAN_BE_GORON && Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
             CHECK(RC_MOUNTAIN_VILLAGE_SPRING_RED_BOULDER_3, CAN_BE_GORON && Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
@@ -394,6 +402,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_PATH_TO_GORON_VILLAGE] = RandoRegion{ .sceneId = SCENE_17SETUGEN,
         .checks = {
+            CHECK(RC_PATH_TO_GORON_VILLAGE_SIGN, true),
             CHECK(RC_TWIN_ISLANDS_ROCK_1, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE) && Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
             CHECK(RC_TWIN_ISLANDS_ROCK_2, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE) && Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
             CHECK(RC_TWIN_ISLANDS_ROCK_3, (Rando::Logic::CanReturnToHuman() || CAN_BE_GORON || CAN_USE_EXPLOSIVE) && Combo_MM_CrossBossLogicalClear(9, RANDO_EVENTS[RE_CLEARED_SNOWHEAD_TEMPLE])),
@@ -465,6 +474,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_PATH_TO_MOUNTAIN_VILLAGE_LOWER] = RandoRegion{ .name = "Lower", .sceneId = SCENE_13HUBUKINOMITI,
         .checks = {
+            CHECK(RC_PATH_TO_MOUNTAIN_VILLAGE_SIGN, true),
             CHECK(RC_PATH_TO_MOUNTAIN_VILLAGE_LARGE_SNOWBALL_01, CanKillEnemy(ACTOR_OBJ_SNOWBALL)),
             CHECK(RC_PATH_TO_MOUNTAIN_VILLAGE_LARGE_SNOWBALL_02, CanKillEnemy(ACTOR_OBJ_SNOWBALL)),
             CHECK(RC_PATH_TO_MOUNTAIN_VILLAGE_LARGE_SNOWBALL_03, CanKillEnemy(ACTOR_OBJ_SNOWBALL)),
@@ -534,6 +544,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_PATH_TO_SNOWHEAD_LOWER] = RandoRegion{ .sceneId = SCENE_14YUKIDAMANOMITI,
         .checks = {
+            CHECK(RC_PATH_TO_SNOWHEAD_LOWER_SIGN, true),
             CHECK(RC_PATH_TO_SNOWHEAD_TREE_04, true),
             CHECK(RC_ENEMY_DROP_KEESE, CanKillEnemy(ACTOR_EN_FIREFLY)),
         },
@@ -558,6 +569,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_PATH_TO_SNOWHEAD_UPPER] = RandoRegion{ .sceneId = SCENE_14YUKIDAMANOMITI,
         .checks = {
+            CHECK(RC_PATH_TO_SNOWHEAD_UPPER_SIGN, true),
             CHECK(RC_PATH_TO_SNOWHEAD_LARGE_SNOWBALL_03, CanKillEnemy(ACTOR_OBJ_SNOWBALL)),
             CHECK(RC_PATH_TO_SNOWHEAD_LARGE_SNOWBALL_04, CanKillEnemy(ACTOR_OBJ_SNOWBALL)),
             CHECK(RC_PATH_TO_SNOWHEAD_SMALL_SNOWBALL_01, true),
@@ -585,6 +597,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_SNOWHEAD_NEAR_PATH] = RandoRegion{ .sceneId = SCENE_12HAKUGINMAE,
         .checks = {
+            CHECK(RC_SNOWHEAD_SIGN, true),
             CHECK(RC_SNOWHEAD_OWL_STATUE, CAN_USE_SWORD),
             CHECK(RC_SNOWHEAD_SMALL_SNOWBALL_01, true),
             CHECK(RC_SNOWHEAD_SMALL_SNOWBALL_02, true),

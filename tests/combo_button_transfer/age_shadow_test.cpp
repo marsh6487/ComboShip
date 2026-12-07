@@ -31,6 +31,7 @@ SaveContext gSaveContext{};
 PlayState* gPlayState = nullptr;
 static NeiSaveData nei{};
 extern "C" NeiSaveData* Nei_Save() { return &nei; }
+extern "C" u8 WeaponUpgrade_HasGreatFairy() { return (nei.weaponUpgrades & (1 << 4)) != 0; }
 u16 gEquipMasks[] = {0x000F, 0x00F0, 0x0F00, 0xF000};
 u16 gEquipNegMasks[] = {0xFFF0, 0xFF0F, 0xF0FF, 0x0FFF};
 u8 gEquipShifts[] = {0, 4, 8, 12};
@@ -103,7 +104,7 @@ static void Equip(s32 button, u16 item) {
     gSaveContext.equips.cButtonSlots[button - 1] = item == ITEM_STICK ? SLOT_STICK :
         item == ITEM_BOW ? SLOT_BOW : SLOT_NONE;
 }
-static void Swap(bool nonlogic) {
+static void Swap(bool nonlogic, u8 expectedSword = ITEM_NONE) {
     if (nonlogic) {
         static PlayState play{};
         gPlayState = &play;
@@ -115,8 +116,10 @@ static void Swap(bool nonlogic) {
         gSaveContext.respawnFlag = 1;
         assert(SwitchAge_HandleNonLogicEquipmentSwap());
     } else Inventory_SwapAgeEquipment();
-    assert(gSaveContext.equips.buttonItems[0] ==
-           (gSaveContext.linkAge == LINK_AGE_CHILD ? ITEM_SWORD_MASTER : ITEM_SWORD_KOKIRI));
+    if (expectedSword == ITEM_NONE) {
+        expectedSword = gSaveContext.linkAge == LINK_AGE_CHILD ? ITEM_SWORD_MASTER : ITEM_SWORD_KOKIRI;
+    }
+    assert(gSaveContext.equips.buttonItems[0] == expectedSword);
     gSaveContext.linkAge ^= 1;
 }
 static void Check(bool value, const char* message) {
@@ -152,6 +155,29 @@ int main(int argc, char** argv) {
             Check(ExtButton_GetItem(5) == 0x0223, "uninitialized nonlogic target must retain current custom loadout");
         }
         puts("PASS native/rando/nonlogic age C/D custom shadows and legitimate native stick controls");
+    } else if (mode == "great-fairy-sword") {
+        for (auto quest : { QUEST_NORMAL, QUEST_RANDOMIZER, QUEST_OOTXMM }) {
+            for (bool nonlogic : { false, true }) {
+                Reset();
+                gSaveContext.ship.quest.id = quest;
+                gSaveContext.adultEquips.equipment = 0x1102; // independent Master Sword selection
+                nei.weaponUpgrades = 1 << 4;
+                gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_BROKENGIANTKNIFE;
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
+                gSaveContext.equips.equipment = 0x1103;
+                for (int visit = 0; visit < 3; ++visit) {
+                    Swap(nonlogic, ITEM_SWORD_MASTER);
+                    Swap(nonlogic, ITEM_SWORD_BGS);
+                    Check((gSaveContext.equips.equipment & 0xF) == EQUIP_VALUE_SWORD_BIGGORON,
+                          "Great Fairy's Sword must keep a matching equipment tier after each return");
+                }
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KOKIRI;
+                gSaveContext.equips.equipment = 0x1101;
+                Swap(nonlogic, ITEM_SWORD_MASTER);
+                Swap(nonlogic, ITEM_SWORD_KOKIRI);
+            }
+        }
+        puts("PASS repeated age transitions preserve each selected sword, with no re-equip after switching away");
     } else if (mode == "trade-age") {
         // These literal save bits are the appended child-trade identities.
         // The selected wheel item differs from the equipped item, so replacing

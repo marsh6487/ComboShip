@@ -30,6 +30,7 @@
 #include "2s2h/Rando/Types.h"
 #include "2s2h/Rando/Rando.h" // Rando::GiveItem
 #include "mods/items/logic/adult_link_render.h"
+#include "mods/items/helpers/sword_equip.h"
 
 #include <libultraship/bridge/consolevariablebridge.h> // CVar: persist last-saved slot for auto-resume
 #include <algorithm>
@@ -206,6 +207,19 @@ int KokiriChainLevel() {
     if (wu & (1 << 1))
         return 1;
     return 0;
+}
+
+int GetEquippedSwordCanonical() {
+    const u8 current = MM_EQ.buttonItems[0][EQUIP_SLOT_B];
+    const u8 stashed = gSaveContext.buttonStatus[EQUIP_SLOT_B];
+    if (MmSword_IsLongsword(current) ||
+        ((current == ITEM_NONE || MmSword_IsTemporaryBItem(current)) && MmSword_IsLongsword(stashed))) {
+        return 3;
+    }
+    const int tier = MM_EQ.equipment & 0xF;
+    return (tier >= EQUIP_VALUE_SWORD_KOKIRI && tier <= EQUIP_VALUE_SWORD_GILDED) ? 1
+           : (tier == EQUIP_VALUE_SWORD_DIETY)                                    ? 4
+                                                                                  : 0;
 }
 
 bool NativeKokiriOwned() {
@@ -785,11 +799,10 @@ void ExtractShared(nlohmann::json& sh) {
     sh["cojiroPartnerOwned"] = Nei_Save()->cojiroPartnerOwned != 0;
     sh["pendantOwned"] = ExtEquip_PendantOwned() != 0;
     // Sword flags: kokiri chain is native; master/bgs base ownership rides the registry.
-    int swordNibble = MM_EQ.equipment & 0xF; // 1 kokiri, 2 razor, 3 gilded, 4 deity
     sh["swordFlags"] = { { "kokiri", NativeKokiriOwned() },
                          { "master", nei->comboObtained[FC_OOT_SWORD_MASTER] != 0 },
                          { "biggoron", nei->comboObtained[FC_OOT_SWORD_BIGGORON] != 0 } };
-    sh["equippedSword"] = (swordNibble >= 1 && swordNibble <= 3) ? 1 : (swordNibble == 4 ? 4 : 0);
+    sh["equippedSword"] = GetEquippedSwordCanonical();
 
     nlohmann::json inv = sh.contains("inv") ? sh["inv"] : nlohmann::json::object();
     PutInvItem(inv, "stick", kSlotStick, true);
@@ -944,7 +957,7 @@ void ExtractShared(nlohmann::json& sh) {
     sh["adult"] = Nei_Save()->timeGateAdultMode != 0;
 }
 
-void ApplyShared(const nlohmann::json& sh) {
+void ApplyShared(const nlohmann::json& sh, bool arriving = false) {
     if (Combo_IsVanilla()) {
         ApplyVanillaShared(sh);
         return;
@@ -1095,17 +1108,26 @@ void ApplyShared(const nlohmann::json& sh) {
         int sw = sh["equippedSword"].get<int>();
         // A vanilla sword on the peer means no ext sword here; only the Kokiri line the peer actually
         // OWNS may land in the nibble (never a Kokiri Sword out of thin air).
-        bool kokiriOwned = sh.contains("swordFlags") && sh["swordFlags"].value("kokiri", false);
-        if (sw == 1 && kokiriOwned) {
+        const bool kokiriOwned = sh.contains("swordFlags") && sh["swordFlags"].value("kokiri", false);
+        u8& bItem = MM_EQ.buttonItems[0][EQUIP_SLOT_B];
+        const bool temporaryB = MmSword_IsTemporaryBItem(bItem) ||
+                                (bItem == ITEM_NONE && MmSword_IsLongsword(gSaveContext.buttonStatus[EQUIP_SLOT_B]));
+        const bool keepLongsword = GetEquippedSwordCanonical() == 3 && (!arriving || temporaryB);
+        if (sw == 1 && kokiriOwned && !keepLongsword) {
             int target = 1 + KokiriChainLevel();
             ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             MM_EQ.equipment = (uint16_t)((MM_EQ.equipment & ~0xF) | target);
-            MM_EQ.buttonItems[0][0] = (uint8_t)(ITEM_SWORD_KOKIRI + KokiriChainLevel());
+            bItem = (uint8_t)(ITEM_SWORD_KOKIRI + KokiriChainLevel());
+        } else if (sw == 3 && arriving && !temporaryB &&
+                   MM_INV.items[SLOT_SWORD_GREAT_FAIRY] == ITEM_SWORD_GREAT_FAIRY &&
+                   GET_PLAYER_FORM == PLAYER_FORM_HUMAN) {
+            ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
+            // This is the equipment-page representation; native GFS remains a C/D item.
+            bItem = ITEM_SWORD_BGS;
         } else if (sw == 4) {
             ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             MM_EQ.equipment = (uint16_t)((MM_EQ.equipment & ~0xF) | 4);
         }
-        // 2 (master) / 3 (bgs): no MM equip nibble -> keep current
     }
 
     if (sh.contains("inv")) {
@@ -2525,7 +2547,8 @@ void FleetSync_ApplyArrival(int slot) {
         // MM on arrival. Catch + log so MM survives.
         try {
             NetPoisonScan("before arrival overlay");
-            ApplyShared(temp["shared"]);
+            const bool transferSword = temp["shared"].contains("cEquips") && temp["shared"]["cEquips"].is_array();
+            ApplyShared(temp["shared"], transferSword);
             // Button equips: arrival only, and ONE-SHOT. Consuming them here means a stale temp block
             // (one whose departure we already absorbed) can never re-stamp the player's buttons later.
             ApplyEquips(temp["shared"]);

@@ -17,6 +17,7 @@
 static const ALIGN_ASSET(2) char gPikaIconPikachuTex[] = dgPikaIconPikachuTex;
 #include "soh/_nei_compat_core.h" // 2ship port: Audio_PlaySoundGeneral -> AudioSfx_PlaySfx alias
 #include "broken_items.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 
 #define CVAR_BROKEN_ITEMS_ENABLED "gBrokenItems.Enabled"
 #define CVAR_SM64_MARIO "gSm64Mario"
@@ -52,12 +53,19 @@ static const BrokenCtrl sMarioControls[] = {
     { "D-Dn", "Wing Cap" },     { "D-Lf", "Metal Cap" }, { "D-Rt", "Vanish Cap" }, { "D-Up", "Fire (soon)" },
 };
 
-typedef enum { BROKEN_MODE_LINK, BROKEN_MODE_MARIO, BROKEN_MODE_PIKACHU, BROKEN_MODE_COUNT } BrokenModeId;
+typedef enum {
+    BROKEN_MODE_LINK,
+    BROKEN_MODE_MARIO,
+    BROKEN_MODE_PIKACHU,
+    BROKEN_MODE_BANJO,
+    BROKEN_MODE_COUNT,
+} BrokenModeId;
 
 static const BrokenMode sModes[BROKEN_MODE_COUNT] = {
     { "LINK MODE", sLinkControls, ARRAY_COUNT(sLinkControls) },
     { "MARIO MODE", sMarioControls, ARRAY_COUNT(sMarioControls) },
     { "PIKACHU MODE", sLinkControls, ARRAY_COUNT(sLinkControls) },
+    { "BANJO MODE", sLinkControls, ARRAY_COUNT(sLinkControls) },
 };
 
 // ---------------------------------------------------------------------------
@@ -79,6 +87,9 @@ static s32 BrokenItems_CurrentEquipped(void) {
     // A set-but-unearned CVar (another file's leftovers) reads LINK — the mode CVars are global,
     // the ownership flags are per-save. Skijer's NEI
     extern s32 BrokenItems_FormUnlocked(s32 i);
+    if (CVarGetInteger(BANJO_MODE_CVAR, 0) != 0) {
+        return BrokenItems_FormUnlocked(BROKEN_MODE_BANJO) ? BROKEN_MODE_BANJO : BROKEN_MODE_LINK;
+    }
     if (CVarGetInteger(CVAR_PIKACHU_MODE, 0) != 0) {
         return BrokenItems_FormUnlocked(BROKEN_MODE_PIKACHU) ? BROKEN_MODE_PIKACHU : BROKEN_MODE_LINK;
     }
@@ -96,12 +107,13 @@ s32 BrokenItems_Enabled(void) {
 static void BrokenItems_Equip(PlayState* play, s32 mode) {
     (void)play;
     extern s32 BrokenItems_FormUnlocked(s32 i);
-    if (!BrokenItems_FormUnlocked(mode)) {
+    if (!BrokenItems_FormUnlocked(mode) || (mode == BROKEN_MODE_BANJO && !BanjoMask_Prepare())) {
         BrokenItems_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
     CVarSetInteger(CVAR_SM64_MARIO, (mode == BROKEN_MODE_MARIO) ? 1 : 0);
     CVarSetInteger(CVAR_PIKACHU_MODE, (mode == BROKEN_MODE_PIKACHU) ? 1 : 0);
+    CVarSetInteger(BANJO_MODE_CVAR, mode == BROKEN_MODE_BANJO);
     if (mode != BROKEN_MODE_LINK) {
         CVarSetInteger(CVAR_EQUIPPED_FORM, mode);
     }
@@ -161,6 +173,9 @@ void* BrokenItems_FormIconTex(s32 i) {
 // The OOT item whose NAME texture represents this form (shown where the equipment
 // item name normally appears). Link→Ocarina, Mario→Mario's Mask, Pikachu→Pokeball.
 u16 BrokenItems_FormItem(s32 i) {
+    if (i == BROKEN_MODE_BANJO) {
+        return ITEM_BANJO_MASK;
+    }
     if (i == BROKEN_MODE_MARIO) {
         return ITEM_MARIO_MASK;
     }
@@ -175,6 +190,9 @@ s32 BrokenItems_CurrentForm(void) {
 // Ownership gate: neither Crossover item has an inventory cell, so both are plain per-save
 // flags set by the randomizer give. LINK is always available.
 s32 BrokenItems_FormUnlocked(s32 i) {
+    if (i == BROKEN_MODE_BANJO) {
+        return Nei_Save()->banjoMaskOwned != 0;
+    }
     if (i == BROKEN_MODE_PIKACHU) {
         return Nei_Save()->pokeballOwned != 0;
     }
@@ -198,6 +216,9 @@ static u16 BrokenItems_ModeIcon(s32 mode) {
 }
 
 static void* BrokenItems_ModeIconTex(s32 mode) {
+    if (mode == BROKEN_MODE_BANJO) {
+        return ExtInv_GetItemIcon(ITEM_BANJO_MASK);
+    }
     if (mode == BROKEN_MODE_PIKACHU) {
         // Custom icon lives in soh.o2r (textures/pikachu/). If the archive
         // hasn't been repacked with it yet, fall back to the pokeball item

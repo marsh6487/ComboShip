@@ -5,6 +5,7 @@
  */
 
 #include "z_en_sw.h"
+#include "combo/rando/ContainerTint.h"
 #include "overlays/actors/ovl_En_Clear_Tag/z_en_clear_tag.h"
 
 #define FLAGS (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE)
@@ -1286,7 +1287,23 @@ s32 EnSw_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* po
                 break;
         }
     }
+
+    if (limbIndex == OBJECT_ST_LIMB_04 || limbIndex == OBJECT_ST_LIMB_05) {
+        OPEN_DISPS(play->state.gfxCtx);
+        u32 tint = MM_GetContainerTint(thisx, play);
+        POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
     return false;
+}
+
+static void EnSw_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot, Actor* actor) {
+    if (limbIndex == OBJECT_ST_LIMB_04 || limbIndex == OBJECT_ST_LIMB_05) {
+        OPEN_DISPS(play->state.gfxCtx);
+        u32 tint = MM_GetContainerTint(actor, play);
+        POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, tint);
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
 }
 
 void EnSw_Draw(Actor* thisx, PlayState* play) {
@@ -1300,8 +1317,8 @@ void EnSw_Draw(Actor* thisx, PlayState* play) {
         }
         Gfx_SetupDL25_Opa(play->state.gfxCtx);
         Matrix_RotateXS(-0x3C72, MTXMODE_APPLY);
-        SkelAnime_DrawOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, EnSw_OverrideLimbDraw, NULL,
-                          &this->actor);
+        SkelAnime_DrawOpa(play, this->skelAnime.skeleton, this->skelAnime.jointTable, EnSw_OverrideLimbDraw,
+                          EnSw_PostLimbDraw, &this->actor);
     }
 
     for (bodyPartIndex = 0, count = 0; bodyPartIndex < ENSW_BODYPART_MAX; bodyPartIndex++) {

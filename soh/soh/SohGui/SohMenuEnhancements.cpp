@@ -5,6 +5,7 @@
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
+#include "combo/gui/ContainerColorsMenu.h"
 #ifdef COMBO_BUILD
 #include "../../../combo/gui/BlackMarketAppearance.h"
 #include "../../../combo/entrances/TempleSagesPolicy.h"
@@ -411,7 +412,7 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("ChestSizeMatchesContents"))
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Use large chests for major items, lesser items, health upgrades and boss keys, and small chests "
-            "for junk, small keys and Skulltula Tokens. Works independently of container textures."));
+            "for junk, small keys, Skulltula Tokens and Stray Fairies. Works independently of container textures."));
     AddWidget(path, "Containers Match Contents", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ChestSizeAndTextureMatchContents"))
         .Callback([](WidgetInfo& info) {
@@ -420,7 +421,7 @@ void SohMenu::AddMenuEnhancements() {
             }
         })
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Toggle to change container textures to match their contents in randomizer games.\n"
+            "Show reward categories on shuffled containers, cow rings and Gold Skulltulas in randomizer games.\n"
             "Categories: Major items, Lesser items, Junk items, Small keys, Boss keys, Skulltula Tokens."));
     AddWidget(path, "Containers of Agony", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ChestSizeDependsStoneOfAgony"))
@@ -428,6 +429,13 @@ void SohMenu::AddMenuEnhancements() {
             info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ChestSizeAndTextureMatchContents"), 0);
         })
         .Options(CheckboxOptions().Tooltip("Only change the texture of containers if you have the Stone of Agony."));
+    AddWidget(path, "Container Colors", WIDGET_CUSTOM)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ChestSizeAndTextureMatchContents"), 0);
+        })
+        .CustomFunction([](WidgetInfo&) {
+            ComboRando::ContainerColorsMenu::Draw(ComboRando::ContainerTintColors::Category::Major);
+        });
 
     AddWidget(path, "Time of Day", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Nighttime GS Always Spawn", WIDGET_CVAR_CHECKBOX)

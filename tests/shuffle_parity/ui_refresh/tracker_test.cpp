@@ -31,7 +31,7 @@ int main() {
         ++nativeChecks;
     }
     Rando::VanillaCompatibility::NormalizeSavedState(save);
-    const auto active=std::to_string(nativeChecks-213);
+    const auto active = std::to_string(nativeChecks - std::size(dynamicVanillaChecks));
     REQUIRE(GetTotalCheckCount()==active+"/"+active);
     CheckDynamicChecks(save,false,true);
     auto loaded=nlohmann::json(save).get<RandoSaveInfo>(); save=loaded;

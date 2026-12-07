@@ -35,6 +35,7 @@
 #include "soh/Enhancements/Graphics/ToonLighting.h"
 #include "soh/OTRGlobals.h"
 #include "mods/transformation_masks/transformation_masks.h"
+#include "mods/transformation_masks/assets/mm_asset_loader.h"
 #include "mods/transformation_masks/mm_mask_wear.h"
 
 // SW97 Shadow Medallion stealth — defined in expansions/sw97/player/sw97_player_behavior.inc.c
@@ -3964,6 +3965,7 @@ Actor* Actor_Delete(ActorContext* actorCtx, Actor* actor, PlayState* play) {
 
     Audio_StopSfxByPos(&actor->projectedPos);
     Actor_Destroy(actor, play);
+    MmSfx_StopAtEmitter(&actor->projectedPos);
 
     dbEntry = ActorDB_Retrieve(actor->id);
 

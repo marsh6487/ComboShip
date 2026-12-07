@@ -1,3 +1,5 @@
+#include "combo/gameplay/banjo/BanjoMask.h"
+#include "align_asset_macro.h"
 #include "din_fire_shield.h"
 /**
  * extended_inventory.c - Extended inventory system implementation
@@ -648,6 +650,9 @@ typedef struct {
     void* nameTex;
 } CustomItemAsset;
 
+static const ALIGN_ASSET(2) char sBanjoMaskIcon[] = BANJO_MASK_ICON;
+static const ALIGN_ASSET(2) char sBanjoMaskName[] = BANJO_MASK_NAME;
+
 static const CustomItemAsset sCustomItemAssets[] = {
     { ITEM_ROCS_FEATHER_SKIJER, (void*)gItemIconRocsFeatherTex, (void*)gRocsFeatherNameTex },            // 0x9D
     { ITEM_ROCS_CAPE, (void*)gItemIconRocsCapeTex, (void*)gRocsCapeNameTex },                            // 0x9E
@@ -685,6 +690,7 @@ static const CustomItemAsset sCustomItemAssets[] = {
     // these rows exist so the pause name panel resolves to something other than gEmptyTexture.
     { ITEM_ROCS_FEATHER, NULL, (void*)gRocsFeatherNameTex }, // 0xA6
     { ITEM_MARIO_MASK, NULL, (void*)gMarioMaskNameTex },
+    { ITEM_BANJO_MASK, (void*)sBanjoMaskIcon, (void*)sBanjoMaskName },
     // Bottle Randomizer extra items (Skijer's NEI). Net + Bottomless Bottle; SLOT_BOTTLE_3/4.
     { ITEM_NET, (void*)gItemIconNetTex, (void*)gNetNameTex },                                         // 0xF4
     { ITEM_BOTTOMLESS_BOTTLE, (void*)gItemIconBottomlessBottleTex, (void*)gBottomlessBottleNameTex }, // 0xF5

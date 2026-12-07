@@ -23,6 +23,7 @@
 #include "../helpers/item_voice.h"
 #include "macros.h"
 #include "functions.h"
+#include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "variables.h"
 #include "assets/objects/gameplay_keep/gameplay_keep.h"
 
@@ -103,20 +104,36 @@ static void Beetle_EndPiloting(Player* p) {
     }
 }
 
+#define BEETLE_CHANGE_CAMERA_MODE Camera_ChangeModeFlags
+#define BEETLE_SET_CAMERA_POSE Play_SetCameraAtEyeUp
+#define BEETLE_SET_VIEW View_LookAt
+#include "combo/gameplay/BeetleCameraHandoff.inc.h"
+#undef BEETLE_CHANGE_CAMERA_MODE
+#undef BEETLE_SET_CAMERA_POSE
+#undef BEETLE_SET_VIEW
+
 static void Beetle_DestroySubCam(PlayState* play) {
+    s16 activeId = Play_GetActiveCamId(play);
     if (Beetle_OwnsSubCam(play)) {
         // A newer cutscene may have taken the view. Retire only our camera;
         // never reactivate MAIN_CAM over an unrelated native subcamera.
-        u8 wasActive = Play_GetActiveCamId(play) == beetleSubCamId;
+        u8 wasActive = activeId == beetleSubCamId;
         s16 returnId = sBeetleReturnCamId;
         if (returnId < CAM_ID_MAIN || returnId >= NUM_CAMS || play->cameraPtrs[returnId] != sBeetleReturnCamera ||
             sBeetleReturnCamera == NULL || sBeetleReturnCamera->uid != sBeetleReturnCameraUid) {
             returnId = CAM_ID_MAIN;
         }
         Play_ClearCamera(play, beetleSubCamId);
-        if (wasActive && play->cameraPtrs[returnId] != NULL)
+        if (wasActive && play->cameraPtrs[returnId] != NULL) {
             Play_ChangeCameraStatus(play, returnId, CAM_STATUS_ACTIVE);
+            Beetle_ResumeNativeView(play, returnId);
+        }
+    } else if (sBeetleOwner == play && beetleSubCamId == SUBCAM_FREE && activeId >= CAM_ID_MAIN &&
+               activeId < NUM_CAMS && Beetle_MatchesCameraView(play->cameraPtrs[activeId])) {
+        // Putting the Beetle away from aim has no subcamera to release.
+        Beetle_ResumeNativeView(play, activeId);
     }
+    sBeetleView.camera = NULL;
     // Numeric camera slots and even Camera addresses are reused. The native
     // uid check above also protects a replacement PlayState at the same address.
     beetleSubCamId = SUBCAM_FREE;
@@ -133,6 +150,8 @@ static u8 Beetle_CreateSubCam(PlayState* play) {
     returnId = Play_GetActiveCamId(play);
     if (returnId < CAM_ID_MAIN || returnId >= NUM_CAMS || play->cameraPtrs[returnId] == NULL)
         return 0;
+    // MM also uses the last subcamera slot for native cutscene snapshots.
+    CutsceneManager_SetCameraOwnershipProtection(true);
     subCamId = Play_CreateSubCamera(play);
     if (subCamId < CAM_ID_SUB_FIRST || subCamId >= NUM_CAMS)
         return 0; // CAM_ID_NONE aliases the active camera in native Play APIs.
@@ -170,6 +189,7 @@ static void Beetle_UpdateSubCam(PlayState* play) {
 }
 
 static void Beetle_Stop(Player* p, PlayState* play) {
+    Beetle_ReleaseFlightTarget(p, play);
     if (beetleFirstPerson) {
         p->unk_AA5 = PLAYER_UNKAA5_0;       // exit MM's aim camera
         p->stateFlags1 &= ~PLAYER_STATE1_8; // clear ITEM_IN_HAND
@@ -184,7 +204,6 @@ static void Beetle_Stop(Player* p, PlayState* play) {
     sBeetleTarget = NULL; // drop lock + reticle
     sBeetleKamikaze = 0;
     sBeetleAutonomous = 0;
-    p->focusActor = NULL;
     // Stop looping fly sound
     Audio_StopSfxById(BEETLE_SFX_FLY);
     ItemEquip_PlayUnequipSFXForAction(play, p, PLAYER_IA_BEETLE);
@@ -193,6 +212,7 @@ static void Beetle_Stop(Player* p, PlayState* play) {
 static void Beetle_Start(Player* p, PlayState* play) {
     if (beetleActive)
         return;
+    Beetle_CaptureCameraView(play);
     beetleActive = 1;
     beetleState = BEETLE_STATE_AIMING;
     beetleFirstPerson = 1;
@@ -243,11 +263,11 @@ static void Beetle_Launch(Player* p, PlayState* play) {
 }
 
 static void Beetle_StartReturn(Player* p, PlayState* play) {
+    Beetle_ReleaseFlightTarget(p, play);
     beetleState = BEETLE_STATE_RETURNING;
     sBeetleTarget = NULL; // clear the Z-lock / kamikaze so the next flight starts fresh
     sBeetleKamikaze = 0;
     sBeetleAutonomous = 0;
-    p->focusActor = NULL; // drop the lock-on reticle
     Beetle_EndPiloting(p);
     Beetle_DestroySubCam(play);
     Beetle_PlaySound(&beetlePos, BEETLE_SFX_RETURN);
@@ -260,6 +280,7 @@ static void Beetle_Catch(Player* p, PlayState* play) {
     ItemVoice_Play(p, NA_SE_VO_LI_SWORD_N, NA_SE_VO_LI_SWORD_N_KID);
 
     Beetle_DropGrabbedActor(p);
+    Beetle_DestroySubCam(play);
 
     beetleActive = 0;
     beetleState = BEETLE_STATE_IDLE;
@@ -490,6 +511,7 @@ static void Beetle_StateFlying(Player* p, PlayState* play) {
 
     // Drop a lock whose enemy died/despawned.
     if ((sBeetleTarget != NULL) && (sBeetleTarget->update == NULL)) {
+        Beetle_ReleaseFlightTarget(p, play);
         sBeetleTarget = NULL;
         sBeetleKamikaze = 0;
     }
@@ -539,6 +561,7 @@ static void Beetle_StateFlying(Player* p, PlayState* play) {
     // Z: toggle the enemy lock (locks the nearest attention-enabled enemy, like Link's Z-target).
     if (CHECK_BTN_ALL(input->press.button, BTN_Z)) {
         if (sBeetleTarget != NULL) {
+            Beetle_ReleaseFlightTarget(p, play);
             sBeetleTarget = NULL; // Z again = untarget
             sBeetleKamikaze = 0;
         } else {
@@ -549,10 +572,10 @@ static void Beetle_StateFlying(Player* p, PlayState* play) {
     // B: hand the camera + control back to Link and let the beetle fly on its OWN. If a target is
     // locked it kamikaze-homes to hit it (then returns); otherwise it flies straight back to Link.
     if (CHECK_BTN_ALL(input->press.button, BTN_B)) {
+        Beetle_ReleaseFlightTarget(p, play);
         sBeetleAutonomous = 1;
         Beetle_EndPiloting(p);
         Beetle_DestroySubCam(play); // restore the camera that was active before launch
-        p->focusActor = NULL;       // drop the lock reticle
         if (sBeetleTarget != NULL) {
             sBeetleKamikaze = 1;
         }
@@ -646,8 +669,7 @@ void Handle_Beetle(Player* p, PlayState* play) {
 
     if (beetleActive && (play->transitionTrigger != TRANS_TRIGGER_OFF || play->csCtx.state != CS_STATE_IDLE ||
                          p->csAction != PLAYER_CSACTION_NONE ||
-                         (beetleState == BEETLE_STATE_FLYING && !sBeetleAutonomous &&
-                          (!Beetle_OwnsSubCam(play) || Play_GetActiveCamId(play) != beetleSubCamId)))) {
+                         (beetleState == BEETLE_STATE_FLYING && !sBeetleAutonomous && !Beetle_HasFlightCamera(play)))) {
         Beetle_Stop(p, play);
         return;
     }
@@ -750,6 +772,7 @@ void Player_InitBeetleIA(PlayState* play, Player* this) {
 void Beetle_ResetTransient(Player* p, PlayState* play) {
     if (sBeetleOwner == play) {
         if (sBeetlePlayer == p) {
+            Beetle_ReleaseFlightTarget(p, play);
             if (beetleFirstPerson) {
                 p->unk_AA5 = PLAYER_UNKAA5_0;
                 p->stateFlags1 &= ~PLAYER_STATE1_8;
@@ -760,6 +783,7 @@ void Beetle_ResetTransient(Player* p, PlayState* play) {
         if (sBeetleColInitialized)
             Collider_DestroyCylinder(play, &beetleCollider);
     }
+    sBeetleView.camera = NULL;
     sBeetleOwner = play;
     sBeetlePlayer = p;
     sBeetleColInitialized = 0;

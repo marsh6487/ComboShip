@@ -201,9 +201,20 @@ int main(void) {
     gSaveContext.save.saveInfo.playerData.isMagicAcquired = false;
     Interface_SetBButtonPlayerDoAction(&play, DO_ACTION_SHOOT);
     Check(play.interfaceCtx.bButtonPlayerDoAction == 0xFD, "Deku no-magic sentinel", ITEM_DEKU_NUT, 0);
-    Reset(&play, &player, labels, PLAYER_FORM_FIERCE_DEITY, ITEM_SWORD_DEITY, PLAYER_MASK_FIERCE_DEITY);
-    Interface_SetBButtonPlayerDoAction(&play, DO_ACTION_EXPLODE);
-    Check(!play.interfaceCtx.bButtonPlayerDoActionActive, "Deity sword unchanged", ITEM_SWORD_DEITY, 0);
+    const u8 deitySelections[] = { ITEM_NONE, ITEM_SWORD_KOKIRI, ITEM_SWORD_GREAT_FAIRY, ITEM_EXT_SWORD_2,
+                                  ITEM_SWORD_DEITY, ITEM_BOW, ITEM_BOMBCHU };
+    for (unsigned i = 0; i < sizeof(deitySelections); ++i) {
+        u8 item = deitySelections[i];
+        Reset(&play, &player, labels, PLAYER_FORM_FIERCE_DEITY, item, PLAYER_MASK_FIERCE_DEITY);
+        Interface_SetBButtonPlayerDoAction(&play, DO_ACTION_EXPLODE);
+        ItemId expected = (item == ITEM_BOW || item == ITEM_BOMBCHU) ? item : ITEM_SWORD_DEITY;
+        Check(!play.interfaceCtx.bButtonPlayerDoActionActive, "Deity keeps his sword action", item, 0);
+        Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == expected, "Deity B item", item, 0);
+        gSaveContext.buttonStatus[EQUIP_SLOT_B] = BTN_DISABLED;
+        Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "Deity still obeys B restrictions",
+              item, 0);
+        Check(BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B) == item, "Deity preserves the human equipment row", item, 0);
+    }
 
     Reset(&play, &player, labels, PLAYER_FORM_HUMAN, ITEM_SWORD_MASTER, PLAYER_MASK_BLAST);
     Interface_SetBButtonPlayerDoAction(&play, DO_ACTION_EXPLODE);

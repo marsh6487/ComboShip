@@ -4,6 +4,40 @@
 #include "macros.h"
 #include "functions.h"
 
+#ifdef COMBO_BUILD
+#include "hook_handlers.h"
+#endif
+
+bool Randomizer_IsStrayFairyReward(GetItemEntry item) {
+    if (item.modIndex != MOD_RANDOMIZER) {
+        return false;
+    }
+    switch (item.getItemId) {
+        case RG_MM_STRAY_FAIRY:
+        case RG_MM_STRAY_FAIRY_WOODFALL:
+        case RG_MM_STRAY_FAIRY_SNOWHEAD:
+        case RG_MM_STRAY_FAIRY_GREAT_BAY:
+        case RG_MM_STRAY_FAIRY_STONE_TOWER:
+            return true;
+#ifdef COMBO_BUILD
+        case RG_COMBO_FOREIGN: {
+            if (item.comboForeignCheck <= RC_UNKNOWN_CHECK || item.comboForeignCheck >= RC_MAX) {
+                return false;
+            }
+            const auto* foreign = OOT_LookupForeignByCheck(static_cast<RandomizerCheck>(item.comboForeignCheck));
+            if (foreign == nullptr || foreign->trap || foreign->itemGame != ComboRando::GAME_MM) {
+                return false;
+            }
+            // Older spoilers can omit the category. Match both names emitted by the MM seed loader.
+            return foreign->category == "strayFairy" || foreign->itemName.ends_with(" Stray Fairy") ||
+                   (foreign->itemName.starts_with("RI_") && foreign->itemName.ends_with("_STRAY_FAIRY"));
+        }
+#endif
+        default:
+            return false;
+    }
+}
+
 GetItemCategory Randomizer_AdjustItemCategory(GetItemEntry item) {
     GetItemCategory category = item.getItemCategory;
 

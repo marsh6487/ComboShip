@@ -38,6 +38,7 @@ struct Manager {
 };
 static std::shared_ptr<Manager> currentManager;
 static auto ActiveResMgr() { return currentManager; }
+static auto GetResourceByName(const char*) { return currentManager->resource; }
 class OtherResource final : public Ship::Resource<uint32_t> {
   public:
     OtherResource() : Resource(nullptr) {}
@@ -58,6 +59,7 @@ class MalformedVertexSource final : public Ship::Resource<F3DVtx>, public Fast::
 #define C0(shift, width) ((cmd->words.w0 >> (shift)) & ((1U << (width)) - 1))
 /* PRODUCTION_HANDLER */
 #undef C0
+/* PRODUCTION_VERTEX_EDIT */
 
 static std::array<Gfx, 3> Packet(uintptr_t offset, unsigned count = 3, unsigned end = 3) {
     std::array<Gfx, 3> commands{};
@@ -202,6 +204,28 @@ static void Bounds() {
     Execute(renderer, commands, 0);
 }
 
+static void MoonfallEdits() {
+    currentManager = std::make_shared<Manager>();
+    for (const size_t count : { size_t(6), size_t(209) }) {
+        auto array = LegacyArray(count - 3, count);
+        currentManager->resource = array;
+        auto* edit = ResourceMgr_LoadVtxByNameForEdit("moonfall", count);
+        assert(edit && reinterpret_cast<void*>(edit) == array->Vertices.data());
+        edit[count - 1].v.cn[3] = 200;
+        assert(array->Vertices.back().v.cn[3] == 200 && array->Vertices.back().v.ob[1] == 19000);
+        assert(!ResourceMgr_LoadVtxByNameForEdit("moonfall", count + 1));
+        assert(!ResourceMgr_LoadVtxByNameForEdit("moonfall", count - 1));
+    }
+    currentManager->resource = std::make_shared<OtherResource>();
+    assert(!ResourceMgr_LoadVtxByNameForEdit("moonfall", 4));
+    auto scalar = LegacyArray(3, 6);
+    scalar->ArrayType = SOH::ArrayResourceType::Scalar;
+    currentManager->resource = scalar;
+    assert(!ResourceMgr_LoadVtxByNameForEdit("moonfall", 6));
+    currentManager->resource.reset();
+    assert(!ResourceMgr_LoadVtxByNameForEdit("moonfall", 6));
+}
+
 int main(int argc, char** argv) {
     static_assert(sizeof(Vtx) == sizeof(F3DVtx) && sizeof(Vtx) == 24);
     const auto run = [&](const char* name) { return argc == 1 || (argc == 2 && std::strcmp(argv[1], name) == 0); };
@@ -217,5 +241,7 @@ int main(int argc, char** argv) {
         Lifetime();
     if (run("bounds"))
         Bounds();
+    if (run("moonfall"))
+        MoonfallEdits();
     std::puts("PASS production hash vertices: archive offsets, actual MM arrays, immutable packets, owner/Alt swaps and bounds");
 }

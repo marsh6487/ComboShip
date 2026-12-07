@@ -44,6 +44,12 @@ static const ALIGN_ASSET(2) char gChestBodyTokenDL[] = dgChestBodyTokenDL;
 #define dgChestLidTokenDL "__OTR__objects/object_box/gChestLidTokenDL"
 static const ALIGN_ASSET(2) char gChestLidTokenDL[] = dgChestLidTokenDL;
 
+#define dgChestBodyFairyDL "__OTR__objects/object_box/gChestBodyFairyDL"
+static const ALIGN_ASSET(2) char gChestBodyFairyDL[] = dgChestBodyFairyDL;
+
+#define dgChestLidFairyDL "__OTR__objects/object_box/gChestLidFairyDL"
+static const ALIGN_ASSET(2) char gChestLidFairyDL[] = dgChestLidFairyDL;
+
 #define dgPotBossKeyDL "__OTR__objects/object_tsubo/gPotBossKeyDL"
 static const ALIGN_ASSET(2) char gPotBossKeyDL[] = dgPotBossKeyDL;
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the production extended-equipment pause assignment branch for all C/D inputs."""
+"""Run the production extended-equipment pause branch for A equip and C/D assignment."""
 import argparse
 import os
 from pathlib import Path
@@ -10,7 +10,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/oot_equipment_pause"))
+sys.path.insert(0, str(ROOT / "scripts/diagnostics"))
 from run_access_tests import function
+from run_time_pedestal_tests import block_from
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--source-ref")
@@ -22,10 +24,10 @@ ui = read("soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_equipment.c")
 equipment = read("soh/mods/extended_equipment.c")
 buttons = read("soh/mods/ext_buttons/ext_buttons.cpp")
 player = read("soh/src/overlays/actors/ovl_player_actor/z_player.c")
-start = ui.index("                u8 extAgeOk =")
-branch = ui[start:ui.index("            } else if (CHECK_AGE_REQ_EQUIP",start)]
-start = ui.index("            if (extEquipPage) {\n                // Extended equipment page")
-selection = ui[start:ui.index("            } else {",start)] + "            }\n"
+start = ui.index("u8 extAgeOk =")
+branch = block_from(ui, ui.rindex("{", 0, start))
+start = ui.index("// Extended equipment page: map cursor position")
+selection = block_from(ui, ui.rindex("if (extEquipPage)", 0, start))
 prefix = r'''
 #include "global.h"
 #include "mods/extended_inventory.h"
@@ -155,14 +157,34 @@ int main(int argc,char** argv) {
         }
         puts("PASS OoT equipment toggles: enable from inactive, equip and remove all twelve");return 0;
     }
+    if(argc>1 && !strcmp(argv[1],"direct-equip")) {
+        memset(gSaveContext.equips.buttonItems, ITEM_NONE, sizeof(gSaveContext.equips.buttonItems));
+        play.state.input[0].press.button = BTN_A;
+        for (int row = 0; row < 4; ++row) for (int col = 1; col < 4; ++col) {
+            play.pauseCtx.cursorY[PAUSE_EQUIP] = row;
+            play.pauseCtx.cursorX[PAUSE_EQUIP] = col;
+            for (bool owned : {false, true}) for (bool ageAllowed : {false, true}) {
+                current[row] = 0;
+                own = owned;
+                allow = ageAllowed;
+                Bind(&play);
+                assert(current[row] == (owned && ageAllowed ? col : 0) && "A must equip the allowed, owned cell");
+                for (int button = 1; button < 8; ++button) {
+                    assert(ExtButton_GetItem(button) == ITEM_NONE && "A must not bind an equipment shortcut");
+                }
+            }
+        }
+        puts("PASS OoT A equips owned, age-allowed extended equipment without binding C/D-pad");return 0;
+    }
     for(int row=0;row<4;row++) for(int col=1;col<4;col++) for(int button=1;button<8;button++) {
         memset(gSaveContext.equips.buttonItems,ITEM_NONE,sizeof(gSaveContext.equips.buttonItems));
         memset(gSaveContext.equips.cButtonSlots,SLOT_NONE,sizeof(gSaveContext.equips.cButtonSlots));
-        gSaveContext.ship.extButtons={};
+        gSaveContext.ship.extButtons={};current[row]=0;
         play.pauseCtx.cursorY[PAUSE_EQUIP]=row;play.pauseCtx.cursorX[PAUSE_EQUIP]=col;
         play.state.input[0].press.button=masks[button];
         own=1;allow=1;Bind(&play);
         assert(ExtButton_GetItem(button)==0x0240+row*3+col-1 && "equipment assignment ignored target or lost distinct equipment identity");
+        assert(current[row]==0 && "C/D-pad assignment must not equip the selected item");
         for(int other=1;other<8;other++) if(other!=button) assert(ExtButton_GetItem(other)==ITEM_NONE);
         Bind(&play); assert(ExtButton_GetItem(button)==ITEM_NONE && "repeat assignment must clear only target");
         own=0;Bind(&play);assert(ExtButton_GetItem(button)==ITEM_NONE && "unowned equipment bound");
@@ -179,7 +201,7 @@ with tempfile.TemporaryDirectory(prefix="oot-equipment-controls-") as td:
     for combo in (False,True):
         binary=Path(td)/("combo" if combo else "solo")
         subprocess.run([os.environ.get("CXX","c++"),*flags,*( ["-DCOMBO_BUILD"] if combo else []),*includes,str(source),"-o",str(binary)],check=True)
-        for mode in ("assignment","names","toggle","dispatch","masks","slate"):
+        for mode in ("assignment","direct-equip","names","toggle","dispatch","masks","slate"):
             result=subprocess.run([str(binary),mode],env={**os.environ,"ASAN_OPTIONS":"detect_leaks=0","UBSAN_OPTIONS":"halt_on_error=1"})
             failed |= result.returncode != 0
 sys.exit(int(failed))

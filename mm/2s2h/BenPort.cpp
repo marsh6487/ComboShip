@@ -3203,6 +3203,22 @@ extern "C" Vtx* ResourceMgr_LoadVtxByName(char* path) {
     return (Vtx*)ResourceGetDataByName(path);
 }
 
+extern "C" Vtx* ResourceMgr_LoadVtxByNameForEdit(const char* path, size_t expectedCount) {
+    if (path == nullptr || expectedCount == 0) {
+        return nullptr;
+    }
+    const auto resource = GetResourceByName(path);
+    const auto* vertices = dynamic_cast<const Fast::IVertexSource*>(resource.get());
+    if (vertices == nullptr || vertices->GetVertexRecordSize() == 0) {
+        return nullptr;
+    }
+    const size_t bytes = resource->GetPointerSize();
+    if (bytes % sizeof(Vtx) != 0 || bytes / sizeof(Vtx) != expectedCount) {
+        return nullptr;
+    }
+    return static_cast<Vtx*>(resource->GetRawPointer());
+}
+
 extern "C" Mtx* ResourceMgr_LoadMtxByName(char* path) {
     return (Mtx*)ResourceGetDataByName(path);
 }
@@ -4581,6 +4597,7 @@ extern "C" COMBO_EXPORT void MM_RestoreRandoSettings(const char* json) {
         // Excluded checks: authoritative RC_-name array from the seed (skipped in the loop below). The
         // snapshot wins outright, so an absent list clears local exclusions (pre-GAP-7 spoilers).
         CVarSetInteger("gRandoSettings.IncludeZfgWallet", RO_GENERIC_OFF);
+        CVarSetInteger("gRando.Options.RO_SHUFFLE_SIGNS", RO_GENERIC_OFF);
         CVarSetInteger("gRando.Options.RO_HYLIAS_GRACE", RO_GRACE_ON);
         CVarSetInteger("gRando.Options.RO_HYLIAS_GRACE_REWARDS", 4);
         CVarSetInteger("gRando.Options.RO_ROD_OF_SEASONS", NEI_SEASONS_INDIVIDUAL);

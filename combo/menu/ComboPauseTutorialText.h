@@ -176,7 +176,8 @@ inline std::string Form(int index) {
         "Pikachu Mode.&A fights or talks; B uses electricity.&R shields; C-Left jumps.&C-Right: Quick Attack.^"
         "C-Down: Grass dash.&D-Up: GMax/Charge; D-Down: Iron Tail.&D-Right: Dark bomb; D-Left: Sleep.^A equips this "
         "mode.",
+        "Banjo Mode.&A equips this mode. It uses Link's controls.&Install your own Banjo-Kazooie USA ROM.",
     };
-    return index >= 0 && index < 3 ? forms[index] : "";
+    return index >= 0 && index < static_cast<int>(sizeof(forms) / sizeof(forms[0])) ? forms[index] : "";
 }
 } // namespace ComboPauseTutorialText

@@ -722,6 +722,9 @@ bool GenerateItemPool() {
     if (ctx->GetOption(RSK_CROSSOVER_MARIO_MASK)) {
         AddItemToPool(RG_MARIO_MASK, 2, 1, 1, 1);
     }
+    if (ctx->GetOption(RSK_CROSSOVER_BANJO_MASK)) {
+        AddFixedItemToPool(RG_BANJO_MASK, 1);
+    }
 
     // Extended Equipment (equipment page 2) - 12 items
     if (ctx->GetOption(RSK_EXT_EQUIPMENT)) {

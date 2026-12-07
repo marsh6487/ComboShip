@@ -5,6 +5,7 @@
 #include "functions.h"
 #include "variables.h"
 #include "macros.h"
+#include "mods/items/helpers/sword_equip.h"
 #include "overlays/kaleido_scope/ovl_kaleido_scope/z_kaleido_scope.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -44,7 +45,8 @@ void GameOver_Update(PlayState* play) {
                 if (CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_SWORD_KOKIRI &&
                     CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_SWORD_RAZOR &&
                     CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_SWORD_GILDED &&
-                    CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_SWORD_DEITY) {
+                    CUR_FORM_EQUIP(EQUIP_SLOT_B) != ITEM_SWORD_DEITY &&
+                    !MmSword_IsLongsword(CUR_FORM_EQUIP(EQUIP_SLOT_B))) {
 
                     if (gSaveContext.buttonStatus[EQUIP_SLOT_B] != BTN_ENABLED) {
                         CUR_FORM_EQUIP(EQUIP_SLOT_B) = gSaveContext.buttonStatus[EQUIP_SLOT_B];

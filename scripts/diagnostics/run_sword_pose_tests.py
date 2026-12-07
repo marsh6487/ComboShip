@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory(prefix='sword-gi-headers-') as temporary:
 # Keep the actual native-MM foreign renderer include order in the gate. A small
 # helper unit alone cannot prove this boundary, and OoT compatibility aliases
 # hide a missing native MM matrix API.
-includes=['mm/include','mm/include/PR','mm/src','mm','mm/assets','mm/2s2h',
+includes=['.','mm/include','mm/include/PR','mm/src','mm','mm/assets','mm/2s2h',
           'libultraship/include','libultraship/src','combo','combo/menu']
 command=[os.environ.get('CXX','c++'),'-std=gnu++20','-DF3DEX_GBI_2','-DCOMBO_BUILD',
          '-DCONTROLLERBUTTONS_T=uint32_t','-DLOG_LEVEL_GAME_PRINTS=0','-DNON_EQUIVALENT',

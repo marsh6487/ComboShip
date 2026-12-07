@@ -41,6 +41,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_DOGGY_RACETRACK] = RandoRegion{ .sceneId = SCENE_F01_B,
         .checks = {
+            CHECK(RC_DOGGY_RACETRACK_SIGN, true),
             CHECK(RC_DOGGY_RACETRACK_SOIL, (Rando::Logic::CanReturnToHuman() && HAS_BOTTLE && CAN_ACCESS(BUGS))),
 
             // TODO: Trick: Jumpslash to clip through (similar to Clock Town Straw).
@@ -76,6 +77,7 @@ static RegisterShipInitFunc initFunc([]() {
     };
     Regions[RR_GORMAN_TRACK] = RandoRegion{ .sceneId = SCENE_KOEPONARACE,
         .checks = {
+            CHECK(RC_GORMAN_TRACK_SIGN, true),
             // The grass is technically reachable while racing on Epona, but successfully picking up the drops can be
             // dubious. We can make this a trick in the future. For now, gate the entire region behind saving the ranch
             // from aliens.

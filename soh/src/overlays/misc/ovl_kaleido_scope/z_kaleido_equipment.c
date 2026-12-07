@@ -219,53 +219,51 @@ static void KaleidoEquip_TransformInput(PlayState* play, Input* input) {
         BrokenItems_EquipForm(play, sTransformCursor);
     }
 
-    // Name (item-name texture) + green cursor on the form. Forms occupy row 0
-    // cols 1..count (the same slots the swords use), so slot = cursor + 1.
+    // Name and cursor follow the selected cell in the top row.
     pauseCtx->cursorItem[PAUSE_EQUIP] = BrokenItems_FormItem(sTransformCursor);
-    pauseCtx->cursorSlot[PAUSE_EQUIP] = sTransformCursor + 1;
+    pauseCtx->cursorSlot[PAUSE_EQUIP] = sTransformCursor;
     pauseCtx->cursorColorSet = 8;
-    KaleidoScope_SetCursorVtx(pauseCtx, (sTransformCursor + 1) * 4, pauseCtx->equipVtx);
+    KaleidoScope_SetCursorVtx(pauseCtx, sTransformCursor * 4, pauseCtx->equipVtx);
 }
 
-/* Shared native A continuation. Chooser confirmation always equips the highlighted sword;
- * ordinary A keeps the existing EquipmentCanBeRemoved / SwordToggle behavior. */
+static s16 KaleidoEquip_SwordRemovalTarget(PauseContext* pauseCtx) {
+    const s16 col = pauseCtx->cursorX[PAUSE_EQUIP];
+    if (pauseCtx->cursorSpecialPos != 0 || pauseCtx->cursorY[PAUSE_EQUIP] != EQUIP_TYPE_SWORD || col < 1 || col > 3 ||
+        col != CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) || ExtEquip_GetCurrent(EQUIP_TYPE_SWORD) != 0 ||
+        !CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
+        return -1;
+    }
+
+    const s32 toggle = CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE);
+    if (toggle == SWORD_TOGGLE_BOTH_AGES || (toggle == SWORD_TOGGLE_CHILD && LINK_IS_CHILD)) {
+        return EQUIP_VALUE_SWORD_NONE;
+    }
+    if (col == EQUIP_VALUE_SWORD_BIGGORON && CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER) &&
+        (CHECK_AGE_REQ_EQUIP(EQUIP_TYPE_SWORD, col) ||
+         CHECK_AGE_REQ_EQUIP(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_MASTER))) {
+        return EQUIP_VALUE_SWORD_MASTER;
+    }
+    return -1;
+}
+
+/* Chooser confirmation equips the highlighted sword without running equipment removal. */
 static u8 KaleidoEquip_EquipNative(PlayState* play, u16 cursorItem, u8 allowUnequip) {
     PauseContext* pauseCtx = &play->pauseCtx;
-    // #Region SoH [Enhancements]
-    // Allow Link to remove his equipment from the equipment subscreen by toggling on/off
-    // Shields will be un-equipped entirely, and tunics/boots will revert to Kokiri Tunic/Kokiri Boots
-    // Only BGS/Giant's Knife is affected, and it will revert to Master Sword.
-
-    // If we have the feature toggled on
-    if (allowUnequip && CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
-
-        if (CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE) == SWORD_TOGGLE_BOTH_AGES ||
-            (CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE) == SWORD_TOGGLE_CHILD) &&
-                LINK_IS_CHILD) {
-            // If we're on the "swords" section of the equipment screen AND we're on a
-            // currently-equipped sword
-            if (pauseCtx->cursorY[PAUSE_EQUIP] == 0 &&
-                pauseCtx->cursorX[PAUSE_EQUIP] == CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)) {
-                Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_NONE);
-                gSaveContext.equips.buttonItems[0] = ITEM_NONE;
-                Flags_SetInfTable(INFTABLE_SWORDLESS);
-                goto RESUME_EQUIPMENT_SWORD; // Skip to here so we don't re-equip it
-            }
+    const s16 swordTarget = allowUnequip ? KaleidoEquip_SwordRemovalTarget(pauseCtx) : -1;
+    if (swordTarget >= 0) {
+        Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, swordTarget);
+        if (swordTarget == EQUIP_VALUE_SWORD_NONE) {
+            gSaveContext.equips.buttonItems[0] = ITEM_NONE;
+            Flags_SetInfTable(INFTABLE_SWORDLESS);
         } else {
-            // If we're on the "swords" section of the equipment screen AND we're on a
-            // currently-equipped BGS/Giant's Knife
-            if (pauseCtx->cursorY[PAUSE_EQUIP] == 0 && pauseCtx->cursorX[PAUSE_EQUIP] == 3 &&
-                CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON &&
-                CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD,
-                                  EQUIP_INV_SWORD_MASTER)) { // And we have the Master Sword
-                Inventory_ChangeEquipment(EQUIP_TYPE_SWORD,
-                                          EQUIP_VALUE_SWORD_MASTER); // "Unequip" it by equipping Master Sword
-                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_MASTER;
-                Flags_UnsetInfTable(INFTABLE_SWORDLESS);
-                goto RESUME_EQUIPMENT_SWORD; // Skip to here so we don't re-equip it
-            }
+            gSaveContext.equips.buttonItems[0] = ITEM_SWORD_MASTER;
+            Flags_UnsetInfTable(INFTABLE_SWORDLESS);
         }
+        goto RESUME_EQUIPMENT_SWORD;
+    }
 
+    // Shields can come off entirely; tunics and boots revert to the Kokiri set.
+    if (allowUnequip && CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
         // If we're on the "shields" section of the equipment screen AND we're on a currently-equipped
         // shield
         if (pauseCtx->cursorY[PAUSE_EQUIP] == 1 &&
@@ -355,6 +353,20 @@ static u8 KaleidoEquip_ElementUsable(PauseContext* pauseCtx, u8 extPage) {
     }
     return extPage ? (ExtEquip_HasItem(row, col) && ExtEquip_CheckAgeReq(row, col))
                    : (CHECK_OWNED_EQUIP(row, col - 1) && CHECK_AGE_REQ_EQUIP(row, col));
+}
+
+const char* KaleidoEquip_GetSwordPrompt(PlayState* play) {
+    static const char* const removePrompt[] = { "A: Unequip", "A: Ablegen", "A: Retirer", "A: Unequip" };
+    if (ExtEquip_GetPage() == 1 || sBrokenTransformPage || sSwordElementMenu.phase) {
+        return NULL;
+    }
+    return KaleidoEquip_SwordRemovalTarget(&play->pauseCtx) >= 0 ? removePrompt[gSaveContext.language] : NULL;
+}
+
+static u8 KaleidoEquip_TryRemoveSword(PlayState* play, u16 cursorItem, u8 extPage, u16 pressed) {
+    // An equipped sword carried over from another age can still be removed.
+    return !extPage && CHECK_BTN_ALL(pressed, BTN_A) && KaleidoEquip_SwordRemovalTarget(&play->pauseCtx) >= 0 &&
+           KaleidoEquip_EquipNative(play, cursorItem, true);
 }
 
 void KaleidoEquip_UpdateSwordElement(PlayState* play) {
@@ -450,7 +462,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
             KaleidoEquip_TransformInput(play, input);
         }
 
-        // Form icons in the top grid row (slots 1..count = where the swords sit).
+        // Form icons occupy the four cells of the first row.
         Gfx_SetupDL_42Opa(play->state.gfxCtx);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
         gSPVertex(POLY_OPA_DISP++, &pauseCtx->equipVtx[0], 16, 0);
@@ -461,7 +473,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                 gDPPipeSync(POLY_OPA_DISP++);
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, locked ? 90 : 255, locked ? 90 : 255, locked ? 90 : 255,
                                 locked ? (pauseCtx->alpha * 2 / 3) : pauseCtx->alpha);
-                KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, formTex, 32, 32, (i + 1) * 4);
+                KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, formTex, 32, 32, i * 4);
             }
         }
 
@@ -897,19 +909,8 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
             (pauseCtx->unk_1E4 == 0) && CHECK_BTN_ANY(input->press.button, buttonsToCheck) &&
             (pauseCtx->cursorX[PAUSE_EQUIP] != 0)) {
 
-            // Eligible swords use the bounded chooser; all other A/C equipment behavior stays native.
-            if (CHECK_BTN_ALL(input->press.button, BTN_A) &&
-                SwordElementKaleido_Open(&sSwordElementMenu, KaleidoEquip_ElementItem(cursorItem),
-                                         KaleidoEquip_ElementUsable(pauseCtx, extEquipPage),
-                                         pauseCtx->equipVtx[cursorSlot * 4].v.ob[0] * 10,
-                                         pauseCtx->equipVtx[cursorSlot * 4].v.ob[1] * 10)) {
-                sSwordElementPage = extEquipPage;
-                sSwordElementCursorItem = cursorItem;
-                sSwordElementRow = pauseCtx->cursorY[PAUSE_EQUIP];
-                sSwordElementCol = pauseCtx->cursorX[PAUSE_EQUIP];
-                Audio_PlaySfxGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            } else if (extEquipPage) {
+            const u8 removedSword = KaleidoEquip_TryRemoveSword(play, cursorItem, extEquipPage, input->press.button);
+            if (!removedSword && extEquipPage) {
                 u8 extAgeOk = ExtEquip_CheckAgeReq(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP]);
                 if (!extAgeOk || !ExtEquip_HasItem(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP])) {
                     Audio_PlaySoundGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
@@ -946,7 +947,8 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                     pauseCtx->unk_1E4 = 7;
                     sEquipTimer = 10;
                 }
-            } else if (CHECK_AGE_REQ_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP])) {
+            } else if (!removedSword &&
+                       CHECK_AGE_REQ_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP])) {
                 if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
                     if (!KaleidoEquip_EquipNative(play, cursorItem, true)) {
                         goto EQUIP_FAIL;
@@ -998,7 +1000,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                         }
                     }
                 }
-            } else {
+            } else if (!removedSword) {
             EQUIP_FAIL:
                 if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
                     Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,

@@ -21,7 +21,11 @@ import prepare_native_forest
 
 
 def array(source, signature):
-    return block_from(source, source.index(signature)) + ";\n"
+    body = block_from(source, source.index(signature))
+    # Keep the bits of signed C camera words when the fixture compiles them as C++.
+    if signature.startswith(("CameraModeValue ", "s16 ", "static s16 ")):
+        body = re.sub(r"\b0x[89A-Fa-f][0-9A-Fa-f]{3}\b", r"static_cast<s16>(\g<0>)", body)
+    return body + ";\n"
 
 
 def build_source():

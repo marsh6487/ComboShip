@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -20,14 +21,25 @@ def main():
     fill = ROOT / "soh/soh/Enhancements/randomizer/3drando/fill"
     source = fill.with_suffix(".cpp").read_text()
     header = fill.with_suffix(".hpp").read_text()
-    definitions = block_from(header, header.index("struct GetAccessibleLocationsStruct")) + ";\n"
+    definitions = ""
+    for prefix in ("struct AvailableCheckEntrance", "struct AvailableCheckRoute", "struct AvailableCheckForeignExit",
+                   "struct GetAccessibleLocationsStruct"):
+        definitions += block_from(header, header.index(prefix)) + ";\n"
+    for prefix in ("struct TrackerAgeTimeAccess", "static constexpr TrackerAgeTimeAccess TrackerAgeTimes[]"):
+        definitions += block_from(source, source.index(prefix)) + ";\n"
     for prefix in (
-        "static bool UpdateToDAccess(", "static RandomizerRegion TrackerExitDestination(", "void ProcessExits(",
-        "void ResetLogic(", "void ApplyOrStoreItem(", "static bool TrackerKnowsStock(", "bool AddCheckToLogic(",
+        "static void TrackRouteStep(", "static void TrackWaiting(", "static bool UpdateToDAccess(",
+        "static RandomizerRegion TrackerExitDestination(", "void ProcessExits(",
+        "void ResetLogic(", "void ApplyOrStoreItem(", "static bool TrackerKnowsStock(",
+        "static void TrackAvailableCheckRoute(", "bool AddCheckToLogic(",
         "static void SeedRegionAgeTime(", "static std::vector<RandomizerCheck> RunReachabilitySearch(",
         "std::vector<RandomizerCheck> FindAvailableChecks(",
     ):
-        definitions += block_from(source, source.index(prefix)) + "\n"
+        signature = r"\s+".join(re.escape(part) for part in prefix.split())
+        match = re.search(signature, source)
+        if match is None:
+            raise ValueError(f"Missing tracker function: {prefix}")
+        definitions += block_from(source, match.start()) + "\n"
     logic = (fill.parent.parent / "logic.cpp").read_text()
     definitions += block_from(logic, logic.index("bool Logic::ScarecrowsSong(")) + "\n"
     entrances = (fill.parent.parent / "randomizer_entrance_tracker.cpp").read_text()

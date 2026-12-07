@@ -35,7 +35,9 @@
 #include "item_location.h"
 #include "randomizer_check_objects.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "combo/rando/CheckRouteGuide.h"
 #ifdef COMBO_BUILD
+#include "combo/gui/CheckRouteGuide.h"
 #include "soh/Enhancements/randomizer/hook_handlers.h" // ComboShip: OOT_LookupForeign
 #endif
 
@@ -66,6 +68,8 @@ using json = nlohmann::json;
 using namespace UIWidgets;
 
 namespace CheckTracker {
+namespace RouteGuide = ComboRando::CheckRouteGuide;
+
 static WidgetInfo backgroundColorWidget;
 static WidgetInfo windowTypeWidget;
 static WidgetInfo dungeonSpoilerWidget;
@@ -303,6 +307,10 @@ static RandomizerRegion availableChecksStartingRegion = RR_ROOT;
 static RandoAgeTime availableChecksStartingAgeTime = RAT_NONE;
 static RandoAgeTime lastAvailableChecksAgeTime = RAT_NONE;
 static std::map<RandomizerCheck, int16_t> availableCheckEntrances;
+static std::map<RandomizerCheck, AvailableCheckRoute> availableCheckRoutes;
+static std::vector<AvailableCheckForeignExit> availableForeignExits;
+static bool showWhereToGo = false;
+static bool showUnvisitedRoutes = false;
 #ifdef COMBO_BUILD
 // ComboShip: while set, SetAreaSpoiled skips its per-area save; CheckTrackerLoadGame spoils ~18 areas in
 // a bulk loop and each save is a full .combosav container rewrite. Flushed once at the end instead.
@@ -1306,6 +1314,8 @@ void Teardown() {
     lastLocationChecked = RC_UNKNOWN_CHECK;
     lastAvailableChecksAgeTime = RAT_NONE;
     availableCheckEntrances.clear();
+    availableCheckRoutes.clear();
+    availableForeignExits.clear();
     RecalculateAvailableChecks();
 }
 
@@ -1335,6 +1345,51 @@ static RandoAgeTime CurrentAgeTime() {
     if (LINK_IS_CHILD)
         return IS_NIGHT ? RAT_CHILD_NIGHT : RAT_CHILD_DAY;
     return IS_NIGHT ? RAT_ADULT_NIGHT : RAT_ADULT_DAY;
+}
+
+static std::string RouteEntranceSource(const EntranceData& entrance) {
+    if (entrance.srcGroup == ENTRANCE_GROUP_MARKET && entrance.source.starts_with("MK ")) {
+        return "Market " + entrance.source.substr(3);
+    }
+    if (entrance.srcGroup == ENTRANCE_GROUP_KAKARIKO && entrance.source.starts_with("Kak ")) {
+        return "Kakariko Village " + entrance.source.substr(4);
+    }
+    return entrance.source;
+}
+
+static void DrawCheckRoute(const AvailableCheckRoute& route) {
+    const auto* region = RegionTable(route.region);
+    const bool child = route.ageTime == RAT_CHILD_DAY || route.ageTime == RAT_CHILD_NIGHT;
+    const bool night = route.ageTime == RAT_CHILD_NIGHT || route.ageTime == RAT_ADULT_NIGHT;
+    ImGui::Indent();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    for (const auto& step : route.entrances) {
+        const auto* entrance = EntranceTracker::GetEntranceData(step.source);
+        const auto* destination = RegionTable(step.destination);
+        if (entrance && destination) {
+            ImGui::TextWrapped("%s -> %s%s", RouteEntranceSource(*entrance).c_str(), destination->regionName.c_str(),
+                               step.discovered ? "" : " (Unvisited)");
+        }
+    }
+    if (region) {
+        ImGui::TextWrapped("Go to %s (%s, %s)", region->regionName.c_str(), child ? "child" : "adult",
+                           night ? "nighttime" : "daytime");
+    }
+    ImGui::PopStyleColor();
+    ImGui::Unindent();
+}
+
+static void UpdateRouteGuideOptions() {
+    const bool show = CVarGetInteger(RouteGuide::ShowCVar, 0);
+    const bool unvisited =
+        show && !CVarGetInteger("gSettings.DisableChanges", 0) && CVarGetInteger(RouteGuide::UnvisitedCVar, 0);
+    if (showWhereToGo != show || showUnvisitedRoutes != unvisited) {
+        recalculateAvailable = true;
+    }
+    showWhereToGo = show;
+    showUnvisitedRoutes = unvisited;
+    enableAvailableChecks =
+        showWhereToGo || onlyShowAvailable || CVarGetInteger(CVAR_TRACKER_CHECK("EnableAvailableChecks"), 0);
 }
 
 void CheckTrackerWindow::DrawElement() {
@@ -1372,7 +1427,7 @@ void CheckTrackerWindow::DrawElement() {
     showLogicTooltip = CVarGetInteger(CVAR_TRACKER_CHECK("ShowLogic"), 0);
     const bool previouslyEnabled = enableAvailableChecks;
     onlyShowAvailable = CVarGetInteger(CVAR_TRACKER_CHECK("OnlyShowAvailable"), 0);
-    enableAvailableChecks = onlyShowAvailable || CVarGetInteger(CVAR_TRACKER_CHECK("EnableAvailableChecks"), 0);
+    UpdateRouteGuideOptions();
 
     hideShopUnshuffledChecks = CVarGetInteger(CVAR_TRACKER_CHECK("HideUnshuffledShopChecks"), 0);
     alwaysShowGS = CVarGetInteger(CVAR_TRACKER_CHECK("AlwaysShowGSLocs"), 0);
@@ -1422,21 +1477,6 @@ comboSkipDisplayGates:;
             return;
         }
 
-        // Only consume the request if the recalc actually ran, otherwise it is silently lost and the
-        // counts/logic glyphs freeze until something else happens to request another one.
-        const auto ageTime = CurrentAgeTime();
-        const bool progressChanged = enableAvailableChecks && availableProgressChanged.exchange(false);
-        if (enableAvailableChecks && (!previouslyEnabled || progressChanged || lastAvailableChecksAgeTime != ageTime)) {
-            recalculateAvailable = true;
-        }
-        if (recalculateAvailable &&
-            InternalRecalculateAvailableChecks(availableChecksStartingRegion, availableChecksStartingAgeTime)) {
-            recalculateAvailable = false;
-            lastAvailableChecksAgeTime = ageTime;
-            availableChecksStartingRegion = RR_ROOT;
-            availableChecksStartingAgeTime = RAT_NONE;
-        }
-
         // Quick Options
 #ifdef __WIIU__
         float headerHeight = 40.0f;
@@ -1480,6 +1520,43 @@ comboSkipDisplayGates:;
                 RecalculateAllAreaTotals();
             }
         }
+        const bool localGuideOptions = !Combo_IsCombinedGame();
+        if (localGuideOptions) {
+            UIWidgets::CVarCheckbox(RouteGuide::ShowLabel, RouteGuide::ShowCVar,
+                                    CheckboxOptions().Color(THEME_COLOR).Tooltip(RouteGuide::ShowHelp));
+            if (CVarGetInteger(RouteGuide::ShowCVar, 0) && !CVarGetInteger("gSettings.DisableChanges", 0)) {
+                UIWidgets::CVarCheckbox(RouteGuide::UnvisitedLabel, RouteGuide::UnvisitedCVar,
+                                        CheckboxOptions().Color(THEME_COLOR).Tooltip(RouteGuide::UnvisitedHelp));
+            }
+            UpdateRouteGuideOptions();
+        }
+
+        // Preserve the request if the save is temporarily unavailable.
+        const auto ageTime = CurrentAgeTime();
+        const bool progressChanged = enableAvailableChecks && availableProgressChanged.exchange(false);
+        if (enableAvailableChecks && (!previouslyEnabled || progressChanged || lastAvailableChecksAgeTime != ageTime)) {
+            recalculateAvailable = true;
+        }
+        if (recalculateAvailable &&
+            InternalRecalculateAvailableChecks(availableChecksStartingRegion, availableChecksStartingAgeTime)) {
+            recalculateAvailable = false;
+            lastAvailableChecksAgeTime = ageTime;
+            availableChecksStartingRegion = RR_ROOT;
+            availableChecksStartingAgeTime = RAT_NONE;
+        }
+
+#ifdef COMBO_BUILD
+        if (showWhereToGo && !availableForeignExits.empty() &&
+            ImGui::CollapsingHeader("Reachable Cross-Game Entrances")) {
+            for (const auto& exit : availableForeignExits) {
+                if (const auto* entrance = EntranceTracker::GetEntranceData(static_cast<int16_t>(exit.source))) {
+                    RouteGuide::DrawCrossGameEntrance(RouteEntranceSource(*entrance), exit.targetGame, exit.targetIndex,
+                                                      exit.discovered);
+                }
+            }
+        }
+#endif
+
         if (CVarGetInteger(CVAR_TRACKER_CHECK("ExpandCollapseButtonsVisible"), 0)) {
             if (UIWidgets::Button("Expand All", UIWidgets::ButtonOptions()
                                                     .Color(THEME_COLOR)
@@ -1530,7 +1607,8 @@ comboSkipDisplayGates:;
             ImGui::Text("%s", totalChecksSS.str().c_str());
         }
 
-        bool headerPresent = CVarGetInteger(CVAR_TRACKER_CHECK("HiddenItemsToggleVisible"), 1) ||
+        bool headerPresent = localGuideOptions || (showWhereToGo && !availableForeignExits.empty()) ||
+                             CVarGetInteger(CVAR_TRACKER_CHECK("HiddenItemsToggleVisible"), 1) ||
                              CVarGetInteger(CVAR_TRACKER_CHECK("AvailableChecksToggleVisible"), 1) ||
                              CVarGetInteger(CVAR_TRACKER_CHECK("ExpandCollapseButtonsVisible"), 0) ||
                              CVarGetInteger(CVAR_TRACKER_CHECK("SearchInputVisible"), 1) ||
@@ -2521,6 +2599,11 @@ void DrawLocation(RandomizerCheck rc) {
     if (!tooltip.empty()) {
         UIWidgets::Tooltip(tooltip.c_str());
     }
+    if (showWhereToGo && available && !skipped && !itemLoc->HasObtained()) {
+        if (auto route = availableCheckRoutes.find(rc); route != availableCheckRoutes.end()) {
+            DrawCheckRoute(route->second);
+        }
+    }
 }
 
 static std::set<std::string> rainbowCVars = {
@@ -2656,8 +2739,14 @@ bool InternalRecalculateAvailableChecks(RandomizerRegion startingRegion, RandoAg
         }
     }
 
+    if (!showWhereToGo) {
+        availableCheckRoutes.clear();
+        availableForeignExits.clear();
+    }
     const auto availableChecks =
-        FindAvailableChecks(targetLocations, startingRegion, startingAgeTime, availableCheckEntrances);
+        FindAvailableChecks(targetLocations, startingRegion, startingAgeTime, availableCheckEntrances,
+                            showWhereToGo ? &availableCheckRoutes : nullptr, showUnvisitedRoutes,
+                            showWhereToGo ? &availableForeignExits : nullptr);
     for (const auto rc : availableChecks) {
         ctx->GetItemLocation(rc)->SetAvailable(true);
     }

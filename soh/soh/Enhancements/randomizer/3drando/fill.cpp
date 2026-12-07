@@ -17,6 +17,7 @@
 #include "ComboGameMode.h"
 #include "variables.h"
 
+#include <algorithm>
 #include <vector>
 #include <list>
 #include <set>
@@ -73,6 +74,53 @@ PriceSettingsStruct merchantPrices = {
     RSK_MERCHANT_PRICES_AFFORDABLE,
 };
 
+struct TrackerAgeTimeAccess {
+    RandoAgeTime ageTime;
+    bool Region::*access;
+    bool Logic::*age;
+    bool Logic::*time;
+};
+
+static constexpr TrackerAgeTimeAccess TrackerAgeTimes[] = {
+    { RAT_CHILD_DAY, &Region::childDay, &Logic::IsChild, &Logic::AtDay },
+    { RAT_CHILD_NIGHT, &Region::childNight, &Logic::IsChild, &Logic::AtNight },
+    { RAT_ADULT_DAY, &Region::adultDay, &Logic::IsAdult, &Logic::AtDay },
+    { RAT_ADULT_NIGHT, &Region::adultNight, &Logic::IsAdult, &Logic::AtNight },
+};
+
+static void TrackRouteStep(GetAccessibleLocationsStruct& gals, const Region* from, RandoAgeTime fromTime,
+                           const Region* to, RandoAgeTime toTime, const AvailableCheckEntrance* entrance) {
+    if (!gals.trackerCheckRoutes) {
+        return;
+    }
+    const auto before = gals.trackerRegionRoutes.find({ from, fromTime });
+    if (before == gals.trackerRegionRoutes.end()) {
+        return;
+    }
+    auto [next, inserted] = gals.trackerRegionRoutes.try_emplace({ to, toTime }, before->second);
+    if (inserted && entrance) {
+        next->second.push_back(*entrance);
+    }
+}
+
+static void TrackWaiting(GetAccessibleLocationsStruct& gals, Region* region) {
+    if (!gals.trackerCheckRoutes || !region->TimePass()) {
+        return;
+    }
+    auto* root = RegionTable(RR_ROOT);
+    for (const auto& state : TrackerAgeTimes) {
+        if (!(region->*state.access)) {
+            continue;
+        }
+        for (const auto& other : TrackerAgeTimes) {
+            if (state.age == other.age) {
+                TrackRouteStep(gals, region, state.ageTime, region, other.ageTime, nullptr);
+                TrackRouteStep(gals, region, state.ageTime, root, other.ageTime, nullptr);
+            }
+        }
+    }
+}
+
 static void PropagateTimeTravel(GetAccessibleLocationsStruct& gals, RandomizerGet ignore = RG_NONE,
                                 bool stopOnBeatable = false, bool addToPlaythrough = false) {
     if (!gals.haveTimeAccess || !gals.foundTempleOfTime || !gals.validatedStartingRegion) {
@@ -90,6 +138,19 @@ static void PropagateTimeTravel(GetAccessibleLocationsStruct& gals, RandomizerGe
     const bool rootChanged =
         (day && (!root->childDay || !root->adultDay)) || (night && (!root->childNight || !root->adultNight));
 
+    if (gals.trackerCheckRoutes && (pedestalChanged || rootChanged)) {
+        for (const auto& from : TrackerAgeTimes) {
+            if (!(pedestal->*from.access)) {
+                continue;
+            }
+            for (const auto& to : TrackerAgeTimes) {
+                if (from.time == to.time) {
+                    TrackRouteStep(gals, pedestal, from.ageTime, pedestal, to.ageTime, nullptr);
+                    TrackRouteStep(gals, pedestal, from.ageTime, root, to.ageTime, nullptr);
+                }
+            }
+        }
+    }
     pedestal->childDay |= day;
     pedestal->adultDay |= day;
     pedestal->childNight |= night;
@@ -105,7 +166,8 @@ static void PropagateTimeTravel(GetAccessibleLocationsStruct& gals, RandomizerGe
 }
 
 // This function will propagate Time of Day access through the entrance
-static bool UpdateToDAccess(Entrance* entrance, Region* connection) {
+static bool UpdateToDAccess(Entrance* entrance, Region* connection, GetAccessibleLocationsStruct& gals,
+                            const AvailableCheckEntrance* trackedEntrance) {
     StartPerformanceTimer(PT_TOD_ACCESS);
 
     bool ageTimePropagated = false;
@@ -124,23 +186,13 @@ static bool UpdateToDAccess(Entrance* entrance, Region* connection) {
         return false;
     }
 
-    if (!connection->childDay && parent->childDay && entrance->CheckConditionAtAgeTime(logic->IsChild, logic->AtDay)) {
-        connection->childDay = true;
-        ageTimePropagated = true;
-    }
-    if (!connection->childNight && parent->childNight &&
-        entrance->CheckConditionAtAgeTime(logic->IsChild, logic->AtNight)) {
-        connection->childNight = true;
-        ageTimePropagated = true;
-    }
-    if (!connection->adultDay && parent->adultDay && entrance->CheckConditionAtAgeTime(logic->IsAdult, logic->AtDay)) {
-        connection->adultDay = true;
-        ageTimePropagated = true;
-    }
-    if (!connection->adultNight && parent->adultNight &&
-        entrance->CheckConditionAtAgeTime(logic->IsAdult, logic->AtNight)) {
-        connection->adultNight = true;
-        ageTimePropagated = true;
+    for (const auto& state : TrackerAgeTimes) {
+        if (!(connection->*state.access) && (parent->*state.access) &&
+            entrance->CheckConditionAtAgeTime(logic.get()->*state.age, logic.get()->*state.time)) {
+            connection->*state.access = true;
+            ageTimePropagated = true;
+            TrackRouteStep(gals, parent, state.ageTime, connection, state.ageTime, trackedEntrance);
+        }
     }
 
     StopPerformanceTimer(PT_TOD_ACCESS);
@@ -212,7 +264,7 @@ static void ValidateSphereZero(GetAccessibleLocationsStruct& gals) {
 }
 
 static RandomizerRegion TrackerExitDestination(const Entrance& exit, const GetAccessibleLocationsStruct& gals,
-                                               bool& shuffled) {
+                                               bool& shuffled, AvailableCheckForeignExit& foreign) {
     const auto nativeRegion = exit.GetConnectedRegionKey();
 #ifdef COMBO_BUILD
     const int16_t source = exit.GetIndex();
@@ -225,8 +277,10 @@ static RandomizerRegion TrackerExitDestination(const Entrance& exit, const GetAc
         if (Combo_SOH_GetTrackerDestination(source, nativeIndex, &game, &destination, &id, &pool, &reverse, &ingress) &&
             (game != 0 || destination != nativeIndex)) {
             shuffled = true;
-            if (game != 0)
+            if (game != 0) {
+                foreign = { source, game, destination, false };
                 return RR_NONE;
+            }
             const auto* target = EntranceShuffler::GetEntranceByIndex(destination);
             return target ? target->GetOriginalConnectedRegionKey() : RR_NONE;
         }
@@ -242,12 +296,26 @@ void ProcessExits(Region* region, GetAccessibleLocationsStruct& gals, Randomizer
     for (auto& exit : region->exits) {
         int16_t entranceIndex = exit.GetIndex();
         bool shuffled = exit.IsShuffled();
-        const RandomizerRegion destination = TrackerExitDestination(exit, gals, shuffled);
+        AvailableCheckForeignExit foreign{ -1, -1, -1, false };
+        const RandomizerRegion destination = TrackerExitDestination(exit, gals, shuffled, foreign);
         const bool checkDiscovery = logic->CalculatingAvailableChecks && shuffled && entranceIndex >= 0 &&
                                     (gals.checkTrackerSearch || ctx->GetOption(RSK_SHUFFLE_ENTRANCES).Get());
         const bool discovered = checkDiscovery && EntranceTracker::IsEntranceDiscovered(entranceIndex);
-        if (checkDiscovery && !discovered && !logic->ACProcessUndiscoveredExits) {
+        if (checkDiscovery && !discovered && !logic->ACProcessUndiscoveredExits && !gals.trackerAllowUnvisited) {
             continue;
+        }
+        if (gals.trackerForeignExits && foreign.source >= 0) {
+            const bool reachable = std::any_of(
+                std::begin(TrackerAgeTimes), std::end(TrackerAgeTimes), [&](const TrackerAgeTimeAccess& state) {
+                    return (region->*state.access) &&
+                           exit.CheckConditionAtAgeTime(logic.get()->*state.age, logic.get()->*state.time, true);
+                });
+            if (reachable &&
+                std::none_of(gals.trackerForeignExits->begin(), gals.trackerForeignExits->end(),
+                             [&](const AvailableCheckForeignExit& entry) { return entry.source == foreign.source; })) {
+                foreign.discovered = discovered;
+                gals.trackerForeignExits->push_back(foreign);
+            }
         }
 
         Region* exitRegion = RegionTable(destination);
@@ -261,7 +329,8 @@ void ProcessExits(Region* region, GetAccessibleLocationsStruct& gals, Randomizer
             continue;
         }
         // Update Time of Day Access for the exit
-        if (UpdateToDAccess(&exit, exitRegion)) {
+        const AvailableCheckEntrance trackedEntrance{ entranceIndex, destination, discovered };
+        if (UpdateToDAccess(&exit, exitRegion, gals, checkDiscovery ? &trackedEntrance : nullptr)) {
             gals.logicUpdated = true;
             if (gals.checkTrackerSearch && discovered) {
                 gals.trackerRegionEntrances.try_emplace(exitRegion, entranceIndex);
@@ -482,6 +551,47 @@ static bool TrackerKnowsStock(Rando::ItemLocation* location) {
     return location->GetCheckStatus() == RCSHOW_IDENTIFIED || location->HasObtained();
 }
 
+static void TrackAvailableCheckRoute(GetAccessibleLocationsStruct& gals, const LocationAccess& location,
+                                     const Region* region, bool unknownStock) {
+    if (!gals.trackerCheckRoutes) {
+        return;
+    }
+    const bool child = logic->IsChild;
+    const bool adult = logic->IsAdult;
+    const bool day = logic->AtDay;
+    const bool night = logic->AtNight;
+    const std::vector<AvailableCheckEntrance>* best = nullptr;
+    RandoAgeTime bestAgeTime = RAT_NONE;
+    size_t bestUnvisited = 0;
+    for (const auto& state : TrackerAgeTimes) {
+        const auto entry = gals.trackerRegionRoutes.find({ region, state.ageTime });
+        if (!(region->*state.access) || entry == gals.trackerRegionRoutes.end() ||
+            !location.CheckConditionAtAgeTime(logic.get()->*state.age, logic.get()->*state.time) ||
+            (!unknownStock && logic->ShopItemNotForSale(location.GetLocation()))) {
+            continue;
+        }
+        const auto& steps = entry->second;
+        const size_t unvisited = std::count_if(steps.begin(), steps.end(),
+                                               [](const AvailableCheckEntrance& step) { return !step.discovered; });
+        if (!best || unvisited < bestUnvisited ||
+            (unvisited == bestUnvisited &&
+             (steps.size() < best->size() ||
+              (steps.size() == best->size() && state.ageTime == gals.trackerStartingAgeTime)))) {
+            best = &steps;
+            bestAgeTime = state.ageTime;
+            bestUnvisited = unvisited;
+        }
+    }
+    logic->IsChild = child;
+    logic->IsAdult = adult;
+    logic->AtDay = day;
+    logic->AtNight = night;
+    if (best) {
+        gals.trackerCheckRoutes->try_emplace(location.GetLocation(),
+                                             AvailableCheckRoute{ region->randomizerRegionKey, bestAgeTime, *best });
+    }
+}
+
 // Adds the contents of a location to the current progression and optionally playthrough
 bool AddCheckToLogic(LocationAccess& locPair, GetAccessibleLocationsStruct& gals, RandomizerGet ignore,
                      bool stopOnBeatable, Region* parentRegion, bool addToPlaythrough = false) {
@@ -508,6 +618,7 @@ bool AddCheckToLogic(LocationAccess& locPair, GetAccessibleLocationsStruct& gals
 
         if (locItem == RG_NONE || logic->CalculatingAvailableChecks) {
             gals.accessibleLocations.push_back(loc); // Empty location, consider for placement
+            TrackAvailableCheckRoute(gals, locPair, parentRegion, unknownStock);
             if (gals.trackerCheckEntrances) {
                 auto entrance = gals.trackerRegionEntrances.find(parentRegion);
                 if (entrance != gals.trackerRegionEntrances.end()) {
@@ -569,6 +680,7 @@ void ProcessRegion(Region* region, GetAccessibleLocationsStruct& gals, Randomize
 
     if (gals.haveTimeAccess) {
         region->ApplyTimePass();
+        TrackWaiting(gals, region);
     } else {
         // Entrance validation probes whether each age/time can reach a region
         // where the clock can eventually advance. This structural check runs
@@ -592,6 +704,7 @@ void ProcessRegion(Region* region, GetAccessibleLocationsStruct& gals, Randomize
         if (gals.timePassChildDay && gals.timePassChildNight && gals.timePassAdultDay && gals.timePassAdultNight) {
             gals.haveTimeAccess = true;
             region->ApplyTimePass();
+            TrackWaiting(gals, region);
         }
     }
 
@@ -634,14 +747,20 @@ static void SeedRegionAgeTime(Region* region, RandoAgeTime ageTime) {
 }
 
 // Return any of the targetLocations that are accessible in logic
-static std::vector<RandomizerCheck> RunReachabilitySearch(const std::vector<RandomizerCheck>& targetLocations,
-                                                          RandomizerGet ignore, bool calculatingAvailableChecks,
-                                                          RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
-                                                          std::map<RandomizerCheck, int16_t>* trackerCheckEntrances) {
+static std::vector<RandomizerCheck>
+RunReachabilitySearch(const std::vector<RandomizerCheck>& targetLocations, RandomizerGet ignore,
+                      bool calculatingAvailableChecks, RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
+                      std::map<RandomizerCheck, int16_t>* trackerCheckEntrances,
+                      std::map<RandomizerCheck, AvailableCheckRoute>* routes = nullptr, bool allowUnvisited = false,
+                      std::vector<AvailableCheckForeignExit>* foreignExits = nullptr) {
     auto ctx = Rando::Context::GetInstance();
     GetAccessibleLocationsStruct gals(0);
     gals.checkTrackerSearch = trackerCheckEntrances != nullptr;
     gals.trackerCheckEntrances = trackerCheckEntrances;
+    gals.trackerCheckRoutes = routes;
+    gals.trackerAllowUnvisited = allowUnvisited;
+    gals.trackerStartingAgeTime = startingAgeTime;
+    gals.trackerForeignExits = foreignExits;
 #ifdef COMBO_BUILD
     if (gals.checkTrackerSearch && Combo_IsCombinedGame()) {
         for (const auto& entrance : ctx->GetEntranceShuffler()->entranceOverrides) {
@@ -666,6 +785,16 @@ static std::vector<RandomizerCheck> RunReachabilitySearch(const std::vector<Rand
     if (startingRegion != RR_ROOT) {
         gals.regionPool.insert(gals.regionPool.begin(), startingRegion);
         SeedRegionAgeTime(RegionTable(startingRegion), startingAgeTime);
+    }
+    if (routes) {
+        for (const auto region : gals.regionPool) {
+            const auto* start = RegionTable(region);
+            for (const auto& state : TrackerAgeTimes) {
+                if (start->*state.access) {
+                    gals.trackerRegionRoutes.try_emplace({ start, state.ageTime });
+                }
+            }
+        }
     }
     do {
         gals.InitLoop();
@@ -696,8 +825,17 @@ std::vector<RandomizerCheck> ReachabilitySearch(const std::vector<RandomizerChec
 
 std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerCheck>& targetLocations,
                                                  RandomizerRegion startingRegion, RandoAgeTime startingAgeTime,
-                                                 std::map<RandomizerCheck, int16_t>& discoveredEntrances) {
+                                                 std::map<RandomizerCheck, int16_t>& discoveredEntrances,
+                                                 std::map<RandomizerCheck, AvailableCheckRoute>* routes,
+                                                 bool allowUnvisited,
+                                                 std::vector<AvailableCheckForeignExit>* foreignExits) {
     discoveredEntrances.clear();
+    if (routes) {
+        routes->clear();
+    }
+    if (foreignExits) {
+        foreignExits->clear();
+    }
     const auto ctx = Rando::Context::GetInstance();
     const auto trackerLogic = ctx->GetLogic();
     const auto previousLogic = logic;
@@ -756,7 +894,8 @@ std::vector<RandomizerCheck> FindAvailableChecks(const std::vector<RandomizerChe
     trackerLogic->SetSaveContext(inventory.get());
     // The seed may have been generated without logic. The tracker still tests its native requirements.
     noLogic.Set(RO_GENERIC_OFF);
-    return RunReachabilitySearch(targetLocations, RG_NONE, true, startingRegion, startingAgeTime, &discoveredEntrances);
+    return RunReachabilitySearch(targetLocations, RG_NONE, true, startingRegion, startingAgeTime, &discoveredEntrances,
+                                 routes, allowUnvisited, foreignExits);
 }
 
 // Create the playthrough for the seed

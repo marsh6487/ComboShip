@@ -421,6 +421,7 @@ typedef enum {
     // Takes 0xD2 from the free 0xD1-0xD5 gap; below ITEM_LAST_USED (0xFC) so the
     // C-button HUD draws it.
     /* 0xD2 */ ITEM_RITO_MASK = 0xD2,
+    /* 0xD3 */ ITEM_BANJO_MASK = 0xD3, // Crossover Items selector
     // SM64 Mario mode toggle item — locked to C-Down via gSm64MarioMaskForce
     // CVar; pressing C-Down with this item equipped toggles gSm64Mario.
     /* 0xD6 */ ITEM_MARIO_MASK = 0xD6,

@@ -46,5 +46,6 @@ uint8_t SwordElementKaleido_Update(SwordElementMenu* menu, uint8_t contextValid,
 void SwordElementKaleido_Draw(struct PlayState* play, const SwordElementMenu* menu, void* swordIcon);
 /* Called before the native pause update so B cancels the chooser instead of closing pause. */
 void KaleidoEquip_UpdateSwordElement(struct PlayState* play);
+const char* KaleidoEquip_GetSwordPrompt(struct PlayState* play);
 
 #endif

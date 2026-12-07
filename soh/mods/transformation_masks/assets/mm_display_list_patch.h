@@ -44,6 +44,6 @@ using MmDisplayListResolveResource = uintptr_t (*)(void* context, MmDisplayListR
 
 bool MmDisplayList_PatchCommands(MmDisplayListCommand* commands, size_t commandCount,
                                  MmDisplayListResolveResource resolveResource, void* context,
-                                 MmDisplayListPatchStats* stats);
+                                 MmDisplayListPatchStats* stats, bool useSegmentRenderMode = false);
 
 #endif

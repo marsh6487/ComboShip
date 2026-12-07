@@ -24,6 +24,7 @@ extern "C" int32_t Combo_SOH_CrossDungeonRoute(int32_t index, int beforeNative);
 // Use the gameplay C accessor for entrance safety reads; Context options stay native for generation.
 extern "C" u8 Randomizer_GetSettingValue(RandomizerSettingKey randoSettingKey);
 #include "soh/Enhancements/randomizer/dungeon.h"
+#include "soh/Enhancements/randomizer/ContainerTint.h"
 #include "soh/Enhancements/randomizer/fishsanity.h"
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -2795,6 +2796,25 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
     }
 
     va_end(args);
+}
+
+u32 OOT_GetGoldSkulltulaContainerTint(Actor* actor, PlayState* play) {
+    if (!Rando::ContainerTint::Enabled() || !(actor->params & 0xE000)) {
+        return 0;
+    }
+    const auto mode = RAND_GET_OPTION(RSK_SHUFFLE_TOKENS);
+    if (mode.Is(RO_TOKENSANITY_OFF)) {
+        return 0;
+    }
+
+    // The enemy passes the same params to EnSi when it drops its token.
+    const auto* location =
+        OTRGlobals::Instance->gRandomizer->GetCheckObjectFromActor(ACTOR_EN_SI, play->sceneNum, actor->params);
+    if (!location || (mode.Is(RO_TOKENSANITY_DUNGEONS) && !location->IsDungeon()) ||
+        (mode.Is(RO_TOKENSANITY_OVERWORLD) && !location->IsOverworld())) {
+        return 0;
+    }
+    return Rando::ContainerTint::ForCheck(location->GetRandomizerCheck());
 }
 
 void RandomizerOnSceneInitHandler(int16_t sceneNum) {

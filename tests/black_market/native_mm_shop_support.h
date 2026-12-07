@@ -3,6 +3,8 @@
 // boundaries are controlled. No modeled replacement of a native shop action is
 // linked.
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/Enhancements/Audio/TradingPostVoice.h"
+#include "2s2h/Enhancements/Graphics/TradingPostShopkeeper.h"
 #include "black_market_shop_adapter.h"
 #include "global.h"
 extern "C" {
@@ -51,6 +53,55 @@ static std::vector<std::string> nativeCalls;
 static u16 lastAAction, lastHud;
 static int lastLetterbox, hudCalls, letterboxCalls;
 static bool userDisableBlackBars;
+static std::array<std::array<void*, 17>, TRADING_POST_EYE_COUNT> purahSkeletons, ireneSkeletons;
+static TradingPostShopkeeperModel tradingPostModels[] = {
+  { { {purahSkeletons[0].data(), "alt/objects/object_fsn/PurahTradingPost/Skel"},
+      {purahSkeletons[1].data(), "alt/objects/object_fsn/PurahTradingPost/Eyes/Half/Skel"},
+      {purahSkeletons[2].data(), "alt/objects/object_fsn/PurahTradingPost/Eyes/Closed/Skel"} }, {}, {}, 16 },
+  { { {ireneSkeletons[0].data(), "alt/objects/object_ani/IreneTradingPost/Skel"},
+      {ireneSkeletons[1].data(), "alt/objects/object_ani/IreneTradingPost/Eyes/Half/Skel"},
+      {ireneSkeletons[2].data(), "alt/objects/object_ani/IreneTradingPost/Eyes/Closed/Skel"} }, {}, {}, 15 },
+};
+static std::array<bool, 2> tradingPostModelAvailable{};
+static std::array<int, 2> tradingPostModelLoads{};
+static int tradingPostModelReleases;
+static std::vector<MMTradingPostVoiceCue> tradingPostCues;
+static int tradingPostVoiceStops;
+static void** drawnShopSkeleton;
+static Vec3s* drawnShopJoints;
+static s32 drawnShopMatrices;
+static const char* drawnShopSkeletonPath;
+static std::array<Vec3s, ENOSSAN_LIMB_MAX> drawnShopPose;
+static OverrideLimbDrawOpa drawnShopOverride;
+static PostLimbDrawOpa drawnShopPost;
+
+extern "C" const TradingPostShopkeeperModel* TradingPostShopkeeper_LoadModel(bool partTimer) {
+  ++tradingPostModelLoads[partTimer];
+  return tradingPostModelAvailable[partTimer] ? &tradingPostModels[partTimer] : nullptr;
+}
+extern "C" void TradingPostShopkeeper_ReleaseModel(const TradingPostShopkeeperModel* model) {
+  assert(model == &tradingPostModels[0] || model == &tradingPostModels[1]);
+  ++tradingPostModelReleases;
+}
+extern "C" void MMTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
+  tradingPostCues.push_back(cue);
+}
+extern "C" void MMTradingPostVoice_Stop() { ++tradingPostVoiceStops; }
+extern "C" void FixtureDrawShopSkeleton(void** skeleton, Vec3s* joints, s32 matrices, const char* path,
+                                         OverrideLimbDrawOpa override, PostLimbDrawOpa post) {
+  drawnShopSkeleton = skeleton;
+  drawnShopJoints = joints;
+  drawnShopMatrices = matrices;
+  drawnShopSkeletonPath = path;
+  drawnShopOverride = override;
+  drawnShopPost = post;
+  if (path != nullptr) {
+    const int jointCount = matrices == 16 ? FSN_LIMB_MAX : ANI_LIMB_MAX;
+    for (int i = 0; i < jointCount; ++i) {
+      drawnShopPose[i] = joints[i];
+    }
+  }
+}
 
 extern "C" u8 FixtureMessageState(MessageContext *) { return messageState; }
 extern "C" s32 FixtureAdvance(PlayState *) { return advance; }
@@ -211,6 +262,10 @@ extern "C" void func_800E0348(Camera *) { assert(false); }
 extern "C" void Cutscene_StartScripted(PlayState *, u8) { assert(false); }
 extern "C" void Gfx_SetupDL39_Overlay(GraphicsContext *) {}
 extern "C" void Gfx_SetupDL25_Opa(GraphicsContext *) {}
+extern "C" void Matrix_RotateXS(s16, MatrixMode) {}
+extern "C" void Matrix_RotateZS(s16, MatrixMode) {}
+extern "C" void Matrix_Translate(f32, f32, f32, MatrixMode) {}
+extern "C" void Matrix_MultVec3f(Vec3f* source, Vec3f* target) { *target = *source; }
 extern "C" void FrameInterpolation_RecordOpenChild(const void *, int) {}
 extern "C" void FrameInterpolation_RecordCloseChild() {}
 extern "C" void gSPSegment(void *packet, int segment, uintptr_t target) {
@@ -257,4 +312,3 @@ s32 sCameraInterfaceFlags, sCameraHudVisibility, sCameraLetterboxSize,
 #define Actor_TalkOfferAccepted FixtureTalk
 #define Actor_OfferTalk FixtureOfferTalk
 #define SkelAnime_InitFlex FixtureSkeleton
-#define SkelAnime_DrawFlexOpa(...) ((void)0)

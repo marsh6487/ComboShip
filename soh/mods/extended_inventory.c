@@ -7,6 +7,8 @@
  * Page 3: MM Masks (slots 48-71) — requires mm.o2r and CVar
  */
 
+#include "combo/gameplay/banjo/BanjoMask.h"
+#include "align_asset_macro.h"
 #include "extended_inventory.h"
 #include "../../combo/vanilla/ComboVanillaMode.h"
 #include "din_fire_shield.h"
@@ -294,6 +296,9 @@ typedef struct {
     void* nameTex;
 } CustomItemAsset;
 
+static const ALIGN_ASSET(2) char sBanjoMaskIcon[] = BANJO_MASK_ICON;
+static const ALIGN_ASSET(2) char sBanjoMaskName[] = BANJO_MASK_NAME;
+
 static const CustomItemAsset sCustomItemAssets[] = {
     { ITEM_ROCS_FEATHER_SKIJER, (void*)gItemIconRocsFeatherTex, (void*)gRocsFeatherNameTex },            // 0x9D
     { ITEM_ROCS_CAPE, (void*)gItemIconRocsCapeTex, (void*)gRocsCapeNameTex },                            // 0x9E
@@ -331,6 +336,7 @@ static const CustomItemAsset sCustomItemAssets[] = {
     // RAND_INF_OBTAINED_MARIO_MASK and unlocks MARIO MODE in the Crossover Items
     // form selector, which is also what reads this name texture. Skijer's NEI
     { ITEM_MARIO_MASK, (void*)gItemIconMarioMaskTex, (void*)gMarioMaskNameTex }, // 0xD6
+    { ITEM_BANJO_MASK, (void*)sBanjoMaskIcon, (void*)sBanjoMaskName },
     // Rito Mask is selected with the existing bottom-right mask wheel.
     { ITEM_RITO_MASK, (void*)gItemIconRitoMaskTex, (void*)gRitoMaskNameTex }, // 0xD2
     // Bottle Randomizer extra items (Skijer's NEI). Net + Bottomless Bottle; SLOT_BOTTLE_3/4.

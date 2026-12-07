@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Exercise production Beetle ownership + native MM Play camera APIs.
+"""Exercise MM camera ownership, OoT/MM camera handoff, and Beetle steering.
 
 Native game structs and Play create/status/clear/get code are compiled unchanged.
-Camera initialization/status and collider teardown are fixture service boundaries.
+Camera initialization, status/mode requests, collision teardown, and audio use service doubles.
 No scene/age rendering or live controller reproduction is claimed.
 """
 from pathlib import Path
@@ -16,6 +16,104 @@ def block(src, marker):
     while depth:
         depth+=(src[i]=='{')-(src[i]=='}');i+=1
     return src[start:i]
+def handoff_support(host, source, native_play):
+    mm = host == "mm"
+    mode = "Camera_ChangeModeFlags" if mm else "Camera_RequestModeImpl"
+    param = "Camera_SetViewParam" if mm else "Camera_SetParam"
+    pose = "Play_SetCameraAtEyeUp" if mm else "Play_CameraSetAtEyeUp"
+    view = "View_LookAt" if mm else "func_800AA358"
+    native_camera = read(f"{host}/src/code/z_camera.c")
+    native_view = read(f"{host}/src/code/z_view.c")
+    native_player = read(f"{host}/src/code/z_player_lib.c")
+    support = """
+#include <math.h>
+static int handoffs;
+void FrameInterpolation_DontInterpolateCamera(void) { ++handoffs; }
+f32 Math3D_Vec3f_DistXYZ(Vec3f* a, Vec3f* b) {
+    return sqrtf(SQ(a->x - b->x) + SQ(a->y - b->y) + SQ(a->z - b->z));
+}
+"""
+    support += f"s32 {mode}(Camera* camera, s16 mode, u8 force, bool sound) {{ camera->mode = mode; return 1; }}\n"
+    if mm:
+        support += "void CutsceneManager_SetCameraOwnershipProtection(s32 enabled) { assert(enabled); }\n"
+    support += "\n".join((block(native_camera, f"s32 {param}("),
+                           block(native_play, f"s32 {pose}("),
+                           block(native_view, f"void {view}("),
+                           block(native_player, "void Player_ReleaseLockOn(")))
+    if "BeetleCameraHandoff.inc.h" in source:
+        support += "\n".join((f"\n#define BEETLE_CHANGE_CAMERA_MODE {mode}",
+                               f"#define BEETLE_SET_CAMERA_POSE {pose}",
+                               f"#define BEETLE_SET_VIEW {view}",
+                               read("combo/gameplay/BeetleCameraHandoff.inc.h")))
+    else:
+        support += "\nstatic void Beetle_CaptureCameraView(PlayState* play) {}\n"
+    return support
+
+handoff_fixture = r"""
+static void CheckPostStowView(PlayState* play, Player* player, Camera* mainCam) {
+    mainCam->at = (Vec3f){ 40, 80, 20 };
+    mainCam->eye = (Vec3f){ 45, 100, -140 };
+    mainCam->up = (Vec3f){ 0, 1, 0 };
+    mainCam->fov = 62.0f;
+    Beetle_CaptureCameraView(play);
+
+    // Aim and flight use very different camera positions. Leave the last
+    // Beetle eye in the View and the aim eye in the parked main camera.
+    mainCam->eye = mainCam->eyeNext = (Vec3f){ 800, 900, 1000 };
+    mainCam->at = (Vec3f){ 802, 910, 1110 };
+    mainCam->mode = TEST_AIM_MODE;
+    assert(Beetle_CreateSubCam(play));
+    const s16 owned = beetleSubCamId;
+    play->nextCamera = owned;
+    play->view.eye = (Vec3f){ 3000, 400, 5000 };
+    play->view.fovy = 40.0f;
+    beetleActive = 1;
+    beetleState = BEETLE_STATE_FLYING;
+    static Actor remoteTarget;
+    sBeetleTarget = &remoteTarget;
+    player->focusActor = &remoteTarget;
+    player->zTargetActiveTimer = 15;
+    player->stateFlags2 |= PLAYER_STATE2_LOCK_ON_WITH_SWITCH;
+    mainCam->target = &remoteTarget;
+
+    Beetle_Stop(player, play);
+    assert(!beetleActive && beetleState == BEETLE_STATE_IDLE && play->cameraPtrs[owned] == NULL);
+    assert(Play_GetActiveCamId(play) == CAM_ID_MAIN);
+    // The native parallel camera uses eyeNext. Its next button edge still
+    // belongs to gameplay, with both the rendered and cached pose restored.
+    play->state.input[0].press.button = BTN_L | BTN_Z;
+    assert(mainCam->eyeNext.z == -140 && "post-stow recenter uses the old Beetle aim");
+    assert(mainCam->eye.z == -140 && mainCam->at.z == 20 && mainCam->mode == CAM_MODE_NORMAL);
+    assert(play->nextCamera == CAM_ID_MAIN && play->view.eye.z == -140 && play->view.fovy == 62.0f);
+    assert(player->focusActor == NULL && player->zTargetActiveTimer == 0 && mainCam->target == NULL);
+    assert(!(player->stateFlags2 & PLAYER_STATE2_LOCK_ON_WITH_SWITCH));
+    assert(handoffs == 1);
+    Beetle_DestroySubCam(play);
+    assert(play->state.input[0].press.button == (BTN_L | BTN_Z) && handoffs == 1);
+
+    // Cancel the aim without launching. The gameplay slot is already active
+    // but its pose and first-person mode still belong to the Beetle.
+    Beetle_CaptureCameraView(play);
+    mainCam->eye = mainCam->eyeNext = (Vec3f){ 1200, 80, 900 };
+    mainCam->mode = TEST_AIM_MODE;
+    beetleActive = beetleFirstPerson = 1;
+    beetleState = BEETLE_STATE_AIMING;
+    Beetle_Stop(player, play);
+    assert(mainCam->eyeNext.z == -140 && mainCam->mode == CAM_MODE_NORMAL && handoffs == 2);
+    assert(!beetleActive && !beetleFirstPerson && play->view.eye.z == -140);
+    puts("PASS native camera pose and renderer restored before post-stow recenter");
+}
+"""
+
+def stow_boundaries(host, source):
+    audio = "void AudioSfx_StopById(u32 id) {}" if host == "mm" else "void Audio_StopSfxById(u32 id) {}"
+    aim = "CAM_MODE_FIRSTPERSON" if host == "mm" else "CAM_MODE_FIRST_PERSON"
+    stop = audio + "\nvoid ItemEquip_PlayUnequipSFXForAction(PlayState* play, Player* p, s32 action) {}\n"
+    if host == "soh":
+        stop += block(read("soh/mods/items/helpers/camera_helper.c"), "void FirstPerson_Exit(") + "\n"
+    stop += block(source, "static void Beetle_Stop(")
+    return stop + f"\n#define TEST_AIM_MODE {aim}\n" + handoff_fixture
+
 src=read('mm/mods/items/logic/item_beetle.c');play=read('mm/src/code/z_play.c')
 # Baseline intentionally fails before the owned-camera fixture when no scoped
 # ownership implementation is present; the old path gets a separate reproduction.
@@ -52,7 +150,11 @@ if baseline:
         return 0;
     }\n'''
 else:
-    for marker in ['static u8 Beetle_OwnsSubCam(', 'static void Beetle_EndPiloting(', 'static void Beetle_DestroySubCam(', 'static u8 Beetle_CreateSubCam(', 'void Beetle_ResetTransient(']:head+=block(src,marker)+'\n'
+    head += block(src, 'static u8 Beetle_OwnsSubCam(') + '\n'
+    head += handoff_support('mm', src, play)
+    for marker in ['static void Beetle_EndPiloting(', 'static void Beetle_DestroySubCam(', 'static u8 Beetle_CreateSubCam(', 'void Beetle_ResetTransient(']:
+        head += block(src, marker) + '\n'
+    head += stow_boundaries('mm', src)
 if not baseline:
     head+='s32 Player_UpperAction_DekuLeaf(Player* p, PlayState* play) { return 0; }\n'
     head+='s32 Player_UpperAction_Shovel(Player* p, PlayState* play) { return 0; }\n'
@@ -132,6 +234,7 @@ int main(void) {
         Setup();assert(Beetle_CreateSubCam(&play));static PlayState other;static Player otherPlayer;
         statusCalls=0;Beetle_ResetTransient(&otherPlayer,&other);assert(statusCalls==0 && !beetleActive && beetleSubCamId==SUBCAM_FREE);
     }
+    Setup(); handoffs = 0; CheckPostStowView(&play, &player, &mainCamera);
     puts("PASS native MM camera return context, exhausted slots, cutscene priority, recycled UIDs, transient cleanup for the human player");
 }
 '''
@@ -141,6 +244,70 @@ with tempfile.TemporaryDirectory(prefix='mm-beetle-camera-') as t:
     includes=['.','mm','mm/2s2h','mm/include','mm/include/PR','mm/src','mm/assets','libultraship/include','combo']
     cmd=[os.environ.get('CC','cc'),'-std=gnu17','-w','-Wno-error=incompatible-pointer-types','-Wno-error=int-conversion','-DCOMBO_BUILD','-DF3DEX_GBI_2','-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-omit-frame-pointer','-no-pie',*[ '-I'+str(ROOT/x) for x in includes],str(source),'-lm','-o',str(obj)]
     subprocess.run(cmd,check=True);subprocess.run([str(obj)],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+# Compile OoT's same stow path with its native camera lookup, status and vector setters.
+oot = read("soh/mods/items/logic/item_beetle.c")
+if not baseline and "static u8 Beetle_OwnsSubCam(" in oot:
+    native_play = read("soh/src/code/z_play.c")
+    oot_test = """
+#include "global.h"
+#include "mods/items/logic/item_beetle.h"
+#include "mods/extended_player.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+CustomItemState gCustomItemState;
+#undef osSyncPrintf
+#define osSyncPrintf(...) ((void)0)
+static s16 uid = 10;
+void Camera_Init(Camera* camera, View* view, CollisionContext* col, PlayState* play) {
+    memset(camera, 0, sizeof(*camera));
+    camera->uid = uid++;
+    camera->play = play;
+}
+s16 Camera_ChangeStatus(Camera* camera, s16 status) {
+    assert(camera);
+    camera->status = status;
+    return status;
+}
+"""
+    oot_test += oot[oot.index("static u8 sBeetleColInitialized"):oot.index("static void Beetle_DropGrabbedActor")]
+    for marker in ("s16 Play_CreateSubCamera(", "s16 Play_GetActiveCamId(", "s16 Play_ChangeCameraStatus(",
+                   "void Play_ClearCamera(", "Camera* Play_GetCamera("):
+        oot_test += block(native_play, marker) + "\n"
+    oot_test += block(oot, "static u8 Beetle_OwnsSubCam(") + "\n"
+    oot_test += handoff_support("soh", oot, native_play)
+    for marker in ("static void Beetle_DestroySubCam(", "static u8 Beetle_CreateSubCam("):
+        oot_test += block(oot, marker) + "\n"
+    oot_test += stow_boundaries("soh", oot)
+    oot_test += """
+int main(void) {
+    static PlayState play;
+    static Player player;
+    static Camera mainCamera;
+    mainCamera.uid = uid++;
+    mainCamera.status = CAM_STAT_ACTIVE;
+    mainCamera.mode = CAM_MODE_NORMAL;
+    mainCamera.setting = CAM_SET_DUNGEON0;
+    mainCamera.player = &player;
+    play.cameraPtrs[CAM_ID_MAIN] = &mainCamera;
+    sBeetleOwner = &play;
+    sBeetlePlayer = &player;
+    beetleSubCamId = SUBCAM_FREE;
+    CheckPostStowView(&play, &player, &mainCamera);
+}
+"""
+    with tempfile.TemporaryDirectory(prefix="oot-beetle-camera-") as folder:
+        source = Path(folder) / "test.c"
+        binary = Path(folder) / "test"
+        source.write_text(oot_test)
+        includes = (ROOT, ROOT / "soh", ROOT / "soh/include", ROOT / "soh/include/PR",
+                    ROOT / "soh/src", ROOT / "soh/assets", ROOT / "libultraship/include")
+        subprocess.run([os.environ.get("CC", "cc"), "-std=gnu17", "-w", "-DF3DEX_GBI_2",
+                        "-DLOG_LEVEL_GAME_PRINTS=0", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                        "-no-pie", *["-I" + str(path) for path in includes], str(source), "-lm", "-o", str(binary)],
+                       check=True)
+        subprocess.run([str(binary)], check=True, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
+
 # Compile both production rotation helpers and compare actual formula results
 # under equivalent invert/mirrored options, not a mirrored implementation.
 mm_rotation=block(read('mm/mods/items/helpers/camera_helper.c'),'void Projectile_UpdateRotationFromStick(')

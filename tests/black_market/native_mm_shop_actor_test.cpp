@@ -1,6 +1,9 @@
 /* NATIVE MM SUPPORT */
 /* NATIVE STOCK DATA */
 
+static bool tradingPostAltEnabled;
+extern "C" bool ResourceMgr_IsAltAssetsEnabled() { return tradingPostAltEnabled; }
+
 static s32 CanBuy(PlayState *, EnGirlA *) {
   callbacks.push_back("canBuy");
   return buyResult;
@@ -76,7 +79,7 @@ ComboBlackMarketShop_GetAdapter(EnOssan *current, PlayState *) {
   return market && current == &shop ? &adapter : nullptr;
 }
 
-static void Reset(bool privateShop) {
+static void Reset(bool privateShop, EnOssanWorker worker = ENOSSAN_PART_TIME_WORKER) {
   play = {};
   player = {};
   shop = {};
@@ -85,6 +88,12 @@ static void Reset(bool privateShop) {
   gSaveContext = {};
   gPlayState = &play;
   market = privateShop;
+  tradingPostAltEnabled = false;
+  tradingPostModelLoads.fill(0);
+  tradingPostModelAvailable.fill(false);
+  tradingPostModelReleases = 0;
+  tradingPostCues.clear();
+  tradingPostVoiceStops = 0;
   talkAccepted = advance = receiptDone = mirror = false;
   canOffer = canBegin = canStart = reserveWorks = initWorks = true;
   messageState = TEXT_STATE_NONE;
@@ -101,7 +110,7 @@ static void Reset(bool privateShop) {
   lastAAction = lastHud = 0;
   sCameraNextUID = 0;
   gSaveContext.save.day = 1;
-  gSaveContext.save.time = CLOCK_TIME(22, 0);
+  gSaveContext.save.time = worker == ENOSSAN_PART_TIME_WORKER ? CLOCK_TIME(22, 0) : CLOCK_TIME(12, 0);
   player.transformation = PLAYER_FORM_HUMAN;
   player.actor.world.pos = {0, 0, -80};
   play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
@@ -133,7 +142,7 @@ static void Reset(bool privateShop) {
   CutsceneManager_Init(&play, cutscenes.data(), 4);
   sCutsceneMgr.retCamId = 0;
   shop.actor.id = ACTOR_EN_OSSAN;
-  shop.actor.params = ENOSSAN_PART_TIME_WORKER;
+  shop.actor.params = worker;
   shop.actor.csId = 0;
   shop.actor.xzDistToPlayer = 40;
   shop.actor.objectSlot = 0;
@@ -155,6 +164,176 @@ static void Reset(bool privateShop) {
     for (int i = 0; i < 24; ++i)
       assert(galJoints[i].x == 11 && galMorphs[i].x == 44);
   }
+}
+
+static void CheckTradingPostModels() {
+  for (const auto worker : {ENOSSAN_CURIOSITY_SHOP_MAN, ENOSSAN_PART_TIME_WORKER}) {
+    Reset(false, worker);
+    std::array<Gfx, 32> opaque{};
+    graphics.polyOpa.p = opaque.data();
+    std::array<void*, 17> nativeSkeleton{};
+    shop.skelAnime.skeleton = nativeSkeleton.data();
+    shop.skelAnime.dListCount = worker == ENOSSAN_PART_TIME_WORKER ? 15 : 17;
+    const auto drawStock = [&]() {
+      shop.actor.draw(&shop.actor, &play);
+      assert(drawnShopSkeleton == nativeSkeleton.data() && drawnShopSkeletonPath == nullptr);
+      assert(drawnShopJoints == shop.jointTable && drawnShopMatrices == shop.skelAnime.dListCount);
+    };
+
+    tradingPostAltEnabled = true;
+    drawStock();
+    assert(tradingPostModelLoads[worker] == 0);
+    play.sceneId = SCENE_8ITEMSHOP;
+    drawStock();
+    drawStock();
+    assert(tradingPostModelLoads[worker] == 1 && tradingPostModelLoads[1 - worker] == 0);
+
+    tradingPostAltEnabled = false;
+    tradingPostModelAvailable[worker] = true;
+    drawStock();
+    tradingPostAltEnabled = true;
+    shop.actor.draw(&shop.actor, &play);
+    const auto& expected = tradingPostModels[worker];
+    const auto& open = expected.eyes[TRADING_POST_EYE_OPEN];
+    assert(drawnShopSkeleton == open.skeleton && drawnShopSkeletonPath == open.skeletonPath);
+    assert(drawnShopJoints == shop.jointTable && drawnShopMatrices == expected.dListCount);
+    assert(shop.skelAnime.skeleton == nativeSkeleton.data() && tradingPostModelLoads[worker] == 2);
+    tradingPostAltEnabled = false;
+    drawStock();
+    tradingPostAltEnabled = true;
+    shop.actor.params = 1 - worker;
+    drawStock();
+    EnOssan_Destroy(&shop.actor, &play);
+    assert(tradingPostModelReleases == 1);
+  }
+  std::puts("MM actual EnOssan: day/night models, scene/role isolation, Alt Assets and missing-pack fallback passed");
+}
+
+static void CheckTradingPostMotion() {
+  for (const auto worker : {ENOSSAN_CURIOSITY_SHOP_MAN, ENOSSAN_PART_TIME_WORKER}) {
+    Reset(false, worker);
+    const bool partTimer = worker == ENOSSAN_PART_TIME_WORKER;
+    const int idleFrames = partTimer ? 64 : 24;
+    const int jointCount = partTimer ? ANI_LIMB_MAX : FSN_LIMB_MAX;
+    auto& model = tradingPostModels[worker];
+    std::vector<s16> idle(idleFrames * jointCount * 3), notice(72 * jointCount * 3);
+    for (int frame = 0; frame < idleFrames; ++frame) {
+      idle[frame * jointCount * 3] = 1000 + frame;
+    }
+    for (int frame = 1; frame < 71; ++frame) {
+      notice[frame * jointCount * 3] = 2000 + frame;
+    }
+    notice.front() = notice[71 * jointCount * 3] = idle.front();
+    model.idle = {idle.data(), idleFrames, jointCount};
+    if (partTimer) {
+      model.notice = {notice.data(), 72, jointCount};
+    }
+
+    play.sceneId = SCENE_8ITEMSHOP;
+    play.state.framerateDivisor = 3;
+    player.actor.world.pos.x = 41.0f;
+    tradingPostAltEnabled = true;
+    tradingPostModelAvailable[worker] = true;
+    std::array<Gfx, 32> opaque{};
+    std::array<void*, 17> nativeSkeleton{};
+    shop.skelAnime.skeleton = nativeSkeleton.data();
+    shop.skelAnime.dListCount = partTimer ? 15 : 17;
+    shop.jointTable[0].x = 17;
+    const auto draw = [&](TradingPostShopkeeperEye eye) {
+      graphics.polyOpa.p = opaque.data();
+      shop.actor.draw(&shop.actor, &play);
+      assert(drawnShopSkeleton == model.eyes[eye].skeleton && drawnShopMatrices == model.dListCount);
+      assert(drawnShopSkeletonPath == model.eyes[eye].skeletonPath);
+      assert(shop.skelAnime.skeleton == nativeSkeleton.data() && shop.skelAnime.jointTable == shop.jointTable);
+      assert(shop.jointTable[0].x == 17);
+    };
+    const auto update = [&]() { EnOssan_Update(&shop.actor, &play); };
+    draw(TRADING_POST_EYE_OPEN);
+    assert(drawnShopPose[0].x == 1000 && drawnShopJoints != shop.jointTable);
+    assert(drawnShopOverride != (partTimer ? EnOssan_PartTimer_OverrideLimbDraw :
+                                            EnOssan_CuriosityShopMan_OverrideLimbDraw));
+    assert(drawnShopPost == (partTimer ? EnOssan_PartTimer_PostLimbDraw : nullptr));
+    draw(TRADING_POST_EYE_OPEN);
+    assert(drawnShopPose[0].x == 1000);
+
+    play.state.framerateDivisor = 2;
+    for (int expected : {1000, 1001, 1002}) {
+      update();
+      draw(TRADING_POST_EYE_OPEN);
+      assert(drawnShopPose[0].x == expected);
+    }
+    play.state.framerateDivisor = 3;
+    shop.blinkFunc = EnOssan_Blink;
+    shop.blinkTimer = 1;
+    int frame = 2;
+    for (const auto eye : {TRADING_POST_EYE_HALF, TRADING_POST_EYE_CLOSED, TRADING_POST_EYE_CLOSED,
+                           TRADING_POST_EYE_HALF, TRADING_POST_EYE_OPEN}) {
+      update();
+      draw(eye);
+      assert(drawnShopPose[0].x == 1000 + ++frame);
+    }
+    assert(shop.eyeTexIndex == 0);
+    const auto half = model.eyes[TRADING_POST_EYE_HALF];
+    model.eyes[TRADING_POST_EYE_HALF] = {};
+    shop.blinkFunc = EnOssan_Blink;
+    shop.blinkTimer = 1;
+    update();
+    draw(TRADING_POST_EYE_OPEN);
+    for (int i = 0; i < 4; ++i) {
+      update();
+    }
+    model.eyes[TRADING_POST_EYE_HALF] = half;
+    shop.blinkTimer = 200;
+
+    if (partTimer) {
+      draw(TRADING_POST_EYE_OPEN);
+      assert(drawnShopPose[0].x == 1012 && shop.tradingPostNoticeTicks < 0);
+      player.actor.world.pos.x = 40.0f;
+      update();
+      draw(TRADING_POST_EYE_OPEN);
+      assert(shop.tradingPostNoticeTicks == 0 && drawnShopPose[0].x == 1012);
+      for (int i = 0; i < 4; ++i) {
+        update();
+      }
+      draw(TRADING_POST_EYE_OPEN);
+      assert(drawnShopPose[0].x == 2004);
+      for (int i = 0; i < 68; ++i) {
+        update();
+      }
+      draw(TRADING_POST_EYE_OPEN);
+      assert(drawnShopPose[0].x == 1001 && shop.tradingPostNoticeTicks < 0);
+      update();
+      assert(shop.tradingPostNoticeTicks < 0);
+      player.actor.world.pos.z = -59.0f;
+      update();
+      player.actor.world.pos.z = -60.0f;
+      update();
+      assert(shop.tradingPostNoticeTicks == 0);
+
+      shop.animIndex = 9; // The native apology animation must take over.
+    } else {
+      shop.actionFunc = EnOssan_FaceShopkeeper;
+    }
+    for (int i = 0; i < 4; ++i) {
+      update();
+    }
+    draw(TRADING_POST_EYE_OPEN);
+    assert(drawnShopJoints == shop.jointTable);
+    assert(drawnShopOverride == (partTimer ? EnOssan_PartTimer_OverrideLimbDraw :
+                                            EnOssan_CuriosityShopMan_OverrideLimbDraw));
+
+    tradingPostAltEnabled = false;
+    update();
+    graphics.polyOpa.p = opaque.data();
+    shop.actor.draw(&shop.actor, &play);
+    assert(drawnShopSkeleton == nativeSkeleton.data() && drawnShopSkeletonPath == nullptr);
+    assert(shop.tradingPostNoticeTicks < 0 && shop.tradingPostBlinkTicks == 0);
+    EnOssan_Destroy(&shop.actor, &play);
+    assert(tradingPostModelReleases == 1);
+    model.idle = {};
+    model.notice = {};
+  }
+  std::puts("MM actual EnOssan: authored idle and approach poses, four-tick blinks, private draw isolation and fallback passed");
 }
 
 static const char *Action(EnOssanActionFunc action) {
@@ -588,6 +767,67 @@ static void CheckPurchases() {
             "continue/end and vanilla delivery passed");
 }
 
+static void CheckTradingPostVoices() {
+  Reset(false, ENOSSAN_PART_TIME_WORKER);
+  play.sceneId = SCENE_8ITEMSHOP;
+  tradingPostAltEnabled = true;
+  shop.tradingPostModel = &tradingPostModels[ENOSSAN_PART_TIME_WORKER];
+  Frame();
+  assert(tradingPostCues.empty());
+  Talk();
+  assert(tradingPostCues == std::vector{MM_TRADING_POST_IRENE_GREETING});
+  Frame(BTN_B);
+  assert(tradingPostCues == std::vector{MM_TRADING_POST_IRENE_GREETING});
+  EnOssan_Destroy(&shop.actor, &play);
+  assert(tradingPostVoiceStops == 1);
+
+  for (int answer : {0, 1, 2}) {
+    Reset(false, ENOSSAN_CURIOSITY_SHOP_MAN);
+    play.sceneId = SCENE_8ITEMSHOP;
+    tradingPostAltEnabled = true;
+    shop.tradingPostModel = &tradingPostModels[ENOSSAN_CURIOSITY_SHOP_MAN];
+    // The animation stub leaves the current frame where the fixture sets it.
+    shop.skelAnime.curFrame = Animation_GetLastFrame(nullptr);
+    Talk();
+    Bank(true);
+    Select();
+    Frame(BTN_B);
+    for (int frame = 0; frame < 16; ++frame) {
+      Frame();
+    }
+    assert(tradingPostCues == std::vector{MM_TRADING_POST_PURAH_GREETING});
+    Select();
+    buyResult = CANBUY_RESULT_SUCCESS_1;
+    Frame(BTN_A, 0, 0, true);
+    shop.actor.parent = &player.actor;
+    Frame();
+    messageState = TEXT_STATE_DONE;
+    Frame(BTN_A, 0, 0, true);
+    talkAccepted = true;
+    Frame();
+    Until(EnOssan_ContinueShopping);
+    Frame();
+    assert(play.msgCtx.currentTextId == 0x642);
+    assert((tradingPostCues == std::vector{MM_TRADING_POST_PURAH_GREETING, MM_TRADING_POST_PURAH_ASK_CONTINUE}));
+    play.msgCtx.choiceIndex = answer == 1 ? 1 : 0;
+    const bool cancel = answer == 2;
+    Frame(cancel ? BTN_B : BTN_A, 0, 0, !cancel);
+    assert(callbacks.back() == "restock");
+    assert(tradingPostCues.size() == 3);
+    assert(tradingPostCues.back() == (answer == 0 ? MM_TRADING_POST_PURAH_CONTINUE : MM_TRADING_POST_PURAH_LEAVE));
+    Frame();
+    assert(tradingPostCues.size() == 3);
+  }
+
+  Reset(false, ENOSSAN_CURIOSITY_SHOP_MAN);
+  play.sceneId = SCENE_8ITEMSHOP;
+  tradingPostAltEnabled = true;
+  shop.skelAnime.curFrame = Animation_GetLastFrame(nullptr);
+  Talk();
+  assert(tradingPostCues.empty());
+  std::puts("MM Trading Post: Irene greeting, Purah greeting/keep shopping/Yes/No/B, and stock isolation passed");
+}
+
 static void CheckOriginalKeeperTalk() {
   for (bool privateShop : {false, true}) {
     Reset(privateShop); Talk();
@@ -620,9 +860,12 @@ int main(int argc, char **argv) {
       "MM actual EnOssan: private/default frame parity, single-B exit, both "
       "banks, diagonal input, C-Up, native tween and cursor GBI passed");
   CheckOriginalKeeperTalk();
+  CheckTradingPostModels();
+  CheckTradingPostMotion();
   CheckJoystick();
   CheckCursor();
   CheckAvailabilityAndCancellation();
   CheckFormsAndInitFailure();
   CheckPurchases();
+  CheckTradingPostVoices();
 }

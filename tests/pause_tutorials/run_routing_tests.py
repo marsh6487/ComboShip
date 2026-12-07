@@ -19,7 +19,10 @@ import run_ownership_tests as ownership
 def fixture():
     source = ownership.fixture()
     source = source[:source.index("int main() {")]
-    source = source.replace("int BrokenItems_FormCount() { return 0; }", "int BrokenItems_FormCount() { return 3; }")
+    source = source.replace("static u8 KaleidoEquip_OpenSwordElement(PlayState*) {",
+                            "static int swordChooserCalls;\n"
+                            "static u8 KaleidoEquip_OpenSwordElement(PlayState*) { ++swordChooserCalls;")
+    source = source.replace("int BrokenItems_FormCount() { return 0; }", "int BrokenItems_FormCount() { return 4; }")
     source = source.replace("u8 BrokenItems_FormUnlocked(int) { return 0; }", "u8 BrokenItems_FormUnlocked(int) { return 1; }")
     source = source.replace("void BrokenItems_EquipForm(PlayState*, int) {}", "void BrokenItems_EquipForm(PlayState*, int) { ++equipWrites; }")
     source = source.replace("u8 PauseItemDesc_ShowEquipment(PlayState*, s16, s16, s16, u8) { return 0; }",
@@ -30,7 +33,29 @@ def fixture():
                             "u8 PauseItemDesc_ShowForm(PlayState*, s32 form, u8) {++descCalls;lastForm=form;return 1;}")
     return source + r'''
 int main() {
-    Reset(); PlayState play; sEquipSubPage=1;
+    Reset();
+    PlayState play;
+    sEquipSubPage = EQUIP_SUBPAGE_VANILLA;
+    save.comboObtainedFc[FCI_KOKIRI_SWORD] = 1;
+    buttons[EQUIP_SLOT_C_DOWN] = ITEM_ARROW_LIGHT;
+    play.state.input.press.button = BTN_CDOWN;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(swordChooserCalls == 0 && equipWrites == 0 && iconLoads == 0,
+          "C-Down leaves the native sword and imbue chooser alone");
+    check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == ITEM_ARROW_LIGHT, "native sword browsing preserves C-Down assignment");
+
+    play.state.input.press.button = BTN_A;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(swordChooserCalls == 0 && buttons[EQUIP_SLOT_B] == ITEM_SWORD_KOKIRI, "A directly equips the native sword");
+
+    sEquipSubPage = EQUIP_SUBPAGE_EXT;
+    ExtEquip_GiveItem(EQUIP_TYPE_SWORD, 1);
+    play.state.input.press.button = BTN_CDOWN;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == ExtEquip_GetButtonItemId(EQUIP_TYPE_SWORD, 1),
+          "C-Down binds extended equipment");
+    check(swordChooserCalls == 0, "extended binding leaves the sword chooser closed");
+
     for(int row=0;row<4;++row) for(int col=1;col<=3;++col) ExtEquip_GiveItem(row,col);
     for(int row=0;row<4;++row) for(int col=1;col<=3;++col) {
         sEquipCursorY=row;sEquipCursorX=col;play.pauseCtx.itemDescriptionOn=0;
@@ -40,12 +65,13 @@ int main() {
         check(descCalls==calls+1&&lastPage==1&&lastRow==row&&lastCol==col,"MM actual C-Up action routes every extended cell");
         check(play.pauseCtx.itemDescriptionOn&&equipWrites==writes,"C-Up opens description without equipping or granting");
     }
-    for(int form=0;form<3;++form) {
+    for(int form=0;form<4;++form) {
         sEquipSubPage=2;sTransformCursor=form;play.pauseCtx.itemDescriptionOn=0;
         int calls=descCalls,writes=equipWrites;play.state.input.press.button=BTN_CUP;
         KaleidoScope_UpdateEquipmentCursor(&play);
         check(descCalls==calls+1&&lastForm==form,"MM actual form-page C-Up opens selected controls");
         check(play.pauseCtx.itemDescriptionOn&&equipWrites==writes,"form C-Up leaves equipped form unchanged");
+        check(play.pauseCtx.cursorSlot[PAUSE_MASK] == EQUIP_CELL(0, form), "each crossover form stays on row 0");
     }
     // The kaleido dispatcher still calls this cursor while a textbox is open.
     // Every action must yield to that textbox until it closes.

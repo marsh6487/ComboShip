@@ -13,7 +13,7 @@ def flags(combo=True):
     if combo: out+=['-DCOMBO_BUILD']
     for path in ('CMake/lus-cvars.cmake','CMake/soh-cvars.cmake'):
         out += [f'-D{k}="{v}"' for k,v in re.findall(r'set\((CVAR_PREFIX_\w+)\s+"?([^\s"\)]+)',(ROOT/path).read_text())]
-    out += ['-I'+str(ROOT/p) for p in ('soh/include','soh/include/PR','soh/src','soh','soh/assets','soh/mods','soh/soh','libultraship/include','libultraship/src','combo','combo/menu','combo/gui','torch/lib/n64graphics')]
+    out += ['-I'+str(ROOT/p) for p in ('.','soh/include','soh/include/PR','soh/src','soh','soh/assets','soh/mods','soh/soh','libultraship/include','libultraship/src','combo','combo/menu','combo/gui','torch/lib/n64graphics')]
     return out
 with tempfile.TemporaryDirectory(prefix='startup-oot-') as tmp:
     build=Path(tmp)

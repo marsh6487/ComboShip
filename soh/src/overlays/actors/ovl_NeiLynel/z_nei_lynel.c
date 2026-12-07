@@ -992,7 +992,7 @@ static void EnLynel_Leap(EnLynel* this, PlayState* play) {
     if (Animation_OnFrame(&this->skelAnime, LYNEL_ANIM_LEAP_SLAM_TAKEOFF)) {
         this->actor.velocity.y = 8.5f;
         this->actor.speedXZ = CLAMP_MIN(this->actor.xzDistToPlayer - 70.0f, 0.0f) / sAirFrames;
-        EnLynel_PlaySfx(this, NA_SE_EN_STAL_JUMP);
+        EnLynel_PlaySfx(this, NA_SE_EV_HORSE_JUMP);
     }
     if (frame >= LYNEL_ANIM_LEAP_SLAM_HIT_START - 1 && isAirborne) {
         this->skelAnime.curFrame = LYNEL_ANIM_LEAP_SLAM_HIT_START - 1;
@@ -1021,7 +1021,7 @@ static void EnLynel_Backstep(EnLynel* this, PlayState* play) {
     if (Animation_OnFrame(&this->skelAnime, LYNEL_ANIM_BACKSTEP_TAKEOFF)) {
         this->actor.speedXZ = -10.0f;
         this->actor.velocity.y = 8.0f;
-        EnLynel_PlaySfx(this, NA_SE_EN_STAL_JUMP);
+        EnLynel_PlaySfx(this, NA_SE_EV_HORSE_JUMP);
     }
     if (Animation_OnFrame(&this->skelAnime, LYNEL_ANIM_BACKSTEP_LAND)) {
         EnLynel_PlaySfx(this, NA_SE_EV_HORSE_LAND);
@@ -1125,7 +1125,7 @@ static void EnLynel_Volley(EnLynel* this, PlayState* play) {
     EnLynel_TurnTowardPlayer(this, 0x600);
     if (Animation_OnFrame(&this->skelAnime, LYNEL_ANIM_BOW_VOLLEY_TAKEOFF)) {
         this->actor.velocity.y = 15.0f;
-        EnLynel_PlaySfx(this, NA_SE_EN_STAL_JUMP);
+        EnLynel_PlaySfx(this, NA_SE_EV_HORSE_JUMP);
     }
     if (Animation_OnFrame(&this->skelAnime, LYNEL_ANIM_BOW_VOLLEY_RELEASE_A) ||
         Animation_OnFrame(&this->skelAnime, LYNEL_ANIM_BOW_VOLLEY_RELEASE_B)) {

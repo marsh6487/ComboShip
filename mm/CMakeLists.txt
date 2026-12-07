@@ -196,6 +196,14 @@ set(ALL_FILES
 # Target
 ################################################################################
 add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
+target_sources(${PROJECT_NAME} PRIVATE
+    ../combo/gameplay/banjo/banjo_rom.c
+    ../combo/gameplay/banjo/bk_animation.c
+    ../combo/gameplay/banjo/bk_assets.c
+    ../combo/gameplay/banjo/bk_inflate.c
+    ../combo/gameplay/banjo/bk_mesh.c
+    ../combo/gameplay/banjo/bk_model.c
+)
 target_compile_definitions(${PROJECT_NAME} PRIVATE MM_BUILD_DLL)
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")

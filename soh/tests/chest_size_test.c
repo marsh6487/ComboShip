@@ -18,7 +18,7 @@ static const char* missingCustomPart;
 static int lightSpawns, fanfares;
 static Vec3f smokePosition, smokeVelocity;
 #ifdef COMBO_BUILD
-GetItemCategory ChestTest_ForeignCategory(const char* name);
+GetItemCategory ChestTest_SetForeignItem(const char* name, const char* category, bool trap);
 #endif
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
@@ -236,13 +236,13 @@ int main(void) {
             chest.getItemEntry.modIndex = MOD_RANDOMIZER;
             chest.getItemEntry.getItemId = fairyItems[i];
             GetItemEntry reward = chest.getItemEntry;
-            ExpectSize(&chest, play, 0.01f, 40);
-            REQUIRE(!strcmp((char*)chest.boxBodyDL, gChestBodyMajorDL));
-            REQUIRE(!strcmp((char*)chest.boxLidDL, gChestLidMajorDL));
+            ExpectSize(&chest, play, 0.005f, 20);
+            REQUIRE(!strcmp((char*)chest.boxBodyDL, gChestBodyFairyDL));
+            REQUIRE(!strcmp((char*)chest.boxLidDL, gChestLidFairyDL));
             REQUIRE(!memcmp(&chest.getItemEntry, &reward, sizeof(reward)));
             matchSize = 0;
             ExpectSize(&chest, play, defaults[j].scale, defaults[j].focus);
-            REQUIRE(!strcmp((char*)chest.boxBodyDL, gChestBodyMajorDL));
+            REQUIRE(!strcmp((char*)chest.boxBodyDL, gChestBodyFairyDL));
             matchSize = 1;
         }
     }
@@ -250,14 +250,14 @@ int main(void) {
     chest.getItemEntry.modIndex = MOD_RANDOMIZER;
     chest.getItemEntry.getItemId = RG_MM_STRAY_FAIRY;
     for (size_t i = 0; i < 2; ++i) {
-        missingCustomPart = i ? "gChestLidMajorDL" : "gChestBodyMajorDL";
-        ExpectSize(&chest, play, 0.01f, 40);
+        missingCustomPart = i ? "gChestLidFairyDL" : "gChestBodyFairyDL";
+        ExpectSize(&chest, play, 0.005f, 20);
         REQUIRE(!strcmp((char*)chest.boxBodyDL, gTreasureChestChestFrontDL));
         REQUIRE(!strcmp((char*)chest.boxLidDL, gTreasureChestChestSideAndLidDL));
     }
     missingCustomPart = NULL;
     matchTexture = 0;
-    ExpectSize(&chest, play, 0.01f, 40);
+    ExpectSize(&chest, play, 0.005f, 20);
     REQUIRE(!strcmp((char*)chest.boxBodyDL, gTreasureChestChestFrontDL));
     matchSize = 0;
     ExpectSize(&chest, play, 0.01f, 40);
@@ -271,29 +271,43 @@ int main(void) {
         REQUIRE(!strcmp((char*)chest.boxLidDL, gChestLidMajorDL));
     }
     matchTexture = 0;
-    puts("PASS: all five OoT fairy rewards retain optional large Major chests, matching masks");
+    puts("PASS: all five OoT Stray Fairies use distinct small chests; masks use Major chests");
 
 #ifdef COMBO_BUILD
     matchTexture = matchSize = 1;
-    for (const char** category = (const char*[]){ "strayFairy", "mask", NULL }; *category; ++category) {
-        GetItemCategory nativeCategory = ChestTest_ForeignCategory(*category);
+    const struct {
+        const char* name;
+        const char* category;
+        bool trap;
+        bool fairy;
+    } foreignRewards[] = {
+        { "Clock Town Stray Fairy", "strayFairy", false, true }, { "Great Bay Stray Fairy", "", false, true },
+        { "RI_SNOWHEAD_STRAY_FAIRY", "", false, true },          { "Great Fairy's Mask", "mask", false, false },
+        { "Fairy in a Bottle", "major", false, false },          { "Ice Trap", "strayFairy", true, false },
+    };
+    for (size_t i = 0; i < sizeof(foreignRewards) / sizeof(foreignRewards[0]); ++i) {
+        GetItemCategory nativeCategory =
+            ChestTest_SetForeignItem(foreignRewards[i].name, foreignRewards[i].category, foreignRewards[i].trap);
         REQUIRE(nativeCategory == ITEM_CATEGORY_MAJOR);
-        chest = Chest(ENBOX_TYPE_SMALL, nativeCategory);
+        chest = Chest(ENBOX_TYPE_BIG_DEFAULT, nativeCategory);
         chest.getItemEntry.modIndex = MOD_RANDOMIZER;
         chest.getItemEntry.getItemId = RG_COMBO_FOREIGN;
         chest.getItemEntry.comboForeignCheck = RC_KF_KOKIRI_SWORD_CHEST;
-        ExpectSize(&chest, play, 0.01f, 40);
-        REQUIRE(!strcmp((char*)chest.boxBodyDL, gChestBodyMajorDL));
-        REQUIRE(!strcmp((char*)chest.boxLidDL, gChestLidMajorDL));
+        bool fairy = foreignRewards[i].fairy;
+        const char* body = fairy ? gChestBodyFairyDL : gChestBodyMajorDL;
+        const char* lid = fairy ? gChestLidFairyDL : gChestLidMajorDL;
+        ExpectSize(&chest, play, fairy ? 0.005f : 0.01f, fairy ? 20 : 40);
+        REQUIRE(!strcmp((char*)chest.boxBodyDL, body));
+        REQUIRE(!strcmp((char*)chest.boxLidDL, lid));
         REQUIRE(chest.getItemEntry.getItemId == RG_COMBO_FOREIGN);
         REQUIRE(chest.getItemEntry.comboForeignCheck == RC_KF_KOKIRI_SWORD_CHEST);
         matchSize = 0;
-        ExpectSize(&chest, play, 0.005f, 20);
-        REQUIRE(!strcmp((char*)chest.boxBodyDL, gChestBodyMajorDL));
+        ExpectSize(&chest, play, 0.01f, 40);
+        REQUIRE(!strcmp((char*)chest.boxBodyDL, body));
         matchSize = 1;
     }
     matchTexture = 0;
-    puts("PASS: unchanged foreign fairy/mask mapping selects Major chests and optional large size");
+    puts("PASS: current and older foreign Stray Fairy rewards use Fairy chests without retyping the item");
 #endif
 
     chest = Chest(ENBOX_TYPE_SMALL, ITEM_CATEGORY_MAJOR);

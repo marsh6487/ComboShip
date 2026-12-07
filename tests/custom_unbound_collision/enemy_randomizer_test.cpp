@@ -23,25 +23,55 @@ static Actor spawned;
 static Vec3s spawnedRot;
 static bool customRandomizer;
 static int customIdQueries, customSpawnQueries;
+static bool terminaEnabled, terminaAssets, shuffledSouls, shuffledEnemyDrops;
+static uint32_t preferredIndex;
+static constexpr int badBatId = 0x500, boeId = 0x501, realBombchuId = 0x502;
 
 // This fixture owns native wide-coordinate placement, with optional custom
 // resources absent. Use the real bridge declarations and fail closed at its
 // resource/collision boundary rather than replacing the production selection.
-extern "C" int CustomEnemies_Kind(int) { return 0; }
+extern "C" int CustomEnemies_Kind(int id) {
+    if (id == badBatId)
+        return CUSTOM_ENEMY_BAD_BAT;
+    if (id == boeId)
+        return CUSTOM_ENEMY_BOE;
+    if (id == realBombchuId)
+        return CUSTOM_ENEMY_REAL_BOMBCHU;
+    return 0;
+}
 extern "C" int CustomEnemies_Id(int kind) {
-    assert(kind >= 1 && kind <= 4);
+    assert(kind >= 1 && kind <= CUSTOM_ENEMY_COUNT);
     ++customIdQueries;
+    if (terminaAssets && (kind == CUSTOM_ENEMY_BAD_BAT || kind == CUSTOM_ENEMY_BOE))
+        return badBatId + kind - CUSTOM_ENEMY_BAD_BAT;
+    if (terminaAssets && kind == CUSTOM_ENEMY_REAL_BOMBCHU)
+        return realBombchuId;
     return -1;
 }
-extern "C" int CustomEnemies_CanSpawn(PlayState*, int, float, float, float) {
+extern "C" int CustomEnemies_CanSpawn(PlayState*, int kind, float, float, float) {
     ++customSpawnQueries;
-    return false;
+    return terminaAssets &&
+           (kind == CUSTOM_ENEMY_BAD_BAT || kind == CUSTOM_ENEMY_BOE || kind == CUSTOM_ENEMY_REAL_BOMBCHU);
+}
+extern "C" int CustomEnemies_SpawnHeight(int kind) {
+    return kind == CUSTOM_ENEMY_BAD_BAT ? 80 : 0;
+}
+extern "C" int16_t CustomEnemies_SpawnParams(int kind) {
+    return kind == CUSTOM_ENEMY_REAL_BOMBCHU ? 255 : 0;
+}
+extern "C" const char* CustomEnemies_Name(int) {
+    return "MM fixture enemy";
 }
 
 extern "C" int32_t CVarGetInteger(const char* name, int32_t fallback) {
     if (std::strcmp(name, "gEnhancements.CustomEnemies.Randomizer") == 0)
         return customRandomizer;
+    if (std::strcmp(name, CUSTOM_ENEMIES_TERMINA_CVAR) == 0)
+        return terminaEnabled;
     return std::strstr(name, "RandomizedEnemies") ? randomizerMode : fallback;
+}
+extern "C" u8 Randomizer_GetSettingValue(RandomizerSettingKey key) {
+    return key == RSK_SHUFFLE_ENEMY_SOULS ? shuffledSouls : key == RSK_SHUFFLE_ENEMY_DROPS && shuffledEnemyDrops;
 }
 extern "C" uint32_t ResourceMgr_IsSceneMasterQuest(s16) { return masterQuest; }
 extern "C" f32 BgCheck_AnyRaycastFloor1(CollisionContext*, CollisionPoly*, Vec3f* position) {
@@ -60,7 +90,9 @@ extern "C" Actor* Actor_Spawn(ActorContext*, PlayState*, s16 id, f32 x, f32 y, f
 }
 namespace ShipUtils {
 void RandInit(uint64_t seed, uint64_t*) { seedValue = seed; }
-uint32_t Random(uint32_t minimum, uint32_t, uint64_t*) { return minimum; }
+uint32_t Random(uint32_t minimum, uint32_t maximum, uint64_t*) {
+    return preferredIndex >= minimum && preferredIndex < maximum ? preferredIndex : minimum;
+}
 }
 namespace Rando {
 class Context {
@@ -174,7 +206,32 @@ int main() {
     const EnemyEntry native = GetRandomizedEnemyEntry(77, &play, 85000.75f, 117.5f, -123456.25f, false);
     assert(native.id == ACTOR_EN_FIREFLY && native.params == 2);
     assert(customIdQueries == 4 && customSpawnQueries == 0);
-    customRandomizer = false;
+    terminaEnabled = true;
+    play.sceneNum = SCENE_HYRULE_FIELD;
+    play.roomCtx.curRoom.num = 0;
+    preferredIndex = 1;
+    assert(GetRandomizedEnemyEntry(77, &play, 0, 0, 0, false).id == ACTOR_EN_FIREFLY);
+    terminaAssets = true;
+    assert(GetRandomizedEnemyEntry(77, &play, 0, 0, 0, false).id == badBatId);
+    assert(GetRandomizedEnemyEntry(77, &play, 0, 0, 0, true).id == ACTOR_EN_FIREFLY);
+    gSaveContext.ship.quest.id = QUEST_RANDOMIZER;
+    shuffledEnemyDrops = true;
+    assert(GetRandomizedEnemyEntry(77, &play, 0, 0, 0, false).id == ACTOR_EN_FIREFLY);
+    shuffledEnemyDrops = false;
+    shuffledSouls = true;
+    assert(GetRandomizedEnemyEntry(77, &play, 0, 0, 0, false).id == ACTOR_EN_FIREFLY);
+    shuffledSouls = false;
+    play.sceneNum = SCENE_JABU_JABU;
+    play.roomCtx.curRoom.num = 12;
+    assert(GetRandomizedEnemyEntry(77, &play, 0, 0, 0, false).id == ACTOR_EN_FIREFLY);
+    play.sceneNum = SCENE_HYRULE_FIELD;
+    play.roomCtx.curRoom.num = 0;
+    floorHeight = 30.25f;
+    assert(SpawnEntry(&play, entry) == &spawned && spawned.id == badBatId && spawned.world.pos.y == 110.25f);
+    preferredIndex = 2;
+    assert(SpawnEntry(&play, entry) == &spawned && spawned.id == boeId && spawned.world.pos.y == 30.25f);
+    preferredIndex = 3;
+    assert(SpawnEntry(&play, entry) == &spawned && spawned.id == realBombchuId && spawned.params == 255);
 
     EnTp tail{};
     tail.actor.world.pos = { 150000.25f, 85000.5f, -180000.75f };

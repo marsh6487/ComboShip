@@ -84,6 +84,8 @@ void* MmAssets_LoadResourceStrict(const char* path);
  * converted to pointers into resources from that same archive.
  */
 Gfx* MmAssets_LoadDisplayListGraphStrict(const char* displayListPath);
+// The caller binds a render-mode table to segment 0x0C on every draw.
+Gfx* MmAssets_LoadDisplayListGraphWithRenderModeStrict(const char* displayListPath);
 void MmAssets_EnsureStrictTextureBindings(void);
 Gfx* MmAssets_GetOpaqueRenderMode(void);
 
@@ -146,6 +148,14 @@ u8 MmAssets_BaseResourceExists(const char* path);
  * @return SkeletonHeader* / FlexSkeletonHeader* (per the resource's type), or NULL.
  */
 void* MmAssets_LoadSkeleton(const char* path);
+
+// Build a native standard-limb skeleton from the pinned MM archive. The limb
+// count excludes the root translation entry of the animation joint table.
+SkeletonHeader* MmAssets_LoadEnemySkeletonStrict(const char* path, u8 expectedType, u8 expectedLimbCount);
+// The caller binds a render-mode table to segment 0x0C on every draw.
+SkeletonHeader* MmAssets_LoadEnemySkeletonWithRenderModeStrict(const char* path, u8 expectedType, u8 expectedLimbCount);
+AnimationHeader* MmAssets_LoadEnemyAnimationStrict(const char* path, u8 limbCount);
+void* MmAssets_LoadEnemyTextureStrict(const char* path);
 
 #ifdef COMBO_BUILD
 // Optional authored rig for the static Gal's native animation and matrix slots.
@@ -434,6 +444,8 @@ void MmSfx_Stop(u16 sfxId);
 
 // Release only this emitter's bank entry and queued requests before its position is freed.
 void MmSfx_StopAtPos(u16 sfxId, Vec3f* pos);
+// Release all bank entries and queued requests that retain this emitter's position.
+void MmSfx_StopAtEmitter(Vec3f* pos);
 
 // Once per native graph-frame Audio_Update, serialized with the PCM mixer.
 void MmSfx_UpdateGameFrame(void);

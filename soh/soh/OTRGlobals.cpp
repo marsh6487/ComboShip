@@ -79,6 +79,7 @@ extern "C" void Partners_Reset(void);
 #include "Enhancements/audio/AudioCollection.h"
 #include "Enhancements/audio/WeatherSamplePlayer.h"
 #include "audio/TwilightPrincessTargeting.h"
+#include "audio/TradingPostVoice.h"
 #include "audio/PickupSfx.h"
 #include "Enhancements/debugconsole.h"
 #include "Enhancements/randomizer/randomizer.h"
@@ -1519,6 +1520,7 @@ void OTRAudio_Thread() {
         WeatherSamplePlayer_Mix(audio_buffer, total_frames);
         MidnaAudio_Mix(audio_buffer, total_frames);
         SOHTwilightPrincessTargeting_Mix(audio_buffer, total_frames);
+        SOHTradingPostVoice_Mix(audio_buffer, total_frames);
 #ifdef COMBO_BUILD
         PickupSfx_Mix(audio_buffer, total_frames);
 #endif
@@ -1530,6 +1532,7 @@ void OTRAudio_Thread() {
         if (gFscAudioMuted.load(std::memory_order_relaxed)) {
             MidnaAudio_Reset();
             SOHTwilightPrincessTargeting_Reset();
+            SOHTradingPostVoice_Reset();
 #ifdef COMBO_BUILD
             PickupSfx_Reset();
 #endif
@@ -1624,6 +1627,7 @@ void OTRAudio_Init() {
     if (!audio.running) {
         MidnaAudio_Init();
         SOHTwilightPrincessTargeting_Init();
+        SOHTradingPostVoice_Init();
 #ifdef COMBO_BUILD
         PickupSfx_Init();
 #endif
@@ -1655,6 +1659,7 @@ extern "C" size_t fontMapSize;
 extern "C" void OTRAudio_Exit() {
     WeatherSamplePlayer_Reset();
     SOHTwilightPrincessTargeting_Reset();
+    SOHTradingPostVoice_Reset();
 #ifdef COMBO_BUILD
     PickupSfx_Reset();
 #endif

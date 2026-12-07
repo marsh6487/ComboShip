@@ -6,12 +6,16 @@
 #include "2s2h/BenGui/UIWidgets.hpp"
 #include "2s2h/Rando/StaticData/StaticData.h"
 #include "2s2h/BenPort.h"
+#include "combo/rando/CheckRouteGuide.h"
 #include <cstring>
 #include <optional>
+#include <string_view>
 #ifdef COMBO_BUILD
+#include "Rando/EntranceTracker.h"
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h" // ComboShip: MM_LookupForeign
 #include "ComboMenuSharedContext.h"               // ComboShip: per-DLL ImGui context helper (combo-owned)
-#include <ship/resource/CrossRMRegistry.h>        // ComboShip: dormant-draw texture lookups need MM's RM
+#include "combo/gui/CheckRouteGuide.h"
+#include <ship/resource/CrossRMRegistry.h> // ComboShip: dormant-draw texture lookups need MM's RM
 #include <ship/resource/ResourceManagerScope.h>
 bool Combo_MmIsForeground(void); // defined in BenPort.cpp
 #endif
@@ -158,6 +162,7 @@ std::vector<const char*> checkTypeIconList = {
     /*RCTYPE_BOULDER*/ gMagicArrowEquipEffectTex,
     /*RCTYPE_RED_BOULDER*/ gMagicArrowEquipEffectTex,
     /*RCTYPE_SOIL*/ gMagicArrowEquipEffectTex,
+    /*RCTYPE_SIGN*/ gItemIconLandDeedTex,
 };
 
 static constexpr ImVec4 tintColor = {};
@@ -284,7 +289,10 @@ bool CheckTrackerIsFiltered(RandoCheckId randoCheckId) {
 }
 
 static std::set<RandoCheckId> checksInLogic;
+static Rando::Logic::AvailableCheckGuide sCheckGuide;
 static std::optional<u32> sLastCheckLogicRefresh;
+static std::pair<bool, bool> sLastGuideMode;
+namespace Guide = ComboRando::CheckRouteGuide;
 
 static bool DrawAvailableChecksFilter() {
     const bool combined = Combo_IsCombinedGame();
@@ -302,24 +310,145 @@ static bool DrawAvailableChecksFilter() {
     return enabled;
 }
 
-static void RefreshChecksInLogic(bool onlyShowAvailable) {
-    if (!onlyShowAvailable && CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_NORMAL) {
+static void RefreshChecksInLogic(bool onlyShowAvailable, bool showGuide, bool includeUnvisited) {
+    if (!onlyShowAvailable && !showGuide && CVAR_OUT_OF_LOGIC_MODE == CHECK_MODE_NORMAL) {
         sLastCheckLogicRefresh.reset();
+        sCheckGuide = {};
         return;
     }
 
     // ImGui keeps ticking while MM's tracker is visible in the background of Combo.
+    const std::pair guideMode{ showGuide, includeUnvisited };
     const u32 frame = ImGui::GetFrameCount();
-    if (sLastCheckLogicRefresh && frame - *sLastCheckLogicRefresh < 20) {
+    if (sLastCheckLogicRefresh && sLastGuideMode == guideMode && frame - *sLastCheckLogicRefresh < 20) {
         return;
     }
 
-    checksInLogic = Rando::Logic::GetAvailableChecks();
+    if (!showGuide) {
+        sCheckGuide = {};
+    }
+    checksInLogic = Rando::Logic::GetAvailableChecks(showGuide ? &sCheckGuide : nullptr, includeUnvisited);
     sLastCheckLogicRefresh = frame;
+    sLastGuideMode = guideMode;
 }
 
+static std::string GuideRegionName(RandoRegionId region) {
+    const auto found = Rando::Logic::Regions.find(region);
+    if (found == Rando::Logic::Regions.end() || found->second.sceneId == SCENE_MAX) {
+        return {};
+    }
+    const std::string_view scene = GetCheckTrackerSceneName(found->second.sceneId);
+    const std::string_view room = found->second.name;
+    if (room.empty() || room == scene) {
+        return std::string(scene);
+    }
+    return std::string(scene) + " / " + std::string(room);
+}
+
+static std::string GuideSourceName(const Rando::Logic::AvailableCheckStep& step) {
+    using Kind = Rando::Logic::AvailableCheckStep::Kind;
+    if (step.kind == Kind::SaveWarp) {
+        return "Save warp";
+    }
+    if (step.kind == Kind::OwlWarp) {
+        return "Song of Soaring";
+    }
+#ifdef COMBO_BUILD
+    auto label = Rando::EntranceTracker::GetRouteSourceLabel(step.source);
+    if (!label.empty()) {
+        return label;
+    }
+#endif
+    auto from = GuideRegionName(step.from);
+    auto doorway = GuideRegionName(Rando::Logic::GetRegionIdFromEntrance(step.source));
+    if (!from.empty() && !doorway.empty() && from != doorway) {
+        return "From " + from + " toward " + doorway;
+    }
+    return from.empty() ? std::string{} : "Shuffled exit from " + from;
+}
+
+static void DrawGuideStep(const Rando::Logic::AvailableCheckStep& step) {
+    const auto source = GuideSourceName(step);
+    if (source.empty()) {
+        return;
+    }
+#ifdef COMBO_BUILD
+    if (step.destinationGame != 1) {
+        Guide::DrawCrossGameEntrance(source, step.destinationGame, step.destination, step.discovered);
+        return;
+    }
+#endif
+    const auto arrival = GuideRegionName(Rando::Logic::GetRegionIdFromEntrance(step.destination));
+    if (!arrival.empty()) {
+        ImGui::TextWrapped("%s -> %s%s", source.c_str(), arrival.c_str(), step.discovered ? "" : " (Unvisited)");
+    }
+}
+
+static void DrawCheckGuide(RandoCheckId check, SceneId scene) {
+    const auto found = sCheckGuide.checks.find(check);
+    const auto* direction = found == sCheckGuide.checks.end() ? nullptr : &found->second;
+    auto location = direction ? GuideRegionName(direction->region) : std::string{};
+    if (location.empty()) {
+        location = GetCheckTrackerSceneName(scene);
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    if (direction) {
+        for (const auto& step : direction->entrances) {
+            DrawGuideStep(step);
+        }
+    }
+    ImGui::TextWrapped("Go to %s", location.c_str());
+    const uint8_t won = check == RC_CLOCK_TOWN_EAST_HONEY_DARLING_ALL_DAYS ? sCheckGuide.honeyDaysCompleted : 0;
+    const uint8_t playable = direction ? direction->honeyDays : 0;
+    if (won & 1) {
+        ImGui::TextWrapped("Day 1 - Won this cycle");
+    } else if (playable & 1) {
+        const bool hasBombs = HAS_ITEM(ITEM_BOMB);
+        const bool hasBombchus = HAS_ITEM(ITEM_BOMBCHU);
+        if (hasBombs || hasBombchus) {
+            const char* equipment = hasBombs ? (hasBombchus ? "Bomb Bag or Bombchus" : "Bomb Bag") : "Bombchus";
+            ImGui::TextWrapped("Day 1 - %s", equipment);
+        }
+    }
+    if (won & 2) {
+        ImGui::TextWrapped("Day 2 - Won this cycle");
+    } else if (playable & 2) {
+        ImGui::TextWrapped("Day 2 - Bomb Bag");
+    }
+    if (won & 4) {
+        ImGui::TextWrapped("Day 3 - Won this cycle");
+    } else if (playable & 4) {
+        ImGui::TextWrapped("Day 3 - Bow");
+    }
+    ImGui::PopStyleColor();
+}
+
+#ifdef COMBO_BUILD
+static void DrawForeignEntranceGuide() {
+    if (sCheckGuide.crossGameEntrances.empty() || !ImGui::TreeNode("Reachable Cross-Game Entrances")) {
+        return;
+    }
+    for (const auto& direction : sCheckGuide.crossGameEntrances) {
+        ImGui::BeginGroup();
+        for (const auto& step : direction.entrances) {
+            DrawGuideStep(step);
+        }
+        ImGui::EndGroup();
+    }
+    ImGui::TreePop();
+}
+#endif
+
 static void DrawChecks(bool onlyShowAvailable) {
-    RefreshChecksInLogic(onlyShowAvailable);
+    const bool showGuide = CVarGetInteger(Guide::ShowCVar, 0);
+    const bool includeUnvisited =
+        showGuide && !CVarGetInteger("gSettings.DisableChanges", 0) && CVarGetInteger(Guide::UnvisitedCVar, 0);
+    RefreshChecksInLogic(onlyShowAvailable, showGuide, includeUnvisited);
+#ifdef COMBO_BUILD
+    if (showGuide && Combo_IsCombinedGame()) {
+        DrawForeignEntranceGuide();
+    }
+#endif
     bool hasVisibleChecks = false;
 
     for (auto& sceneId : sortedSceneIds) {
@@ -456,6 +585,10 @@ static void DrawChecks(bool onlyShowAvailable) {
                     } else if (randoSaveCheck.skipped) {
                         ImGui::SameLine();
                         ImGui::Text("(Skipped)");
+                    }
+                    if (showGuide && !randoSaveCheck.obtained && !randoSaveCheck.skipped &&
+                        checksInLogic.contains(randoCheckId)) {
+                        DrawCheckGuide(randoCheckId, sceneId);
                     }
                     ImGui::SameLine();
                     ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, 0));
@@ -687,6 +820,14 @@ comboSkipSaveGate:;
     }
 
     const bool onlyShowAvailable = DrawAvailableChecksFilter();
+    if (!Combo_IsCombinedGame()) {
+        UIWidgets::CVarCheckbox(Guide::ShowLabel, Guide::ShowCVar,
+                                UIWidgets::CheckboxOptions().Tooltip(Guide::ShowHelp));
+        if (CVarGetInteger(Guide::ShowCVar, 0) && !CVarGetInteger("gSettings.DisableChanges", 0)) {
+            UIWidgets::CVarCheckbox(Guide::UnvisitedLabel, Guide::UnvisitedCVar,
+                                    UIWidgets::CheckboxOptions().Tooltip(Guide::UnvisitedHelp));
+        }
+    }
     ImGui::BeginChild("Checks");
     DrawChecks(onlyShowAvailable);
     sExpandedHeadersState = sExpandedHeadersToggle;

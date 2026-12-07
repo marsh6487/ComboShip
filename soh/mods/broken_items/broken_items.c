@@ -12,6 +12,7 @@
 #include "mods/extended_inventory.h" // ExtInv_GetItemIcon
 #include "assets/soh_assets.h"       // gPikaIconPikachuTex (Pikachu mode selector icon)
 #include "broken_items.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 
 #define CVAR_BROKEN_ITEMS_ENABLED "gBrokenItems.Enabled"
 #define CVAR_SM64_MARIO "gSm64Mario"
@@ -60,12 +61,19 @@ static const BrokenCtrl sPikachuControls[] = {
     { "D-Rt", "Dark bomb" }, { "D-Lf", "Sleep" },
 };
 
-typedef enum { BROKEN_MODE_LINK, BROKEN_MODE_MARIO, BROKEN_MODE_PIKACHU, BROKEN_MODE_COUNT } BrokenModeId;
+typedef enum {
+    BROKEN_MODE_LINK,
+    BROKEN_MODE_MARIO,
+    BROKEN_MODE_PIKACHU,
+    BROKEN_MODE_BANJO,
+    BROKEN_MODE_COUNT,
+} BrokenModeId;
 
 static const BrokenMode sModes[BROKEN_MODE_COUNT] = {
     { "LINK MODE", sLinkControls, ARRAY_COUNT(sLinkControls) },
     { "MARIO MODE", sMarioControls, ARRAY_COUNT(sMarioControls) },
     { "PIKACHU MODE", sPikachuControls, ARRAY_COUNT(sPikachuControls) },
+    { "BANJO MODE", sLinkControls, ARRAY_COUNT(sLinkControls) },
 };
 
 // ---------------------------------------------------------------------------
@@ -89,6 +97,9 @@ static void BrokenItems_PlaySfx(u16 sfxId) {
 // just because another file left gSm64Mario set. BrokenItems_CurrentEquipped
 // below therefore treats a set-but-unearned CVar as LINK.
 s32 BrokenItems_FormUnlocked(s32 i) {
+    if (i == BROKEN_MODE_BANJO) {
+        return Flags_GetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK) != 0;
+    }
     if (i == BROKEN_MODE_MARIO) {
         return Flags_GetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK) != 0;
     }
@@ -104,6 +115,9 @@ s32 BrokenItems_FormUnlocked(s32 i) {
 // (A pokeball-item transformation is intentionally NOT reflected here — that is
 // the other, transient system and doesn't change the equipped MODE.)
 static s32 BrokenItems_CurrentEquipped(void) {
+    if (CVarGetInteger(BANJO_MODE_CVAR, 0) != 0) {
+        return BrokenItems_FormUnlocked(BROKEN_MODE_BANJO) ? BROKEN_MODE_BANJO : BROKEN_MODE_LINK;
+    }
     if (CVarGetInteger(CVAR_PIKACHU_MODE, 0) != 0) {
         // Same guard as Mario below: a set-but-unearned CVar (another file's leftovers) reads LINK.
         return BrokenItems_FormUnlocked(BROKEN_MODE_PIKACHU) ? BROKEN_MODE_PIKACHU : BROKEN_MODE_LINK;
@@ -125,7 +139,7 @@ s32 BrokenItems_Enabled(void) {
 // C-Down, and we never touch the pokeball-item transform flow.
 static void BrokenItems_Equip(PlayState* play, s32 mode) {
     (void)play;
-    if (!BrokenItems_FormUnlocked(mode)) {
+    if (!BrokenItems_FormUnlocked(mode) || (mode == BROKEN_MODE_BANJO && !BanjoMask_Prepare())) {
         // Not earned yet — reject with the standard error blip and leave the
         // current form alone.
         BrokenItems_PlaySfx(NA_SE_SY_ERROR);
@@ -133,6 +147,7 @@ static void BrokenItems_Equip(PlayState* play, s32 mode) {
     }
     CVarSetInteger(CVAR_SM64_MARIO, (mode == BROKEN_MODE_MARIO) ? 1 : 0);
     CVarSetInteger(CVAR_PIKACHU_MODE, (mode == BROKEN_MODE_PIKACHU) ? 1 : 0);
+    CVarSetInteger(BANJO_MODE_CVAR, mode == BROKEN_MODE_BANJO);
     if (mode != BROKEN_MODE_LINK) {
         CVarSetInteger(CVAR_EQUIPPED_FORM, mode);
     }
@@ -191,6 +206,9 @@ void* BrokenItems_FormIconTex(s32 i) {
 // The OOT item whose NAME texture represents this form (shown where the equipment
 // item name normally appears). Link→Ocarina, Mario→Mario's Mask, Pikachu→Pokeball.
 u16 BrokenItems_FormItem(s32 i) {
+    if (i == BROKEN_MODE_BANJO) {
+        return ITEM_BANJO_MASK;
+    }
     if (i == BROKEN_MODE_MARIO) {
         return ITEM_MARIO_MASK;
     }
@@ -217,6 +235,9 @@ static u16 BrokenItems_ModeIcon(s32 mode) {
 }
 
 static void* BrokenItems_ModeIconTex(s32 mode) {
+    if (mode == BROKEN_MODE_BANJO) {
+        return ExtInv_GetItemIcon(ITEM_BANJO_MASK);
+    }
     if (mode == BROKEN_MODE_PIKACHU) {
         // Custom icon lives in soh.o2r (textures/pikachu/). If the archive
         // hasn't been repacked with it yet, fall back to the pokeball item

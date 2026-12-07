@@ -654,6 +654,7 @@ struct MmDisplayListGraphContext {
 struct MmDisplayListResolveContext {
     MmDisplayListGraphContext* graph;
     int depth;
+    bool useSegmentRenderMode;
 };
 
 // The archive shared_ptr is both the identity and an owner. A later mount of
@@ -672,7 +673,8 @@ static Gfx sMmOpaqueRenderModeDL[] = {
     gsSPEndDisplayList(),
 };
 
-static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayListGraphContext& graph, int depth);
+static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayListGraphContext& graph, int depth,
+                                           bool useSegmentRenderMode = false);
 
 static MmDisplayListGraphContext* MmAssets_GetDisplayListGraph(const std::shared_ptr<Ship::Archive>& archive,
                                                                bool anju = false) {
@@ -870,8 +872,8 @@ static uintptr_t MmAssets_ResolveDisplayListReference(void* context, MmDisplayLi
     }
 
     if (kind == MM_DISPLAY_LIST_REFERENCE_NESTED) {
-        return reinterpret_cast<uintptr_t>(
-            MmAssets_PatchDisplayListGraph(pathIt->second, *resolve->graph, resolve->depth + 1));
+        return reinterpret_cast<uintptr_t>(MmAssets_PatchDisplayListGraph(
+            pathIt->second, *resolve->graph, resolve->depth + 1, resolve->useSegmentRenderMode));
     }
 
     if (kind == MM_DISPLAY_LIST_REFERENCE_TEXTURE) {
@@ -895,16 +897,18 @@ static uintptr_t MmAssets_ResolveDisplayListReference(void* context, MmDisplayLi
     return vertexView->pointer;
 }
 
-static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayListGraphContext& graph, int depth) {
+static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayListGraphContext& graph, int depth,
+                                           bool useSegmentRenderMode) {
     if (depth > 8) {
         MMASSETS_LOG("[MM Assets] STRICT graph depth exceeded: %s", path.c_str());
         return nullptr;
     }
-    auto cached = graph.displayLists.find(path);
+    const std::string key = useSegmentRenderMode ? "segment-render-mode:" + path : path;
+    auto cached = graph.displayLists.find(key);
     if (cached != graph.displayLists.end()) {
         return cached->second->data();
     }
-    auto active = graph.inProgress.find(path);
+    auto active = graph.inProgress.find(key);
     if (active != graph.inProgress.end()) {
         MMASSETS_LOG("[MM Assets] STRICT graph cycle rejected: %s", path.c_str());
         return nullptr;
@@ -921,7 +925,7 @@ static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayLis
     }
 
     auto output = std::make_shared<std::vector<Gfx>>(source, source + commandCapacity);
-    graph.inProgress[path] = output->data();
+    graph.inProgress[key] = output->data();
 
     std::vector<MmDisplayListCommand> commands(commandCapacity);
     for (size_t i = 0; i < commandCapacity; ++i) {
@@ -930,18 +934,18 @@ static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayLis
     }
     if ((graph.optionalSkullKid || graph.optionalAnju) &&
         !MmAssets_ValidateSkullKidCommands(commands, graph.optionalAnju ? 19 : 20)) {
-        graph.inProgress.erase(path);
+        graph.inProgress.erase(key);
         return nullptr;
     }
 
-    MmDisplayListResolveContext resolve = { &graph, depth };
+    MmDisplayListResolveContext resolve = { &graph, depth, useSegmentRenderMode };
     MmDisplayListPatchStats stats = {};
-    const bool valid = MmDisplayList_PatchCommands(commands.data(), commands.size(),
-                                                   MmAssets_ResolveDisplayListReference, &resolve, &stats);
+    const bool valid = MmDisplayList_PatchCommands(
+        commands.data(), commands.size(), MmAssets_ResolveDisplayListReference, &resolve, &stats, useSegmentRenderMode);
     if (!valid || stats.unresolved != 0) {
         MMASSETS_LOG("[MM Assets] STRICT graph rejected: %s (nested=%zu vertices=%zu unresolved=%zu malformed=%zu)",
                      path.c_str(), stats.nestedPatched, stats.verticesPatched, stats.unresolved, stats.malformed);
-        graph.inProgress.erase(path);
+        graph.inProgress.erase(key);
         return nullptr;
     }
 
@@ -950,8 +954,8 @@ static Gfx* MmAssets_PatchDisplayListGraph(const std::string& path, MmDisplayLis
         (*output)[i].words.w1 = commands[i].w1;
     }
     Gfx* result = output->data();
-    graph.displayLists.emplace(path, std::move(output));
-    graph.inProgress.erase(path);
+    graph.displayLists.emplace(key, std::move(output));
+    graph.inProgress.erase(key);
     MMASSETS_LOG("[MM Assets] STRICT graph ready: %s (nested=%zu vertices=%zu textures=%zu renderMode=%zu)",
                  path.c_str(), stats.nestedPatched, stats.verticesPatched, stats.texturesPatched,
                  stats.renderModePatched);
@@ -1083,6 +1087,13 @@ Gfx* MmAssets_LoadDisplayListGraphStrict(const char* displayListPath) {
     auto* graph = MmAssets_GetDisplayListGraph(sMmArchive);
     return displayListPath && graph
                ? MmAssets_PatchDisplayListGraph(MmAssets_StripOtrPrefix(displayListPath), *graph, 0)
+               : nullptr;
+}
+
+Gfx* MmAssets_LoadDisplayListGraphWithRenderModeStrict(const char* displayListPath) {
+    auto* graph = MmAssets_GetDisplayListGraph(sMmArchive);
+    return displayListPath && graph
+               ? MmAssets_PatchDisplayListGraph(MmAssets_StripOtrPrefix(displayListPath), *graph, 0, true)
                : nullptr;
 }
 
@@ -1262,7 +1273,7 @@ static std::shared_ptr<Ship::IResource> MmAssets_LoadResourceObjectFromMmArchive
     return nullptr;
 }
 
-static std::shared_ptr<Ship::IResource> MmAssets_LoadAnjuNativeResource(const char* path) {
+static std::shared_ptr<Ship::IResource> MmAssets_LoadNativeResource(const char* path) {
     if (!sMmArchive || !path)
         return nullptr;
     auto file = sMmArchive->LoadFile(path);
@@ -1353,6 +1364,160 @@ static const char* MmAssets_StripOtrPrefix(const char* path) {
  */
 void* MmAssets_LoadSkeleton(const char* path) {
     return MmAssets_LoadFromMmArchive(MmAssets_StripOtrPrefix(path), nullptr);
+}
+
+namespace {
+struct MmEnemySkeleton {
+    FlexSkeletonHeader header{};
+    std::vector<StandardLimb> limbs;
+    std::vector<void*> segments;
+};
+
+// The copied hierarchy and graph pointers remain valid for registered actors
+// and their fragments across scene changes and global asset cache eviction.
+std::unordered_map<std::string, std::unique_ptr<MmEnemySkeleton>> sMmEnemySkeletons;
+std::unordered_map<std::string, std::shared_ptr<Ship::IResource>> sMmEnemyResources;
+
+std::shared_ptr<Ship::IResource> MmEnemy_LoadResource(const char* path) {
+    path = MmAssets_StripOtrPrefix(path);
+    if (!path)
+        return nullptr;
+    auto cached = sMmEnemyResources.find(path);
+    if (cached != sMmEnemyResources.end())
+        return cached->second;
+    auto resource = MmAssets_LoadNativeResource(path);
+    if (resource)
+        sMmEnemyResources.emplace(path, resource);
+    return resource;
+}
+
+bool MmEnemy_ReadPath(const std::vector<char>& bytes, size_t& at, std::string& out) {
+    if (at > bytes.size() || bytes.size() - at < 4)
+        return false;
+    size_t length = MmKafei::ReadLE32(bytes, at);
+    at += 4;
+    if (length > bytes.size() - at)
+        return false;
+    out.assign(bytes.data() + at, length);
+    at += length;
+    return out.find('\0') == std::string::npos;
+}
+
+bool MmEnemy_WalkLimbs(const std::vector<StandardLimb>& limbs, unsigned index, std::vector<bool>& visited) {
+    if (index == LIMB_DONE)
+        return true;
+    if (index >= limbs.size() || visited[index])
+        return false;
+    visited[index] = true;
+    return MmEnemy_WalkLimbs(limbs, limbs[index].child, visited) &&
+           MmEnemy_WalkLimbs(limbs, limbs[index].sibling, visited);
+}
+} // namespace
+
+static SkeletonHeader* MmAssets_LoadEnemySkeleton(const char* path, u8 expectedType, u8 expectedLimbCount,
+                                                  bool useSegmentRenderMode) {
+    path = MmAssets_StripOtrPrefix(path);
+    if (!sMmArchive || !path || expectedLimbCount == 0 || expectedLimbCount == LIMB_DONE ||
+        (expectedType != SKELANIME_TYPE_NORMAL && expectedType != SKELANIME_TYPE_FLEX))
+        return nullptr;
+    const std::string key = useSegmentRenderMode ? std::string("segment-render-mode:") + path : path;
+    if (auto cached = sMmEnemySkeletons.find(key); cached != sMmEnemySkeletons.end()) {
+        auto& header = cached->second->header.sh;
+        return header.limbCount == expectedLimbCount && header.skeletonType == expectedType ? &header : nullptr;
+    }
+
+    try {
+        // Read the root's scoped limb paths before the stock skeleton factory
+        // can resolve them through the global index.
+        auto file = sMmArchive->LoadFile(path);
+        if (!file || !file->Buffer)
+            return nullptr;
+        const auto& bytes = *file->Buffer;
+        if (bytes.size() < 79 || !MmKafei::Header(bytes, 0x4F534B4C) || bytes[64] != expectedType ||
+            bytes[65] != (char)SOH::LimbType::Standard || bytes[74] != (char)SOH::LimbType::Standard ||
+            MmKafei::ReadLE32(bytes, 66) != expectedLimbCount || MmKafei::ReadLE32(bytes, 75) != expectedLimbCount)
+            return nullptr;
+        unsigned matrices = MmKafei::ReadLE32(bytes, 70);
+        if (matrices > expectedLimbCount || (expectedType == SKELANIME_TYPE_NORMAL && matrices != 0))
+            return nullptr;
+
+        auto* graph = MmAssets_GetDisplayListGraph(sMmArchive);
+        if (!graph)
+            return nullptr;
+        auto result = std::make_unique<MmEnemySkeleton>();
+        result->limbs.reserve(expectedLimbCount);
+        result->segments.reserve(expectedLimbCount);
+        size_t at = 79;
+        unsigned meshes = 0;
+        for (unsigned i = 0; i < expectedLimbCount; ++i) {
+            std::string limbPath;
+            if (!MmEnemy_ReadPath(bytes, at, limbPath) || limbPath.empty())
+                return nullptr;
+            auto resource = MmAssets_LoadNativeResource(limbPath.c_str());
+            auto child = std::dynamic_pointer_cast<SOH::SkeletonLimb>(resource);
+            if (!child || child->limbType != SOH::LimbType::Standard)
+                return nullptr;
+            auto limb = child->limbData.standardLimb;
+            if (!child->dListPtr.empty()) {
+                limb.dList = MmAssets_PatchDisplayListGraph(MmAssets_StripOtrPrefix(child->dListPtr.c_str()), *graph, 0,
+                                                            useSegmentRenderMode);
+                if (!limb.dList)
+                    return nullptr;
+                ++meshes;
+            }
+            result->limbs.push_back({ limb.jointPos, limb.child, limb.sibling, limb.dList });
+        }
+        std::vector<bool> visited(expectedLimbCount, false);
+        if (at != bytes.size() || (expectedType == SKELANIME_TYPE_FLEX && meshes != matrices) ||
+            result->limbs.front().sibling != LIMB_DONE || !MmEnemy_WalkLimbs(result->limbs, 0, visited))
+            return nullptr;
+        for (unsigned i = 0; i < expectedLimbCount; ++i) {
+            if (!visited[i])
+                return nullptr;
+            result->segments.push_back(&result->limbs[i]);
+        }
+        result->header = { { result->segments.data(), expectedLimbCount, expectedType }, (u8)matrices };
+        auto* header = &result->header.sh;
+        sMmEnemySkeletons.emplace(key, std::move(result));
+        return header;
+    } catch (const std::exception& error) {
+        MMASSETS_LOG("[MM Assets] Enemy skeleton rejected: %s (%s)", path, error.what());
+        return nullptr;
+    }
+}
+
+SkeletonHeader* MmAssets_LoadEnemySkeletonStrict(const char* path, u8 expectedType, u8 expectedLimbCount) {
+    return MmAssets_LoadEnemySkeleton(path, expectedType, expectedLimbCount, false);
+}
+
+SkeletonHeader* MmAssets_LoadEnemySkeletonWithRenderModeStrict(const char* path, u8 expectedType,
+                                                               u8 expectedLimbCount) {
+    return MmAssets_LoadEnemySkeleton(path, expectedType, expectedLimbCount, true);
+}
+
+AnimationHeader* MmAssets_LoadEnemyAnimationStrict(const char* path, u8 limbCount) {
+    try {
+        auto resource = std::dynamic_pointer_cast<SOH::Animation>(MmEnemy_LoadResource(path));
+        if (!resource || resource->type != SOH::AnimationType::Normal)
+            return nullptr;
+        const auto frames = resource->animationData.animationHeader.common.frameCount;
+        return frames > 0 && MmNormalActor::ValidateAnimation(resource, limbCount, frames)
+                   ? static_cast<AnimationHeader*>(resource->GetRawPointer())
+                   : nullptr;
+    } catch (const std::exception& error) {
+        MMASSETS_LOG("[MM Assets] Enemy animation rejected: %s (%s)", path, error.what());
+        return nullptr;
+    }
+}
+
+void* MmAssets_LoadEnemyTextureStrict(const char* path) {
+    try {
+        auto resource = MmEnemy_LoadResource(path);
+        return MmNormalActor::ValidateTexture(resource) ? resource->GetRawPointer() : nullptr;
+    } catch (const std::exception& error) {
+        MMASSETS_LOG("[MM Assets] Enemy texture rejected: %s (%s)", path, error.what());
+        return nullptr;
+    }
 }
 
 #ifdef COMBO_BUILD
@@ -1486,8 +1651,8 @@ bool MmAssets_LoadNormalActor(int actorType, unsigned char pose, MmNormalActorRe
         return false;
     try {
         auto retained = std::make_unique<std::vector<MmNormalActor::Resource>>();
-        auto load = type == STATIC_STORY_ACTOR_ANJU ? MmAssets_LoadAnjuNativeResource
-                                                    : MmAssets_LoadResourceObjectFromMmArchive;
+        auto load =
+            type == STATIC_STORY_ACTOR_ANJU ? MmAssets_LoadNativeResource : MmAssets_LoadResourceObjectFromMmArchive;
         auto skeleton = load(presentation->skeletonPath);
         auto animation = load(presentation->animationPath);
         if (type == STATIC_STORY_ACTOR_ANJU) {
@@ -5799,6 +5964,11 @@ void MmSfx_StopAtPos(u16 sfxId, Vec3f* pos) {
     // Stopping by ID alone would also silence other monkeys in the room.
     MmAudioScopedLock audioLock;
     AudioMmSfx_StopByPosAndId(pos, sfxId);
+}
+
+void MmSfx_StopAtEmitter(Vec3f* pos) {
+    MmAudioScopedLock audioLock;
+    AudioMmSfx_StopByPos(pos);
 }
 
 void MmSfx_Stop(u16 sfxId) {

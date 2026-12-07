@@ -624,6 +624,7 @@ void EnBox_UpdateTexture(EnBox* this, PlayState* play) {
     int isVanilla = !csmc || (requiresStoneAgony && !CHECK_QUEST_ITEM(QUEST_STONE_OF_AGONY)) || concealContents;
     matchSize = matchSize && !concealContents;
 
+    bool strayFairy = (matchSize || !isVanilla) && Randomizer_IsStrayFairyReward(chestItem);
     if (matchSize || !isVanilla) {
         getItemCategory = Randomizer_AdjustItemCategory(chestItem);
     }
@@ -631,8 +632,8 @@ void EnBox_UpdateTexture(EnBox* this, PlayState* play) {
     if (matchSize) {
         // Classic CSMC categories. Keep actor params/type intact: they also
         // control switch, room-clear, song, falling and Lens of Truth behavior.
-        bool small = getItemCategory == ITEM_CATEGORY_JUNK || getItemCategory == ITEM_CATEGORY_SMALL_KEY ||
-                     getItemCategory == ITEM_CATEGORY_SKULLTULA_TOKEN;
+        bool small = strayFairy || getItemCategory == ITEM_CATEGORY_JUNK ||
+                     getItemCategory == ITEM_CATEGORY_SMALL_KEY || getItemCategory == ITEM_CATEGORY_SKULLTULA_TOKEN;
         Actor_SetScale(&this->dyna.actor, small ? 0.005f : 0.01f);
         Actor_SetFocus(&this->dyna.actor, small ? 20.0f : 40.0f);
     } else {
@@ -661,7 +662,9 @@ void EnBox_UpdateTexture(EnBox* this, PlayState* play) {
     }
 
     // Change model/texture
-    if (!isVanilla) {
+    if (!isVanilla && strayFairy) {
+        EnBox_LoadChestPair(this, gChestBodyFairyDL, gChestLidFairyDL);
+    } else if (!isVanilla) {
         switch (getItemCategory) {
             case ITEM_CATEGORY_MAJOR:
                 EnBox_LoadChestPair(this, gChestBodyMajorDL, gChestLidMajorDL);

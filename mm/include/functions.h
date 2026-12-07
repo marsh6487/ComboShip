@@ -164,6 +164,7 @@ s32 Room_ProcessRoomRequest(PlayState* play, RoomContext* roomCtx);
 void Room_Draw(PlayState* play, Room* room, u32 flags);
 
 void Room_FinishRoomChange(PlayState* play, RoomContext* roomCtx);
+u8 Inventory_GetEquippedBItem(void);
 s32 Inventory_GetBtnBItem(PlayState* play);
 void Inventory_ChangeEquipment(s16 value);
 u8 Inventory_DeleteEquipment(PlayState* play, s16 equipment);

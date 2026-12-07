@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_snowball2.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_goroiwa/object_goroiwa.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
@@ -627,7 +628,5 @@ void ObjSnowball2_Update(Actor* thisx, PlayState* play) {
 }
 
 void ObjSnowball2_Draw(Actor* thisx, PlayState* play) {
-    ObjSnowball2* this = (ObjSnowball2*)thisx;
-
-    Gfx_DrawDListOpa(play, object_goroiwa_DL_008B90);
+    ContainerTint_DrawOpa(play, (Gfx*)object_goroiwa_DL_008B90, MM_GetContainerTint(thisx, play));
 }

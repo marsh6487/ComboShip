@@ -1,5 +1,6 @@
 #include "ComboIkanaShieldResources.h"
 #include "Rando/Rando.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "Rando/SoulShuffle.h"
 #include "objects/object_gi_sutaru/object_gi_sutaru.h"
 #include "Rando/DungeonItemVisuals.h"
@@ -3980,6 +3981,11 @@ void Rando::DrawResolvedItem(RandoItemId randoItemId, RandoCheckId randoCheckId,
             break;
         case RI_OOT_NEI_MOGMA_MITTS:
             DrawOotNeiMogmaMitts();
+            break;
+        case RI_BANJO_MASK:
+            if (!BanjoMask_DrawGetItem(gPlayState)) {
+                GetItem_Draw(gPlayState, GID_MASK_KEATON);
+            }
             break;
         case RI_OOT_NEI_MARIO_MASK:
             DrawOotNeiMarioMask();

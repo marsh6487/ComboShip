@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_comb.h"
+#include "combo/rando/ContainerTint.h"
 #include "objects/object_comb/object_comb.h"
 #include "GameInteractor/GameInteractor.h"
 
@@ -569,7 +570,10 @@ void ObjComb_Draw(Actor* thisx, PlayState* play) {
     Matrix_Scale(this->actor.scale.x, this->actor.scale.y, this->actor.scale.z, MTXMODE_APPLY);
 
     MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
+    u32 tint = MM_GetContainerTint(thisx, play);
+    POLY_OPA_DISP = ContainerTint_Begin(POLY_OPA_DISP, tint);
     gSPDisplayList(POLY_OPA_DISP++, gBeehiveDL);
+    POLY_OPA_DISP = ContainerTint_End(POLY_OPA_DISP, tint);
 
     Collider_UpdateSpheres(0, &this->collider);
 

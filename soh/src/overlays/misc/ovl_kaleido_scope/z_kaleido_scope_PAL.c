@@ -2086,6 +2086,10 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                 }
             }
         } else {
+            const char* swordPrompt =
+                pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && pauseCtx->pageIndex == PAUSE_EQUIP
+                    ? KaleidoEquip_GetSwordPrompt(play)
+                    : NULL;
             bool pauseAnyCursor =
                 (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
                 (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON);
@@ -2205,6 +2209,15 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                         KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPlayMelodyTextures[gSaveContext.language],
                                                     D_8082ADE8[gSaveContext.language], 16, 4);
                 }
+            } else if (swordPrompt != NULL) {
+                GfxPrint printer;
+                GfxPrint_Init(&printer);
+                GfxPrint_Open(&printer, POLY_OPA_DISP);
+                GfxPrint_SetColor(&printer, 255, 255, 255, pauseCtx->alpha);
+                GfxPrint_SetPos(&printer, (40 - strlen(swordPrompt)) / 2, 25 - pauseCtx->infoPanelOffsetY / 8);
+                GfxPrint_Printf(&printer, "%s", swordPrompt);
+                POLY_OPA_DISP = GfxPrint_Close(&printer);
+                GfxPrint_Destroy(&printer);
             } else if (pauseCtx->pageIndex == PAUSE_EQUIP) {
                 pauseCtx->infoPanelVtx[16].v.ob[0] = pauseCtx->infoPanelVtx[18].v.ob[0] = WREG(64 + languageOffset);
 

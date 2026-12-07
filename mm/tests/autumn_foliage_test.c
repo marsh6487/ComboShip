@@ -49,6 +49,11 @@ int MMWeather_SeasonForPlay(const PlayState* current) {
 float MMWeather_RandomFloat(void) {
     return 0.75f;
 }
+u32 MM_GetContainerTint(Actor* actor, PlayState* current) {
+    (void)actor;
+    REQUIRE(current == &play);
+    return 0;
+}
 int32_t CVarGetInteger(const char* key, int32_t fallback) {
     (void)key;
     return fallback;

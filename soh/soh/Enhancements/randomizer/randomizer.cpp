@@ -2530,6 +2530,10 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
         case RG_MARIO_MASK:
             Flags_SetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK);
             break;
+        case RG_BANJO_MASK:
+            Flags_SetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK);
+            CVarSetInteger("gBrokenItems.Enabled", 1);
+            break;
         // Rod of Seasons — sibling items over the rod's cell (slate idiom). Each lights its own
         // season, and the first one obtained hands over the rod itself.
         case RG_SEASON_SPRING:

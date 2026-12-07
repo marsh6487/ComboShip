@@ -3970,7 +3970,8 @@ typedef enum {
     // true
     // ```
     // #### `args`
-    // - none
+    // - `Player*`
+    // - `PlayState*`
     VB_PUTAWAY_BECAUSE_DISABLED_ITEM_BUTTONS,
 
     // #### `result`
