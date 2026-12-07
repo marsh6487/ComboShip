@@ -21,9 +21,17 @@ constexpr size_t kRevisionCount = 23;
 constexpr uint32_t kAllTradeHistory = (1u << kRevisionCount) - 1;
 constexpr uint64_t kCanary = UINT64_C(0xA9B81347CDEF0203);
 static_assert(ARRAY_COUNT(NeiSaveData{}.tradeAdultRevision) == kRevisionCount);
-static_assert(sizeof(NeiSaveData) - offsetof(NeiSaveData, tradeAdultRevision) -
-                  sizeof(NeiSaveData{}.tradeAdultRevision) < alignof(NeiSaveData),
-              "Trade revisions must remain appended after existing save fields");
+constexpr size_t kTradeRevisionEnd = offsetof(NeiSaveData, tradeAdultRevision) +
+                                     sizeof(NeiSaveData{}.tradeAdultRevision);
+#ifdef PERSISTENCE_MM
+static_assert(offsetof(NeiSaveData, banjoMaskOwned) == kTradeRevisionEnd,
+              "Banjo ownership must follow the existing trade revisions");
+constexpr size_t kSaveFieldEnd = offsetof(NeiSaveData, banjoMaskOwned) + sizeof(NeiSaveData{}.banjoMaskOwned);
+#else
+constexpr size_t kSaveFieldEnd = kTradeRevisionEnd;
+#endif
+static_assert(sizeof(NeiSaveData) - kSaveFieldEnd < alignof(NeiSaveData),
+              "Trade revisions and later save fields must remain at the end of the save");
 
 struct GuardedNei {
     uint64_t before;

@@ -50,7 +50,7 @@ def main():
         game_flags = ["-DF3DEX_GBI_2", "-DCOMBO_BUILD", "-DMM_BUILD_DLL",
                       "-DCONTROLLERBUTTONS_T=uint32_t", "-DNON_EQUIVALENT", "-DNON_MATCHING"]
         game_flags += ["-I" + str(ROOT / path) for path in
-                       ("mm/include", "mm/include/PR", "mm/src", "mm/2s2h", "mm/assets", "mm/mods",
+                       (".", "mm/include", "mm/include/PR", "mm/src", "mm/2s2h", "mm/assets", "mm/mods",
                         "libultraship/include", "libultraship/src", "combo", "combo/menu")]
         native_compiler = shlex.split(os.environ.get("CC", "cc"))
         for source in ("mm/src/code/z_kankyo.c", "mm/src/code/z_play.c", "mm/src/code/z_vr_box.c", "mm/src/code/z_scene_proc.c",
