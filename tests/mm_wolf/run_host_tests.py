@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory(prefix='mm-wolf-host-') as td:
     input_body=player_source[input_start:input_end]
     native_actions.write_text('#include "global.h"\n'
                               '#include "2s2h/Enhancements/Audio/MMWeather.h"\n'
+                              '#include "combo/gameplay/banjo/BanjoMask.h"\n'
                               '#include "mods/nei_save.h"\n'
                               'u8 RocBoots_OnWater(void);\n'
                               '#include "mods/forms/wolf_link_host.h"\n'
