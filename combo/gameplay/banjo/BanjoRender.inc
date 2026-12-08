@@ -15,7 +15,7 @@ typedef struct {
 // Vertices stay in model space at four steps per BK unit; whole game units
 // would bend the face and the seams.
 #define MODEL_PRECISION 4.0f
-static void ComputeTint(PlayState* play, uint8_t* outTint) {
+static void ComputeTint(const PlayState* play, uint8_t* outTint) {
     const float strength = 0.65f;
 
     for (int32_t channel = 0; channel < 3; channel++) {

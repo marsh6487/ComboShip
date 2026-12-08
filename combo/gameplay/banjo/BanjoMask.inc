@@ -8,6 +8,7 @@
 
 #include "BanjoRender.inc"
 #include "BanjoMaskGiMesh.inc"
+#include "BanjoHdDraw.inc"
 
 // Asset and appendage IDs used by Skijer's ROM-backed Banjo Mask (2Ship Unbound
 // ef49674e).
@@ -22,18 +23,7 @@ enum {
     BANJO_PLAYER_MODEL = 0x34E,
 };
 
-typedef enum {
-    POSE_IDLE,
-    POSE_WALK,
-    POSE_RUN,
-    POSE_JUMP,
-    POSE_FALL,
-    POSE_SWIM,
-    POSE_TREAD,
-    POSE_COUNT,
-} BanjoPose;
-
-static const uint16_t sBanjoClipIds[POSE_COUNT] = {
+static const uint16_t sBanjoClipIds[POSE_TROT] = {
     BANJO_IDLE, BANJO_WALK, BANJO_RUN, BANJO_JUMP, BANJO_FALL, BANJO_SWIM, BANJO_TREAD_WATER,
 };
 
@@ -48,13 +38,13 @@ typedef struct {
 } BanjoAnimationState;
 
 static BkModel sBanjoModel;
-static BkAnimation sBanjoClips[POSE_COUNT];
+static BkAnimation sBanjoClips[POSE_TROT];
 static BkBoneChannels sBanjoChannels[BK_BONE_MAX];
 static BkMatrix sBanjoBones[BK_BONE_MAX + 1];
 static BanjoAnimationState sBanjoPlayer;
 static BkMesh sBanjoMaskGi;
 
-bool BanjoMask_Prepare(void) {
+static bool BanjoMask_PrepareRom(void) {
     if (sBanjoModel.data != NULL) {
         return true;
     }
@@ -83,6 +73,10 @@ bool BanjoMask_Prepare(void) {
         return false;
     }
     return true;
+}
+
+bool BanjoMask_Prepare(void) {
+    return BanjoHdPrepare() || BanjoMask_PrepareRom();
 }
 
 static BanjoPose SelectBanjoPose(Player* player) {
@@ -168,7 +162,7 @@ static void UpdateBanjoBodyParts(Player* player, Vec3f origin, float scale) {
     player->actor.focus.pos = player->bodyPartsPos[PLAYER_BODYPART_HEAD];
 }
 
-static bool PrepareFromDraw(void) {
+static bool PrepareRomFromDraw(void) {
     static bool attempted = false;
     if (sBanjoModel.data != NULL) {
         return true;
@@ -177,23 +171,34 @@ static bool PrepareFromDraw(void) {
         return false;
     }
     attempted = true;
-    return BanjoMask_Prepare();
+    return BanjoMask_PrepareRom();
 }
 
 bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     if (player != GET_PLAYER(play) || !CVarGetInteger(BANJO_MODE_CVAR, 0) || !BANJO_MASK_OWNED() ||
-        !BANJO_CAN_USE_BODY(player) || !PrepareFromDraw()) {
+        !BANJO_CAN_USE_BODY(player)) {
         return false;
     }
 
     const float speed = fabsf(BANJO_PLAYER_SPEED(player));
-    const BkMesh* mesh = BuildBanjoPose(play, &sBanjoPlayer, SelectBanjoPose(player), speed);
+    if (!isfinite(speed)) {
+        return false;
+    }
+    const BanjoPose original = SelectBanjoPose(player);
+    const BanjoPlacement placement = {
+        player->actor.world.pos, { 0.0f, player->actor.shape.rot.y * (180.0f / 32768.0f), 0.0f }, 0.4f,
+    };
+    if (BanjoHdDrawPlayer(play, player, original, speed, &placement)) {
+        UpdateBanjoBodyParts(player, placement.position, placement.scale);
+        return true;
+    }
+    if (!PrepareRomFromDraw()) {
+        return false;
+    }
+    const BkMesh* mesh = BuildBanjoPose(play, &sBanjoPlayer, original, speed);
     if (!mesh->triangleCount) {
         return false;
     }
-    const BanjoPlacement placement = { player->actor.world.pos,
-                                       { 0.0f, player->actor.shape.rot.y * (180.0f / 32768.0f), 0.0f },
-                                       0.4f };
     const Vtx* vertices = BanjoRender_DrawMesh(play, mesh, &sBanjoModel, &placement);
     if (vertices == NULL) {
         return false;
@@ -258,7 +263,7 @@ bool BanjoMask_DrawGetItem(PlayState* play) {
     if (DrawBanjoGiArchive(play)) {
         return true;
     }
-    if (!PrepareFromDraw()) {
+    if (!PrepareRomFromDraw()) {
         return false;
     }
     if (!sBanjoMaskGi.triangleCount) {

@@ -530,6 +530,7 @@ set(ALL_FILES
 ################################################################################
 add_library(${PROJECT_NAME} SHARED ${ALL_FILES})
 target_sources(${PROJECT_NAME} PRIVATE
+    ../combo/gameplay/banjo/BanjoHdArchive.cpp
     ../combo/gameplay/banjo/banjo_rom.c
     ../combo/gameplay/banjo/bk_animation.c
     ../combo/gameplay/banjo/bk_assets.c
