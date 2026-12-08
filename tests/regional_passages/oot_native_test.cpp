@@ -329,6 +329,9 @@ extern "C" {
 s16 gLinkObjectIds[2]{};
 s32 Object_Spawn(ObjectContext *, s16) { return 0; }
 void Math_Vec3f_Copy(Vec3f *dest, Vec3f *source) { *dest = *source; }
+// Fixed-season reward anchors are covered by the OoT reward spawn fixture.
+void ComboFixedSeasonOot_ReadEntrances(PlayState *, unsigned) {}
+void ComboFixedSeasonOot_ReadSpawns(PlayState *, const ActorEntry *, unsigned) {}
 }
 /* NATIVE_SCENE_COMMANDS */
 static void NativePlayerInitRespawn(PlayState *play, Player *self) {
