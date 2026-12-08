@@ -2989,9 +2989,9 @@ static void Interface_RestoreStashedSword(PlayState* play) {
     const u8 stashed = gSaveContext.buttonStatus[EQUIP_SLOT_B];
     const u8 tier = GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD);
     const u8 extSword = Nei_Save()->extEquipSword;
-    const bool shortSword = tier >= EQUIP_VALUE_SWORD_KOKIRI && tier <= EQUIP_VALUE_SWORD_GILDED &&
-                            ((stashed >= ITEM_SWORD_KOKIRI && stashed <= ITEM_SWORD_GILDED) ||
-                             stashed == ITEM_SWORD_MASTER);
+    const bool shortSword =
+        tier >= EQUIP_VALUE_SWORD_KOKIRI && tier <= EQUIP_VALUE_SWORD_GILDED &&
+        ((stashed >= ITEM_SWORD_KOKIRI && stashed <= ITEM_SWORD_GILDED) || stashed == ITEM_SWORD_MASTER);
     const bool longSword = MmSword_IsLongsword(stashed) || stashed == ITEM_SWORD_KNIFE;
     const bool extendedSword = extSword != 0 && stashed == ExtEquip_GetItemId(EQUIP_TYPE_SWORD, extSword);
     if (shortSword || longSword || extendedSword) {

@@ -148,10 +148,10 @@ inline ComboForeignResolve ComboFillForeignDrawInfo(RandomizerCheck rc, int slot
     if (rcStatic == CW_DRAW_NOT_READY) {
         return ComboForeignResolve::NotReady; // MM's rando state isn't up — retry, don't freeze
     }
-    if (rcStatic == 0 || (raw.dlistCount <= 0 && raw.drawKind != CW_DRAW_KIND_SEASON_GI &&
-                          raw.drawKind != CW_DRAW_KIND_OOT_NATIVE_EQUIPMENT &&
-                          raw.drawKind != CW_DRAW_KIND_MAGIC_MIRROR && raw.drawKind != CW_DRAW_KIND_ZFG_WALLET &&
-                          raw.drawKind != CW_DRAW_KIND_BANJO_MASK)) {
+    if (rcStatic == 0 ||
+        (raw.dlistCount <= 0 && raw.drawKind != CW_DRAW_KIND_SEASON_GI &&
+         raw.drawKind != CW_DRAW_KIND_OOT_NATIVE_EQUIPMENT && raw.drawKind != CW_DRAW_KIND_MAGIC_MIRROR &&
+         raw.drawKind != CW_DRAW_KIND_ZFG_WALLET && raw.drawKind != CW_DRAW_KIND_BANJO_MASK)) {
         // ComboShip: no static DL row — try the animated ABI (MM stray fairies). MM only describes
         // the item; ComboForeignAnim_Draw (combo/menu/ComboForeignAnim.h) loads + draws it.
         static Fn_GetItemAnimDrawInfo sGetItemAnimDrawInfo = nullptr;

@@ -43,8 +43,7 @@ void EnOkarinaEffect_Destroy(Actor* thisx, PlayState* play) {
     if (this->timer == STORMS_PUZZLE_PULSE_TIME) {
         Flags_UnsetEnv(play, 5);
     }
-    if (this->actionFunc == EnOkarinaEffect_TriggerPuzzleOnly ||
-        this->actionFunc == EnOkarinaEffect_ManagePuzzleOnly) {
+    if (this->actionFunc == EnOkarinaEffect_TriggerPuzzleOnly || this->actionFunc == EnOkarinaEffect_ManagePuzzleOnly) {
         return;
     }
 
@@ -93,8 +92,8 @@ static s32 EnOkarinaEffect_AdvanceTimer(EnOkarinaEffect* this, PlayState* play) 
     }
     const s32 canAdvance =
         this->timer >= 250 || (play->pauseCtx.state == 0 && play->gameOverCtx.state == GAMEOVER_INACTIVE &&
-                              play->msgCtx.msgLength == 0 && !FrameAdvance_IsEnabled(play) &&
-                              (play->transitionMode == TRANS_MODE_OFF || gSaveContext.gameMode != GAMEMODE_NORMAL));
+                               play->msgCtx.msgLength == 0 && !FrameAdvance_IsEnabled(play) &&
+                               (play->transitionMode == TRANS_MODE_OFF || gSaveContext.gameMode != GAMEMODE_NORMAL));
     if (canAdvance && (play->envCtx.indoors || play->envCtx.unk_1F != 1)) {
         this->timer--;
         osSyncPrintf("\nthis->timer=[%d]", this->timer);

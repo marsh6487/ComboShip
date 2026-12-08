@@ -1124,8 +1124,9 @@ void ApplyShared(const nlohmann::json& sh, bool arriving = false) {
             ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             MM_EQ.equipment = (uint16_t)((MM_EQ.equipment & ~0xF) | EQUIP_VALUE_SWORD_GILDED);
             bItem = ITEM_SWORD_MASTER;
-        } else if (sw == 3 && canSelect && (Nei_Save()->comboObtained[FC_OOT_SWORD_BIGGORON] != 0 ||
-                                           MM_INV.items[SLOT_SWORD_GREAT_FAIRY] == ITEM_SWORD_GREAT_FAIRY)) {
+        } else if (sw == 3 && canSelect &&
+                   (Nei_Save()->comboObtained[FC_OOT_SWORD_BIGGORON] != 0 ||
+                    MM_INV.items[SLOT_SWORD_GREAT_FAIRY] == ITEM_SWORD_GREAT_FAIRY)) {
             ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             // This is the equipment-page representation; native GFS remains a C/D item.
             bItem = ITEM_SWORD_BGS;

@@ -1509,7 +1509,7 @@ static s16 Item_SelectRefillDrop(RandomDropSource source, f32 roll) {
 }
 
 static void Item_DropCollectibleRandomForSource(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params,
-                                               RandomDropSource source) {
+                                                RandomDropSource source) {
     EnItem00* spawnedActor;
     u8 dropId;
     s32 dropQuantity;
