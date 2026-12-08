@@ -1,4 +1,4 @@
-"""Run the production water backup functions and lifecycle registration.
+"""Run the production water backup, seasonal surface, and lifecycle functions.
 
 The fixture compiles the actual functions from season_scene.cpp, with only
 the engine types/event dispatcher supplied locally. Missing destruction cleanup
@@ -25,24 +25,57 @@ def function(source, marker):
 def run(source_path, sanitize):
     src = Path(source_path).read_text()
     begin = src.index('#define SEASON_WATER_GONE')
-    end = src.index('typedef enum {', begin)
-    production = src[begin:end] + '\n' + function(src, 'void RegisterSeasonSceneEffects()')
+    end = src.index('// VANILLA WEATHER TAGS', begin)
+    lake_constants = src[src.index('#define LHO_WATER_PLANE'):src.index("// Zora's Domain's frozen water.")]
+    production = '\n'.join((lake_constants, function(src, 'static u8 SeasonScene_Active(void)'),
+                            function(src, 'static void SeasonScene_OnInitLakeHylia(void* refActor)'),
+                            src[begin:end], function(src, 'void RegisterSeasonSceneEffects()')))
     harness = r'''
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <iostream>
+#include <string>
 #include <type_traits>
 #include <vector>
 using s16 = int16_t;
 using s32 = int32_t;
+using u8 = uint8_t;
+enum { SCENE_GROTTOS, SCENE_LAKE_HYLIA, SCENE_FOREST_TEMPLE };
+enum { SEASON_SUMMER, SEASON_WINTER, SEASON_OFF };
 struct WaterBox { s16 xMin, ySurface, zMin, xLength, zLength; uint32_t properties; };
 static_assert(sizeof(WaterBox) == 16);
 static_assert(offsetof(WaterBox, ySurface) == 2);
 struct CollisionHeader { uint16_t numWaterBoxes; WaterBox* waterBoxes; };
+struct Actor { struct { struct { float y; } pos; } world; int params; };
+struct BgSpot06Objects { struct { Actor actor; } dyna; float lakeHyliaWaterLevel; };
+struct PlayState { struct { CollisionHeader* colHeader; } colCtx; int sceneNum; };
+static PlayState* gPlayState;
+static struct { int sceneLayer; } gSaveContext;
+static u8 season = SEASON_OFF;
+static int grottoTrianglePatches, otherTrianglePatches, grottoIcePatches;
+static u8 Seasons_GetSeason() { return season; }
+static u8 Seasons_SeasonCount() { return 4; }
+static bool ZorasDomain_IsAlwaysThawed(const PlayState*) { return false; }
+static void Actor_Kill(Actor*) {}
+static void ResourceMgr_UnpatchGfxByName(const char*, const char*) {}
+static void ResourceMgr_PatchGfxByName(const char* path, const char* tag, int, int) {
+    const bool grotto = std::strstr(path, "/kakusiana_scene/") != nullptr;
+    if (std::strncmp(tag, "seasonWaterTri_", 15) == 0) {
+        ++(grotto ? grottoTrianglePatches : otherTrianglePatches);
+    }
+    if (grotto && std::strncmp(tag, "seasonWaterTex_", 15) == 0) {
+        ++grottoIcePatches;
+    }
+}
+#define gsDPSetTextureImage(...) 0
+#define gsSPNoOp() 0
+#define ARRAY_COUNT(array) static_cast<s32>(std::size(array))
+#include "season_water_dls.inc"
 #define MIN(a,b) std::min<s32>((a),(b))
 #define COND_ID_HOOK(...) do {} while (0)
 struct GameInteractor {
@@ -93,15 +126,54 @@ int main() {
     delete nextHeader;
     delete[] next;
     SeasonScene_RestoreWaterBoxes();
+
+    WaterBox boxes[4]{};
+    boxes[LHWB_MAIN_1].ySurface = -40;
+    CollisionHeader header{4, boxes};
+    PlayState play{{&header}, SCENE_GROTTOS};
+    gPlayState = &play;
+    season = SEASON_SUMMER;
+    SeasonScene_UpdateWater(&play);
+    assert(boxes[LHWB_MAIN_1].ySurface == -40);
+    assert(grottoTrianglePatches == 0 && otherTrianglePatches > 0);
+    play.sceneNum = SCENE_FOREST_TEMPLE;
+    SeasonScene_UpdateWater(&play);
+    assert(boxes[LHWB_MAIN_1].ySurface == SEASON_WATER_GONE);
+    play.sceneNum = SCENE_GROTTOS;
+    SeasonScene_UpdateWater(&play);
+    assert(boxes[LHWB_MAIN_1].ySurface == -40);
+    season = SEASON_WINTER;
+    SeasonScene_UpdateWater(&play);
+    assert(grottoIcePatches > 0 && boxes[LHWB_MAIN_1].ySurface == -40);
+
+    play.sceneNum = SCENE_LAKE_HYLIA;
+    season = SEASON_SUMMER;
+    BgSpot06Objects lake{};
+    lake.dyna.actor.params = LHO_WATER_PLANE;
+    SeasonScene_OnInitLakeHylia(&lake);
+    SeasonScene_UpdateWater(&play);
+    assert(lake.lakeHyliaWaterLevel == LH_LEVEL_DRY && lake.dyna.actor.world.pos.y == LH_WATER_LEVEL_RAISED);
+    assert(boxes[LHWB_MAIN_1].ySurface == LH_WATER_LEVEL_LOWERED);
+    assert(boxes[LHWB_MAIN_2].ySurface == LH_WATER_LEVEL_LOWERED);
+    assert(boxes[LHWB_GERUDO_VALLEY_RIVER_LOWER].ySurface == LH_WATER_LEVEL_RIVER_LOWERED);
+    gSaveContext.sceneLayer = 4;
+    SeasonScene_OnInitLakeHylia(&lake);
+    assert(lake.dyna.actor.world.pos.y == LH_WATER_LEVEL_RAISED + LH_LEVEL_DRY);
+    season = SEASON_WINTER;
+    SeasonScene_OnInitLakeHylia(&lake);
+    assert(lake.lakeHyliaWaterLevel == LH_LEVEL_FULL && lake.dyna.actor.world.pos.y == LH_WATER_LEVEL_RAISED);
+    assert(boxes[LHWB_MAIN_1].ySurface == LH_WATER_LEVEL_RAISED);
+
     std::cout << "PASS: registered destruction restores six original water levels; "
-                 "reload, repeated cleanup, and later seasons use no freed memory\n";
+                 "Summer grotto pools, native low Lake Hylia, and Winter water remain valid\n";
 }
 '''
     with tempfile.TemporaryDirectory(prefix='field-water-lifetime-') as work:
         path = Path(work) / 'water_lifetime.cpp'
         binary = Path(work) / 'water_lifetime'
         path.write_text(harness)
-        cmd = ['c++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror']
+        cmd = ['c++', '-std=c++20', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+               '-I', str(Path(source_path).resolve().parent)]
         if sanitize:
             cmd += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-no-pie']
         subprocess.run(cmd + [str(path), '-o', str(binary)], check=True)

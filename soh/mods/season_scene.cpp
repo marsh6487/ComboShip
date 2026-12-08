@@ -22,6 +22,8 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/ActorDB.h"
+#include "soh/OTRGlobals.h"
+#include <cstring>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -68,8 +70,7 @@ extern PlayState* gPlayState;
 #define LH_WATER_LEVEL_LOWERED (LH_WATER_LEVEL_RAISED - 680)
 #define LH_WATER_LEVEL_RIVER_LOWERED (LH_WATER_LEVEL_RIVER_RAISED - 80)
 #define LH_RIVER_LOWER_Z 2203
-// The actor's plane sits at lakeHyliaWaterLevel + LH_WATER_LEVEL_RAISED; 0 is full, -681 is the
-// dry lake bed. Drop this further to sink the plane out of the world entirely.
+// The low-water display list already places the remaining water below the actor origin.
 #define LH_LEVEL_FULL 0.0f
 #define LH_LEVEL_DRY (-681.0f)
 
@@ -114,9 +115,8 @@ extern "C" void SeasonScene_SuppressVoidDamage(void) {
 // ============================================================================
 
 /**
- * Lake Hylia. The water plane actor IS the visible surface — world.pos.y is
- * lakeHyliaWaterLevel + LH_WATER_LEVEL_RAISED — and it writes the water boxes to match. Both have
- * to move together or Link swims through empty air over a dry bed.
+ * Lake Hylia's high-water mesh follows the actor's height. Its low-water mesh already has the
+ * drop baked in, so use the native actor origin when selecting that mesh in Summer.
  */
 static void SeasonScene_OnInitLakeHylia(void* refActor) {
     BgSpot06Objects* self = static_cast<BgSpot06Objects*>(refActor);
@@ -140,7 +140,8 @@ static void SeasonScene_OnInitLakeHylia(void* refActor) {
     WaterBox* waterBoxes = gPlayState->colCtx.colHeader->waterBoxes;
 
     self->lakeHyliaWaterLevel = dry ? LH_LEVEL_DRY : LH_LEVEL_FULL;
-    self->dyna.actor.world.pos.y = self->lakeHyliaWaterLevel + LH_WATER_LEVEL_RAISED;
+    const bool usesLowMesh = dry && gSaveContext.sceneLayer < 4;
+    self->dyna.actor.world.pos.y = LH_WATER_LEVEL_RAISED + (usesLowMesh ? LH_LEVEL_FULL : self->lakeHyliaWaterLevel);
 
     waterBoxes[LHWB_MAIN_1].ySurface = dry ? LH_WATER_LEVEL_LOWERED : LH_WATER_LEVEL_RAISED;
     waterBoxes[LHWB_MAIN_2].ySurface = waterBoxes[LHWB_MAIN_1].ySurface;
@@ -566,8 +567,7 @@ static void SeasonScene_OnInitBeanSpot(void* refActor) {
 // ============================================================================
 
 // Most scene-by-scene wishes turn out to be one of these two, so they are a table rather than an
-// adapter each: red ice and icicles should not exist in Summer, the Zora's Domain waterfall should
-// be walkable through. Adding a behaviour is adding a row.
+// adapter each: summer can thaw ice scenery and winter can hide ordinary fairies.
 typedef enum {
     SEASON_RULE_ABSENT,       // the actor is not in the world this season
     SEASON_RULE_NO_COLLISION, // it is there, but you pass through it (dynapoly actors only)
@@ -585,7 +585,7 @@ typedef struct {
 } SeasonActorRule;
 
 static const SeasonActorRule sSeasonActorRules[] = {
-    // Ice Cavern thaws in Summer: no red ice to burn, no icicles overhead.
+    // Routed through SeasonScene_OnInitIceActor to preserve dungeon puzzles and shuffle checks.
     { ACTOR_BG_ICE_SHELTER, SEASON_RULE_ANY_PARAMS, SEASON_BIT(SEASON_SUMMER), SEASON_RULE_ABSENT },
     { ACTOR_BG_ICE_TURARA, SEASON_RULE_ANY_PARAMS, SEASON_BIT(SEASON_SUMMER), SEASON_RULE_ABSENT },
     // Bg_Spot07_Taki is NOT listed: it already carries both states itself, and its own
@@ -626,6 +626,19 @@ static void SeasonScene_ApplyActorRule(void* refActor) {
         }
         return;
     }
+}
+
+static void SeasonScene_OnInitIceActor(void* refActor) {
+    const Actor* actor = static_cast<const Actor*>(refActor);
+    const auto shuffleSetting = actor->id == ACTOR_BG_ICE_SHELTER ? RSK_SHUFFLE_RED_ICE : RSK_SHUFFLE_ICICLES;
+
+    // Preserve native Ice Cavern placements and shuffled checks until they are melted or broken.
+    if (gPlayState == nullptr || gPlayState->sceneNum == SCENE_ICE_CAVERN ||
+        (IS_RANDO && Randomizer_GetSettingValue(shuffleSetting))) {
+        return;
+    }
+
+    SeasonScene_ApplyActorRule(refActor);
 }
 
 // ============================================================================
@@ -691,8 +704,8 @@ typedef enum {
  * This edits the resources, not the scene, so it survives room changes and has to be undone
  * explicitly. season_water_dls.inc lists only 32x32 RGBA16 water, for the reason given there.
  */
-static void SeasonScene_SetWaterLook(u8 look) {
-    static u8 applied = SEASON_LOOK_VANILLA;
+static void SeasonScene_SetWaterLook(SeasonWaterLook look) {
+    static SeasonWaterLook applied = SEASON_LOOK_VANILLA;
 
     if (applied == look) {
         return;
@@ -718,7 +731,7 @@ static void SeasonScene_SetWaterLook(u8 look) {
             // The original is a 128-bit SETTIMG_OTR_HASH: its second word (the texture's CRC64) is
             // still there and would be executed as an opcode after the one-word replacement.
             ResourceMgr_PatchGfxByName(row->dlPath, hashTag.c_str(), row->textureInstruction + 1, gsSPNoOp());
-        } else if (look == SEASON_LOOK_INVISIBLE) {
+        } else if (look == SEASON_LOOK_INVISIBLE && std::strcmp(row->scene, "kakusiana") != 0) {
             for (s32 t = 0; t < row->triangleCount; t++) {
                 std::string triangleTag = "seasonWaterTri_" + std::to_string(row->triangles[t]);
 
@@ -729,7 +742,7 @@ static void SeasonScene_SetWaterLook(u8 look) {
     applied = look;
 }
 
-static u8 SeasonScene_WaterLook(void) {
+static SeasonWaterLook SeasonScene_WaterLook(void) {
     if (!SeasonScene_Active()) {
         return SEASON_LOOK_VANILLA;
     }
@@ -755,7 +768,8 @@ extern "C" void SeasonScene_UpdateWater(PlayState* play) {
         return;
     }
 
-    if (season == SEASON_SUMMER) {
+    // The grotto pools keep their authored levels. Lake Hylia's actor owns its lowered waterboxes.
+    if (season == SEASON_SUMMER && play->sceneNum != SCENE_GROTTOS && play->sceneNum != SCENE_LAKE_HYLIA) {
         SeasonScene_SuppressWaterBoxes(colHeader);
         return;
     }
@@ -796,9 +810,8 @@ void RegisterSeasonSceneEffects() {
     COND_ID_HOOK(OnActorInit, ACTOR_BG_SPOT06_OBJECTS, true, SeasonScene_OnInitLakeHylia);
     COND_ID_HOOK(OnActorInit, ACTOR_BG_MIZU_WATER, true, SeasonScene_OnInitWaterTemple);
 
-    // One hook per actor the table mentions; the handler is shared and finds its own row.
-    COND_ID_HOOK(OnActorInit, ACTOR_BG_ICE_SHELTER, true, SeasonScene_ApplyActorRule);
-    COND_ID_HOOK(OnActorInit, ACTOR_BG_ICE_TURARA, true, SeasonScene_ApplyActorRule);
+    COND_ID_HOOK(OnActorInit, ACTOR_BG_ICE_SHELTER, true, SeasonScene_OnInitIceActor);
+    COND_ID_HOOK(OnActorInit, ACTOR_BG_ICE_TURARA, true, SeasonScene_OnInitIceActor);
     COND_ID_HOOK(OnActorInit, ACTOR_OBJECT_KANKYO, true, SeasonScene_ApplyActorRule);
 
     COND_ID_HOOK(OnActorInit, ACTOR_OBJ_MAKEKINSUTA, true, SeasonScene_OnInitSoftSoil);
