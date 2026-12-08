@@ -12,6 +12,8 @@ PREFIX=r'''
 #include "assets/2s2h_assets.h"
 #include "mods/equipment/ext_equip_icon_assets.h"
 #include "menu/ComboItemIconOwnership.h"
+#include "gameplay/banjo/BanjoMask.h"
+#include "align_asset_macro.h"
 #include <cassert>
 #include <cstring>
 #include <cstdio>
@@ -55,6 +57,9 @@ def main():
  code=PREFIX+eq[first:last]+'\n'+function(eq,'ExtEquip_GetIcon')+function(eq,'ExtEquip_GetPendantIcon')
  for n in ('ExtEquip_GetButtonItemId','ExtEquip_IsButtonItem','ExtEquip_GetLegacyButtonItem'):
   if n+'(' in eq:code+='\n'+function(eq,n)
+ banjo_icon = next((line for line in inv.splitlines() if 'sBanjoMaskIcon[] =' in line), None)
+ if banjo_icon:
+  code += '\n' + banjo_icon
  code+='\n'+function(inv,'ExtInv_GetItemIcon')
  code+=r'''
 int main(){
