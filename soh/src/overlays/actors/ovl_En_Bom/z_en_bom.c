@@ -10,6 +10,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipUtils.h"
 #include "combo/gameplay/banjo/BanjoMask.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #define BANJO_EGG_RESOURCE_OWNER "oot"
@@ -199,7 +200,11 @@ void EnBom_Move(EnBom* this, PlayState* play) {
         if (ABS((s16)(this->actor.wallYaw - this->actor.world.rot.y)) > 0x4000) {
             this->actor.world.rot.y = ((this->actor.wallYaw - this->actor.world.rot.y) + this->actor.wallYaw) - 0x8000;
         }
-        Audio_PlayActorSound2(&this->actor, NA_SE_EV_BOMB_BOUND);
+        if (this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG) {
+            BanjoSfx_Play(BANJO_SFX_EGG_BOUNCE);
+        } else if (!this->banjoEggSpawnParam) {
+            Audio_PlayActorSound2(&this->actor, NA_SE_EV_BOMB_BOUND);
+        }
         Actor_MoveXZGravity(&this->actor);
         this->actor.speedXZ *= 0.7f;
         this->actor.bgCheckFlags &= ~8;
@@ -210,7 +215,11 @@ void EnBom_Move(EnBom* this, PlayState* play) {
     } else {
         Math_StepToF(&this->actor.speedXZ, 0.0f, 1.0f);
         if ((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) && (this->actor.velocity.y < -3.0f)) {
-            Actor_PlaySfx_SurfaceBomb(play, &this->actor);
+            if (this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG) {
+                BanjoSfx_Play(BANJO_SFX_EGG_BOUNCE);
+            } else if (!this->banjoEggSpawnParam) {
+                Actor_PlaySfx_SurfaceBomb(play, &this->actor);
+            }
             this->actor.velocity.y *= -0.3f;
             this->actor.bgCheckFlags &= ~2;
         } else if (this->timer >= 4) {
@@ -331,7 +340,9 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
                 EffectSsGSpk_SpawnFuse(play, thisx, &effPos, &effVelocity, &effAccel);
             }
 
-            Audio_PlayActorSound2(thisx, NA_SE_IT_BOMB_IGNIT - SFX_FLAG);
+            if (!this->banjoEggSpawnParam) {
+                Audio_PlayActorSound2(thisx, NA_SE_IT_BOMB_IGNIT - SFX_FLAG);
+            }
 
             effPos.y += 3.0f;
             func_8002829C(play, &effPos, &effVelocity, &dustAccel, &dustColor, &dustColor, 50, 5);
@@ -388,7 +399,11 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
                 EffectSsBlast_SpawnWhiteShockwave(play, &effPos, &effVelocity, &effAccel);
             }
 
-            Audio_PlayActorSound2(thisx, NA_SE_IT_BOMB_EXPLOSION);
+            if (this->banjoEggSpawnParam) {
+                BanjoSfx_Play(forwardEgg ? BANJO_SFX_EGG_BREAK : BANJO_SFX_EGG_BLAST);
+            } else {
+                Audio_PlayActorSound2(thisx, NA_SE_IT_BOMB_EXPLOSION);
+            }
 
             play->envCtx.adjLight1Color[0] = play->envCtx.adjLight1Color[1] = play->envCtx.adjLight1Color[2] = 250;
 
@@ -417,14 +432,22 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
 
     if ((thisx->scale.x >= 0.01f) && (thisx->params != BOMB_EXPLOSION)) {
         if (thisx->yDistToWater >= 20.0f) {
-            EffectSsDeadSound_SpawnStationary(play, &thisx->projectedPos, NA_SE_IT_BOMB_UNEXPLOSION, true,
-                                              DEADSOUND_REPEAT_MODE_OFF, 10);
+            if (this->banjoEggSpawnParam) {
+                BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
+            } else {
+                EffectSsDeadSound_SpawnStationary(play, &thisx->projectedPos, NA_SE_IT_BOMB_UNEXPLOSION, true,
+                                                  DEADSOUND_REPEAT_MODE_OFF, 10);
+            }
             Actor_Kill(thisx);
             return;
         }
         if (thisx->bgCheckFlags & 0x40) {
             thisx->bgCheckFlags &= ~0x40;
-            Audio_PlayActorSound2(thisx, NA_SE_EV_BOMB_DROP_WATER);
+            if (this->banjoEggSpawnParam) {
+                BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
+            } else {
+                Audio_PlayActorSound2(thisx, NA_SE_EV_BOMB_DROP_WATER);
+            }
         }
     }
 }

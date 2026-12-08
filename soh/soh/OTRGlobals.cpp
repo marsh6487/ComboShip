@@ -17,6 +17,7 @@ extern "C" void Partners_Reset(void);
 #include "../../combo/emotes/EmoteBridge.h"
 #include "../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../combo/gameplay/banjo/BanjoSfx.h"
 #include "OTRGlobals.h"
 #include "OTRAudio.h"
 #include "CrashHandlerExt.h"
@@ -1521,6 +1522,9 @@ void OTRAudio_Thread() {
         MidnaAudio_Mix(audio_buffer, total_frames);
         SOHTwilightPrincessTargeting_Mix(audio_buffer, total_frames);
         SOHTradingPostVoice_Mix(audio_buffer, total_frames);
+        BanjoSfx_Mix(audio_buffer, total_frames,
+                     std::clamp(CVarGetInteger("gSettings.Volume.Master", 40), 0, 100) / 100.0f *
+                         (std::clamp(CVarGetInteger("gSettings.Volume.SFX", 100), 0, 100) / 100.0f));
 #ifdef COMBO_BUILD
         PickupSfx_Mix(audio_buffer, total_frames);
 #endif
@@ -1533,6 +1537,7 @@ void OTRAudio_Thread() {
             MidnaAudio_Reset();
             SOHTwilightPrincessTargeting_Reset();
             SOHTradingPostVoice_Reset();
+            BanjoSfx_Reset();
 #ifdef COMBO_BUILD
             PickupSfx_Reset();
 #endif
@@ -1660,6 +1665,7 @@ extern "C" void OTRAudio_Exit() {
     WeatherSamplePlayer_Reset();
     SOHTwilightPrincessTargeting_Reset();
     SOHTradingPostVoice_Reset();
+    BanjoSfx_Reset();
 #ifdef COMBO_BUILD
     PickupSfx_Reset();
 #endif

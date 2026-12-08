@@ -11,6 +11,7 @@
 
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "combo/gameplay/banjo/BanjoMask.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
 
 #define BANJO_EGG_RESOURCE_OWNER "mm"
 #define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL25_Opa(gfx)
@@ -260,7 +261,11 @@ void EnBom_Move(EnBom* this, PlayState* play) {
                 BINANG_SUB(this->actor.wallYaw - this->actor.world.rot.y + this->actor.wallYaw, 0x8000);
         }
 
-        Actor_PlaySfx(&this->actor, this->isPowderKeg ? NA_SE_EV_PUT_DOWN_WOODBOX : NA_SE_EV_BOMB_BOUND);
+        if (this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG) {
+            BanjoSfx_Play(BANJO_SFX_EGG_BOUNCE);
+        } else if (!this->banjoEggSpawnParam) {
+            Actor_PlaySfx(&this->actor, this->isPowderKeg ? NA_SE_EV_PUT_DOWN_WOODBOX : NA_SE_EV_BOMB_BOUND);
+        }
         Actor_MoveWithGravity(&this->actor);
         this->actor.speed *= 0.7f;
         this->actor.bgCheckFlags &= ~BGCHECKFLAG_WALL;
@@ -324,7 +329,11 @@ void EnBom_Move(EnBom* this, PlayState* play) {
         }
 
         if (this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH) {
-            Actor_PlaySfx(&this->actor, this->isPowderKeg ? NA_SE_EV_TRE_BOX_BOUND : NA_SE_EV_BOMB_BOUND);
+            if (this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG) {
+                BanjoSfx_Play(BANJO_SFX_EGG_BOUNCE);
+            } else if (!this->banjoEggSpawnParam) {
+                Actor_PlaySfx(&this->actor, this->isPowderKeg ? NA_SE_EV_TRE_BOX_BOUND : NA_SE_EV_BOMB_BOUND);
+            }
             if (this->actor.velocity.y < sp58->y) {
                 if ((floorType == FLOOR_TYPE_4) || (floorType == FLOOR_TYPE_14) || (floorType == FLOOR_TYPE_15)) {
                     this->actor.velocity.y = 0.0f;
@@ -540,7 +549,7 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
                                                  (this->flashSpeedScale == 7)   ? 0
                                                  : (this->flashSpeedScale == 3) ? 1
                                                                                 : 2);
-            } else {
+            } else if (!this->banjoEggSpawnParam) {
                 Actor_PlaySfx(thisx, NA_SE_IT_BOMB_IGNIT - SFX_FLAG);
             }
 
@@ -609,7 +618,11 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
                     gSaveContext.powderKegTimer = 0;
                     Actor_PlaySfx(thisx, NA_SE_IT_BIG_BOMB_EXPLOSION);
                 } else {
-                    Actor_PlaySfx(thisx, NA_SE_IT_BOMB_EXPLOSION);
+                    if (this->banjoEggSpawnParam) {
+                        BanjoSfx_Play(forwardEgg ? BANJO_SFX_EGG_BREAK : BANJO_SFX_EGG_BLAST);
+                    } else {
+                        Actor_PlaySfx(thisx, NA_SE_IT_BOMB_EXPLOSION);
+                    }
                 }
             }
         }
@@ -639,14 +652,22 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
                 EffectSsGSplash_Spawn(play, &effPos, NULL, NULL, 1, 500);
                 Actor_Spawn(&play->actorCtx, play, ACTOR_EN_CLEAR_TAG, effPos.x, effPos.y, effPos.z, 0, 0, 1,
                             CLEAR_TAG_PARAMS(CLEAR_TAG_SMOKE));
-                SoundSource_PlaySfxAtFixedWorldPos(play, &thisx->world.pos, 30, NA_SE_IT_BOMB_UNEXPLOSION);
+                if (this->banjoEggSpawnParam) {
+                    BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
+                } else {
+                    SoundSource_PlaySfxAtFixedWorldPos(play, &thisx->world.pos, 30, NA_SE_IT_BOMB_UNEXPLOSION);
+                }
                 this->unk_1F4 = 0.0f;
                 thisx->velocity.y = (KREG(83) * 0.1f) + -2.0f;
                 thisx->gravity = (KREG(84) * 0.1f) + -0.5f;
                 this->unk_1FC = KREG(81) + 10;
             } else if (thisx->bgCheckFlags & BGCHECKFLAG_WATER_TOUCH) {
                 thisx->bgCheckFlags &= ~BGCHECKFLAG_WATER_TOUCH;
-                Actor_PlaySfx(thisx, NA_SE_EV_BOMB_DROP_WATER);
+                if (this->banjoEggSpawnParam) {
+                    BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
+                } else {
+                    Actor_PlaySfx(thisx, NA_SE_EV_BOMB_DROP_WATER);
+                }
             }
         }
     }

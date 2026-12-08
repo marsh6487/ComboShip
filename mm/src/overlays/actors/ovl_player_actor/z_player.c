@@ -1910,6 +1910,8 @@ static u16 Player_GetStepSfxOffset(Player* this) {
 }
 
 // ANIMSFX_TYPE_6 and ANIMSFX_TYPE_8
+static bool Player_BanjoPlayStep(const PlayState* play, const Player* player);
+
 void Player_AnimSfx_PlayFloorWalk(Player* this, f32 freqVolumeLerp) {
     s32 sfxId;
 
@@ -11185,7 +11187,9 @@ void func_8083EA44(Player* this, f32 arg1) {
     sp24 = func_8083E9C4(this->unk_B38, arg1, 29.0f, 10.0f);
 
     if (sp24 || func_8083E9C4(this->unk_B38, arg1, 29.0f, 24.0f)) {
-        Player_AnimSfx_PlayFloorWalk(this, this->speedXZ);
+        if (!Player_BanjoPlayStep(gPlayState, this)) {
+            Player_AnimSfx_PlayFloorWalk(this, this->speedXZ);
+        }
         if (this->speedXZ > 4.0f) {
             this->stateFlags2 |= PLAYER_STATE2_8;
         }
@@ -13807,7 +13811,6 @@ static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
         return false;
     }
     func_80834D50(play, player, &gPlayerAnim_link_normal_jump, 7.0f, NA_SE_NONE);
-    Player_AnimSfx_PlayFloorJump(player);
     return Player_BanjoIsAerial(player);
 }
 
@@ -13830,7 +13833,6 @@ static void Player_BanjoAirHit(PlayState* play, Player* player, bool groundPound
 
     if (groundPound) {
         Player_RequestQuake(play, 27767, 3, 8);
-        Player_PlaySfx(player, NA_SE_PL_BOUND);
         Actor_SpawnFloorDustRing(play, &player->actor, &player->actor.world.pos, 20.0f, 5, 1.0f, 100, 8, true);
     }
 }
@@ -13854,8 +13856,6 @@ static void Player_BanjoStartRoll(PlayState* play, Player* player) {
 #define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->speedXZ = (speed))
 #define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_40)
 #define BANJO_PLAYER_MOVE_SPEED(player) ((player)->speedXZ)
-#define BANJO_PLAYER_DART_SFX NA_SE_EV_WHITE_FAIRY_DASH
-#define BANJO_PLAYER_PLAY_SFX(player, sfx) Actor_PlaySfx(&(player)->actor, (sfx))
 #include "combo/gameplay/banjo/BanjoPlayer.inc"
 
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
@@ -16675,7 +16675,9 @@ void Player_Action_5(Player* this, PlayState* play) {
 
     PlayerAnimation_Update(play, &this->skelAnime);
     if (PlayerAnimation_OnFrame(&this->skelAnime, 0.0f) || PlayerAnimation_OnFrame(&this->skelAnime, var_fv0 / 2.0f)) {
-        Player_AnimSfx_PlayFloorWalk(this, this->speedXZ);
+        if (!Player_BanjoPlayStep(gPlayState, this)) {
+            Player_AnimSfx_PlayFloorWalk(this, this->speedXZ);
+        }
     }
 
     if (Player_TryActionHandlerList(play, this, sActionHandlerList3, true)) {
@@ -17575,14 +17577,15 @@ void Player_Action_26(Player* this, PlayState* play) {
             }
             func_8083CB58(this, speedTarget, this->actor.shape.rot.y);
 
-            if (func_8083FBC4(play, this)) {
+            const bool banjoRoll = BanjoMask_GetActionPose(play, this, NULL) == BANJO_ACTION_ROLL;
+            if (func_8083FBC4(play, this) && !banjoRoll) {
                 Actor_PlaySfx_Flagged2(&this->actor, (this->floorSfxOffset == NA_SE_PL_WALK_SNOW - SFX_FLAG)
                                                          ? NA_SE_PL_ROLL_SNOW_DUST - SFX_FLAG
                                                          : NA_SE_PL_ROLL_DUST - SFX_FLAG);
             }
-
-            const bool banjoRoll = BanjoMask_GetActionPose(play, this, NULL) == BANJO_ACTION_ROLL;
-            Player_PlayAnimSfx(this, banjoRoll ? D_8085D61C + 1 : D_8085D61C);
+            if (!banjoRoll) {
+                Player_PlayAnimSfx(this, D_8085D61C);
+            }
         }
     }
 }

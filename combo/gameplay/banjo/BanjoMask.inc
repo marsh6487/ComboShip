@@ -46,10 +46,7 @@ static BkMatrix sBanjoBones[BK_BONE_MAX + 1];
 static BanjoAnimationState sBanjoPlayer;
 static BkMesh sBanjoMaskGi;
 
-static bool BanjoMask_PrepareRom(void) {
-    if (sBanjoModel.data != NULL) {
-        return true;
-    }
+static bool BanjoMask_LoadRom(void) {
     if (BanjoRom_Get() == NULL) {
         const char* explicitPath = CVarGetString("gBanjoRomPath", "");
         if (explicitPath != NULL && explicitPath[0] != '\0') {
@@ -67,7 +64,14 @@ static bool BanjoMask_PrepareRom(void) {
             }
         }
     }
-    if (BanjoRom_Get() == NULL || !BkModel_Load(&sBanjoModel, BANJO_PLAYER_MODEL)) {
+    return BanjoRom_Get() != NULL;
+}
+
+static bool BanjoMask_PrepareRom(void) {
+    if (sBanjoModel.data != NULL) {
+        return true;
+    }
+    if (!BanjoMask_LoadRom() || !BkModel_Load(&sBanjoModel, BANJO_PLAYER_MODEL)) {
         return false;
     }
     if (sBanjoModel.boneCount > BK_BONE_MAX || !BkAnimation_Load(&sBanjoClips[POSE_IDLE], BANJO_IDLE)) {
@@ -78,7 +82,11 @@ static bool BanjoMask_PrepareRom(void) {
 }
 
 bool BanjoMask_Prepare(void) {
-    return BanjoHdPrepare() || BanjoMask_PrepareRom();
+    if (BanjoHdPrepare()) {
+        BanjoMask_LoadRom();
+        return true;
+    }
+    return BanjoMask_PrepareRom();
 }
 
 static BanjoPose SelectBanjoPose(Player* player) {
@@ -328,7 +336,19 @@ static bool BanjoMask_UsesBody(const PlayState* play, const Player* player) {
 }
 
 bool BanjoMask_CanControl(const PlayState* play, const Player* player) {
-    return BanjoMask_UsesBody(play, player) && ((BanjoHdReady() && BanjoHdLoadClip(POSE_IDLE)) || PrepareRomFromDraw());
+    if (!BanjoMask_UsesBody(play, player)) {
+        return false;
+    }
+    if (BanjoHdReady() && BanjoHdLoadClip(POSE_IDLE)) {
+        // An already enabled HD mode may enter gameplay without using the menu toggle.
+        static bool attemptedAudioRom;
+        if (!attemptedAudioRom) {
+            attemptedAudioRom = true;
+            BanjoMask_LoadRom();
+        }
+        return true;
+    }
+    return PrepareRomFromDraw();
 }
 
 bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {

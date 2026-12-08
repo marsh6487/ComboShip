@@ -2089,6 +2089,8 @@ static u16 Player_GetStepSfxOffset(Player* this) {
     return this->floorSfxOffset;
 }
 
+static bool Player_BanjoPlayStep(const PlayState* play, const Player* player);
+
 void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
     s32 sfxId;
     u16 stepOffset = Player_GetStepSfxOffset(this);
@@ -9871,7 +9873,9 @@ void func_8084029C(Player* this, f32 arg1) {
         ((this->hoverBootsTimer != 0) || Player_IsFloatedWithoutBoots(this))) {
         Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_HOBBERBOOTS_LV - SFX_FLAG);
     } else if (func_8084021C(this->unk_868, arg1, 29.0f, 10.0f) || func_8084021C(this->unk_868, arg1, 29.0f, 24.0f)) {
-        Player_PlaySteppingSfx(this, this->linearVelocity);
+        if (!Player_BanjoPlayStep(gPlayState, this)) {
+            Player_PlaySteppingSfx(this, this->linearVelocity);
+        }
         if (this->linearVelocity > 4.0f) {
             this->stateFlags2 |= PLAYER_STATE2_FOOTSTEP;
         }
@@ -10222,7 +10226,9 @@ void Player_Action_80840DE4(Player* this, PlayState* play) {
     LinkAnimation_Update(play, &this->skelAnime);
 
     if (LinkAnimation_OnFrame(&this->skelAnime, 0.0f) || LinkAnimation_OnFrame(&this->skelAnime, frames * 0.5f)) {
-        Player_PlaySteppingSfx(this, this->linearVelocity);
+        if (!Player_BanjoPlayStep(gPlayState, this)) {
+            Player_PlaySteppingSfx(this, this->linearVelocity);
+        }
     }
 
     if (!Player_TryActionHandlerList(play, this, sActionHandlerList3, true)) {
@@ -11721,15 +11727,15 @@ void Player_Action_Roll(Player* this, PlayState* play) {
                 GameInteractor_Should(VB_PLAYER_ROLL_STEER, false, this, play, yawTarget);
                 func_8083DF68(this, speedTarget, this->actor.shape.rot.y);
 
-                if (func_8084269C(play, this)) {
+                const bool banjoRoll = BanjoMask_GetActionPose(play, this, NULL) == BANJO_ACTION_ROLL;
+                if (func_8084269C(play, this) && !banjoRoll) {
                     Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_ROLL_DUST - SFX_FLAG);
                 }
-
-                const bool banjoRoll = BanjoMask_GetActionPose(play, this, NULL) == BANJO_ACTION_ROLL;
                 if (banjoRoll) {
                     Player_BanjoRegisterRollAttack(play, this);
+                } else {
+                    Player_ProcessAnimSfxList(this, sRollAnimSfxList);
                 }
-                Player_ProcessAnimSfxList(this, banjoRoll ? sRollAnimSfxList + 1 : sRollAnimSfxList);
             }
         }
     }
@@ -13906,7 +13912,6 @@ static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
     player->fallStartHeight = (s16)player->actor.world.pos.y;
     player->fallDistance = 0;
     player->stateFlags1 |= PLAYER_STATE1_JUMPING;
-    Player_PlayJumpingSfx(player);
     return true;
 }
 
@@ -13925,7 +13930,6 @@ static void Player_BanjoAirHit(PlayState* play, Player* player, bool groundPound
     CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoAirAttack.base);
 
     if (groundPound) {
-        Player_PlayFloorSfx(player, NA_SE_PL_BOUND);
         Player_RequestQuake(play, 27767, 3, 8);
     }
 }
@@ -13958,8 +13962,6 @@ static void Player_BanjoStartRoll(PlayState* play, Player* player) {
 #define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->linearVelocity = (speed))
 #define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS)
 #define BANJO_PLAYER_MOVE_SPEED(player) ((player)->linearVelocity)
-#define BANJO_PLAYER_DART_SFX NA_SE_EV_FAIRY_DASH
-#define BANJO_PLAYER_PLAY_SFX(player, sfx) Audio_PlayActorSound2(&(player)->actor, (sfx))
 #include "combo/gameplay/banjo/BanjoPlayer.inc"
 
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
