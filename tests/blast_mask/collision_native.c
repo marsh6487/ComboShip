@@ -4,6 +4,7 @@
  * calculation and damage calculation below execute production code.
  */
 #include "global.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 #include "overlays/effects/ovl_Effect_Ss_Dead_Sound/z_eff_ss_dead_sound.h"
@@ -42,6 +43,10 @@ void ActorShape_Init(ActorShape* shape, f32 yOffset, ActorShadowFunc shadow, f32
 void ActorShadow_DrawCircle(Actor* actor, Lights* lights, PlayState* play) {}
 f32 Rand_ZeroOne(void) { return 0; }
 void Audio_PlayActorSound2(Actor* actor, u16 sfx) {}
+void BanjoSfx_Play(BanjoSfxCue cue) {
+    (void)cue;
+    assert(0 && "Blast Mask explosions and ordinary bombs must use native OoT sounds");
+}
 void Actor_MoveXZGravity(Actor* actor) {}
 void Actor_UpdateBgCheckInfo(PlayState* play, Actor* actor, f32 wall, f32 floor, f32 ceiling, s32 flags) {}
 void Actor_PlaySfx_SurfaceBomb(PlayState* play, Actor* actor) {}

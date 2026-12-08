@@ -7,6 +7,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 extern "C" u8 WolfLinkForm_IsSelected(void);
 extern "C" int ResourceMgr_OTRSigCheck(char* path);
+extern "C" AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path);
 
 static bool ZeldaRun_Adult() {
     return AdultLink_IsActive() != 0;

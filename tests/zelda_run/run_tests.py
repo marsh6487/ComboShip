@@ -33,6 +33,10 @@ for host in ['soh','mm']:
             flags+=['-I'+str(ROOT/p)]
         subprocess.run(['g++-14',*flags,'-I'+str(work),str(ROOT/'tests/zelda_run/native_test.cpp'),'-o',str(work/'test')],check=True)
         subprocess.run([str(work/'test')],check=True,env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
+        # The fixture declares the services it mocks. Compile the real bridge
+        # too, where each project's native headers must supply those declarations.
+        subprocess.run(['g++-14',*flags,'-I'+str(ROOT/'combo'),'-fsyntax-only',str(bridge)],check=True)
+        print(f'PASS {host} production ZeldaRun translation unit',flush=True)
         skel = (ROOT/host/'src/code/z_skelanime.c').read_text()
         assert skel.count('LinkLocomotion_SelectSeasonalFrame(play, animation, frame, limbCount, frameTable)') == 1
         assert skel.count('LinkLocomotion_CopyArmedStride(play, original, frame, limbCount, frameTable)') == 1
