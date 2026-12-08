@@ -30,6 +30,7 @@ void* Combo_ResolveSym(const char*,const char*) { assert(false); return nullptr;
 #include "soh/Enhancements/randomizer/NeiGiRender.h"
 #include "soh/Enhancements/randomizer/NeiGiEnergyTexture.h"
 #include "ComboNeiGiResourceOwner.h"
+#include "combo/gameplay/banjo/bk_mesh.h"
 
 static Gfx opa[8192], xlu[2048], overlay[2048], resource;
 static GraphicsContext gfx;
@@ -38,6 +39,15 @@ static Mtx matrix;
 static int depth;
 static bool missingSparkle, allocationFailure;
 static bool banjoModelAvailable, itemEffects;
+static bool banjoArchiveBase, banjoArchiveAlt, banjoArchiveValid, altAssetsEnabled;
+static int banjoArchiveProbes, banjoRomProbes;
+static std::vector<float> matrixScales;
+static constexpr char banjoAsset[] = "__OTR__objects/object_gi_banjo_mask/gGiBanjoMaskDL";
+#ifdef HOST_MM
+#define BANJO_RESOURCE_OWNER "mm"
+#else
+#define BANJO_RESOURCE_OWNER "oot"
+#endif
 static bool owlAvailable;
 static std::string owlResourceOwner;
 static int resourceLoads;
@@ -56,12 +66,20 @@ extern "C" const char* NeiResource_Route(const char* path);
 
 extern "C" {
 int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path) {
+    if (!strcmp(path, banjoAsset)) {
+        assert(!strcmp(game, BANJO_RESOURCE_OWNER));
+        assert(banjoArchiveBase || (altAssetsEnabled && banjoArchiveAlt));
+        ++banjoArchiveProbes;
+        return banjoArchiveValid;
+    }
     assert(!strcmp(path, "__OTR__objects/owl_effects_poc4/Enabled"));
     owlResourceOwner = game;
     return owlAvailable;
 }
+u8 ResourceMgr_FileExists(const char* path) { return !strcmp(path, banjoAsset) && banjoArchiveBase; }
+u8 ResourceMgr_FileAltExists(const char* path) { return !strcmp(path, banjoAsset) && banjoArchiveAlt; }
+bool ResourceMgr_IsAltAssetsEnabled() { return altAssetsEnabled; }
 #ifdef HOST_MM
-bool ResourceMgr_IsAltAssetsEnabled() { return false; }
 int ResourceMgr_IsModAssetForGame(const char* game, const char* path) {
     assert(!strcmp(game, "mm"));
     return legacyModPath == path;
@@ -90,7 +108,7 @@ void Matrix_Scale(f32 x, f32 y, f32 z, MatrixMode) { assert(x == y && y == z); t
 void Matrix_Translate(f32 x, f32 y, f32 z, MatrixMode) {
     transform.x += x * transform.scale; transform.y += y * transform.scale; transform.z += z * transform.scale;
 }
-Mtx* Matrix_Finalize(GraphicsContext*) { return &matrix; }
+Mtx* Matrix_Finalize(GraphicsContext*) { matrixScales.push_back(transform.scale); return &matrix; }
 void Gfx_SetupDL25_Xlu(GraphicsContext*) {}
 void Gfx_SetupDL25_Opa(GraphicsContext*) {}
 void Gfx_SetupDL26_Opa(GraphicsContext*) {}
@@ -101,7 +119,7 @@ void Matrix_Scale(f32 x, f32 y, f32 z, u8) { assert(x == y && y == z); transform
 void Matrix_Translate(f32 x, f32 y, f32 z, u8) {
     transform.x += x * transform.scale; transform.y += y * transform.scale; transform.z += z * transform.scale;
 }
-Mtx* Matrix_NewMtx(GraphicsContext*, char*, s32) { return &matrix; }
+Mtx* Matrix_NewMtx(GraphicsContext*, char*, s32) { matrixScales.push_back(transform.scale); return &matrix; }
 void Gfx_SetupDL_25Xlu(GraphicsContext*) {}
 void Gfx_SetupDL_25Opa(GraphicsContext*) {}
 void Gfx_SetupDL_26Opa(GraphicsContext*) {}
@@ -167,11 +185,24 @@ static void GetItem_DrawBottleShimmer(PlayState*, s16) { assert(false); }
 #include "ComboMaskShimmer.h"
 #include "ComboBanjoMaskGi.h"
 #include "ComboItemDrawABI.h"
-extern "C" bool BanjoMask_DrawGetItem(PlayState* target) {
-    assert(target == &play);
-    if (banjoModelAvailable) paths.emplace_back("rom-backed-banjo");
+static BkModel sBanjoModel;
+static BkMesh sBanjoMaskGi;
+static bool PrepareFromDraw() {
+    ++banjoRomProbes;
     return banjoModelAvailable;
 }
+static bool BanjoMask_BuildGiMesh(BkMesh* mesh, const BkModel* model) {
+    assert(mesh == &sBanjoMaskGi && model == &sBanjoModel);
+    mesh->triangleCount = 861;
+    return true;
+}
+static bool BanjoRender_DrawMeshHere(PlayState* target, const BkMesh* mesh, const BkModel* model, float scale) {
+    assert(target == &play);
+    assert(mesh == &sBanjoMaskGi && model == &sBanjoModel && scale == 1.0f);
+    paths.emplace_back("rom-backed-banjo");
+    return true;
+}
+/* PRODUCTION_BANJO_MODEL */
 #ifdef HOST_MM
 #define COMBO_COLLECTIBLE_SHIMMER_HOST_MM
 #endif
@@ -300,6 +331,9 @@ static void Reset(int frame) {
     play.state.gfxCtx = &gfx; play.gameplayFrames = frame;
     paths.clear(); sparkleTransforms.clear(); stack.clear(); depth = 0; transform = {};
     arena.clear(); vertexLoads.clear(); resourceLoads = 0;
+    banjoArchiveBase = banjoArchiveAlt = banjoArchiveValid = altAssetsEnabled = false;
+    banjoArchiveProbes = banjoRomProbes = 0;
+    matrixScales.clear();
     owlAvailable = false; owlResourceOwner.clear();
     play.billboardMtxF = {}; play.billboardMtxF.xx = play.billboardMtxF.yy = play.billboardMtxF.zz = 1;
 }
@@ -521,9 +555,51 @@ int main() {
                 }
             }
         }
+        // The receiving host resolves the same resource for native and foreign items.
+        for (bool altOnly : { false, true }) {
+            for (bool enabled : { false, true }) {
+                Reset(47);
+                itemEffects = enabled;
+                banjoModelAvailable = false;
+                banjoArchiveBase = !altOnly;
+                banjoArchiveAlt = altAssetsEnabled = altOnly;
+                banjoArchiveValid = true;
+                draw(&play);
+                assert(banjoArchiveProbes == 1 && banjoRomProbes == 0 && paths.empty());
+                assert(!matrixScales.empty() && matrixScales.front() == 1.0f / 32.0f);
+                int modelCommands = 0;
+                for (const Gfx* cmd = opa; cmd < gfx.polyOpa.p; ++cmd) {
+                    if (cmd->words.w0 >> 24 == G_DL_OTR_FILEPATH) {
+                        assert(!strcmp(reinterpret_cast<const char*>(cmd->words.w1),
+                                       "__OTR__@" BANJO_RESOURCE_OWNER ":objects/object_gi_banjo_mask/gGiBanjoMaskDL"));
+                        ++modelCommands;
+                    }
+                }
+                assert(modelCommands == 1);
+                if (enabled) {
+                    Check(banjoAmber, false);
+                } else {
+                    assert(vertexLoads.empty());
+                }
+            }
+        }
+        Reset(47);
+        itemEffects = false;
+        banjoModelAvailable = banjoArchiveAlt = banjoArchiveValid = true;
+        draw(&play);
+        assert(banjoArchiveProbes == 0 && banjoRomProbes == 1 && paths == std::vector<std::string>{ "rom-backed-banjo" });
+        Reset(47);
+        banjoArchiveBase = true; // A wrong-type or empty entry leaves the stock mesh available.
+        draw(&play);
+        assert(banjoArchiveProbes == 1 && banjoRomProbes == 1 && paths == std::vector<std::string>{ "rom-backed-banjo" });
+        Reset(47);
+        banjoArchiveBase = banjoArchiveValid = true;
+        gfx.polyOpa.d = gfx.polyOpa.p;
+        draw(&play);
+        assert(gfx.polyOpa.p == opa && banjoRomProbes == 0 && paths.empty());
     }
     itemEffects = false;
-    puts("PASS Banjo Mask native and foreign GI use one amber shimmer with Item Effects and retain the Keaton fallback");
+    puts("PASS Banjo Mask native and foreign GI: local base/Alt archive priority, stock and Keaton fallback, amber shimmer");
 #ifdef HOST_MM
     constexpr s16 smallJar = GID_MAGIC_JAR_SMALL, largeJar = GID_MAGIC_JAR_BIG;
     sDrawItemTable[smallJar].drawResources[0] = (void*)gGiMagicJarSmallDL;

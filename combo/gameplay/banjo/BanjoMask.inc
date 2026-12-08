@@ -7,6 +7,7 @@
 #include "combo/gameplay/CrossoverMeshInterpolation.h"
 
 #include "BanjoRender.inc"
+#include "BanjoMaskGiMesh.inc"
 
 // Asset and appendage IDs used by Skijer's ROM-backed Banjo Mask (2Ship Unbound
 // ef49674e).
@@ -51,7 +52,7 @@ static BkAnimation sBanjoClips[POSE_COUNT];
 static BkBoneChannels sBanjoChannels[BK_BONE_MAX];
 static BkMatrix sBanjoBones[BK_BONE_MAX + 1];
 static BanjoAnimationState sBanjoPlayer;
-static BanjoAnimationState sBanjoFigure;
+static BkMesh sBanjoMaskGi;
 
 bool BanjoMask_Prepare(void) {
     if (sBanjoModel.data != NULL) {
@@ -206,17 +207,69 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     return true;
 }
 
+uint8_t ResourceMgr_FileExists(const char* filePath);
+uint8_t ResourceMgr_FileAltExists(const char* filePath);
+bool ResourceMgr_IsAltAssetsEnabled(void);
+int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path);
+
+#define BANJO_GI_ASSET "objects/object_gi_banjo_mask/gGiBanjoMaskDL"
+static const char sBanjoGiAsset[] = "__OTR__" BANJO_GI_ASSET;
+#ifdef COMBO_BUILD
+static const char sBanjoGiDrawPath[] = "__OTR__@" BANJO_RESOURCE_OWNER ":" BANJO_GI_ASSET;
+#else
+static const char sBanjoGiDrawPath[] = "__OTR__" BANJO_GI_ASSET;
+#endif
+
+static bool DrawBanjoGiArchive(PlayState* play) {
+    if (!ResourceMgr_FileExists(sBanjoGiAsset) &&
+        !(ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(sBanjoGiAsset))) {
+        return false;
+    }
+    if (!ResourceMgr_IsGiModelAvailableForGame(BANJO_RESOURCE_OWNER, sBanjoGiAsset)) {
+        return false;
+    }
+
+    GraphicsContext* gfx = play->state.gfxCtx;
+    const uintptr_t begin = (uintptr_t)gfx->polyOpa.p;
+    const uintptr_t end = (uintptr_t)gfx->polyOpa.d;
+    if (begin >= end || end - begin < ALIGN16(sizeof(Mtx)) + 8 * sizeof(Gfx)) {
+        return true; // Avoid offering the exhausted arena to the fallback.
+    }
+
+    OPEN_DISPS(gfx);
+    BANJO_SETUP_OPA(gfx);
+    gSPGrayscale(POLY_OPA_DISP++, false);
+    Matrix_Push();
+    const float unit = 1.0f / 32.0f; // Archive vertices store centered GI units at 32 steps per unit.
+    Matrix_Scale(unit, unit, unit, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, BANJO_FINALIZE_MATRIX(gfx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    Matrix_Pop();
+    // Defer the whole model to the receiving host, including its hashed texture and vertex children.
+    gDma1p(POLY_OPA_DISP++, G_DL_OTR_FILEPATH, sBanjoGiDrawPath, 0, G_DL_PUSH);
+    BANJO_SETUP_OPA(gfx);
+    CLOSE_DISPS(gfx);
+    return true;
+}
+
 bool BanjoMask_DrawGetItem(PlayState* play) {
+    if (!play || !play->state.gfxCtx) {
+        return false;
+    }
+    if (DrawBanjoGiArchive(play)) {
+        return true;
+    }
     if (!PrepareFromDraw()) {
         return false;
     }
-    const BkMesh* mesh = BuildBanjoPose(play, &sBanjoFigure, POSE_IDLE, 0.0f);
-    if (!mesh->triangleCount) {
-        return false;
+    if (!sBanjoMaskGi.triangleCount) {
+        static bool attempted = false;
+        if (attempted) {
+            return false;
+        }
+        attempted = true;
+        if (!BanjoMask_BuildGiMesh(&sBanjoMaskGi, &sBanjoModel)) {
+            return false;
+        }
     }
-    Matrix_Push();
-    Matrix_Translate(0.0f, -15.0f, 0.0f, MTXMODE_APPLY);
-    const bool drawn = BanjoRender_DrawMeshHere(play, mesh, &sBanjoModel, 0.25f);
-    Matrix_Pop();
-    return drawn;
+    return BanjoRender_DrawMeshHere(play, &sBanjoMaskGi, &sBanjoModel, 1.0f);
 }

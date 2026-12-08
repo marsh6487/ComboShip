@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Mirror the declarations visible before the first shimmer expansion in draw.cpp.
 # An earlier fixture defined interpolation stubs in this TU and hid the C++ linkage bug.
 oot_draw = (ROOT / 'soh/soh/Enhancements/randomizer/draw.cpp').read_text()
+banjo_model = (ROOT / 'combo/gameplay/banjo/BanjoMask.inc').read_text()
 oot_prelude = oot_draw.split('#include "ComboMaskShimmer.h"', 1)[0]
 oot_interpolation = ('#include "soh/frame_interpolation.h"'
                      if '#include "soh/frame_interpolation.h"' in oot_prelude else '')
@@ -90,6 +91,16 @@ static void DrawForeignBanjo(PlayState* play) {
 }
 '''
         fixture = fixture.replace('/* PRODUCTION_BANJO_DRAWS */', native_banjo + foreign_banjo)
+        banjo_host = ROOT / ('mm/2s2h' if host == 'mm' else 'soh/soh') / 'Enhancements/Gameplay/BanjoMask.c'
+        host_glue = banjo_host.read_text()
+        assert f'#define BANJO_RESOURCE_OWNER "{host}"' in host_glue
+        render_macros = '\n'.join(line for line in host_glue.splitlines() if line.startswith(
+            ('#define BANJO_SETUP_OPA(', '#define BANJO_FINALIZE_MATRIX(')))
+        route_paths = banjo_model[banjo_model.index('#define BANJO_GI_ASSET '):
+                                  banjo_model.index('static bool DrawBanjoGiArchive(')]
+        fixture = fixture.replace('/* PRODUCTION_BANJO_MODEL */', render_macros + '\n' + route_paths +
+                                  function(banjo_model, 'DrawBanjoGiArchive') + '\nextern "C" ' +
+                                  function(banjo_model, 'BanjoMask_DrawGetItem'))
         seasonal = ('\n'.join(function(oot_draw, n) for n in
                                ['Randomizer_DrawNeiRodOfSeasons', 'DrawSeasonCommon'])
                     if host == 'oot' else
@@ -131,7 +142,7 @@ void DrawSong(RandoItemId) {assert(false && "songs have their own production dis
         source = build / 'test.cpp'
         source.write_text(fixture)
         includes = [game, game+'/include', game+'/include/PR', game+'/src', game+'/assets', game+'/2s2h',
-                    game+'/soh', game+'/mods', 'libultraship/include', 'libultraship/src', 'combo/menu', 'soh']
+                    game+'/soh', game+'/mods', 'libultraship/include', 'libultraship/src', 'combo/menu', 'soh', '.']
         bridge = build / 'interpolation.cpp'
         native_header = ('2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h'
                          if host == 'mm' else 'soh/frame_interpolation.h')
