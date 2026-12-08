@@ -12,16 +12,15 @@
 namespace {
 
 constexpr std::array<std::string_view, 9> kEntries = {
-    BANJO_HD_ARCHIVE_ROOT "mesh.bin", BANJO_HD_ARCHIVE_ROOT "idle.bin", BANJO_HD_ARCHIVE_ROOT "walk.bin",
-    BANJO_HD_ARCHIVE_ROOT "run.bin",  BANJO_HD_ARCHIVE_ROOT "jump.bin", BANJO_HD_ARCHIVE_ROOT "fall.bin",
+    BANJO_HD_ARCHIVE_ROOT "mesh.bin", BANJO_HD_ARCHIVE_ROOT "idle.bin",  BANJO_HD_ARCHIVE_ROOT "walk.bin",
+    BANJO_HD_ARCHIVE_ROOT "run.bin",  BANJO_HD_ARCHIVE_ROOT "jump.bin",  BANJO_HD_ARCHIVE_ROOT "fall.bin",
     BANJO_HD_ARCHIVE_ROOT "swim.bin", BANJO_HD_ARCHIVE_ROOT "tread.bin", BANJO_HD_ARCHIVE_ROOT "trot.bin",
 };
 constexpr std::array<const char*, 10> kDraws = {
-    BANJO_HD_ARCHIVE_ROOT "body",         BANJO_HD_ARCHIVE_ROOT "legs",
-    BANJO_HD_ARCHIVE_ROOT "banjo_eye0",   BANJO_HD_ARCHIVE_ROOT "banjo_eye1",
-    BANJO_HD_ARCHIVE_ROOT "banjo_eye2",   BANJO_HD_ARCHIVE_ROOT "banjo_eye3",
-    BANJO_HD_ARCHIVE_ROOT "kazooie_eye0", BANJO_HD_ARCHIVE_ROOT "kazooie_eye1",
-    BANJO_HD_ARCHIVE_ROOT "kazooie_eye2", BANJO_HD_ARCHIVE_ROOT "kazooie_eye3",
+    BANJO_HD_ARCHIVE_ROOT "body",         BANJO_HD_ARCHIVE_ROOT "legs",         BANJO_HD_ARCHIVE_ROOT "banjo_eye0",
+    BANJO_HD_ARCHIVE_ROOT "banjo_eye1",   BANJO_HD_ARCHIVE_ROOT "banjo_eye2",   BANJO_HD_ARCHIVE_ROOT "banjo_eye3",
+    BANJO_HD_ARCHIVE_ROOT "kazooie_eye0", BANJO_HD_ARCHIVE_ROOT "kazooie_eye1", BANJO_HD_ARCHIVE_ROOT "kazooie_eye2",
+    BANJO_HD_ARCHIVE_ROOT "kazooie_eye3",
 };
 constexpr size_t kHeaderSize = 8;
 constexpr size_t kMaxMeshSize = kHeaderSize + BANJO_HD_MAX_VERTICES * 4u;
@@ -103,9 +102,7 @@ std::shared_ptr<Ship::Archive> ReadyPack(const char* owner) {
 extern "C" uint64_t BanjoHdArchive_Generation(const char* owner) {
     try {
         return ReadyPack(owner) ? sCache.generation : 0;
-    } catch (...) {
-        return 0;
-    }
+    } catch (...) { return 0; }
 }
 
 extern "C" const uint8_t* BanjoHdArchive_Load(const char* owner, const char* entry, size_t* size) {
@@ -139,8 +136,6 @@ extern "C" const uint8_t* BanjoHdArchive_Load(const char* owner, const char* ent
             *size = bytes->size();
             return reinterpret_cast<const uint8_t*>(bytes->data());
         }
-    } catch (...) {
-        return nullptr;
-    }
+    } catch (...) { return nullptr; }
     return nullptr;
 }
