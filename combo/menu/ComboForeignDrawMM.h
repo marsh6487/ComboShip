@@ -61,6 +61,7 @@
 #include "ComboForeignAnim.h"
 #define COMBO_MASK_SHIMMER_HOST_MM
 #include "ComboMaskShimmer.h"
+#include "ComboBanjoMaskGi.h"
 #undef COMBO_MASK_SHIMMER_HOST_MM
 #include "rando/StartupCheckReceipt.h"
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h" // Rando::MiscBehavior::MM_LookupForeign
@@ -184,7 +185,8 @@ inline ComboForeignResolveOOT ComboFillForeignDrawInfoOOT(RandoCheckId rc, Combo
     }
     if (rcStatic == 0 || (raw.dlistCount <= 0 && raw.drawKind != CW_DRAW_KIND_NEI_CANE &&
                           raw.drawKind != CW_DRAW_KIND_OOT_NATIVE_EQUIPMENT && raw.drawKind != CW_DRAW_KIND_SEASON_GI &&
-                          raw.drawKind != CW_DRAW_KIND_MAGIC_MIRROR && raw.drawKind != CW_DRAW_KIND_ZFG_WALLET)) {
+                          raw.drawKind != CW_DRAW_KIND_MAGIC_MIRROR && raw.drawKind != CW_DRAW_KIND_ZFG_WALLET &&
+                          raw.drawKind != CW_DRAW_KIND_BANJO_MASK)) {
         // ComboShip: no static DL row — try the animated ABI (OOT boss souls' real skeletons). OOT
         // only describes the item; ComboForeignAnim_Draw loads + draws it (mirror of the OOT side).
         static Fn_GetItemAnimDrawInfo sGetItemAnimDrawInfo = nullptr;
@@ -218,7 +220,8 @@ inline ComboForeignResolveOOT ComboFillForeignDrawInfoOOT(RandoCheckId rc, Combo
 
     if (raw.drawKind == CW_DRAW_KIND_MM_KEY_RING && !CwValidMmKeyRingRecipe(&raw))
         return ComboForeignResolveOOT::Unknown;
-    if ((raw.drawKind == CW_DRAW_KIND_MAGIC_MIRROR || raw.drawKind == CW_DRAW_KIND_ZFG_WALLET) &&
+    if ((raw.drawKind == CW_DRAW_KIND_MAGIC_MIRROR || raw.drawKind == CW_DRAW_KIND_ZFG_WALLET ||
+         raw.drawKind == CW_DRAW_KIND_BANJO_MASK) &&
         (raw.dlistCount != 0 || raw.opCount != 0))
         return ComboForeignResolveOOT::Unknown;
     static constexpr char kOtrPrefix[] = "__OTR__";
@@ -1540,6 +1543,9 @@ inline void MM_DrawComboForeign(RandoCheckId randoCheckId, bool shop = false, in
             break;
         case CW_DRAW_KIND_ZFG_WALLET:
             MM_DrawZfgWalletModel(gPlayState);
+            break;
+        case CW_DRAW_KIND_BANJO_MASK:
+            ComboDrawBanjoMaskGi(gPlayState);
             break;
         case CW_DRAW_KIND_OOT_NATIVE_EQUIPMENT:
             MM_DrawForeignNativeEquipment(info);

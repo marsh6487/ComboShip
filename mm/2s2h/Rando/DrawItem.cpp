@@ -1,6 +1,5 @@
 #include "ComboIkanaShieldResources.h"
 #include "Rando/Rando.h"
-#include "combo/gameplay/banjo/BanjoMask.h"
 #include "Rando/SoulShuffle.h"
 #include "objects/object_gi_sutaru/object_gi_sutaru.h"
 #include "Rando/DungeonItemVisuals.h"
@@ -72,6 +71,7 @@ extern Gfx gIKAxeInlineDL[];             // equipment/objects/ikaxe_DL — axe w
 
 #define COMBO_MASK_SHIMMER_HOST_MM
 #include "ComboMaskShimmer.h"
+#include "ComboBanjoMaskGi.h"
 #include "ComboOotBottleShimmerMM.h"
 #undef COMBO_MASK_SHIMMER_HOST_MM
 
@@ -3983,9 +3983,7 @@ void Rando::DrawResolvedItem(RandoItemId randoItemId, RandoCheckId randoCheckId,
             DrawOotNeiMogmaMitts();
             break;
         case RI_BANJO_MASK:
-            if (!BanjoMask_DrawGetItem(gPlayState)) {
-                GetItem_Draw(gPlayState, GID_MASK_KEATON);
-            }
+            ComboDrawBanjoMaskGi(gPlayState);
             break;
         case RI_OOT_NEI_MARIO_MASK:
             DrawOotNeiMarioMask();

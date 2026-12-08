@@ -37,6 +37,7 @@ static PlayState play;
 static Mtx matrix;
 static int depth;
 static bool missingSparkle, allocationFailure;
+static bool banjoModelAvailable, itemEffects;
 static bool owlAvailable;
 static std::string owlResourceOwner;
 static int resourceLoads;
@@ -133,9 +134,9 @@ void gSPVertex(Gfx* cmd, uintptr_t data, int n, int v0) {
 f32 Math_SinS(s16 a) { return sinf(a * 3.14159265358979323846f / 32768); }
 f32 Math_CosS(s16 a) { return cosf(a * 3.14159265358979323846f / 32768); }
 Color_RGB8 CVarGetColor24(const char*, Color_RGB8 color) { return color; }
-#ifndef HOST_MM
-int32_t CVarGetInteger(const char*, int32_t value) { return value; }
-#endif
+int32_t CVarGetInteger(const char* key, int32_t value) {
+    return !strcmp(key, "gEnhancements.SkijerNEI.ItemEffects") ? itemEffects : value;
+}
 int DinFireShield_DrawItem(PlayState*, int16_t) { return 0; }
 // Selected model fitting and Din layers have real dedicated sword fixtures.
 // This fixture provides neither model family to the production GI dispatcher.
@@ -155,7 +156,6 @@ Color_RGBA8 CosmeticEditor_GetChangedColor(u8 r, u8 g, u8 b, u8 a, const char* i
 }
 s16 Play_GetOriginalSceneId(s16 id) { return id; }
 s32 GetItem_DrawDungeonItem(PlayState*, s16, s32) { return false; }
-int32_t CVarGetInteger(const char*, int32_t value) { return value; }
 static s32 GetItem_BottleShimmerColor(s16, Color_RGBA8*) { return false; }
 static void GetItem_DrawBottleShimmer(PlayState*, s16) { assert(false); }
 #endif
@@ -165,6 +165,13 @@ static void GetItem_DrawBottleShimmer(PlayState*, s16) { assert(false); }
 #define COMBO_MASK_SHIMMER_HOST_MM
 #endif
 #include "ComboMaskShimmer.h"
+#include "ComboBanjoMaskGi.h"
+#include "ComboItemDrawABI.h"
+extern "C" bool BanjoMask_DrawGetItem(PlayState* target) {
+    assert(target == &play);
+    if (banjoModelAvailable) paths.emplace_back("rom-backed-banjo");
+    return banjoModelAvailable;
+}
 #ifdef HOST_MM
 #define COMBO_COLLECTIBLE_SHIMMER_HOST_MM
 #endif
@@ -228,6 +235,7 @@ void DrawCustomItemDiamondByPath(PlayState*, const char* path, Gfx**, u8*, float
 #endif
 /* PRODUCTION_SEASON_DRAWS */
 /* PRODUCTION_NEI_NATIVE_DISPATCH */
+/* PRODUCTION_BANJO_DRAWS */
 static int blueScrollCalls;
 #ifndef HOST_MM
 struct ComboForeignDrawInfo { const char* dls[2]; };
@@ -492,6 +500,30 @@ int main() {
         row.dlists[0] = (Gfx*)"__OTR__fixture/mask";
 #endif
     }
+    constexpr uint8_t banjoAmber[4] = { 255, 202, 88, 255 };
+    uint8_t keatonFallback[4] = {};
+    assert(GetItem_GetShimmerColor(GID_MASK_KEATON, keatonFallback));
+    for (auto draw : { DrawNativeBanjo, DrawForeignBanjo }) {
+        for (bool available : { false, true }) {
+            banjoModelAvailable = available;
+            for (bool enabled : { false, true }) {
+                itemEffects = enabled;
+                Reset(47);
+                draw(&play);
+                assert(paths.size() == 1);
+                assert(paths[0] == (available ? "rom-backed-banjo" : "__OTR__fixture/mask"));
+                if (!available) {
+                    Check(keatonFallback, false);
+                } else if (enabled) {
+                    Check(banjoAmber, false);
+                } else {
+                    assert(vertexLoads.empty());
+                }
+            }
+        }
+    }
+    itemEffects = false;
+    puts("PASS Banjo Mask native and foreign GI use one amber shimmer with Item Effects and retain the Keaton fallback");
 #ifdef HOST_MM
     constexpr s16 smallJar = GID_MAGIC_JAR_SMALL, largeJar = GID_MAGIC_JAR_BIG;
     sDrawItemTable[smallJar].drawResources[0] = (void*)gGiMagicJarSmallDL;

@@ -30,6 +30,11 @@ def function(source, name):
         pos += 1
     return source[match.start():pos]
 
+
+def case(source, name):
+    return re.search(r'^ {8}case ' + name + r':\n[^;]+;\n {12}break;', source, re.M)[0]
+
+
 flags = ['-DF3DEX_GBI_2', '-DCOMBO_BUILD', '-DLOG_LEVEL_GAME_PRINTS=0', '-DCONTROLLERBUTTONS_T=uint32_t',
          '-DNON_EQUIVALENT', '-DNON_MATCHING']
 if '--sanitize' in sys.argv:
@@ -56,6 +61,35 @@ with tempfile.TemporaryDirectory(prefix='mask-shimmer-') as temporary:
             callbacks = '\n'.join(function(draw, 'Randomizer_Draw'+name+'Upgrade') for name in
                                   ['Defense','Speed','Power','CrawlSpeed','ClimbSpeed','PushSpeed'])
         fixture = fixture.replace('/* PRODUCTION_RPG_DRAWS */', callbacks)
+        if host == 'mm':
+            mm_draw = (ROOT / 'mm/2s2h/Rando/DrawItem.cpp').read_text()
+            native_banjo = '''
+static void DrawNativeBanjo(PlayState*) {
+    switch (RI_BANJO_MASK) {
+''' + case(mm_draw, 'RI_BANJO_MASK') + '''
+    }
+}
+'''
+        else:
+            native_banjo = function(oot_draw, 'Randomizer_DrawBanjoMask') + '''
+static void DrawNativeBanjo(PlayState* play) {
+    Randomizer_DrawBanjoMask(play, nullptr);
+}
+'''
+        receiver = (ROOT / f'combo/menu/ComboForeignDraw{host.upper()}.h').read_text()
+        foreign_banjo = '''
+static void DrawForeignBanjo(PlayState* play) {
+    CwItemDrawInfo recipe{};
+    assert(CwDescribeBanjoMask(&recipe) == 1);
+    assert(recipe.dlistCount == 0 && CwMinDlistsForKind(recipe.drawKind) == 0);
+    assert(recipe.opCount == 0 && recipe.itemShimmer == 0);
+    assert(!strcmp(recipe.resolvedName, "Banjo Mask"));
+    switch (recipe.drawKind) {
+''' + case(receiver, 'CW_DRAW_KIND_BANJO_MASK') + '''
+    }
+}
+'''
+        fixture = fixture.replace('/* PRODUCTION_BANJO_DRAWS */', native_banjo + foreign_banjo)
         seasonal = ('\n'.join(function(oot_draw, n) for n in
                                ['Randomizer_DrawNeiRodOfSeasons', 'DrawSeasonCommon'])
                     if host == 'oot' else
