@@ -176,7 +176,11 @@ inline std::string Form(int index) {
         "Pikachu Mode.&A fights or talks; B uses electricity.&R shields; C-Left jumps.&C-Right: Quick Attack.^"
         "C-Down: Grass dash.&D-Up: GMax/Charge; D-Down: Iron Tail.&D-Right: Dark bomb; D-Left: Sleep.^A equips this "
         "mode.",
-        "Banjo Mode.&A equips this form.&Hold L while running for Talon Trot with the HD pack.",
+        "Banjo Mode.&A equips this form.&A jumps or interacts. B rolls.&Hold L while running for Talon Trot.^"
+        "A again in midair flaps.&R in midair ground-pounds.&L+A starts flight. Hold L to fly.&A climbs and B darts in "
+        "flight.^"
+        "Hold R to crouch.&Tap C-Up to shoot an egg forward.&Tap B to toss an egg backward.&Both shots cost zero bomb "
+        "ammo.",
     };
     return index >= 0 && index < static_cast<int>(sizeof(forms) / sizeof(forms[0])) ? forms[index] : "";
 }

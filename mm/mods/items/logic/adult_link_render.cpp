@@ -235,16 +235,12 @@ static void* sModMouth[PLAYER_MOUTH_MAX];
 static std::string sRigBase;
 
 static Gfx* AdultLink_LoadIndexedDL(const char* path, int* auraModel) {
-    constexpr std::string_view summer = "objects/seasonal_outfits/din/adult/summer/";
     const std::string_view resource(path);
-    // The Din archive can mount after the extension index was built. Resolve
-    // Summer's fitted hand and first-person arm resources through the archive.
-    const bool mountedSummerWrist =
-        sIsSeasonalRig && resource.starts_with(summer) &&
-        (resource.find("Hand", summer.size()) != std::string_view::npos || resource.ends_with("ArmOutNearDL"));
     Gfx* dl = nullptr;
-    if (mountedSummerWrist) {
-        dl = reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(path));
+    if (sIsSeasonalRig && !sRigBase.empty() && resource.starts_with(sRigBase)) {
+        path = PakLoader_GetSeasonalAlias(path + sRigBase.size());
+        if (path != nullptr)
+            dl = reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(path));
     } else if (ResourceMgr_FileExists(path)) {
         dl = ResourceMgr_LoadGfxByName(path);
     }
@@ -487,9 +483,12 @@ static s32 AdultLink_Setup(void) {
         std::string bindBase =
             sIsForm ? (std::string("__OTR__") + formRigBase) : std::string("__OTR__objects/object_link_boy/");
         for (int i = 0; i < PLAYER_EYES_MAX; i++) {
-            std::string probe = probeBase + eyeNames[i];
-            if (ResourceMgr_FileExists(probe.c_str())) {
+            if (sIsSeasonalRig) {
+                sModEyePath[i] = PakLoader_GetSeasonalAlias(eyeNames[i]);
+            } else if (ResourceMgr_FileExists((probeBase + eyeNames[i]).c_str())) {
                 sModEyePath[i] = AdultLink_InternFacePath(bindBase + eyeNames[i]);
+            }
+            if (sModEyePath[i] != nullptr) {
                 if (firstEye < 0) {
                     firstEye = i;
                 }
@@ -500,9 +499,12 @@ static s32 AdultLink_Setup(void) {
             }
         }
         for (int i = 0; i < PLAYER_MOUTH_MAX; i++) {
-            std::string probe = probeBase + mouthNames[i];
-            if (ResourceMgr_FileExists(probe.c_str())) {
+            if (sIsSeasonalRig) {
+                sModMouthPath[i] = PakLoader_GetSeasonalAlias(mouthNames[i]);
+            } else if (ResourceMgr_FileExists((probeBase + mouthNames[i]).c_str())) {
                 sModMouthPath[i] = AdultLink_InternFacePath(bindBase + mouthNames[i]);
+            }
+            if (sModMouthPath[i] != nullptr) {
                 if (firstMouth < 0) {
                     firstMouth = i;
                 }

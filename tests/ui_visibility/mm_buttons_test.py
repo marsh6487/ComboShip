@@ -15,6 +15,9 @@ for name in ['Interface_DrawAButton','Interface_DrawBButtonIcons']:
 fixture += r'''
 #include "mods/extended_equipment.h"
 #include "mods/nei_save.h"
+#include "hud/BanjoHudDraw.h"
+static BanjoHudActions sBanjoHud;
+BanjoHudActions BanjoMask_GetHudActions(const PlayState* play, const Player* player) { return sBanjoHud; }
 static NeiSaveData swordSave;
 NeiSaveData* Nei_Save(void) { return &swordSave; }
 u16 ExtEquip_GetItemId(s16 type, u8 index) {
@@ -22,6 +25,7 @@ u16 ExtEquip_GetItemId(s16 type, u8 index) {
     return ITEM_EXT_SWORD_1 + index - 1;
 }
 static int itemIcons, ammo, actionLabels;
+static TexturePtr lastActionLabel;
 static s16 sAButtonDoActionTexScales[LANGUAGE_MAX] = {100,100,100,100,100};
 static f32 sBButtonDoActionTextureScales[LANGUAGE_MAX] = {100,100,100,100,100};
 static s16 sBButtonDoActionTextureScale;
@@ -32,7 +36,11 @@ void Interface_DrawItemIconTexture(PlayState* play, TexturePtr tex, s16 button) 
 void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) { ++ammo; }
 void Interface_SetPerspectiveView(PlayState* play, s16 y1,s16 y2,s16 x1,s16 x2) {}
 void Matrix_RotateXFApply(f32 x) {}
-Gfx* Gfx_DrawTexQuad4b(Gfx* p, TexturePtr tex, s32 fmt,s16 w,s16 h,u16 point) { ++actionLabels; return p+1; }
+Gfx* Gfx_DrawTexQuad4b(Gfx* p, TexturePtr tex, s32 fmt,s16 w,s16 h,u16 point) {
+    lastActionLabel = tex;
+    ++actionLabels;
+    return p+1;
+}
 u16 gEquipMasks[4];
 u8 gEquipShifts[4];
 u8 gPlayerFormItemRestrictions[PLAYER_FORM_MAX][114];
@@ -61,9 +69,53 @@ inventory_source=(ROOT/'mm/src/code/z_inventory.c').read_text()
 fixture+=function(inventory_source,'Inventory_GetEquippedBItem')
 fixture+='#include "mods/items/helpers/sword_equip.h"\n'
 fixture+=function(source,'Interface_RestoreStashedSword')
-fixture+='\n'.join(function(source,name) for name in ['Interface_IsFullUi','Interface_DrawBButtonIcons','Interface_DrawAButton',
+fixture+='\n'.join(function(source,name) for name in ['Interface_IsFullUi','Interface_GetBanjoHudActions',
+                                                       'Interface_DrawBButtonIcons','Interface_DrawAButton',
                                                        'Interface_UpdateDekuFlightBButton','Interface_UpdateButtonsPart2'])
 fixture+=r'''
+static void CheckBanjoHud(PlayState* play) {
+    GraphicsContext* gfx = play->state.gfxCtx;
+    InterfaceContext* hud = &play->interfaceCtx;
+    static unsigned char nativeTalk, nativeOpen;
+    sBanjoHud = (BanjoHudActions){ .active = true, .a = BANJO_HUD_JUMP, .b = BANJO_HUD_ROLL };
+    hud->aAlpha = hud->bAlpha = 255;
+    hud->aButtonDoAction = DO_ACTION_NONE;
+    Interface_DrawAButton(play);
+    assert(lastActionLabel == sBanjoHudJump);
+
+    hud->aButtonDoAction = DO_ACTION_SPEAK;
+    hud->doActionSegment[DO_ACTION_SEG_A].mainTex = &nativeTalk;
+    Interface_DrawAButton(play);
+    assert(lastActionLabel == &nativeTalk);
+    hud->aButtonDoAction = DO_ACTION_OPEN;
+    hud->doActionSegment[DO_ACTION_SEG_A].mainTex = &nativeOpen;
+    Interface_DrawAButton(play);
+    assert(lastActionLabel == &nativeOpen);
+
+    sBanjoHud.b = BANJO_HUD_TOSS_EGG;
+    sBanjoHud.forwardEgg = true;
+    const int previousIcons = itemIcons;
+    Gfx* start = gfx->overlay.p;
+    Interface_DrawBButtonIcons(play);
+    assert(itemIcons == previousIcons);
+    const void* expected[] = { sBanjoHudTossEgg, sBanjoHudForwardEgg };
+    unsigned count = 0;
+    for (Gfx* cmd = start; cmd < gfx->overlay.p; ++cmd) {
+        if ((cmd->words.w0 >> 24) == G_SETTIMG) {
+            assert(count < ARRAY_COUNT(expected) && (const void*)cmd->words.w1 == expected[count]);
+            ++count;
+        }
+    }
+    assert(count == ARRAY_COUNT(expected));
+
+    sBanjoHud.b = BANJO_HUD_NONE;
+    sBanjoHud.forwardEgg = false;
+    start = gfx->overlay.p;
+    Interface_DrawBButtonIcons(play);
+    assert(itemIcons == previousIcons && gfx->overlay.p == start);
+    sBanjoHud = (BanjoHudActions){ 0 };
+}
+
 static void CheckDekuFlower(PlayState* play, Player* player) {
     player->actor.id = ACTOR_PLAYER;
     player->transformation = gSaveContext.save.playerForm = PLAYER_FORM_DEKU;
@@ -193,11 +245,13 @@ int main(void) {
  enabled=1;
  Interface_DrawAButton(&play); assert(shadowCalls==1 && actionLabels==2);
  Interface_DrawBButtonIcons(&play); assert(itemIcons==3);
+ CheckBanjoHud(&play);
+ const int previousShadows = shadowCalls, previousLabels = actionLabels;
  enabled=0; play.pauseCtx.state=PAUSE_STATE_MAIN;
- Interface_DrawAButton(&play); assert(shadowCalls==2 && actionLabels==3);
+ Interface_DrawAButton(&play); assert(shadowCalls==previousShadows + 1 && actionLabels==previousLabels + 1);
  CheckDekuFlower(&play, &player);
  CheckStashedSwordOnArrival(&play, &player);
- puts("PASS native MM Minimal A/B draws, Deku controls and stashed sword recovery on arrival");
+ puts("PASS native MM Minimal A/B draws, Banjo hints, Talk/Open, Deku controls and stashed sword recovery");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='mm-ui-buttons-') as directory:
@@ -206,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix='mm-ui-buttons-') as directory:
              '-DLOG_LEVEL_GAME_PRINTS=0','-Wno-int-conversion','-Wno-incompatible-pointer-types',
              '-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie',
              *['-I'+str(ROOT/p) for p in ['mm/include','mm/include/PR','mm/src','mm/assets','mm',
-                                        'mm/2s2h','libultraship/include','combo']],str(path),'-lm','-o',str(binary)]
+                                        'mm/2s2h','libultraship/include','combo','.']],str(path),'-lm','-o',str(binary)]
     result=subprocess.run(command,capture_output=True,text=True)
     if result.returncode:
         print('\n'.join(line for line in result.stderr.splitlines() if 'error:' in line or 'undefined reference' in line))

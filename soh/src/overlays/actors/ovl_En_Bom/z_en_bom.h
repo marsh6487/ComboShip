@@ -17,12 +17,15 @@ typedef struct EnBom {
     /* 0x01FA */ s16 flashSpeedScale;
     /* 0x01FC */ f32 flashIntensity;
     /* 0x0200 */ u8 bumpOn;
+    /* 0x0202 */ s16 banjoEggSpawnParam;
     /* 0x0204 */ EnBomActionFunc actionFunc;
 } EnBom; // size = 0x0208
 
 typedef enum {
     /* 0x00 */ BOMB_BODY,
-    /* 0x01 */ BOMB_EXPLOSION
+    /* 0x01 */ BOMB_EXPLOSION,
+    /* 0x424A */ BOMB_SPAWN_BANJO_EGG = 0x424A, // Normalized to BOMB_BODY in EnBom_Init.
+    /* 0x424B */ BOMB_SPAWN_BANJO_FORWARD_EGG = 0x424B,
 } EnBomType;
 
 #endif

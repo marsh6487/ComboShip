@@ -8826,11 +8826,12 @@ void func_8083DDC8(Player* this, PlayState* play) {
         s16 targetPitch;
         s16 targetRoll;
 
-        // Keep the fitted weapon grip stable through the procedural run pitch.
-        const bool fittedHeldCycles =
+        // The armed stride supplies its own upper-body angle.
+        const bool uprightArmedRun =
+            this->unk_890 == 0 && this->currentBoots != PLAYER_BOOTS_IRON &&
             (this->actionFunc == Player_Action_80842180 || this->actionFunc == Player_Action_8084227C) &&
-            LinkLocomotion_UsesFittedHeldCycles(play, this);
-        targetPitch = fittedHeldCycles ? 0 : this->linearVelocity * 200.0f;
+            (LinkLocomotion_UsesArmedStride(play, this) || LinkLocomotion_UsesFittedHeldCycles(play, this));
+        targetPitch = uprightArmedRun ? 0 : this->linearVelocity * 200.0f;
         targetRoll = (s16)(this->yaw - this->actor.shape.rot.y) * this->linearVelocity * 0.1f;
 
         targetPitch = CLAMP(targetPitch, -4000, 4000);
@@ -11602,6 +11603,23 @@ static AnimSfxEntry sRollAnimSfxList[] = {
     { 0, -ANIMSFX_DATA(ANIMSFX_TYPE_LANDING, 18) },
 };
 
+static ColliderCylinder sBanjoRollAttack;
+static ColliderCylinderInit sBanjoRollAttackInit = {
+    { COLTYPE_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE, COLSHAPE_CYLINDER },
+    { ELEMTYPE_UNK1, { DMG_DEKU_STICK, 0, 1 }, { 0, 0, 0 }, TOUCH_ON, BUMP_NONE, OCELEM_NONE },
+    { 16, 24, 0, { 0, 0, 0 } },
+};
+
+static void Player_BanjoRegisterRollAttack(PlayState* play, Player* player) {
+    // OoT has no native roll attack type. Use its light blunt hit response.
+    if (player->skelAnime.curFrame >= 8.0f && player->skelAnime.curFrame < 18.0f) {
+        Collider_InitCylinder(play, &sBanjoRollAttack);
+        Collider_SetCylinder(play, &sBanjoRollAttack, &player->actor, &sBanjoRollAttackInit);
+        Collider_UpdateCylinder(&player->actor, &sBanjoRollAttack);
+        CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoRollAttack.base);
+    }
+}
+
 void Player_Action_Roll(Player* this, PlayState* play) {
     Actor* ocCollidedActor;
     s32 interruptResult;
@@ -11707,7 +11725,11 @@ void Player_Action_Roll(Player* this, PlayState* play) {
                     Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_ROLL_DUST - SFX_FLAG);
                 }
 
-                Player_ProcessAnimSfxList(this, sRollAnimSfxList);
+                const bool banjoRoll = BanjoMask_GetActionPose(play, this, NULL) == BANJO_ACTION_ROLL;
+                if (banjoRoll) {
+                    Player_BanjoRegisterRollAttack(play, this);
+                }
+                Player_ProcessAnimSfxList(this, banjoRoll ? sRollAnimSfxList + 1 : sRollAnimSfxList);
             }
         }
     }
@@ -13826,6 +13848,120 @@ static Vec3f D_80854814 = { 0.0f, 0.0f, 200.0f };
 static f32 sWaterConveyorSpeeds[] = { 2.0f, 4.0f, 7.0f };
 static f32 sFloorConveyorSpeeds[] = { 0.5f, 1.0f, 3.0f };
 
+static bool Player_BanjoIsLocomotion(const Player* player) {
+    if (player->stateFlags1 & PLAYER_STATE1_START_CHANGING_HELD_ITEM) {
+        return false;
+    }
+    const PlayerActionFunc action = player->actionFunc;
+    return (action == Player_Action_Idle && player->av2.fallDamageStunTimer == 0) ||
+           action == Player_Action_TurnInPlace || action == Player_Action_80840450 ||
+           action == Player_Action_808407CC || action == Player_Action_80840DE4 || action == Player_Action_808414F8 ||
+           action == Player_Action_8084170C || action == Player_Action_808417FC || action == Player_Action_8084193C ||
+           action == Player_Action_80842180 || action == Player_Action_8084227C;
+}
+
+static bool Player_BanjoIsAerial(const Player* player) {
+    const u32 blocked = PLAYER_STATE1_HOOKSHOT_FALLING | PLAYER_STATE1_START_CHANGING_HELD_ITEM |
+                        PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_CUTSCENE |
+                        PLAYER_STATE1_HANGING_OFF_LEDGE | PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_CLIMBING_LADDER |
+                        PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_DAMAGED |
+                        PLAYER_STATE1_DEAD;
+    return player->actionFunc == Player_Action_8084411C && player->actor.parent == NULL && player->heldActor == NULL &&
+           player->meleeWeaponState == 0 && player->csAction == PLAYER_CSACTION_NONE &&
+           !(player->stateFlags1 & blocked) && !(player->stateFlags2 & PLAYER_STATE2_HOPPING) &&
+           !(player->stateFlags3 & PLAYER_STATE3_FLYING_WITH_HOOKSHOT) && !(player->skelAnime.movementFlags & 0x80);
+}
+
+static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
+    if (!Player_BanjoIsLocomotion(player) || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        (player->stateFlags1 & PLAYER_STATE1_IN_WATER) || sFloorType == 7 || player->actor.parent != NULL ||
+        player->heldActor != NULL || player->doorType != PLAYER_DOORTYPE_NONE || player->talkActor != NULL ||
+        player->interactRangeActor != NULL || player->rideActor != NULL) {
+        return false;
+    }
+
+    // The native HUD already checks offers that have no associated actor, such as movable blocks.
+    switch (play->interfaceCtx.unk_1F0) {
+        case DO_ACTION_GRAB:
+        case DO_ACTION_CLIMB:
+        case DO_ACTION_ENTER:
+        case DO_ACTION_OPEN:
+        case DO_ACTION_SPEAK:
+        case DO_ACTION_CHECK:
+            return false;
+        default:
+            return true;
+    }
+}
+
+static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
+    if (!Player_BanjoCanTakeOff(play, player)) {
+        return false;
+    }
+
+    func_80837B9C(player, play);
+    player->actor.velocity.y = 7.5f;
+    player->actor.bgCheckFlags &= ~(BGCHECKFLAG_GROUND | BGCHECKFLAG_GROUND_TOUCH);
+    player->hoverBootsTimer = 0;
+    player->fallStartHeight = (s16)player->actor.world.pos.y;
+    player->fallDistance = 0;
+    player->stateFlags1 |= PLAYER_STATE1_JUMPING;
+    Player_PlayJumpingSfx(player);
+    return true;
+}
+
+static ColliderCylinder sBanjoAirAttack;
+
+static void Player_BanjoAirHit(PlayState* play, Player* player, bool groundPound) {
+    ColliderCylinderInit attack = {
+        { COLTYPE_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE, COLSHAPE_CYLINDER },
+        { ELEMTYPE_UNK1, { DMG_DEKU_STICK, 0, groundPound ? 2 : 1 }, { 0, 0, 0 }, TOUCH_ON, BUMP_NONE, OCELEM_NONE },
+        { groundPound ? 42 : 18, groundPound ? 20 : 36, 0, { 0, 0, 0 } },
+    };
+
+    Collider_InitCylinder(play, &sBanjoAirAttack);
+    Collider_SetCylinder(play, &sBanjoAirAttack, &player->actor, &attack);
+    Collider_UpdateCylinder(&player->actor, &sBanjoAirAttack);
+    CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoAirAttack.base);
+
+    if (groundPound) {
+        Player_PlayFloorSfx(player, NA_SE_PL_BOUND);
+        Player_RequestQuake(play, 27767, 3, 8);
+    }
+}
+
+static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
+    return play->shootingGalleryStatus == 0 && play->bombchuBowlingStatus == 0 &&
+           player->heldItemAction != PLAYER_IA_FISHING_POLE &&
+           !(player->stateFlags1 & (PLAYER_STATE1_LOADING | PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_TALKING |
+                                    PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_FIRST_PERSON |
+                                    PLAYER_STATE1_DAMAGED | PLAYER_STATE1_CARRYING_ACTOR)) &&
+           !(player->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC) && !Sm64Mario_IsReady();
+}
+
+static bool Player_BanjoCanRoll(void) {
+    return sFloorType != 7;
+}
+
+static void Player_BanjoStartRoll(PlayState* play, Player* player) {
+    if (Player_BanjoCanRoll()) {
+        Player_SetupRoll(player, play);
+    }
+}
+
+#define BANJO_PLAYER_SCENE(play) ((play)->sceneNum)
+#define BANJO_PLAYER_IN_WATER PLAYER_STATE1_IN_WATER
+#define BANJO_PLAYER_ROLL Player_Action_Roll
+#define BANJO_PLAYER_BONKED(player) ((player)->av2.bonked)
+#define BANJO_PLAYER_START_ROLL(play, player) Player_BanjoStartRoll(play, player)
+#define BANJO_PLAYER_STOP(player) Player_ZeroSpeedXZ(player)
+#define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->linearVelocity = (speed))
+#define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS)
+#define BANJO_PLAYER_MOVE_SPEED(player) ((player)->linearVelocity)
+#define BANJO_PLAYER_DART_SFX NA_SE_EV_FAIRY_DASH
+#define BANJO_PLAYER_PLAY_SFX(player, sfx) Audio_PlayActorSound2(&(player)->actor, (sfx))
+#include "combo/gameplay/banjo/BanjoPlayer.inc"
+
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     s32 pad;
 
@@ -14131,6 +14267,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         this->stateFlags3 &= ~PLAYER_STATE3_CHECK_FLOOR_WATER_COLLISION;
 
         func_80847298(this);
+        const BanjoCommand banjoCommand = Player_BanjoUpdateControls(play, this, input);
         Player_ProcessControlStick(play, this);
 
         if (this->stateFlags1 & PLAYER_STATE1_IN_WATER) {
@@ -14184,7 +14321,9 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
 
         if (GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, !(this->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC),
                                   this, input)) {
+            Player_BanjoRunCommand(play, this, banjoCommand);
             this->actionFunc(this, play);
+            Player_BanjoDriveMotion(play, this, sControlStickWorldYaw, sControlStickMagnitude);
         }
 
         Player_UpdateCamAndSeqModes(play, this, targetCameraCuePlayed);

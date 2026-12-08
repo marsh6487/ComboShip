@@ -120,6 +120,7 @@ extern "C" void Message_StartTextbox(PlayState *current, u16, Actor *) {
 extern "C" void Interface_SetNaviCall(PlayState *, u16) {}
 extern "C" void Interface_LoadActionLabel(InterfaceContext *, u16, s16);
 extern "C" void BlastTest_DrawB(PlayState *);
+extern "C" void BlastTest_CheckBanjoHud(PlayState *);
 extern "C" int BlastTest_BIconCount;
 extern "C" void GameInteractor_ExecuteOnSetDoAction(u16) {}
 extern "C" Actor *Actor_Spawn(ActorContext *context, PlayState *current, s16 id,
@@ -300,6 +301,9 @@ static void TestFormAndMaskPrompts() {
 }
 
 int main() {
+  Reset();
+  graphics.overlay.p = commands;
+  BlastTest_CheckBanjoHud(&play);
   TestFormAndMaskPrompts();
   Reset();
   Input simultaneous = Press(BTN_A | BTN_B);

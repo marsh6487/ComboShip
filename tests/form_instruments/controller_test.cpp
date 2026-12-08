@@ -118,6 +118,7 @@ extern "C" void AnimationContext_MoveActor(PlayState*, AnimationEntryData*) { st
 extern "C" void* LinkLocomotion_SelectSeasonalFrame(PlayState*, void* original, int, int, const void*) {
     return original;
 }
+extern "C" void LinkLocomotion_CopyArmedStride(PlayState*, void*, int, int, void*) {}
 extern "C" void SkelAnime_CopyFrameTable(SkelAnime*, Vec3s*, Vec3s*);
 extern "C" s32 LinkAnimation_Loop(PlayState*, SkelAnime*);
 extern "C" s32 LinkAnimation_Once(PlayState*, SkelAnime*);

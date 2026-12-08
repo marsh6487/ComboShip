@@ -1,0 +1,432 @@
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include "BanjoMask.h"
+
+typedef uint32_t u32;
+typedef int32_t s32;
+typedef int16_t s16;
+
+enum {
+    BTN_A = 1 << 0, BTN_B = 1 << 1, BTN_R = 1 << 2, BTN_L = 1 << 3,
+    BTN_CUP = 1 << 4, BTN_CLEFT = 1 << 5, BTN_CDOWN = 1 << 6, BTN_CRIGHT = 1 << 7,
+    BTN_DUP = 1 << 8, BTN_DLEFT = 1 << 9, BTN_DDOWN = 1 << 10, BTN_DRIGHT = 1 << 11,
+    BGCHECKFLAG_GROUND = 1, BGCHECKFLAG_WALL = 2, BGCHECKFLAG_CEILING = 4, ACTOR_FLAG_TALK = 1, IN_WATER = 1,
+    TRANS_TRIGGER_OFF = 0, TRANS_MODE_OFF = 0, TEXT_STATE_NONE = 0,
+};
+
+#define R_UPDATE_RATE 3
+#define GET_PLAYER(play) ((play)->player)
+#define CHECK_BTN_ALL(value, mask) (((value) & (mask)) == (mask))
+#define CHECK_BTN_ANY(value, mask) (((value) & (mask)) != 0)
+#define CLAMP(value, lo, hi) ((value) < (lo) ? (lo) : (value) > (hi) ? (hi) : (value))
+#define Message_GetState(context) (*(context))
+
+typedef struct {
+    u32 button;
+    int stick_x;
+    int stick_y;
+} Pad;
+
+typedef struct {
+    Pad cur;
+    Pad press;
+    Pad rel;
+} Input;
+
+typedef struct Player Player;
+typedef struct PlayState PlayState;
+typedef void (*Action)(Player*, PlayState*);
+
+struct Player {
+    struct {
+        u32 bgCheckFlags;
+        u32 flags;
+        float gravity;
+        struct { float y; } velocity;
+        struct { struct { float y; } pos; } world;
+        struct { struct { s16 y; } rot; } shape;
+    } actor;
+    struct {
+        float curFrame;
+    } skelAnime;
+    Action actionFunc;
+    u32 stateFlags1;
+    bool bonked;
+    bool ready;
+    bool contextBlocksInput;
+    bool interactionOffered;
+    float speed;
+    s16 yaw;
+    s16 fallStartHeight;
+    s32 fallDistance;
+};
+
+struct PlayState {
+    Player* player;
+    u32 gameplayFrames;
+    s32 scene;
+    s32 msgCtx;
+    s32 transitionTrigger;
+    s32 transitionMode;
+    bool scripted;
+    struct {
+        struct {
+            s32 num;
+        } curRoom;
+    } roomCtx;
+    struct {
+        Input input[1];
+    } state;
+};
+
+static int sRolls;
+static int sEggs[2];
+static int sTakeoffs;
+static int sDartHits;
+static int sPoundHits;
+static bool sEggSpawnBlocked;
+
+enum {
+    NA_SE_IT_BOW_FLICK,
+    NA_SE_PL_THROW,
+    NA_SE_EV_CHICKEN_CRY_N,
+    NA_SE_PL_TAKE_OUT_SHIELD,
+    NA_SE_EN_CHICKEN_FLUTTER,
+    NA_SE_IT_HAMMER_SWING,
+    TEST_DART_SFX,
+    TEST_SFX_COUNT,
+};
+
+static int sSounds[TEST_SFX_COUNT];
+
+static void PlaySfx(Player* player, int sfx) {
+    assert(player->ready && sfx >= 0 && sfx < TEST_SFX_COUNT);
+    sSounds[sfx]++;
+}
+
+static void Roll(Player* player, PlayState* play) {
+    (void)player;
+    (void)play;
+}
+
+static void Move(Player* player, PlayState* play) {
+    (void)player;
+    (void)play;
+}
+
+static void Airborne(Player* player, PlayState* play) {
+    (void)player;
+    (void)play;
+}
+
+bool BanjoMask_CanControl(const PlayState* play, const Player* player) {
+    return player == GET_PLAYER(play) && player->ready;
+}
+
+bool BanjoMask_LaunchEgg(PlayState* play, Player* player, BanjoEggDirection direction) {
+    assert(player == GET_PLAYER(play));
+    assert(direction == BANJO_EGG_REAR || direction == BANJO_EGG_FORWARD);
+    if (sEggSpawnBlocked) {
+        return false;
+    }
+    sEggs[direction]++;
+    return true;
+}
+
+static void StartRoll(PlayState* play, Player* player) {
+    assert(player == GET_PLAYER(play));
+    player->actionFunc = Roll;
+    sRolls++;
+}
+
+static bool Play_InCsMode(PlayState* play) {
+    return play->scripted;
+}
+
+static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
+    (void)play;
+    return !player->contextBlocksInput;
+}
+
+static bool Player_BanjoIsLocomotion(const Player* player) {
+    return player->actionFunc == Move;
+}
+
+static bool Player_BanjoIsAerial(const Player* player) {
+    return player->actionFunc == Airborne;
+}
+
+static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
+    return player == GET_PLAYER(play) && !player->interactionOffered;
+}
+
+static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
+    if (!Player_BanjoCanTakeOff(play, player)) {
+        return false;
+    }
+    player->actionFunc = Airborne;
+    player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND;
+    player->actor.velocity.y = 7.5f;
+    sTakeoffs++;
+    return true;
+}
+
+static bool Player_BanjoCanRoll(void) {
+    return true;
+}
+
+static void Player_BanjoAirHit(PlayState* play, Player* player, bool groundPound) {
+    assert(player == GET_PLAYER(play));
+    if (groundPound) {
+        assert(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND);
+        assert(player->fallDistance == 0);
+        sPoundHits++;
+    } else {
+        assert(!(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND));
+        sDartHits++;
+    }
+}
+
+static void Math_ScaledStepToS(s16* current, s16 target, s16 step) {
+    const s16 delta = target - *current;
+    *current += CLAMP(delta, -step, step);
+}
+
+#define BANJO_PLAYER_SCENE(play) ((play)->scene)
+#define BANJO_PLAYER_IN_WATER IN_WATER
+#define BANJO_PLAYER_ROLL Roll
+#define BANJO_PLAYER_BONKED(player) ((player)->bonked)
+#define BANJO_PLAYER_START_ROLL(play, player) StartRoll(play, player)
+#define BANJO_PLAYER_STOP(player) ((player)->speed = 0.0f)
+#define BANJO_PLAYER_SET_SPEED(player, value) ((player)->speed = (value))
+#define BANJO_PLAYER_LOCK_AIR_YAW(player) ((void)(player))
+#define BANJO_PLAYER_MOVE_SPEED(player) ((player)->speed)
+#define BANJO_PLAYER_DART_SFX TEST_DART_SFX
+#define BANJO_PLAYER_PLAY_SFX(player, sfx) PlaySfx(player, sfx)
+#include "BanjoPlayer.inc"
+
+static Input Update(PlayState* play, u32 held, u32 pressed) {
+    Input input = { .cur.button = held, .press.button = pressed, .rel = { BTN_B | BTN_R, 30, 40 } };
+    play->gameplayFrames++;
+    const BanjoCommand command = Player_BanjoUpdateControls(play, play->player, &input);
+    Player_BanjoRunCommand(play, play->player, command);
+    Player_BanjoDriveMotion(play, play->player, 0x4000, 30.0f);
+    return input;
+}
+
+static void CheckHud(PlayState* play, BanjoHudLabel a, BanjoHudLabel b, bool forwardEgg) {
+    const BanjoHudActions hud = BanjoMask_GetHudActions(play, play->player);
+    assert(hud.active && hud.a == a && hud.b == b && hud.forwardEgg == forwardEgg);
+}
+
+static void CheckAerialControls(PlayState* play, Player* player) {
+    player->ready = true;
+    player->interactionOffered = true;
+    assert(Update(play, BTN_A | BTN_L, BTN_A).press.button == BTN_A && sTakeoffs == 0);
+    CheckHud(play, BANJO_HUD_NONE, BANJO_HUD_ROLL, false);
+    player->interactionOffered = false;
+    assert(Update(play, BTN_A, BTN_A).press.button == 0 && sTakeoffs == 1);
+    assert(player->actionFunc == Airborne && player->actor.velocity.y == 7.5f);
+
+    Update(play, 0, 0);
+    CheckHud(play, BANJO_HUD_FLAP, BANJO_HUD_NONE, false);
+    player->actor.velocity.y = -4.0f;
+    assert(Update(play, BTN_A, BTN_A).press.button == 0);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_FLAP && player->actor.velocity.y == 4.0f);
+    assert(sSounds[NA_SE_EN_CHICKEN_FLUTTER] == 1);
+    CheckHud(play, BANJO_HUD_GLIDE, BANJO_HUD_NONE, false);
+    player->actor.velocity.y = -6.0f;
+    Update(play, BTN_A, 0);
+    assert(fabsf(player->actor.velocity.y + player->actor.gravity + 1.8f) < 0.001f);
+    for (int frame = 0; frame < 14; ++frame) {
+        Update(play, 0, 0);
+        assert(sSounds[NA_SE_EN_CHICKEN_FLUTTER] == (frame >= 5 ? 2 : 1));
+    }
+    assert(Update(play, BTN_A, BTN_A).press.button == BTN_A);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE);
+    CheckHud(play, BANJO_HUD_NONE, BANJO_HUD_NONE, false);
+
+    Update(play, BTN_L, 0);
+    CheckHud(play, BANJO_HUD_FLY, BANJO_HUD_NONE, false);
+    assert(Update(play, BTN_L | BTN_A, BTN_A).cur.button == BTN_L);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_FLIGHT);
+    assert(player->yaw > 0 && player->speed == 6.0f && player->actor.gravity == -1.2f);
+    CheckHud(play, BANJO_HUD_CLIMB, BANJO_HUD_DART, false);
+    assert(sSounds[NA_SE_EN_CHICKEN_FLUTTER] == 3);
+    for (int frame = 1; frame <= 11; ++frame) {
+        Update(play, BTN_L, 0);
+        assert(sSounds[NA_SE_EN_CHICKEN_FLUTTER] == (frame == 11 ? 4 : 3));
+    }
+    const s16 heading = player->yaw;
+    Update(play, BTN_L | BTN_B, BTN_B);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_DART);
+    assert(player->yaw == heading && player->speed == 16.0f && sDartHits == 1);
+    assert(sSounds[TEST_DART_SFX] == 1);
+    CheckHud(play, BANJO_HUD_NONE, BANJO_HUD_NONE, false);
+    Update(play, BTN_L | BTN_B, BTN_B);
+    assert(sSounds[TEST_DART_SFX] == 1 && sDartHits == 2);
+    player->actor.bgCheckFlags = BGCHECKFLAG_WALL;
+    Update(play, BTN_L, 0);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_FLIGHT && sDartHits == 2);
+    CheckHud(play, BANJO_HUD_CLIMB, BANJO_HUD_NONE, false);
+    player->actor.bgCheckFlags = BGCHECKFLAG_CEILING;
+    Update(play, BTN_L | BTN_A, 0);
+    assert(player->actor.velocity.y + player->actor.gravity < 0.0f);
+    CheckHud(play, BANJO_HUD_NONE, BANJO_HUD_DART, false);
+    player->actor.bgCheckFlags = 0;
+    Update(play, BTN_L | BTN_B, BTN_B);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_DART && sDartHits == 3);
+    assert(sSounds[TEST_DART_SFX] == 2);
+    Update(play, 0, 0);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE && player->speed == 6.0f);
+
+    Update(play, BTN_R, BTN_R);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_POUND && player->speed == 0.0f);
+    Update(play, 0, 0);
+    assert(sSounds[NA_SE_IT_HAMMER_SWING] == 0);
+    Update(play, 0, 0);
+    assert(sSounds[NA_SE_IT_HAMMER_SWING] == 1);
+    assert(fabsf(player->actor.velocity.y + player->actor.gravity + 17.0f) < 0.001f);
+    assert(sPoundHits == 0);
+    player->actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    player->fallDistance = 900;
+    Update(play, 0, 0);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_POUND_LAND && sPoundHits == 1);
+    assert(sSounds[NA_SE_IT_HAMMER_SWING] == 1);
+    player->actionFunc = Move;
+    for (int frame = 0; frame < 6; ++frame) {
+        Update(play, 0, 0);
+    }
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE && sPoundHits == 1);
+
+    Update(play, BTN_L | BTN_A, BTN_A);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_FLIGHT && sTakeoffs == 2);
+    player->actor.velocity.y += player->actor.gravity;
+    Update(play, BTN_L, 0);
+    assert(player->actor.velocity.y + player->actor.gravity > 4.0f);
+    play->roomCtx.curRoom.num++;
+    Update(play, BTN_L, 0);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE);
+    Update(play, BTN_A, BTN_A);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_FLAP);
+    player->stateFlags1 |= IN_WATER;
+    Update(play, BTN_R, BTN_R);
+    assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE && sPoundHits == 1);
+}
+
+int main(void) {
+    Player player = {
+        .actor.bgCheckFlags = BGCHECKFLAG_GROUND, .actor.gravity = -1.2f, .actionFunc = Move, .speed = 6.0f,
+    };
+    PlayState play = { .player = &player };
+    assert(Update(&play, BTN_B, BTN_B).press.button == BTN_B && sRolls == 0);
+    assert(!BanjoMask_GetHudActions(&play, &player).active);
+
+    player.ready = true;
+    play.state.input[0].press.button = BTN_B;
+    assert(Player_BanjoUpdateControls(&play, &player, &play.state.input[0]) == BANJO_COMMAND_NONE);
+    assert(play.state.input[0].press.button == BTN_B);
+    play.msgCtx = 1;
+    assert(Update(&play, BTN_B, BTN_B).press.button == BTN_B && sRolls == 0);
+    assert(!BanjoMask_GetHudActions(&play, &player).active);
+    play.msgCtx = TEXT_STATE_NONE;
+    player.contextBlocksInput = true;
+    assert(Update(&play, BTN_B, BTN_B).press.button == BTN_B && sRolls == 0);
+    player.contextBlocksInput = false;
+
+    player.speed = BANJO_TALON_RUN_SPEED - 0.1f;
+    Update(&play, BTN_L, 0);
+    assert(sSounds[NA_SE_EV_CHICKEN_CRY_N] == 0);
+    player.speed = BANJO_TALON_RUN_SPEED;
+    Update(&play, BTN_L, 0);
+    Update(&play, BTN_L, 0);
+    assert(sSounds[NA_SE_EV_CHICKEN_CRY_N] == 1);
+    Update(&play, 0, 0);
+    Update(&play, BTN_L, 0);
+    assert(sSounds[NA_SE_EV_CHICKEN_CRY_N] == 2);
+
+    Update(&play, 0, 0);
+    CheckHud(&play, BANJO_HUD_JUMP, BANJO_HUD_ROLL, false);
+    play.gameplayFrames++;
+    assert(!BanjoMask_GetHudActions(&play, &player).active);
+    const Input rollInput = Update(&play, BTN_L | BTN_B, BTN_B);
+    assert(rollInput.cur.button == BTN_L && rollInput.press.button == 0 && rollInput.rel.button == 0);
+    assert(sRolls == 1 && player.actionFunc == Roll);
+    float phase = -1.0f;
+    player.skelAnime.curFrame = 10.0f;
+    assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_ROLL && phase == 0.5f);
+    Update(&play, BTN_B, BTN_B);
+    assert(sRolls == 1);
+    player.bonked = true;
+    assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_NONE && phase == 0.0f);
+    player.bonked = false;
+    player.actionFunc = Move;
+
+    const Input crouchInput = Update(&play, BTN_R, BTN_R);
+    assert(crouchInput.cur.button == 0 && crouchInput.rel.stick_x == 0 && crouchInput.rel.stick_y == 0);
+    assert(player.speed == 0.0f && BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_CROUCH);
+    assert(phase > 0.0f && phase < 1.0f);
+    assert(sSounds[NA_SE_PL_TAKE_OUT_SHIELD] == 1);
+    CheckHud(&play, BANJO_HUD_NONE, BANJO_HUD_TOSS_EGG, true);
+    Update(&play, BTN_R | BTN_B, BTN_B);
+    assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_EGG && phase == 0.0f);
+    CheckHud(&play, BANJO_HUD_NONE, BANJO_HUD_NONE, false);
+    for (int update = 1; update <= 10; ++update) {
+        // A held or repeated B during the windup cannot re-arm the current egg.
+        Update(&play, BTN_R | BTN_B, update == 2 ? BTN_B : 0);
+        assert(sEggs[BANJO_EGG_REAR] == (update >= 5));
+        assert(sSounds[NA_SE_PL_THROW] == (update >= 5));
+    }
+    assert(sSounds[NA_SE_PL_TAKE_OUT_SHIELD] == 1);
+    assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_CROUCH && phase == 1.0f);
+    CheckHud(&play, BANJO_HUD_NONE, BANJO_HUD_TOSS_EGG, true);
+
+    Update(&play, BTN_R | BTN_B, BTN_B);
+    Update(&play, BTN_R, 0);
+    play.roomCtx.curRoom.num++;
+    for (int frames = 0; frames < 10; ++frames) {
+        Update(&play, BTN_R, 0);
+    }
+    assert(sEggs[BANJO_EGG_REAR] == 1);
+
+    Update(&play, BTN_R | BTN_B, BTN_B);
+    player.actor.bgCheckFlags = 0;
+    assert(Update(&play, BTN_R | BTN_B, BTN_B).press.button == 0);
+    player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    for (int frames = 0; frames < 10; ++frames) {
+        Update(&play, BTN_R, 0);
+    }
+    assert(sEggs[BANJO_EGG_REAR] == 1 && sRolls == 1);
+
+    assert(Update(&play, BTN_CUP, BTN_CUP).press.button == BTN_CUP);
+    assert(Update(&play, BTN_R | BTN_CUP, BTN_CUP).press.button == 0);
+    assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_EGG_FORWARD && phase == 0.0f);
+    for (int frame = 1; frame <= 10; ++frame) {
+        Update(&play, BTN_R, 0);
+        assert(sEggs[BANJO_EGG_FORWARD] == (frame >= 5));
+        assert(sSounds[NA_SE_IT_BOW_FLICK] == (frame >= 5));
+    }
+    assert(sEggs[BANJO_EGG_REAR] == 1 && sSounds[NA_SE_PL_THROW] == 1);
+
+    sEggSpawnBlocked = true;
+    Update(&play, BTN_R | BTN_CUP, BTN_CUP);
+    for (int frame = 1; frame <= 10; ++frame) {
+        Update(&play, BTN_R, 0);
+    }
+    assert(sEggs[BANJO_EGG_FORWARD] == 1 && sSounds[NA_SE_IT_BOW_FLICK] == 1);
+    sEggSpawnBlocked = false;
+
+    const Input contextInput = Update(&play, BTN_A | BTN_R | BTN_B, BTN_A | BTN_R | BTN_B);
+    assert(contextInput.press.button == BTN_A && contextInput.rel.stick_x == 30);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_NONE);
+    player.ready = false;
+    assert(Update(&play, BTN_B | BTN_R, BTN_B).press.button == BTN_B && sRolls == 1);
+
+    CheckAerialControls(&play, &player);
+    puts("PASS Banjo player controls, action sound timing, native input handoff, both egg shots, flight, and ground impact");
+    return 0;
+}

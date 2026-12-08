@@ -110,27 +110,50 @@ with tempfile.TemporaryDirectory(prefix='seasonal-equipment-oot-') as directory:
     path = Path(directory)
     loader = (ROOT / 'soh/mods/pak_loader/pak_loader.cpp').read_text()
     player = (ROOT / 'soh/src/code/z_player_lib.c').read_text()
-    native = function(loader, 'PakLoader_GetSeasonalDLOverride')
+    native = (ROOT / 'combo/actors/SeasonalOutfitAlias.inc').read_text()
+    native += '\n' + function(loader, 'PakLoader_GetSeasonalDLOverride')
     native += '\n' + function(player, 'Player_ResolveLimbDLForDummyOrLocal')
     (path / 'test.cpp').write_text(r'''
 #include <cassert>
 #include <cstring>
+#include <set>
 #include <string>
+#include <string_view>
 struct Gfx { int marker; };
 Gfx stock{1}, outfit{2}, form{3}, remote{4};
-bool selected=true, available=true, customForm=false, peer=false;
+bool selected=true, available=true, customForm=false, peer=false, alt=false;
 std::string requested;
+constexpr std::string_view root = "objects/seasonal_outfits/din/adult/winter/";
 const char* PakLoader_GetSeasonalSkeletonPath() {
     return selected && !peer ? "__OTR__objects/seasonal_outfits/din/adult/winter/gLinkAdultSkel" : nullptr;
 }
-bool ResourceMgr_FileExists(const char* path) {
-    requested=path;
-    return available;
+namespace Ship {
+struct ArchiveManager {
+    bool HasFile(const std::string& path) {
+        if (path == "alt/" + std::string(root) + "gLinkAdultEyesOpenTex.meta")
+            return available;
+        return available && path.compare(0, root.size(), root) == 0 && path.find("gLinkAdultEyesOpenTex") == std::string::npos;
+    }
+};
+struct ResourceManager {
+    ArchiveManager* GetArchiveManager() { return &archives; }
+    bool IsAltAssetsEnabled() { return alt; }
+    ArchiveManager archives;
+};
+struct Context {
+    static Context* GetRawInstance() { static Context context; return &context; }
+    ResourceManager* GetResourceManager() { return &resources; }
+    ResourceManager resources;
+};
 }
 Gfx* ResourceMgr_LoadGfxByName(const void* path) {
     if (path == nullptr)
         return nullptr;
     return !std::strncmp(static_cast<const char*>(path), "__OTR__objects/seasonal_outfits/", 32) ? &outfit : &stock;
+}
+char* ResourceMgr_LoadIfDListByName(const char* path) {
+    requested = path;
+    return reinterpret_cast<char*>(ResourceMgr_LoadGfxByName(path));
 }
 void* MmForm_KafeiWhistleHandDL(const char*) { return nullptr; }
 void* HarpoonSkinSync_ResolvePlayerLimbDL(const char*) { return peer ? &remote : nullptr; }
@@ -155,6 +178,14 @@ int main() {
     assert(bytes == sizeof(outfit));
     assert(requested == "__OTR__objects/seasonal_outfits/din/adult/winter/gLinkAdultRightHandHoldingBowFirstPersonDL");
     assert(Player_ResolveLimbDLForDummyOrLocal(gi) == &stock);
+    assert(PakLoader_GetSeasonalAlias("gLinkAdultEyesOpenTex") == nullptr);
+    alt=true;
+    const char* eye = PakLoader_GetSeasonalAlias("gLinkAdultEyesOpenTex");
+    assert(eye && std::string_view(eye) == "__OTR__alt/objects/seasonal_outfits/din/adult/winter/gLinkAdultEyesOpenTex");
+    assert(PakLoader_GetSeasonalDLOverride(aim, &bytes) == &outfit);
+    alt=false;
+    assert(PakLoader_GetSeasonalAlias("gLinkAdultEyesOpenTex") == nullptr);
+    assert(std::string_view(eye).ends_with("gLinkAdultEyesOpenTex"));
     available=false;
     assert(Player_ResolveLimbDLForDummyOrLocal(sword) == &stock);
     available=true;selected=false;
@@ -167,7 +198,7 @@ int main() {
     assert(bytes == 0);
 }
 '''.replace('/* NATIVE */', native))
-    subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
+    subprocess.run(['c++', '-std=c++20', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
                     '-fno-omit-frame-pointer', '-fno-pie', '-no-pie', str(path / 'test.cpp'),
                     '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test')], check=True)

@@ -1,5 +1,6 @@
 #include "global.h"
 #include "variables.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -78,6 +79,12 @@ struct PlayerAnimation : Ship::ClipResource {
 using PrivateLinkAnimationHeader = LinkAnimationHeader;
 static const char *activeOutfit;
 static const char * PakLoader_GetSeasonalSkeletonPath() { return activeOutfit; }
+static std::array<s16, 20 * (3 * PLAYER_LIMB_MAX + 1)> stockRunFrames;
+static PrivateLinkAnimationHeader stockRun = { { 20 }, { stockRunFrames.data() } };
+static AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path) {
+  assert(LinkLocomotion::IsFreeCycle(path, true));
+  return &stockRun.common;
+}
 #include "private_locomotion.inc"
 
 static void Age(bool adult) {
@@ -257,6 +264,54 @@ int main() {
   player.stateFlags1 &= ~PLAYER_STATE1_CARRYING_ACTOR;
   activeOutfit = nullptr;
   assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints) == idle);
+  // The normal run supplies the lower body and upper pivot at the weapon clip's phase.
+  // Held arms, motion translation and expression remain in the weapon pose.
+  auto checkStride = [&](void* clip, int frame, s16 expected, bool changed = true) {
+    for (auto& joint : joints) joint = {99, 99, 99};
+    LinkLocomotion_CopyArmedStride(&play, clip, frame, PLAYER_LIMB_MAX, joints);
+    for (int i = 0; i <= PLAYER_LIMB_MAX; ++i) {
+      const s16 value = changed && i >= PLAYER_LIMB_ROOT && i <= kLinkLocomotionUpperPivot ? expected : 99;
+      assert(joints[i].x == value && joints[i].y == value && joints[i].z == value);
+    }
+  };
+  player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+  player.modelAnimType = PLAYER_ANIMTYPE_1;
+  player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
+  std::fill_n(stockRunFrames.begin() + 7 * words, words, 42);
+  checkStride(sword, 7, 42);
+  checkStride(sword, 20, 0, false);
+  checkStride(run, 7, 0, false);
+  checkStride(heldAttack, 7, 0, false);
+  for (bool adult : {false, true}) {
+    Age(adult);
+    for (const auto* season : {"spring", "summer", "autumn", "winter"}) {
+      std::string path = std::string("__OTR__objects/seasonal_outfits/din/") + (adult ? "adult/" : "child/") +
+                         season + (adult ? "/gLinkAdultSkel" : "/gLinkChildSkel");
+      activeOutfit = path.c_str();
+      const auto gait = LinkLocomotion::ClipPath(adult, true, activeOutfit);
+      auto resource = std::make_shared<SOH::PlayerAnimation>(20 * words, 0);
+      std::fill_n(resource->data.begin() + 7 * words, words, 63);
+      archives->files[gait] = resource;
+      ++archives->revision;
+      checkStride(sword, 7, 63);
+      player.modelAnimType = PLAYER_ANIMTYPE_3;
+      checkStride(heldRun, 7, 63);
+      player.modelAnimType = PLAYER_ANIMTYPE_1;
+      archives->files.erase(gait);
+      ++archives->revision;
+      checkStride(sword, 7, 42);
+      activeOutfit = nullptr;
+    }
+  }
+  player.meleeWeaponState = 1;
+  checkStride(sword, 7, 0, false);
+  player.meleeWeaponState = 0;
+  player.actor.bgCheckFlags = BGCHECKFLAG_GROUND | BGCHECKFLAG_WATER;
+  checkStride(sword, 7, 0, false);
+  player.actor.bgCheckFlags = 0;
+  checkStride(sword, 7, 0, false);
+  player.itemAction = player.heldItemAction = PLAYER_IA_NONE;
+  player.modelAnimType = 0;
   assert(ZeldaRun_Select(&player, run) == run);
   enabled = true;
   auto *selected =

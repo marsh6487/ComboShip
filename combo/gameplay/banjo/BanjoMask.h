@@ -6,6 +6,7 @@
 #define BANJO_MASK_ICON "__OTR__textures/icon_item_custom/gItemIconBanjoMaskTex"
 #define BANJO_MASK_NAME "__OTR__textures/item_name_custom/gBanjoMaskNameTex"
 #define BANJO_MODE_CVAR "gCrossover.BanjoMode"
+#define BANJO_TALON_RUN_SPEED 4.0f
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,7 +15,49 @@ extern "C" {
 struct PlayState;
 struct Player;
 
+typedef enum {
+    BANJO_ACTION_NONE,
+    BANJO_ACTION_ROLL,
+    BANJO_ACTION_CROUCH,
+    BANJO_ACTION_EGG,
+    BANJO_ACTION_EGG_FORWARD,
+    BANJO_ACTION_FLAP,
+    BANJO_ACTION_FLIGHT,
+    BANJO_ACTION_DART,
+    BANJO_ACTION_POUND,
+    BANJO_ACTION_POUND_LAND,
+} BanjoActionPose;
+
+typedef enum {
+    BANJO_EGG_REAR,
+    BANJO_EGG_FORWARD,
+} BanjoEggDirection;
+
+typedef enum {
+    BANJO_HUD_NONE,
+    BANJO_HUD_JUMP,
+    BANJO_HUD_FLAP,
+    BANJO_HUD_GLIDE,
+    BANJO_HUD_FLY,
+    BANJO_HUD_CLIMB,
+    BANJO_HUD_ROLL,
+    BANJO_HUD_DART,
+    BANJO_HUD_TOSS_EGG,
+    BANJO_HUD_LABEL_COUNT,
+} BanjoHudLabel;
+
+typedef struct {
+    bool active;
+    bool forwardEgg;
+    BanjoHudLabel a;
+    BanjoHudLabel b;
+} BanjoHudActions;
+
 bool BanjoMask_Prepare(void);
+bool BanjoMask_CanControl(const struct PlayState* play, const struct Player* player);
+BanjoActionPose BanjoMask_GetActionPose(const struct PlayState* play, const struct Player* player, float* phase);
+BanjoHudActions BanjoMask_GetHudActions(const struct PlayState* play, const struct Player* player);
+bool BanjoMask_LaunchEgg(struct PlayState* play, struct Player* player, BanjoEggDirection direction);
 bool BanjoMask_DrawPlayer(struct PlayState* play, struct Player* player);
 bool BanjoMask_DrawGetItem(struct PlayState* play);
 

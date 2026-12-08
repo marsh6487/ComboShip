@@ -55,6 +55,7 @@ u8 MasterCycle_IsRiding(void);
 #include "soh/Enhancements/speedrun/Speedrun.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/BanjoHudDraw.h"
 #include "../../../combo/hud/HudLayoutNative.h"
 #include "../../../combo/hud/PickupCounterWallet.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
@@ -6580,13 +6581,23 @@ void Interface_Draw(PlayState* play) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
 
+        const BanjoHudActions banjoHud = fullUi && pauseCtx->state == 0 && pauseCtx->debugState == 0 && player != NULL
+                                             ? BanjoMask_GetHudActions(play, player)
+                                             : (BanjoHudActions){ 0 };
         bool bButtonHasAmmo = (player != NULL && PLAYER_ON_REAL_HORSE(player)) || (play->shootingGalleryStatus > 1) ||
                               (play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY && Flags_GetSwitch(play, 0x38));
         // The interface and minigames own B before the player's form or mask.
-        const char* playerBAction = !interfaceCtx->unk_1FA && !bButtonHasAmmo && interfaceCtx->bAlpha != 0
-                                        ? Interface_GetPlayerBActionLabel(play, player)
-                                        : NULL;
-        if (!interfaceCtx->unk_1FA && playerBAction == NULL) {
+        const bool banjoOwnsB = banjoHud.active && !interfaceCtx->unk_1FA && !bButtonHasAmmo;
+        const uint8_t* banjoBLabel = banjoOwnsB && interfaceCtx->bAlpha != 0 &&
+                                             gSaveContext.buttonStatus[0] != BTN_DISABLED &&
+                                             CVarGetInteger(CVAR_COSMETIC("HUD.BButton.PosType"), 0) != HIDDEN
+                                         ? BanjoHud_LabelTexture(banjoHud.b)
+                                         : NULL;
+        const char* playerBAction =
+            !banjoOwnsB && !interfaceCtx->unk_1FA && !bButtonHasAmmo && interfaceCtx->bAlpha != 0
+                ? Interface_GetPlayerBActionLabel(play, player)
+                : NULL;
+        if (!interfaceCtx->unk_1FA && playerBAction == NULL && !banjoOwnsB) {
             // B Button Icon & Ammo Count
             u16 bItem = ExtButton_GetItem(0);
             if (bItem == ITEM_NONE && TransformMasks_IsFDSkinMode() && !bButtonHasAmmo) {
@@ -6608,7 +6619,7 @@ void Interface_Draw(PlayState* play) {
                     Interface_DrawAmmoCount(play, 0, interfaceCtx->bAlpha);
                 }
             }
-        } else {
+        } else if (!banjoOwnsB || banjoBLabel != NULL) {
             // B Button Do Action Label
             s16 PosX_adjust;
             s16 PosY_adjust;
@@ -6664,15 +6675,25 @@ void Interface_Draw(PlayState* play) {
                               PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
 
-            gDPLoadTextureBlock_4b(
-                OVERLAY_DISP++, playerBAction != NULL ? playerBAction : interfaceCtx->doActionSegment[1], G_IM_FMT_IA,
-                DO_ACTION_TEX_WIDTH(), DO_ACTION_TEX_HEIGHT(), 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP,
-                G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            const void* bTexture =
+                playerBAction != NULL ? (const void*)playerBAction : interfaceCtx->doActionSegment[1];
+            if (banjoBLabel != NULL) {
+                bTexture = banjoBLabel;
+                gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);
+            }
+            gDPLoadTextureBlock_4b(OVERLAY_DISP++, bTexture, G_IM_FMT_IA, DO_ACTION_TEX_WIDTH(), DO_ACTION_TEX_HEIGHT(),
+                                   0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                   G_TX_NOLOD, G_TX_NOLOD);
 
             R_B_LABEL_DD = (1 << 10) / (WREG(37 + languageOffset) / 100.0f);
+            const s16 labelScale = banjoBLabel != NULL ? 1024 : R_B_LABEL_DD;
             gSPWideTextureRectangle(OVERLAY_DISP++, BbtnPosX << 2, BbtnPosY << 2,
                                     (BbtnPosX + DO_ACTION_TEX_WIDTH()) << 2, (BbtnPosY + DO_ACTION_TEX_HEIGHT()) << 2,
-                                    G_TX_RENDERTILE, 0, 0, R_B_LABEL_DD, R_B_LABEL_DD);
+                                    G_TX_RENDERTILE, 0, 0, labelScale, labelScale);
+            if (banjoOwnsB && banjoHud.forwardEgg) {
+                BanjoHud_DrawForwardEggHint(&OVERLAY_DISP, BbtnPosX, BbtnPosY, DO_ACTION_TEX_WIDTH(),
+                                            interfaceCtx->bAlpha);
+            }
         }
 
         gDPPipeSync(OVERLAY_DISP++);
@@ -6905,7 +6926,12 @@ void Interface_Draw(PlayState* play) {
         gSPMatrix(OVERLAY_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
         gSPVertex(OVERLAY_DISP++, &interfaceCtx->actionVtx[4], 4, 0);
 
-        if ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3)) {
+        if (BanjoHud_UsesCustomA(banjoHud, interfaceCtx->unk_1F0)) {
+            const uint8_t* label = BanjoHud_LabelTexture(banjoHud.a);
+            if (label != NULL && interfaceCtx->aAlpha != 0) {
+                Interface_DrawActionLabel(play->state.gfxCtx, (void*)label);
+            }
+        } else if ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3)) {
             Interface_DrawActionLabel(play->state.gfxCtx, interfaceCtx->doActionSegment[0]);
         } else {
             Interface_DrawActionLabel(play->state.gfxCtx, interfaceCtx->doActionSegment[1]);

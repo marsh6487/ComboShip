@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "BanjoHdArchive.h"
+#include "BanjoMask.h"
 
 typedef enum {
     POSE_IDLE,
@@ -28,6 +29,8 @@ enum {
     BANJO_HD_POSITION_PRECISION = 4096,
 };
 
+#define BANJO_HD_TROT_CONTACT_PHASE 0.2781f
+
 typedef struct {
     const uint8_t* uvs;
     uint32_t count;
@@ -43,6 +46,190 @@ typedef struct {
     const uint8_t* b;
     float blend;
 } BanjoHdSample;
+
+typedef struct {
+    float height;
+    float crouch;
+    float leanSin;
+    float leanCos;
+    float tuck;
+    float pitchSin;
+    float pitchCos;
+} BanjoActionMotion;
+
+typedef struct {
+    float amount;
+    float reach;
+    float turn;
+    float extension;
+} BanjoPeck;
+
+static inline float BanjoActionEase(float phase) {
+    const float t = fminf(fmaxf(phase, 0.0f), 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static inline bool BanjoActionUsesWings(BanjoActionPose action) {
+    return action == BANJO_ACTION_FLAP || action == BANJO_ACTION_FLIGHT || action == BANJO_ACTION_DART;
+}
+
+static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {
+    return action == BANJO_ACTION_ROLL || action == BANJO_ACTION_CROUCH || action == BANJO_ACTION_EGG ||
+           action == BANJO_ACTION_EGG_FORWARD || action == BANJO_ACTION_POUND_LAND;
+}
+
+static inline BanjoPose BanjoActionBasePose(BanjoActionPose action) {
+    switch (action) {
+        case BANJO_ACTION_ROLL:
+        case BANJO_ACTION_FLAP:
+        case BANJO_ACTION_POUND:
+        case BANJO_ACTION_POUND_LAND:
+            return POSE_JUMP;
+        case BANJO_ACTION_FLIGHT:
+        case BANJO_ACTION_DART:
+            return POSE_FALL;
+        default:
+            return POSE_IDLE;
+    }
+}
+
+static inline float BanjoActionPulse(float phase) {
+    return BanjoActionEase(1.0f - fabsf(2.0f * phase - 1.0f));
+}
+
+static inline float BanjoActionHandsCoverHead(BanjoActionPose action, float phase) {
+    if (action == BANJO_ACTION_CROUCH) {
+        return BanjoActionEase(phase);
+    }
+    if (action == BANJO_ACTION_EGG_FORWARD || action == BANJO_ACTION_EGG) {
+        // Lower Banjo's hands before the release and return them to the crouch as Kazooie settles.
+        return 1.0f - BanjoActionEase(phase / 0.26f) + BanjoActionEase((phase - 0.66f) / 0.34f);
+    }
+    return 0.0f;
+}
+
+static inline BanjoPeck BanjoActionPeck(float phase) {
+    const float amount = BanjoActionPulse(phase);
+    return (BanjoPeck){ amount, BanjoActionEase(amount / 0.72f), BanjoActionEase(amount / 0.63f),
+                        BanjoActionEase((amount - 0.27f) / 0.73f) };
+}
+
+static inline float BanjoActionClipPhase(BanjoActionPose action, float phase) {
+    switch (action) {
+        case BANJO_ACTION_ROLL:
+            // Use the jump's flexed legs while Banjo is tucked into the roll.
+            return 0.20f * BanjoActionPulse(phase);
+        case BANJO_ACTION_FLAP:
+            return 0.22f + 0.10f * BanjoActionPulse(phase);
+        case BANJO_ACTION_FLIGHT:
+            return 0.16f;
+        case BANJO_ACTION_DART:
+            return 0.27f;
+        case BANJO_ACTION_POUND:
+            return 0.14f + 0.10f * BanjoActionEase(phase * 2.0f);
+        case BANJO_ACTION_POUND_LAND:
+            return 0.24f * (1.0f - BanjoActionEase(phase));
+        default:
+            return 0.0f;
+    }
+}
+
+static inline float BanjoActionWingFlap(BanjoActionPose action, float phase) {
+    if (action == BANJO_ACTION_FLAP) {
+        return 0.16f + 0.51f * cosf(12.56637061f * phase);
+    }
+    if (action == BANJO_ACTION_FLIGHT) {
+        return 0.12f + 0.45f * cosf(6.28318531f * phase);
+    }
+    return 0.12f - 0.30f * BanjoActionPulse(phase);
+}
+
+static inline BanjoActionMotion BanjoActionGetMotion(BanjoActionPose action, float phase, float height) {
+    const float crouchLean = 1.02f;
+    float tuck = 0.0f;
+    float pitch = 0.0f;
+    float crouch = 0.0f;
+    float lean = 0.0f;
+    switch (action) {
+        case BANJO_ACTION_ROLL:
+            tuck = BanjoActionEase(phase * 4.0f) * BanjoActionEase((1.0f - phase) * 4.0f);
+            crouch = tuck;
+            lean = 0.46f * tuck;
+            pitch = 6.28318531f * BanjoActionEase(phase);
+            break;
+        case BANJO_ACTION_CROUCH:
+        case BANJO_ACTION_EGG_FORWARD:
+            // Fold the chest over the knees and hold it there through the shot.
+            crouch = action == BANJO_ACTION_CROUCH ? BanjoActionEase(phase) : 1.0f;
+            lean = crouchLean * crouch;
+            break;
+        case BANJO_ACTION_EGG:
+            crouch = 1.0f;
+            lean = crouchLean - 0.12f * BanjoActionPulse(phase);
+            break;
+        case BANJO_ACTION_FLAP:
+            pitch = 0.19f - 0.18f * BanjoActionWingFlap(action, phase);
+            crouch = 0.22f;
+            break;
+        case BANJO_ACTION_FLIGHT:
+            // The deployed carry pose already points Kazooie's beak down slightly.
+            pitch = -0.15f + 0.05f * BanjoActionWingFlap(action, phase);
+            crouch = 0.29f;
+            break;
+        case BANJO_ACTION_DART:
+            tuck = 0.50f * BanjoActionPulse(phase);
+            crouch = 0.30f + 0.29f * tuck;
+            pitch = -0.15f + 0.40f * tuck;
+            break;
+        case BANJO_ACTION_POUND:
+            tuck = 0.65f * BanjoActionEase(phase * 2.0f);
+            crouch = tuck;
+            pitch = 2.75f * tuck;
+            break;
+        case BANJO_ACTION_POUND_LAND:
+            crouch = 0.94f * (1.0f - BanjoActionEase(phase));
+            lean = 0.55f * crouch;
+            pitch = 0.36f * crouch;
+            break;
+        default:
+            break;
+    }
+
+    return (BanjoActionMotion){ height, crouch, sinf(lean), cosf(lean), tuck, sinf(pitch), cosf(pitch) };
+}
+
+// The HD pack supplies posed vertices rather than a skeleton. Apply the same
+// continuous fold to the existing pose in each renderer, including its eyelids.
+static inline void BanjoActionPoseVertex(const BanjoActionMotion* motion, float point[3]) {
+    const float hip = motion->height * 0.42f;
+    const float leg = fminf(fmaxf(point[1] / hip, 0.0f), 1.0f);
+    const float aboveHip = point[1] - hip;
+    const float lean = BanjoActionEase(aboveHip / (motion->height * 0.17f));
+    const float drop = 0.48f * motion->crouch * hip;
+    const float pelvis = hip - drop;
+    const float knees = 0.44f * motion->height * motion->crouch * leg * (1.0f - leg);
+    const float y = point[1] - drop * leg + lean * (aboveHip * (motion->leanCos - 1.0f) - point[2] * motion->leanSin);
+    const float z = point[2] + knees + lean * (aboveHip * motion->leanSin + point[2] * (motion->leanCos - 1.0f));
+    const float tuckY = (y - pelvis) * (1.0f - 0.26f * motion->tuck);
+    const float tuckZ = z * (1.0f - 0.12f * motion->tuck);
+
+    point[0] *= 1.0f - 0.08f * motion->tuck;
+    point[1] = pelvis + tuckY * motion->pitchCos - tuckZ * motion->pitchSin;
+    point[2] = tuckY * motion->pitchSin + tuckZ * motion->pitchCos;
+}
+
+static inline void BanjoActionPoseWing(float height, float sine, float cosine, float sweep, float point[3]) {
+    const float lateral = fabsf(point[0]);
+    const float span = lateral - 0.15f * height;
+    // Keep shoulder and neck still while smoothly rotating the outer feathers.
+    const float weight = BanjoActionEase(span / (0.23f * height));
+    const float rise = point[1] - 0.71f * height;
+    const float dx = span * ((1.16f - 0.75f * sweep) * cosine - 1.0f) - rise * sine;
+    const float dy = span * sine + rise * (cosine - 1.0f);
+    point[0] = copysignf(lateral + dx * weight, point[0]);
+    point[1] += dy * weight;
+    point[2] -= 0.92f * span * sweep * weight;
+}
 
 static inline uint32_t BanjoHdU32(const uint8_t* bytes) {
     return bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
@@ -75,6 +262,13 @@ static inline bool BanjoHdReadClip(BanjoHdClip* clip, const uint8_t* bytes, size
     }
     *clip = (BanjoHdClip){ bytes + BANJO_HD_HEADER_BYTES, samples };
     return true;
+}
+
+static inline bool BanjoHdClipMatchesEndpoints(const BanjoHdClip* clip, uint32_t vertexCount, const uint8_t* first,
+                                               const uint8_t* last) {
+    const size_t stride = (size_t)vertexCount * BANJO_HD_VERTEX_BYTES;
+    return memcmp(clip->samples, first, stride) == 0 &&
+           (last == NULL || memcmp(clip->samples + (clip->count - 1) * stride, last, stride) == 0);
 }
 
 static inline BanjoHdSample BanjoHdSampleClip(const BanjoHdClip* clip, uint32_t vertexCount, float phase) {

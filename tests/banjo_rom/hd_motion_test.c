@@ -24,6 +24,30 @@ static void CheckWireLayout(void) {
     assert(end.a == end.b && BanjoHdS16(end.a + 4) == 9 && end.blend == 0.0f);
 }
 
+static void CheckRigClipEndpoints(void) {
+    const uint8_t idle[BANJO_HD_VERTEX_BYTES] = { 1, 0, 3, 0, 4, 0, 160, 130, 120, 255 };
+    uint8_t crouch[BANJO_HD_HEADER_BYTES + 2 * BANJO_HD_VERTEX_BYTES] = { 2, 0, 0, 0, 1 };
+    memcpy(crouch + BANJO_HD_HEADER_BYTES, idle, sizeof(idle));
+    memcpy(crouch + BANJO_HD_HEADER_BYTES + BANJO_HD_VERTEX_BYTES, idle, sizeof(idle));
+    crouch[BANJO_HD_HEADER_BYTES + BANJO_HD_VERTEX_BYTES + 2] = 2;
+    BanjoHdClip clip;
+    assert(BanjoHdReadClip(&clip, crouch, sizeof(crouch), 1));
+    assert(BanjoHdClipMatchesEndpoints(&clip, 1, idle, NULL));
+    assert(!BanjoHdClipMatchesEndpoints(&clip, 1, idle, idle));
+    const uint8_t* held = clip.samples + BANJO_HD_VERTEX_BYTES;
+
+    uint8_t egg[BANJO_HD_HEADER_BYTES + 3 * BANJO_HD_VERTEX_BYTES] = { 3, 0, 0, 0, 1 };
+    memcpy(egg + BANJO_HD_HEADER_BYTES, held, BANJO_HD_VERTEX_BYTES);
+    memcpy(egg + BANJO_HD_HEADER_BYTES + 2 * BANJO_HD_VERTEX_BYTES, held, BANJO_HD_VERTEX_BYTES);
+    assert(BanjoHdReadClip(&clip, egg, sizeof(egg), 1));
+    assert(BanjoHdClipMatchesEndpoints(&clip, 1, held, held));
+    egg[BANJO_HD_HEADER_BYTES + 6]--;
+    assert(!BanjoHdClipMatchesEndpoints(&clip, 1, held, held));
+    egg[BANJO_HD_HEADER_BYTES + 6]++;
+    egg[BANJO_HD_HEADER_BYTES + 2 * BANJO_HD_VERTEX_BYTES + 6]--;
+    assert(!BanjoHdClipMatchesEndpoints(&clip, 1, held, held));
+}
+
 static void CheckBlink(BanjoPose pose, uint32_t start, bool kazooie) {
     const uint32_t period = kazooie ? 127 : 113;
     const uint8_t expected[] = { 0, 1, 2, 3, 3, 2, 1, 0 };
@@ -36,8 +60,116 @@ static void CheckBlink(BanjoPose pose, uint32_t start, bool kazooie) {
     }
 }
 
+static void CheckActionPoses(void) {
+    assert(BanjoActionBasePose(BANJO_ACTION_ROLL) == POSE_JUMP);
+    assert(BanjoActionClipPhase(BANJO_ACTION_ROLL, 0.0f) == 0.0f);
+    assert(BanjoActionClipPhase(BANJO_ACTION_ROLL, 0.5f) == 0.2f);
+    assert(BanjoActionClipPhase(BANJO_ACTION_ROLL, 1.0f) == 0.0f);
+    assert(BanjoActionBasePose(BANJO_ACTION_CROUCH) == POSE_IDLE);
+    assert(BanjoActionBasePose(BANJO_ACTION_EGG) == POSE_IDLE);
+
+    const BanjoActionMotion crouch = BanjoActionGetMotion(BANJO_ACTION_CROUCH, 1.0f, 1.6f);
+    float crouchedFoot[] = { 0.14f, 0.0f, 0.23f };
+    float crouchedMuzzle[] = { 0.0f, 1.28f, 0.60f };
+    float crouchedCrown[] = { 0.0f, 1.53f, 0.51f };
+    float crouchedKnee[] = { 0.14f, 0.32f, 0.23f };
+    BanjoActionPoseVertex(&crouch, crouchedFoot);
+    BanjoActionPoseVertex(&crouch, crouchedMuzzle);
+    BanjoActionPoseVertex(&crouch, crouchedCrown);
+    BanjoActionPoseVertex(&crouch, crouchedKnee);
+    assert(crouchedFoot[1] == 0.0f && crouchedFoot[2] == 0.23f);
+    assert(crouchedMuzzle[1] > 0.0f && fabsf(crouchedMuzzle[1] - crouchedKnee[1]) < 0.04f);
+    assert(crouchedMuzzle[2] > crouchedKnee[2]);
+    assert(fabsf(hypotf(crouchedCrown[1] - crouchedMuzzle[1], crouchedCrown[2] - crouchedMuzzle[2]) -
+                 hypotf(0.25f, -0.09f)) < 1e-5f);
+
+    const BanjoActionMotion egg = BanjoActionGetMotion(BANJO_ACTION_EGG, 0.5f, 1.6f);
+    const BanjoActionMotion recover = BanjoActionGetMotion(BANJO_ACTION_EGG, 1.0f, 1.6f);
+    float eggMuzzle[] = { 0.0f, 1.28f, 0.60f };
+    float recoveredMuzzle[] = { 0.0f, 1.28f, 0.60f };
+    BanjoActionPoseVertex(&egg, eggMuzzle);
+    BanjoActionPoseVertex(&recover, recoveredMuzzle);
+    assert(eggMuzzle[1] > crouchedMuzzle[1] && eggMuzzle[1] - crouchedMuzzle[1] < 0.15f);
+    assert(memcmp(recoveredMuzzle, crouchedMuzzle, sizeof(recoveredMuzzle)) == 0);
+
+    const BanjoActionMotion roll = BanjoActionGetMotion(BANJO_ACTION_ROLL, 0.5f, 1.6f);
+    float rolledFoot[] = { 0.14f, 0.0f, 0.23f };
+    float rolledHead[] = { 0.0f, 1.6f, 0.0f };
+    BanjoActionPoseVertex(&roll, rolledFoot);
+    BanjoActionPoseVertex(&roll, rolledHead);
+    assert(rolledFoot[1] > rolledHead[1] && rolledFoot[1] - rolledHead[1] < 1.0f);
+}
+
+static void CheckAerialAndForwardPoses(void) {
+    const float height = 1.6f;
+    const BanjoActionMotion shot = BanjoActionGetMotion(BANJO_ACTION_EGG_FORWARD, 0.5f, height);
+    const BanjoActionMotion reset = BanjoActionGetMotion(BANJO_ACTION_EGG_FORWARD, 1.0f, height);
+    assert(BanjoActionAnchorsToGround(BANJO_ACTION_EGG_FORWARD));
+    assert(BanjoActionBasePose(BANJO_ACTION_EGG_FORWARD) == POSE_IDLE);
+    assert(BanjoActionClipPhase(BANJO_ACTION_EGG_FORWARD, 0.5f) == 0.0f);
+    const BanjoActionMotion crouch = BanjoActionGetMotion(BANJO_ACTION_CROUCH, 1.0f, height);
+    float shotBody[] = { 0.14f, 1.20f, 0.20f };
+    float crouchedBody[] = { 0.14f, 1.20f, 0.20f };
+    BanjoActionPoseVertex(&shot, shotBody);
+    BanjoActionPoseVertex(&crouch, crouchedBody);
+    assert(memcmp(shotBody, crouchedBody, sizeof(shotBody)) == 0);
+    assert(reset.crouch == shot.crouch && reset.leanSin == shot.leanSin);
+    assert(BanjoActionPeck(0.0f).amount == 0.0f && BanjoActionPeck(1.0f).amount == 0.0f);
+    assert(BanjoActionPeck(0.5f).extension == 1.0f && BanjoActionPeck(15.0f / 28.0f).extension > 0.99f);
+    assert(BanjoActionHandsCoverHead(BANJO_ACTION_CROUCH, 0.0f) == 0.0f);
+    assert(BanjoActionHandsCoverHead(BANJO_ACTION_CROUCH, 0.5f) == 0.5f);
+    assert(BanjoActionHandsCoverHead(BANJO_ACTION_CROUCH, 1.0f) == 1.0f);
+    assert(BanjoActionHandsCoverHead(BANJO_ACTION_ROLL, 0.5f) == 0.0f);
+    for (BanjoActionPose egg = BANJO_ACTION_EGG; egg <= BANJO_ACTION_EGG_FORWARD; ++egg) {
+        assert(BanjoActionHandsCoverHead(egg, 0.0f) == 1.0f);
+        assert(BanjoActionHandsCoverHead(egg, 14.0f / 28.0f) == 0.0f);
+        assert(BanjoActionHandsCoverHead(egg, 15.0f / 28.0f) == 0.0f);
+        assert(BanjoActionHandsCoverHead(egg, 0.90f) > 0.5f);
+        assert(BanjoActionHandsCoverHead(egg, 1.0f) == 1.0f);
+    }
+
+    assert(BanjoActionUsesWings(BANJO_ACTION_FLAP) && BanjoActionUsesWings(BANJO_ACTION_FLIGHT));
+    assert(BanjoActionUsesWings(BANJO_ACTION_DART) && !BanjoActionUsesWings(BANJO_ACTION_POUND));
+    const float up = BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 0.0f);
+    const float down = BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 0.5f);
+    assert(up > down && fabsf(up - BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 1.0f)) < 1e-6f);
+    assert(BanjoActionWingFlap(BANJO_ACTION_FLAP, 0.0f) > BanjoActionWingFlap(BANJO_ACTION_FLAP, 0.25f));
+    float raised[] = { 0.80f, 1.15f, 0.45f };
+    float lowered[] = { 0.80f, 1.15f, 0.45f };
+    float tucked[] = { 0.80f, 1.15f, 0.45f };
+    float collar[] = { 0.15f, 1.15f, 0.45f };
+    BanjoActionPoseWing(height, sinf(up), cosf(up), 0.0f, raised);
+    BanjoActionPoseWing(height, sinf(down), cosf(down), 0.0f, lowered);
+    const float dart = BanjoActionWingFlap(BANJO_ACTION_DART, 0.5f);
+    BanjoActionPoseWing(height, sinf(dart), cosf(dart), 1.0f, tucked);
+    BanjoActionPoseWing(height, sinf(up), cosf(up), 0.0f, collar);
+    assert(raised[1] - lowered[1] > 0.4f);
+    assert(tucked[0] < lowered[0] && tucked[2] < lowered[2]);
+    assert(collar[0] == 0.15f && collar[1] == 1.15f && collar[2] == 0.45f);
+
+    for (int sample = 0; sample <= 100; ++sample) {
+        const float phase = sample / 100.0f;
+        const BanjoActionMotion flight = BanjoActionGetMotion(BANJO_ACTION_FLIGHT, phase, height);
+        const BanjoActionMotion dash = BanjoActionGetMotion(BANJO_ACTION_DART, phase, height);
+        assert(flight.pitchCos > 0.98f && flight.pitchSin > -0.18f && flight.pitchSin < 0.0f);
+        assert(dash.pitchCos > 0.98f && dash.pitchSin > -0.18f && dash.pitchSin < 0.06f);
+    }
+
+    assert(!BanjoActionAnchorsToGround(BANJO_ACTION_FLAP) && !BanjoActionAnchorsToGround(BANJO_ACTION_FLIGHT));
+    assert(!BanjoActionAnchorsToGround(BANJO_ACTION_DART) && !BanjoActionAnchorsToGround(BANJO_ACTION_POUND));
+    assert(BanjoActionAnchorsToGround(BANJO_ACTION_POUND_LAND));
+    const BanjoActionMotion dive = BanjoActionGetMotion(BANJO_ACTION_POUND, 1.0f, height);
+    const BanjoActionMotion impact = BanjoActionGetMotion(BANJO_ACTION_POUND_LAND, 0.0f, height);
+    const BanjoActionMotion recover = BanjoActionGetMotion(BANJO_ACTION_POUND_LAND, 1.0f, height);
+    assert(dive.pitchCos < 0.0f && dive.tuck > 0.5f);
+    assert(impact.crouch > 0.9f && recover.crouch == 0.0f);
+}
+
 int main(void) {
     CheckWireLayout();
+    CheckRigClipEndpoints();
+    CheckActionPoses();
+    CheckAerialAndForwardPoses();
     assert(BanjoHdSelectPose(POSE_RUN, true) == POSE_TROT);
     assert(BanjoHdSelectPose(POSE_RUN, false) == POSE_RUN);
     assert(BanjoHdSelectPose(POSE_JUMP, true) == POSE_JUMP);
@@ -52,6 +184,6 @@ int main(void) {
     CheckBlink(POSE_RUN, 33, true);
     CheckBlink(POSE_TROT, 12, false);
     CheckBlink(POSE_TROT, 28, true);
-    puts("Banjo HD wire packets, movement phase, and both eyelid clocks passed");
+    puts("Banjo HD wire packets, movement and action poses, and both eyelid clocks passed");
     return 0;
 }

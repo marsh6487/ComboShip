@@ -9,7 +9,13 @@
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipUtils.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+
+#define BANJO_EGG_RESOURCE_OWNER "oot"
+#define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL_25Opa(gfx)
+#define BANJO_EGG_FINALIZE_MATRIX(gfx) MATRIX_NEWMTX(gfx)
+#include "combo/gameplay/banjo/BanjoEggDraw.inc"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED)
 
@@ -91,10 +97,34 @@ void EnBom_SetupAction(EnBom* this, EnBomActionFunc actionFunc) {
     this->actionFunc = actionFunc;
 }
 
+bool BanjoMask_LaunchEgg(PlayState* play, Player* player, BanjoEggDirection direction) {
+    if (play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].length >= 3 &&
+        !CVarGetInteger(CVAR_ENHANCEMENT("RemoveExplosiveLimit"), 0)) {
+        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+        return false;
+    }
+
+    Actor* egg = BanjoEgg_Spawn(play, player, direction);
+    if (egg == NULL || egg->update == NULL) {
+        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+        return false;
+    }
+    const bool forward = direction == BANJO_EGG_FORWARD;
+    egg->speedXZ = forward ? 15.0f : 7.0f;
+    egg->velocity.y = forward ? 0.6f : 4.0f;
+    return true;
+}
+
 void EnBom_Init(Actor* thisx, PlayState* play) {
     EnBom* this = (EnBom*)thisx;
 
     Actor_ProcessInitChain(thisx, sInitChain);
+    const bool forwardEgg = thisx->params == BOMB_SPAWN_BANJO_FORWARD_EGG;
+    this->banjoEggSpawnParam = forwardEgg || thisx->params == BOMB_SPAWN_BANJO_EGG ? thisx->params : 0;
+    if (this->banjoEggSpawnParam) {
+        thisx->params = BOMB_BODY;
+        Actor_SetScale(thisx, 0.01f);
+    }
     ActorShape_Init(&thisx->shape, 700.0f, ActorShadow_DrawCircle, 16.0f);
     thisx->colChkInfo.mass = 200;
     thisx->colChkInfo.cylRadius = 5;
@@ -106,14 +136,16 @@ void EnBom_Init(Actor* thisx, PlayState* play) {
         // Set random fuse timer with a minimum of 10. Do the sound and scale immediately,
         // otherwise the bomb is invisible until the timer hits the "normal" amount.
         this->timer = 10 + (s16)(Rand_ZeroOne() * 150.0f);
-        Audio_PlayActorSound2(thisx, NA_SE_PL_TAKE_OUT_SHIELD);
+        if (!this->banjoEggSpawnParam) {
+            Audio_PlayActorSound2(thisx, NA_SE_PL_TAKE_OUT_SHIELD);
+        }
         Actor_SetScale(thisx, 0.01f);
     }
 
     if (CVarGetFloat(CVAR_CHEAT("BombTimerMultiplier"), 1.0f) != 1.0f) {
         this->timer *= CVarGetFloat(CVAR_CHEAT("BombTimerMultiplier"), 1.0f);
         // Do the sound and scale immediately if GameInteractor hasn't already.
-        if (!GameInteractor_GetRandomBombFuseTimerActive()) {
+        if (!this->banjoEggSpawnParam && !GameInteractor_GetRandomBombFuseTimerActive()) {
             Audio_PlayActorSound2(thisx, NA_SE_PL_TAKE_OUT_SHIELD);
             Actor_SetScale(thisx, 0.01f);
         }
@@ -124,6 +156,12 @@ void EnBom_Init(Actor* thisx, PlayState* play) {
     Collider_InitJntSph(play, &this->explosionCollider);
     Collider_SetCylinder(play, &this->bombCollider, thisx, &sCylinderInit);
     Collider_SetJntSph(play, &this->explosionCollider, thisx, &sJntSphInit, &this->explosionColliderItems[0]);
+    if (forwardEgg) {
+        this->timer = CLAMP(this->timer, 0, 24);
+        this->bumpOn = true;
+        // The forward shot can strike a nearby wall without damaging Banjo.
+        this->explosionCollider.base.atFlags = AT_ON | AT_TYPE_PLAYER;
+    }
     this->explosionColliderItems[0].info.toucher.damage += (thisx->shape.rot.z & 0xFF00) >> 8;
     if (CVarGetInteger(CVAR_ENHANCEMENT("NutsExplodeBombs"), 0)) {
         this->bombCollider.info.bumper.dmgFlags |= 1;
@@ -259,14 +297,15 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
     PlayState* play = play2;
     EnBom* this = (EnBom*)thisx;
 
-    thisx->gravity = -1.2f;
+    const bool forwardEgg = this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG && thisx->params == BOMB_BODY;
+    thisx->gravity = forwardEgg ? -0.24f : -1.2f;
 
     if (this->timer != 0) {
         this->timer--;
     }
 
     // With random bomb fuse timer or gBombTimerMultiplier, sound effect and scaling is already done on init.
-    if (this->timer == 67 && !GameInteractor_GetRandomBombFuseTimerActive() &&
+    if (!this->banjoEggSpawnParam && this->timer == 67 && !GameInteractor_GetRandomBombFuseTimerActive() &&
         CVarGetFloat(CVAR_CHEAT("BombTimerMultiplier"), 1.0f) == 1.0f) {
         Audio_PlayActorSound2(thisx, NA_SE_PL_TAKE_OUT_SHIELD);
         Actor_SetScale(thisx, 0.01f);
@@ -278,7 +317,7 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
 
     this->actionFunc(this, play);
 
-    Actor_UpdateBgCheckInfo(play, thisx, 5.0f, 10.0f, 15.0f, 0x1F);
+    Actor_UpdateBgCheckInfo(play, thisx, forwardEgg ? 7.0f : 5.0f, 10.0f, 15.0f, 0x1F);
 
     if (thisx->params == BOMB_BODY) {
         float timerMultiplier = CVarGetFloat(CVAR_CHEAT("BombTimerMultiplier"), 1.0f);
@@ -298,8 +337,12 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
             func_8002829C(play, &effPos, &effVelocity, &dustAccel, &dustColor, &dustColor, 50, 5);
         }
 
-        if ((this->bombCollider.base.acFlags & AC_HIT) || ((this->bombCollider.base.ocFlags1 & OC1_HIT) &&
-                                                           (this->bombCollider.base.oc->category == ACTORCAT_ENEMY))) {
+        const bool eggHitTerrain =
+            forwardEgg && (thisx->bgCheckFlags & (BGCHECKFLAG_WALL | BGCHECKFLAG_GROUND_TOUCH | BGCHECKFLAG_CEILING));
+        if (eggHitTerrain || (this->bombCollider.base.acFlags & AC_HIT) ||
+            ((this->bombCollider.base.ocFlags1 & OC1_HIT) &&
+             (this->bombCollider.base.oc->category == ACTORCAT_ENEMY ||
+              (forwardEgg && this->bombCollider.base.oc->category == ACTORCAT_BOSS)))) {
             this->timer = 0;
             thisx->shape.rot.z = 0;
         } else {
@@ -389,6 +432,11 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
 void EnBom_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     EnBom* this = (EnBom*)thisx;
+
+    if (thisx->params == BOMB_BODY && this->banjoEggSpawnParam && BanjoEgg_Draw(play)) {
+        Collider_UpdateSpheres(0, &this->explosionCollider);
+        return;
+    }
 
     // NEI: when this bomb is a dropped Power Keg, draw the real MM keg barrel instead of the OOT bomb.
     extern u8 PowerKeg_DrawKegModel(Actor * thisx, PlayState * play);

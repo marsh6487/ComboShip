@@ -11,7 +11,7 @@
 #include "mods/items/logic/adult_link_render.h" // AdultLink_IsActive — MM's real age (see sGetActiveIndex)
 
 extern "C" Gfx* ResourceMgr_LoadGfxByName(const char* path);
-extern "C" u8 ResourceMgr_FileExists(const char* path);
+extern "C" char* ResourceMgr_LoadIfDListByName(const char* path);
 extern "C" int ResourceMgr_OTRSigCheck(char* imgData);
 extern "C" SkeletonHeader* ResourceMgr_LoadSkeletonByName(const char* path, SkelAnime* skelAnime);
 
@@ -2637,6 +2637,8 @@ extern "C" const char* PakLoader_GetSeasonalSkeletonPath(void) {
     return (AdultLink_IsActive() != 0) ? model.o2rAdultSkelOtr : model.o2rChildSkelOtr;
 }
 
+#include "../../../combo/actors/SeasonalOutfitAlias.inc"
+
 extern "C" Gfx* PakLoader_GetSeasonalOpenHand(u8 left) {
     const char* path = PakLoader_GetSeasonalSkeletonPath();
     if (!path || SeasonalOutfits::Season(path, true) < 0)
@@ -4171,8 +4173,7 @@ static Gfx* HarpoonSkinSync_GetDLOverride(const char* otrPath) {
 // aliases. Resolve only aliases actually supplied beside the active private
 // skeleton; missing ones retain the established shared-equipment path.
 static Gfx* PakLoader_SeasonalDL(const char* otrPath) {
-    const char* skeleton = PakLoader_GetSeasonalSkeletonPath();
-    if (!skeleton || !otrPath)
+    if (!otrPath)
         return NULL;
     const char* path = std::strncmp(otrPath, "__OTR__", 7) == 0 ? otrPath + 7 : otrPath;
     if (std::strncmp(path, "alt/", 4) == 0)
@@ -4183,11 +4184,10 @@ static Gfx* PakLoader_SeasonalDL(const char* otrPath) {
     const char* symbol = std::strrchr(path, '/');
     if (!symbol)
         return NULL;
-    std::string selected(skeleton, std::strrchr(skeleton, '/') + 1);
-    selected += symbol + 1;
-    if (!ResourceMgr_FileExists(selected.c_str()))
+    const char* selected = PakLoader_GetSeasonalAlias(symbol + 1);
+    if (!selected)
         return NULL;
-    return ResourceMgr_LoadGfxByName(selected.c_str());
+    return reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(selected));
 }
 
 extern "C" Gfx* PakLoader_GetDLOverride(const char* otrPath) {
@@ -4357,13 +4357,8 @@ static void* PakLoader_GetFaceTexture(const u32* offsets, s32 index, s32 maxInde
             { "gLinkChildMouth1Tex", "gLinkChildMouth2Tex", "gLinkChildMouth3Tex", "gLinkChildMouth4Tex" },
             { "gLinkAdultMouth1Tex", "gLinkAdultMouth2Tex", "gLinkAdultMouth3Tex", "gLinkAdultMouth4Tex" }
         };
-        const char* skeleton = isAdult ? model.o2rAdultSkelOtr : model.o2rChildSkelOtr;
-        std::string path(skeleton, std::strrchr(skeleton, '/') + 1);
-        path += offsets == sEyeTextureOffsets ? eyes[isAdult][index] : mouths[isAdult][index];
-        if (!ResourceMgr_FileExists(path.c_str()))
-            return NULL;
-        static std::set<std::string> retainedFacePaths;
-        return const_cast<char*>(retainedFacePaths.insert(path).first->c_str());
+        const char* symbol = offsets == sEyeTextureOffsets ? eyes[isAdult][index] : mouths[isAdult][index];
+        return const_cast<char*>(PakLoader_GetSeasonalAlias(symbol));
     }
     u8* zobjData = isAdult ? model.adultZobj : model.childZobj;
     u32 zobjSize = isAdult ? model.adultZobjSize : model.childZobjSize;

@@ -10,6 +10,12 @@
 #include "objects/gameplay_keep/gameplay_keep.h"
 
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
+
+#define BANJO_EGG_RESOURCE_OWNER "mm"
+#define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL25_Opa(gfx)
+#define BANJO_EGG_FINALIZE_MATRIX(gfx) Matrix_Finalize(gfx)
+#include "combo/gameplay/banjo/BanjoEggDraw.inc"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED)
 
@@ -128,6 +134,23 @@ static InitChainEntry sInitChain[] = {
     ICHAIN_F32_DIV1000(gravity, -4000, ICHAIN_STOP),
 };
 
+bool BanjoMask_LaunchEgg(PlayState* play, Player* player, BanjoEggDirection direction) {
+    if (GameInteractor_Should(VB_LIMIT_EXPLOSIVES, play->actorCtx.actorLists[ACTORCAT_EXPLOSIVES].length >= 3)) {
+        Audio_PlaySfx(NA_SE_SY_ERROR);
+        return false;
+    }
+
+    Actor* egg = BanjoEgg_Spawn(play, player, direction);
+    if (egg == NULL || egg->update == NULL) {
+        Audio_PlaySfx(NA_SE_SY_ERROR);
+        return false;
+    }
+    const bool forward = direction == BANJO_EGG_FORWARD;
+    egg->speed = forward ? 15.0f : 7.0f;
+    egg->velocity.y = forward ? 0.6f : 4.0f;
+    return true;
+}
+
 void EnBom_Init(Actor* thisx, PlayState* play) {
     EnBom* this = (EnBom*)thisx;
     s32 params;
@@ -138,6 +161,14 @@ void EnBom_Init(Actor* thisx, PlayState* play) {
     this->actor.colChkInfo.cylRadius = 5;
     this->actor.colChkInfo.cylHeight = 10;
 
+    const bool forwardEgg = thisx->params == BOMB_SPAWN_BANJO_FORWARD_EGG;
+    this->banjoEggSpawnParam = forwardEgg || thisx->params == BOMB_SPAWN_BANJO_EGG ? thisx->params : 0;
+    if (this->banjoEggSpawnParam) {
+        // Blast Mask Keg can change the X rotation in ShouldActorInit.
+        thisx->params = BOMB_TYPE_BODY;
+        thisx->shape.rot.x = BOMB_EXPLOSIVE_TYPE_BOMB;
+        Actor_SetScale(thisx, enBomScales[0]);
+    }
     this->flashSpeedScale = 7;
     this->isPowderKeg = ENBOM_GET_1(&this->actor);
     if (this->isPowderKeg) {
@@ -161,6 +192,12 @@ void EnBom_Init(Actor* thisx, PlayState* play) {
         this->collider1.dim.height = 36;
         func_80872648(play, &this->actor.world.pos);
     }
+    if (forwardEgg) {
+        this->timer = 24;
+        this->unk_1F8 = true;
+        // The forward shot can strike a nearby wall without damaging Banjo.
+        this->collider2.base.atFlags = AT_ON | AT_TYPE_PLAYER;
+    }
 
     this->collider2Elements[0].base.atDmgInfo.damage += ENBOM_GET_FF00(thisx);
     this->actor.shape.rot.z &= 0xFF;
@@ -180,7 +217,9 @@ void EnBom_Init(Actor* thisx, PlayState* play) {
         Actor_SetScale(&this->actor, enBomScales[this->isPowderKeg]);
     } else {
         this->actionFunc = EnBom_Move;
-        gSaveContext.powderKegTimer = 0;
+        if (!this->banjoEggSpawnParam) {
+            gSaveContext.powderKegTimer = 0;
+        }
     }
 }
 
@@ -459,14 +498,17 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
             Actor_Kill(thisx);
         }
     } else {
-        thisx->gravity = -1.2f;
+        const bool forwardEgg =
+            this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG && thisx->params == BOMB_TYPE_BODY;
+        thisx->gravity = forwardEgg ? -0.24f : -1.2f;
         if (this->timer != 0) {
             if (!this->isPowderKeg || (EnBom_Explode == this->actionFunc) || !Play_InCsMode(play)) {
                 this->timer--;
             }
         }
 
-        if ((!this->isPowderKeg && (this->timer == 67)) || (this->isPowderKeg && (this->timer <= 2400))) {
+        if (!this->banjoEggSpawnParam &&
+            ((!this->isPowderKeg && (this->timer == 67)) || (this->isPowderKeg && (this->timer <= 2400)))) {
             Actor_PlaySfx(thisx, NA_SE_PL_TAKE_OUT_SHIELD);
             Actor_SetScale(thisx, enBomScales[this->isPowderKeg]);
         }
@@ -477,7 +519,7 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
 
         this->actionFunc(this, play);
 
-        Actor_UpdateBgCheckInfo(play, thisx, 35.0f, 10.0f, 36.0f,
+        Actor_UpdateBgCheckInfo(play, thisx, forwardEgg ? 7.0f : 35.0f, 10.0f, forwardEgg ? 14.0f : 36.0f,
                                 UPDBGCHECKINFO_FLAG_1 | UPDBGCHECKINFO_FLAG_2 | UPDBGCHECKINFO_FLAG_4 |
                                     UPDBGCHECKINFO_FLAG_8 | UPDBGCHECKINFO_FLAG_10);
         if (thisx->params == BOMB_TYPE_BODY) {
@@ -505,7 +547,10 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
             effPos.y += 3.0f;
             func_800B0DE0(play, &effPos, &effVelocity, &dustAccel, &dustColor, &dustColor, 50, 5);
 
-            if ((this->collider1.base.acFlags & AC_HIT) ||
+            const bool eggHitTerrain =
+                forwardEgg &&
+                (thisx->bgCheckFlags & (BGCHECKFLAG_WALL | BGCHECKFLAG_GROUND_TOUCH | BGCHECKFLAG_CEILING));
+            if (eggHitTerrain || (this->collider1.base.acFlags & AC_HIT) ||
                 ((this->collider1.base.ocFlags1 & OC1_HIT) && ((this->collider1.base.oc->category == ACTORCAT_ENEMY) ||
                                                                (this->collider1.base.oc->category == ACTORCAT_BOSS)))) {
                 this->timer = 0;
@@ -617,6 +662,13 @@ static Vec3f D_80872F04 = { 0.0f, 0.0f, 0.0f };
 void EnBom_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     EnBom* this = (EnBom*)thisx;
+
+    if (thisx->params == BOMB_TYPE_BODY && this->banjoEggSpawnParam && BanjoEgg_Draw(play)) {
+        Vec3f fuseTip = { 0.0f, 530.0f, 0.0f };
+        Matrix_MultVec3f(&fuseTip, &thisx->home.pos);
+        Collider_UpdateSpheres(0, &this->collider2);
+        return;
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
 

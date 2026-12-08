@@ -9,12 +9,14 @@
 #include "mods/transformation_masks/transformation_masks.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "soh/OTRGlobals.h"
+#include "combo/hud/BanjoHudDraw.h"
 #include <assert.h>
 
 /* NATIVE_HUD_DEFINES */
 
 static s16 Top_HUD_Margin, Left_HUD_Margin, Right_HUD_Margin;
 int BlastTest_BIconCount;
+static BanjoHudActions sBanjoHud;
 
 u8 MasterCycle_IsRiding(void) { return 0; }
 u8 TransformMasks_IsTransformed(void) { return 0; }
@@ -35,6 +37,7 @@ s32 Flags_GetSwitch(PlayState* play, s32 flag) { return 0; }
 f32 OTRGetDimensionFromLeftEdge(f32 value) { return value; }
 f32 OTRGetDimensionFromRightEdge(f32 value) { return value; }
 s16 OTRGetRectDimensionFromRightEdge(f32 value) { return (s16)value; }
+s16 OTRGetRectDimensionFromLeftEdge(f32 value) { return (s16)value; }
 
 void BlastTest_DrawB(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
@@ -44,5 +47,27 @@ void BlastTest_DrawB(PlayState* play) {
     s32 languageOffset = gSaveContext.language;
     if (languageOffset == LANGUAGE_JPN) languageOffset = LANGUAGE_ENG;
     BlastTest_BIconCount = 0;
+    const BanjoHudActions banjoHud = sBanjoHud;
     /* NATIVE_B_HUD */
+}
+
+void BlastTest_CheckBanjoHud(PlayState* play) {
+    Gfx* start = play->state.gfxCtx->overlay.p;
+    sBanjoHud = (BanjoHudActions){ .active = true, .forwardEgg = true, .b = BANJO_HUD_TOSS_EGG };
+    BlastTest_DrawB(play);
+    assert(BlastTest_BIconCount == 0);
+
+    const void* labels[] = { sBanjoHudTossEgg, sBanjoHudForwardEgg };
+    size_t label = 0;
+    for (Gfx* cmd = start; cmd < play->state.gfxCtx->overlay.p; ++cmd) {
+        if ((cmd->words.w0 >> 24) == G_SETTIMG) {
+            assert(label < ARRAY_COUNT(labels) && (const void*)cmd->words.w1 == labels[label]);
+            ++label;
+        }
+    }
+    assert(label == ARRAY_COUNT(labels));
+    assert(!BanjoHud_UsesCustomA(sBanjoHud, DO_ACTION_SPEAK));
+    assert(!BanjoHud_UsesCustomA(sBanjoHud, DO_ACTION_OPEN));
+    assert(BanjoHud_UsesCustomA(sBanjoHud, DO_ACTION_NONE));
+    sBanjoHud = (BanjoHudActions){ 0 };
 }

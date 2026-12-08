@@ -47,6 +47,7 @@ extern void FleetPicto_OnPhotoDiscarded(void);
 #include "../../../combo/hud/MagicMeterGeometry.h"
 #undef PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/BanjoHudDraw.h"
 #define DUNGEON_KEY_DRAW_IA8 Gfx_DrawTexRectIA8
 #define DUNGEON_KEY_DRAW_I8 Gfx_DrawTexRectI8
 #include "../../../combo/hud/DungeonKeyHudDraw.h"
@@ -7222,11 +7223,28 @@ void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static BanjoHudActions Interface_GetBanjoHudActions(PlayState* play, Player* player) {
+    if (player == NULL || IS_PAUSED(&play->pauseCtx) || !Interface_IsFullUi(play)) {
+        return (BanjoHudActions){ 0 };
+    }
+    return BanjoMask_GetHudActions(play, player);
+}
+
 void Interface_DrawBButtonIcons(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
     bool fullUi = Interface_IsFullUi(play);
     u8 bItem = Inventory_GetEquippedBItem();
+
+    const BanjoHudActions banjoHud = Interface_GetBanjoHudActions(play, player);
+    const bool banjoOwnsB = banjoHud.active && !interfaceCtx->bButtonInterfaceDoActionActive &&
+                            play->bButtonAmmoPlusOne == 0 && !PLAYER_ON_REAL_HORSE(player) &&
+                            !CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01);
+    const uint8_t* banjoBLabel = banjoOwnsB ? BanjoHud_LabelTexture(banjoHud.b) : NULL;
+    if (banjoOwnsB &&
+        (banjoBLabel == NULL || interfaceCtx->bAlpha == 0 || gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_DISABLED)) {
+        return;
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -7234,7 +7252,7 @@ void Interface_DrawBButtonIcons(PlayState* play) {
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
 
-    if (!interfaceCtx->bButtonInterfaceDoActionActive && Player_IsDekuFlowerFlying(player)) {
+    if (!banjoOwnsB && !interfaceCtx->bButtonInterfaceDoActionActive && Player_IsDekuFlowerFlying(player)) {
         if (gSaveContext.buttonStatus[EQUIP_SLOT_B] != BTN_DISABLED) {
             Interface_DrawItemIconTexture(play, interfaceCtx->iconItemSegment[EQUIP_SLOT_B], EQUIP_SLOT_B);
             gDPPipeSync(OVERLAY_DISP++);
@@ -7243,10 +7261,11 @@ void Interface_DrawBButtonIcons(PlayState* play) {
 
             Interface_DrawAmmoCount(play, EQUIP_SLOT_B, interfaceCtx->bAlpha);
         }
-    } else if ((!interfaceCtx->bButtonPlayerDoActionActive && !interfaceCtx->bButtonInterfaceDoActionActive) ||
-               ((interfaceCtx->bButtonPlayerDoActionActive &&
-                 ((bItem < ITEM_SWORD_KOKIRI) || (bItem > ITEM_SWORD_GILDED)) && bItem != ITEM_NONE) &&
-                (bItem != ITEM_DEKU_NUT))) {
+    } else if (!banjoOwnsB &&
+               ((!interfaceCtx->bButtonPlayerDoActionActive && !interfaceCtx->bButtonInterfaceDoActionActive) ||
+                ((interfaceCtx->bButtonPlayerDoActionActive &&
+                  ((bItem < ITEM_SWORD_KOKIRI) || (bItem > ITEM_SWORD_GILDED)) && bItem != ITEM_NONE) &&
+                 (bItem != ITEM_DEKU_NUT)))) {
         if ((player->transformation == PLAYER_FORM_FIERCE_DEITY) || (player->transformation == PLAYER_FORM_HUMAN)) {
             if (bItem != ITEM_NONE) {
                 if (fullUi || PLAYER_ON_REAL_HORSE(player) || CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01) ||
@@ -7273,7 +7292,7 @@ void Interface_DrawBButtonIcons(PlayState* play) {
                 }
             }
         }
-    } else if (interfaceCtx->bButtonInterfaceDoActionActive) {
+    } else if (interfaceCtx->bButtonInterfaceDoActionActive || banjoOwnsB) {
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
                           PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
@@ -7282,12 +7301,17 @@ void Interface_DrawBButtonIcons(PlayState* play) {
         //! from the wallet icon) prior to obtaining magic.
         GameInteractor_Should(VB_SET_BUTTON_ENV_COLOR, false);
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
-        gDPLoadTextureBlock_4b(OVERLAY_DISP++, interfaceCtx->doActionSegment[DO_ACTION_SEG_B].mainTex, G_IM_FMT_IA,
-                               DO_ACTION_TEX_WIDTH, DO_ACTION_TEX_HEIGHT, 0, G_TX_NOMIRROR | G_TX_WRAP,
-                               G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+        const void* bTexture = interfaceCtx->doActionSegment[DO_ACTION_SEG_B].mainTex;
+        if (banjoBLabel != NULL) {
+            bTexture = banjoBLabel;
+            gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);
+        }
+        gDPLoadTextureBlock_4b(OVERLAY_DISP++, bTexture, G_IM_FMT_IA, DO_ACTION_TEX_WIDTH, DO_ACTION_TEX_HEIGHT, 0,
+                               G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                               G_TX_NOLOD, G_TX_NOLOD);
 
         sBButtonDoActionTextureScale =
-            1024.0f / (sBButtonDoActionTextureScales[gSaveContext.options.language] / 100.0f);
+            banjoOwnsB ? 1024.0f : 1024.0f / (sBButtonDoActionTextureScales[gSaveContext.options.language] / 100.0f);
 
         // #region 2S2H [Cosmetic] Hud Editor
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_B);
@@ -7310,6 +7334,9 @@ void Interface_DrawBButtonIcons(PlayState* play) {
 
                 gSPWideTextureRectangle(OVERLAY_DISP++, rectLeft << 2, rectTop << 2, (rectLeft + rectWidth) << 2,
                                         (rectTop + rectHeight) << 2, G_TX_RENDERTILE, 0, 0, dsdx << 1, dtdy << 1);
+                if (banjoOwnsB && banjoHud.forwardEgg) {
+                    BanjoHud_DrawForwardEggHint(&OVERLAY_DISP, rectLeft, rectTop, rectWidth, interfaceCtx->bAlpha);
+                }
             }
             // #endregion
         } else {
@@ -7319,6 +7346,11 @@ void Interface_DrawBButtonIcons(PlayState* play) {
                 ((sBButtonDoActionXPositions[gSaveContext.options.language] + DO_ACTION_TEX_WIDTH) << 2),
                 ((sBButtonDoActionYPositions[gSaveContext.options.language] + DO_ACTION_TEX_HEIGHT) << 2),
                 G_TX_RENDERTILE, 0, 0, sBButtonDoActionTextureScale, sBButtonDoActionTextureScale);
+            if (banjoOwnsB && banjoHud.forwardEgg) {
+                BanjoHud_DrawForwardEggHint(&OVERLAY_DISP, sBButtonDoActionXPositions[gSaveContext.options.language],
+                                            sBButtonDoActionYPositions[gSaveContext.options.language],
+                                            DO_ACTION_TEX_WIDTH, interfaceCtx->bAlpha);
+            }
         }
     } else if (interfaceCtx->bButtonPlayerDoAction != DO_ACTION_NONE) {
         gDPPipeSync(OVERLAY_DISP++);
@@ -7554,8 +7586,15 @@ void Interface_DrawAButton(PlayState* play) {
     gSPVertex(OVERLAY_DISP++, &interfaceCtx->actionVtx[8], 4, 0);
 
     // Draw Action Label
-    if ((interfaceCtx->aButtonState <= A_BTN_STATE_CHANGE_1_UNPAUSED) ||
-        (interfaceCtx->aButtonState == A_BTN_STATE_CHANGE_1_PAUSED)) {
+    const BanjoHudActions banjoHud = Interface_GetBanjoHudActions(play, GET_PLAYER(play));
+    if (BanjoHud_UsesCustomA(banjoHud, interfaceCtx->aButtonDoAction)) {
+        const uint8_t* label = BanjoHud_LabelTexture(banjoHud.a);
+        if (label != NULL && interfaceCtx->aAlpha != 0) {
+            OVERLAY_DISP = Gfx_DrawTexQuad4b(OVERLAY_DISP, (void*)label, G_IM_FMT_IA, DO_ACTION_TEX_WIDTH,
+                                             DO_ACTION_TEX_HEIGHT, 0);
+        }
+    } else if ((interfaceCtx->aButtonState <= A_BTN_STATE_CHANGE_1_UNPAUSED) ||
+               (interfaceCtx->aButtonState == A_BTN_STATE_CHANGE_1_PAUSED)) {
         OVERLAY_DISP = Gfx_DrawTexQuad4b(OVERLAY_DISP, interfaceCtx->doActionSegment[DO_ACTION_SEG_A].mainTex,
                                          G_IM_FMT_IA, DO_ACTION_TEX_WIDTH, DO_ACTION_TEX_HEIGHT, 0);
     } else {
