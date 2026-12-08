@@ -10,6 +10,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/diagnostics"))
+sys.path.insert(0, str(ROOT / "tests"))
+from banjo_save_editor_fixture import banjo_editor_fixture
 from run_mm_scene_randomization_tests import function
 
 parser = argparse.ArgumentParser()
@@ -74,6 +76,19 @@ void GrantAll() {
 ''' + action + "\n}\n}\n"
 else:
     production += '\n#include "soh/Enhancements/debugger/NeiEditorItems.h"\n'
+    actor = (ROOT / "soh/src/code/z_actor.c").read_text()
+    production += r'''
+#define LUSLOG_INFO(...) ((void)0)
+extern "C" void GameInteractor_ExecuteOnFlagSet(int16_t, int16_t) {}
+extern "C" void GameInteractor_ExecuteOnFlagUnset(int16_t, int16_t) {}
+'''
+    production += "\n".join(function(actor, name) for name in (
+        "Flags_GetRandomizerInf", "Flags_SetRandomizerInf", "Flags_UnsetRandomizerInf"))
+    editor = (ROOT / "soh/soh/Enhancements/debugger/debugSaveEditor.cpp").read_text()
+    production += banjo_editor_fixture(editor, "Give All Custom Items (Max)")
+    save = (ROOT / "soh/soh/SaveManager.cpp").read_text()
+    assert 'SaveArray("randomizerInf", ARRAY_COUNT(saveContext.ship.randomizerInf)' in save
+    assert 'LoadArray("randomizerInf", ARRAY_COUNT(gSaveContext.ship.randomizerInf)' in save
 
 checks = r'''
 static void reset() {
@@ -146,6 +161,24 @@ int main() {
     assert(Nei_GetOwnedItem(41) == EXT_ITEM_PHANTOM_HOURGLASS);
     assert(gNeiSave.slateMode == SLATE_RUNE_CRYONIS && gNeiSave.season == SEASON_SUMMER);
     puts("PASS shared item selection: Hourglass, Slate rune and chosen season retained");
+#ifdef BANJO_SAVE_EDITOR_FIXTURE
+    reset();
+    Flags_SetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK);
+    const auto inventoryBefore = gSaveContext.inventory;
+    const auto owned = [] { return Flags_GetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK) != 0; };
+    CheckBanjoSaveEditor(owned, [&](bool expected) {
+        // The native SaveManager stores the full randomizerInf array.
+        decltype(gSaveContext.ship.randomizerInf) saved{};
+        memcpy(saved, gSaveContext.ship.randomizerInf, sizeof(saved));
+        memset(gSaveContext.ship.randomizerInf, expected ? 0 : 0xFF, sizeof(saved));
+        assert(owned() != expected);
+        memcpy(gSaveContext.ship.randomizerInf, saved, sizeof(saved));
+        assert(owned() == expected);
+        assert(Flags_GetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK));
+    });
+    assert(Flags_GetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK));
+    assert(memcmp(&inventoryBefore, &gSaveContext.inventory, sizeof(inventoryBefore)) == 0);
+#endif
 }
 '''
 with tempfile.TemporaryDirectory(prefix="oot-editor-") as directory:

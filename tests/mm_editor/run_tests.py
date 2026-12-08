@@ -11,6 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/diagnostics"))
+sys.path.insert(0, str(ROOT / "tests"))
+from banjo_save_editor_fixture import banjo_editor_fixture
 from run_mm_scene_randomization_tests import function
 from run_mm_nei_tests import flags
 
@@ -82,6 +84,11 @@ def main():
 
     if not args.control:
         production += '#include "2s2h/DeveloperTools/NeiEditorItems.h"\n'
+        production += banjo_editor_fixture(source("mm/2s2h/DeveloperTools/SaveEditor.cpp"), "Give All Custom Items")
+        codec = source("mm/2s2h/BenJsonConversions.hpp")
+        codec = codec[codec.index("inline void to_json(json& j, const NeiSaveData&"):]
+        production += '#include "combo/rando/RpgStatsJson.h"\nusing json = nlohmann::json;\n'
+        production += function(codec, "to_json") + "\n" + function(codec, "from_json") + "\n"
     else:
         # RED control: execute the editor's current Give All Custom Items block and
         # actual debug helper. Registry data are projected from production into the

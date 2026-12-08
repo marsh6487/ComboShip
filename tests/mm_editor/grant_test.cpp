@@ -104,6 +104,29 @@ int main() {
     REQUIRE(memcmp(&nativeIkanaBefore, &gSaveContext.save.saveInfo, sizeof(nativeIkanaBefore)) == 0);
     puts("PASS current editor Ikana catalog, explicit ownership grant and duplicate safety");
 
+#ifdef BANJO_SAVE_EDITOR_FIXTURE
+    reset();
+    Nei_Save()->marioMaskOwned = 1;
+    Nei_Save()->activeCustomForm = 2;
+    const auto nativeBefore = gSaveContext.save.saveInfo;
+    CheckBanjoSaveEditor([] { return Nei_Save()->banjoMaskOwned != 0; }, [](bool expected) {
+        json stored;
+        to_json(stored, *Nei_Save());
+        REQUIRE(stored.at("banjoMaskOwned") == int(expected));
+        Nei_Save()->banjoMaskOwned = !expected;
+        from_json(stored, *Nei_Save());
+        REQUIRE(Nei_Save()->banjoMaskOwned == expected);
+        REQUIRE(Nei_Save()->marioMaskOwned && Nei_Save()->activeCustomForm == 2);
+        stored.erase("banjoMaskOwned");
+        NeiSaveData legacy{};
+        legacy.banjoMaskOwned = 1;
+        from_json(stored, legacy);
+        REQUIRE(!legacy.banjoMaskOwned);
+    });
+    REQUIRE(Nei_Save()->marioMaskOwned && Nei_Save()->activeCustomForm == 2);
+    REQUIRE(memcmp(&nativeBefore, &gSaveContext.save.saveInfo, sizeof(nativeBefore)) == 0);
+#endif
+
 #ifndef MM_EDITOR_CONTROL
     for (const auto first : {RI_OOT_NEI_TIME_GATE, RI_OOT_NEI_MAGIC_MIRROR}) {
         reset();
