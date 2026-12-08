@@ -128,12 +128,16 @@ s32 EnKusa_SnapToFloor(EnKusa* this, PlayState* play, f32 yOffset) {
 
 void EnKusa_DropCollectible(EnKusa* this, PlayState* play) {
     s16 dropParams;
+    s16 type = this->actor.params & 3;
 
     if (!GameInteractor_Should(VB_GRASS_DROP_ITEM, true, this)) {
         return;
     }
+    if (type <= ENKUSA_TYPE_2 && Item_TryDropMagicBean(play, &this->actor.world.pos)) {
+        return;
+    }
 
-    switch (this->actor.params & 3) {
+    switch (type) {
         case ENKUSA_TYPE_0:
         case ENKUSA_TYPE_2:
             dropParams = (this->actor.params >> 8) & 0xF;

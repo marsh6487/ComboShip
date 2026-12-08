@@ -185,6 +185,7 @@ void EnItem00_CustomItemsParticles(Actor* Parent, PlayState* play, GetItemEntry 
 void EnItem00_SetupAction(EnItem00* this, EnItem00ActionFunc actionFunc);
 void func_8001E5C8(EnItem00* this, PlayState* play);
 void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params);
+bool Item_TryDropMagicBean(PlayState* play, Vec3f* spawnPos);
 void EffectBlureShip_ChangeType(EffectBlure* this, int type);
 // Compatibility for preserved cor mods using the pre-9.3 API name.
 #define EffectBlure_ChangeType EffectBlureShip_ChangeType

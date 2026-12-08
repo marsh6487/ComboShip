@@ -22,7 +22,8 @@ bool ItemShouldSpinWhen3D(Actor* actor) {
     if ((actor->params <= ITEM00_RUPEE_RED) || ((actor->params == ITEM00_RECOVERY_HEART) && (enItem00->unk152 < 0)) ||
         (actor->params == ITEM00_HEART_PIECE) || (actor->params == ITEM00_HEART_CONTAINER) ||
         (actor->params == ITEM00_RUPEE_HUGE) || (actor->params == ITEM00_RUPEE_PURPLE) ||
-        (actor->params == ITEM00_SHIELD_HERO) || (actor->params == ITEM00_MAP) || (actor->params == ITEM00_COMPASS)) {
+        (actor->params == ITEM00_SHIELD_HERO) || (actor->params == ITEM00_MAP) || (actor->params == ITEM00_COMPASS) ||
+        (actor->params == ITEM00_DEKU_SEEDS) || (actor->params == ITEM00_MAGIC_BEAN)) {
         return false;
     }
 
@@ -127,6 +128,10 @@ void EnItem00_3DItemsDraw(Actor* actor, PlayState* play) {
                 break;
             case ITEM00_COMPASS:
                 GetItem_Draw(play, GID_COMPASS);
+                break;
+            case ITEM00_DEKU_SEEDS:
+            case ITEM00_MAGIC_BEAN:
+                EnItem00_DrawAmmoRefill(play, enItem00->actor.params);
                 break;
         }
 

@@ -1,6 +1,7 @@
 #include "global.h"
 #include "audio/PickupSfx.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "mods/nei_save.h"
 #include "overlays/actors/ovl_En_Tanron5/z_en_tanron5.h"
 #include "overlays/actors/ovl_Boss_02/z_boss_02.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -8,8 +9,11 @@
 #include <string.h>
 
 SaveContext gSaveContext;
+u8 gItemSlots[77] = { [ITEM_MAGIC_BEANS] = SLOT_MAGIC_BEANS };
 static PlayState play;
 static Player player;
+static NeiSaveData nei;
+static u8 seedCapacity;
 static int enabled, threeD, killed, given;
 static u8 lastItem;
 static bool customAudioAvailable;
@@ -38,9 +42,21 @@ s32 Actor_HasParent(Actor* actor, PlayState* play) {
 s32 Actor_OfferGetItem(Actor* actor, PlayState* play, GetItemId id, f32 xz, f32 y) {
     return false;
 }
+NeiSaveData* Nei_Save(void) {
+    return &nei;
+}
+u8 Nei_SlingshotCapacity(void) {
+    return seedCapacity;
+}
+u8 Nei_SlingshotSeeds(void) {
+    return nei.slingshotSeeds;
+}
 u8 Item_Give(PlayState* play, u8 item) {
     ++given;
     lastItem = item;
+    if (item == ITEM_MAGIC_BEANS) {
+        ++AMMO(ITEM_MAGIC_BEANS);
+    }
     return item;
 }
 bool PickupSfx_TryPlay(PickupSfxCue cue) {
@@ -251,11 +267,51 @@ static void TestAmmoPickupSound(void) {
     puts("PASS: bomb drops play one custom cue or the stock fallback");
 }
 
+static void TestFieldRefills(void) {
+    seedCapacity = 30;
+    INV_CONTENT(ITEM_MAGIC_BEANS) = ITEM_NONE;
+    REQUIRE(Item_SelectRefillDrop(RANDOM_DROP_GRASS, 0.0f) == ITEM00_NO_DROP);
+    REQUIRE(Item_SelectRefillDrop(RANDOM_DROP_POT, 1.0f / 64.0f) == ITEM00_NO_DROP);
+
+    nei.slingshotOwned = 1;
+    nei.slingshotSeeds = 27;
+    INV_CONTENT(ITEM_MAGIC_BEANS) = ITEM_MAGIC_BEANS;
+    AMMO(ITEM_MAGIC_BEANS) = 0;
+    for (int fraction = 0; fraction < 64; ++fraction) {
+        f32 roll = fraction / 64.0f;
+        s16 potDrop = Item_SelectRefillDrop(RANDOM_DROP_POT, roll);
+        s16 grassDrop = Item_SelectRefillDrop(RANDOM_DROP_GRASS, roll);
+        REQUIRE(potDrop == (fraction >= 1 && fraction < 9 ? ITEM00_DEKU_SEEDS : ITEM00_NO_DROP));
+        REQUIRE(grassDrop == (fraction == 0 ? ITEM00_MAGIC_BEAN : potDrop));
+    }
+
+    EnItem00 item = drop(ITEM00_DEKU_SEEDS, 220);
+    item.actor.xzDistToPlayer = 0;
+    EnItem00_Update(&item.actor, &play);
+    EnItem00_Update(&item.actor, &play);
+    REQUIRE(given == 0 && nei.slingshotSeeds == 30 && item.actionFunc == func_800A6A40);
+    REQUIRE(Item_SelectRefillDrop(RANDOM_DROP_POT, 1.0f / 64.0f) == ITEM00_NO_DROP);
+
+    item = drop(ITEM00_MAGIC_BEAN, 220);
+    item.actor.xzDistToPlayer = 0;
+    EnItem00_Update(&item.actor, &play);
+    EnItem00_Update(&item.actor, &play);
+    REQUIRE(given == 1 && lastItem == ITEM_MAGIC_BEANS && AMMO(ITEM_MAGIC_BEANS) == 1);
+    AMMO(ITEM_MAGIC_BEANS) = 20;
+    item = drop(ITEM00_MAGIC_BEAN, 220);
+    item.actor.xzDistToPlayer = 0;
+    EnItem00_Update(&item.actor, &play);
+    REQUIRE(given == 0 && AMMO(ITEM_MAGIC_BEANS) == 20);
+    REQUIRE(Item_SelectRefillDrop(RANDOM_DROP_GRASS, 0.0f) == ITEM00_NO_DROP);
+    puts("PASS: field refill rolls, owned empty bean slot, seed cap and one-time native pickup");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
     TestRegularDrops();
     TestTwinmoldDrops();
     TestAmmoPickupSound();
+    TestFieldRefills();
     return 0;
 }

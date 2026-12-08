@@ -16,9 +16,12 @@ def main():
     bodies = [
         function(item, name) for name in (
             "func_800A640C", "func_800A6A40", "EnItem00_TryPlayRupeeSfx",
-            "EnItem00_GiveRecoveryHeart", "EnItem00_Update",
+            "EnItem00_GiveRecoveryHeart", "EnItem00_IsAmmoRefill", "EnItem00_CanRefillSeeds",
+            "EnItem00_CanRefillBeans", "EnItem00_RefillSeeds", "EnItem00_Update",
         )
     ]
+    bodies += [item[item.index("typedef enum {\n    RANDOM_DROP_GENERAL"):
+                    item.index("static s16 Item_SelectRefillDrop")], function(item, "Item_SelectRefillDrop")]
     bodies += [twinmold[twinmold.index("typedef enum TwinmoldPropItemDropType {"):
                         twinmold.index("s32 sFragmentAndItemDropCount")],
                function(twinmold, "EnTanron5_RuinFragmentItemDrop_Update")]

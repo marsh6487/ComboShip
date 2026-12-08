@@ -7,6 +7,8 @@
 #include "overlays/actors/ovl_En_Elf/z_en_elf.h"
 #include "overlays/actors/ovl_En_Elforg/z_en_elforg.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "mods/nei_save.h"
+#include "mods/oot_asset_loader/oot_asset_loader.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
@@ -105,6 +107,26 @@ static bool EnItem00_GiveRecoveryHeart(PlayState* play) {
 #endif
 }
 
+static bool EnItem00_IsAmmoRefill(s16 dropId) {
+    return dropId == ITEM00_DEKU_SEEDS || dropId == ITEM00_MAGIC_BEAN;
+}
+
+static bool EnItem00_CanRefillSeeds(void) {
+    return Nei_Save()->slingshotOwned && Nei_SlingshotSeeds() < Nei_SlingshotCapacity();
+}
+
+static bool EnItem00_CanRefillBeans(void) {
+    return INV_CONTENT(ITEM_MAGIC_BEANS) == ITEM_MAGIC_BEANS && AMMO(ITEM_MAGIC_BEANS) < 20;
+}
+
+static void EnItem00_RefillSeeds(void) {
+    if (EnItem00_CanRefillSeeds()) {
+        NeiSaveData* save = Nei_Save();
+        s32 seeds = save->slingshotSeeds + 5;
+        save->slingshotSeeds = MIN(seeds, Nei_SlingshotCapacity());
+    }
+}
+
 void EnItem00_Init(Actor* thisx, PlayState* play) {
     EnItem00* this = (EnItem00*)thisx;
     s32 pad;
@@ -189,6 +211,8 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
         case ITEM00_MAGIC_JAR_SMALL:
         case ITEM00_DEKU_NUTS_10:
         case ITEM00_BOMBS_0:
+        case ITEM00_DEKU_SEEDS:
+        case ITEM00_MAGIC_BEAN:
             Actor_SetScale(thisx, 0.03f);
             this->unk154 = 0.03f;
             shadowOffset = 320.0f;
@@ -463,7 +487,7 @@ void func_800A6780(EnItem00* this, PlayState* play) {
     if (this->actor.params <= ITEM00_RUPEE_RED) {
         this->actor.shape.rot.y += 0x3C0;
     } else if ((this->actor.params >= ITEM00_SHIELD_HERO) && (this->actor.params != ITEM00_DEKU_NUTS_10) &&
-               (this->actor.params != ITEM00_BOMBS_0)) {
+               (this->actor.params != ITEM00_BOMBS_0) && !EnItem00_IsAmmoRefill(this->actor.params)) {
         this->actor.world.rot.x -= 0x2BC;
         this->actor.shape.rot.y += 0x190;
         this->actor.shape.rot.x = this->actor.world.rot.x - 0x4000;
@@ -566,6 +590,9 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
     CollisionCheck_SetAC(play, &play->colChkCtx, &this->collider.base);
 
     params = this->actor.params;
+    if (EnItem00_IsAmmoRefill(params)) {
+        this->actor.shape.rot.y += 0x3C0;
+    }
     if ((params == ITEM00_SHIELD_HERO) || (params == ITEM00_MAP) || (params == ITEM00_COMPASS)) {
         this->actor.shape.yOffset = fabsf(Math_CosS(this->actor.shape.rot.x) * 37.0f);
     }
@@ -665,6 +692,17 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
             customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
             break;
 
+        case ITEM00_DEKU_SEEDS:
+            EnItem00_RefillSeeds();
+            customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+            break;
+
+        case ITEM00_MAGIC_BEAN:
+            if (EnItem00_CanRefillBeans()) {
+                Item_Give(play, ITEM_MAGIC_BEANS);
+            }
+            break;
+
         case ITEM00_SMALL_KEY:
             getItemId = GI_KEY_SMALL;
             break;
@@ -757,6 +795,34 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
     this->actionFunc = func_800A6A40;
 }
 
+void EnItem00_DrawAmmoRefill(PlayState* play, s16 dropId) {
+    if (dropId == ITEM00_MAGIC_BEAN) {
+        Matrix_Scale(9.0f, 9.0f, 9.0f, MTXMODE_APPLY);
+        GetItem_Draw(play, GID_MAGIC_BEANS);
+        return;
+    }
+
+    Gfx* seedModel = OotAssets_LoadGfxDirect("__OTR__objects/object_gi_seed/gGiSeedDL");
+    OPEN_DISPS(play->state.gfxCtx);
+    if (seedModel != NULL) {
+        Gfx_SetupDL25_Opa(play->state.gfxCtx);
+        Matrix_Scale(9.0f, 9.0f, 9.0f, MTXMODE_APPLY);
+        MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
+        gSPDisplayList(POLY_OPA_DISP++, seedModel);
+    } else {
+        // The native slingshot projectile sparkle is available without the OoT companion archive.
+        Gfx_SetupDL25_Xlu2(play->state.gfxCtx);
+        gSPClearGeometryMode(POLY_XLU_DISP++, G_FOG | G_LIGHTING);
+        gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 255, 255);
+        gDPSetEnvColor(POLY_XLU_DISP++, 0, 255, 255, 220);
+        Matrix_ReplaceRotation(&play->billboardMtxF);
+        Matrix_Scale(35.0f, 35.0f, 35.0f, MTXMODE_APPLY);
+        MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx);
+        gSPDisplayList(POLY_XLU_DISP++, gEffSparklesDL);
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 void EnItem00_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     EnItem00* this = (EnItem00*)thisx;
@@ -829,6 +895,11 @@ void EnItem00_Draw(Actor* thisx, PlayState* play) {
 
             case ITEM00_COMPASS:
                 GetItem_Draw(play, GID_COMPASS);
+                break;
+
+            case ITEM00_DEKU_SEEDS:
+            case ITEM00_MAGIC_BEAN:
+                EnItem00_DrawAmmoRefill(play, this->actor.params);
                 break;
 
             case ITEM00_MASK:
@@ -1421,12 +1492,29 @@ u8 sDropTableAmounts[DROP_TABLE_SIZE * DROP_TABLE_NUMBER] = {
     0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
 };
 
-void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params) {
+typedef enum {
+    RANDOM_DROP_GENERAL,
+    RANDOM_DROP_POT,
+    RANDOM_DROP_GRASS,
+} RandomDropSource;
 
+static s16 Item_SelectRefillDrop(RandomDropSource source, f32 roll) {
+    if (source == RANDOM_DROP_GRASS && roll < 1.0f / 64.0f && EnItem00_CanRefillBeans()) {
+        return ITEM00_MAGIC_BEAN;
+    }
+    if (roll >= 1.0f / 64.0f && roll < 9.0f / 64.0f && EnItem00_CanRefillSeeds()) {
+        return ITEM00_DEKU_SEEDS;
+    }
+    return ITEM00_NO_DROP;
+}
+
+static void Item_DropCollectibleRandomForSource(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params,
+                                               RandomDropSource source) {
     EnItem00* spawnedActor;
     u8 dropId;
     s32 dropQuantity;
-    s16 dropTableIndex = Rand_ZeroOne() * 16.0f;
+    f32 roll = Rand_ZeroOne() * 16.0f;
+    s16 dropTableIndex = roll;
     s16 param8000 = params & 0x8000;
     u8 dropFlag;
 
@@ -1435,6 +1523,15 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
     if (params < 0x101) {
         dropId = sDropTable[params + dropTableIndex];
         dropQuantity = sDropTableAmounts[params + dropTableIndex];
+        if (source != RANDOM_DROP_GENERAL && param8000 == 0 && dropId != ITEM00_FLEXIBLE &&
+            !CVarGetInteger("gEnhancements.DifficultyOptions.NoRandomDrops", 0)) {
+            // Reuse the fractional part of the table roll and preserve adaptive rescue drops.
+            s16 refill = Item_SelectRefillDrop(source, roll - dropTableIndex);
+            if (refill != ITEM00_NO_DROP) {
+                dropId = refill;
+                dropQuantity = 1;
+            }
+        }
         if (!(GameInteractor_Should(VB_DROP_COLLECTIBLE, true, *spawnPos, dropId))) {
             return;
         }
@@ -1554,6 +1651,18 @@ void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnP
             }
         }
     }
+}
+
+void Item_DropCollectibleRandom(PlayState* play, Actor* fromActor, Vec3f* spawnPos, s16 params) {
+    Item_DropCollectibleRandomForSource(play, fromActor, spawnPos, params, RANDOM_DROP_GENERAL);
+}
+
+void Item_DropCollectibleRandomFromPot(PlayState* play, Vec3f* spawnPos, s16 params) {
+    Item_DropCollectibleRandomForSource(play, NULL, spawnPos, params, RANDOM_DROP_POT);
+}
+
+void Item_DropCollectibleRandomFromGrass(PlayState* play, Vec3f* spawnPos, s16 params) {
+    Item_DropCollectibleRandomForSource(play, NULL, spawnPos, params, RANDOM_DROP_GRASS);
 }
 
 s32 D_801AE194[32] = {

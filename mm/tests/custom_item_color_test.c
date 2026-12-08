@@ -5,7 +5,9 @@
 #include "assets/objects/object_gi_magicpot/object_gi_magicpot.h"
 #include "assets/objects/object_gi_bomb_1/object_gi_bomb_1.h"
 #include "assets/objects/object_gi_heart/object_gi_heart.h"
+#include "assets/objects/object_gi_bean/object_gi_bean.h"
 #include "assets/objects/gameplay_keep/gameplay_keep.h"
+#include "mods/oot_asset_loader/oot_asset_loader.h"
 #include "overlays/actors/ovl_Item_B_Heart/z_item_b_heart.h"
 #include "overlays/actors/ovl_En_Slime/z_en_slime.h"
 #include <stdio.h>
@@ -23,10 +25,13 @@ static struct {
     [GID_MAGIC_JAR_BIG] = { { gGiMagicJarLargeDL } },
     [GID_RECOVERY_HEART] = { { gGiRecoveryHeartDL } },
     [GID_BOMB] = { { gGiBombDL } },
+    [GID_MAGIC_BEANS] = { { gGiBeanDL } },
 };
 static int sCollectibleShimmer, sShimmerDraws, sSampledProfile, sMatrixDepth;
 static int sDoubleDefenseShimmer;
 static int sBlueRupeeDraws, sYellowRupeeDraws;
+static bool sSeedModelAvailable;
+static const char sSeedModel[] = "__OTR__objects/object_gi_seed/gGiSeedDL";
 static const uint8_t sDoubleDefenseColor[4] = { 18, 52, 86, 255 };
 static float sDropScale = 1.0f, sSavedScale, sShimmerScale;
 static int sCustom, sHeartsChanged, sMagicChanged, sFailures, sCases;
@@ -77,6 +82,8 @@ void Gfx_SetupDL25_Opa(GraphicsContext* gfx) {
 }
 void Gfx_SetupDL25_Xlu(GraphicsContext* gfx) {
 }
+void Gfx_SetupDL25_Xlu2(GraphicsContext* gfx) {
+}
 Mtx* Matrix_Finalize(GraphicsContext* gfx) {
     return &sMatrix;
 }
@@ -84,6 +91,12 @@ void Matrix_Scale(f32 x, f32 y, f32 z, MatrixMode mode) {
     sDropScale *= x;
 }
 void Matrix_RotateYS(s16 angle, MatrixMode mode) {
+}
+void Matrix_ReplaceRotation(MtxF* matrix) {
+}
+void* OotAssets_LoadGfxDirect(const char* path) {
+    sFailures += strcmp(path, sSeedModel) != 0;
+    return sSeedModelAvailable ? (void*)sSeedModel : NULL;
 }
 void FrameInterpolation_IgnoreActorMtx(void) {
 }
@@ -97,7 +110,7 @@ void GetItem_Draw(PlayState* play, s16 drawId) {
     // Their draw bodies and custom/native classification remain production code.
     if (drawId == GID_RECOVERY_HEART) {
         GetItem_DrawRecoveryHeart(play, drawId);
-    } else if (drawId == GID_MAGIC_JAR_SMALL || drawId == GID_MAGIC_JAR_BIG) {
+    } else if (drawId == GID_MAGIC_JAR_SMALL || drawId == GID_MAGIC_JAR_BIG || drawId == GID_MAGIC_BEANS) {
         GetItem_DrawOpa0(play, drawId);
     } else if (drawId == GID_RUPEE_BLUE) {
         ++sBlueRupeeDraws;
@@ -316,6 +329,23 @@ static void CheckRupeeVariant3D(void) {
     ++sCases;
     sPickup.isYellowRupee = 0;
 }
+static void CheckFieldRefillDraws(void) {
+    sPickup.actor.params = ITEM00_MAGIC_BEAN;
+    Reset();
+    EnItem00_3DItemsDraw(&sPickup.actor, &sPlay);
+    CheckStream("magic bean drop", sOpa, sGfx.polyOpa.p, gGiBeanDL, 0, (Color_RGB8){ 0 });
+
+    sPickup.actor.params = ITEM00_DEKU_SEEDS;
+    sSeedModelAvailable = true;
+    Reset();
+    EnItem00_3DItemsDraw(&sPickup.actor, &sPlay);
+    CheckStream("Deku Seed model", sOpa, sGfx.polyOpa.p, sSeedModel, 0, (Color_RGB8){ 0 });
+
+    sSeedModelAvailable = false;
+    Reset();
+    EnItem00_3DItemsDraw(&sPickup.actor, &sPlay);
+    CheckStream("Deku Seed native sparkle fallback", sXlu, sGfx.polyXlu.p, gEffSparklesDL, 0, (Color_RGB8){ 0 });
+}
 int main(void) {
     sCustom = 1;
     sHeartsChanged = 1;
@@ -346,6 +376,7 @@ int main(void) {
     CheckStream("first Alt magic jar after warm native", sOpa, sGfx.polyOpa.p, gGiMagicJarSmallDL, 1, sMagicColor);
     CheckDropShimmer();
     CheckRupeeVariant3D();
+    CheckFieldRefillDraws();
     printf("%s custom item color draw state: %d cases, %d failures\n", sFailures ? "FAIL" : "PASS", sCases, sFailures);
     return sFailures != 0;
 }
