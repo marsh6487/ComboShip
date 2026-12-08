@@ -323,7 +323,7 @@
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Native OoT and MM seasonal armed-run pose selection",
-    "run": "python3 -B tests/zelda_run/run_tests.py"
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/zelda_run/run_tests.py"
   },
   {
     "suite": "render",
