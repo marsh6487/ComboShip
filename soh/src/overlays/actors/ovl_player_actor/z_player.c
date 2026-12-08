@@ -6313,6 +6313,23 @@ static u8 sReturnEntranceGroupIndices[] = {
     0,  // ENTR_RETURN_GREAT_FAIRYS_FOUNTAIN_MAGIC
 };
 
+s16 Player_GetDynamicExitIndex(s16 returnEntrance, s32 spawn) {
+    s32 group = returnEntrance - ENTR_RETURN_YOUSEI_IZUMI_YOKO;
+    if (group < 0 || group >= ARRAY_COUNT(sReturnEntranceGroupIndices) || spawn < 0) {
+        return -1;
+    }
+
+    s32 start = sReturnEntranceGroupIndices[group];
+    s32 end = ARRAY_COUNT(sReturnEntranceGroupData);
+    for (s32 i = 0; i < ARRAY_COUNT(sReturnEntranceGroupIndices); ++i) {
+        s32 next = sReturnEntranceGroupIndices[i];
+        if (next > start && next < end) {
+            end = next;
+        }
+    }
+    return spawn < end - start ? start + spawn : -1;
+}
+
 s32 Player_HandleExitsAndVoids(PlayState* play, Player* this, CollisionPoly* poly, u32 bgId) {
     s32 exitIndex;
     s32 temp;
@@ -6371,15 +6388,14 @@ s32 Player_HandleExitsAndVoids(PlayState* play, Player* this, CollisionPoly* pol
                         gSaveContext.nextTransitionType = TRANS_TYPE_FADE_WHITE;
                     } else if (play->nextEntranceIndex >= ENTR_RETURN_YOUSEI_IZUMI_YOKO) {
                         // handle dynamic exits
+                        s16 dynamicExit = Player_GetDynamicExitIndex(play->nextEntranceIndex, play->curSpawn);
+                        if (dynamicExit < 0) {
+                            return 0;
+                        }
                         if (IS_RANDO) {
-                            play->nextEntranceIndex = Entrance_OverrideDynamicExit(
-                                sReturnEntranceGroupIndices[play->nextEntranceIndex - ENTR_RETURN_YOUSEI_IZUMI_YOKO] +
-                                play->curSpawn);
+                            play->nextEntranceIndex = Entrance_OverrideDynamicExit(dynamicExit);
                         } else {
-                            play->nextEntranceIndex =
-                                sReturnEntranceGroupData[sReturnEntranceGroupIndices[play->nextEntranceIndex -
-                                                                                     ENTR_RETURN_YOUSEI_IZUMI_YOKO] +
-                                                         play->curSpawn];
+                            play->nextEntranceIndex = sReturnEntranceGroupData[dynamicExit];
                         }
 
                         Scene_SetTransitionForNextEntrance(play);

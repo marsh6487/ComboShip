@@ -15,6 +15,9 @@ header = (ROOT/'soh/soh/Enhancements/randomizer/randomizer_entrance_tracker.h').
 mm_ui = (a.source_root/'mm/2s2h/Rando/EntranceTracker.cpp').read_text()
 mm_names = mm_ui[mm_ui.index('std::string MmArrivalName(' if 'std::string MmArrivalName(' in mm_ui
                             else 'std::string ArrivalName('):mm_ui.index('std::vector<Row> BuildRows(')]
+has_markers = 'std::string DiscoveredShuffledEntranceDestination(' in ui
+mm_markers = (mm_ui[mm_ui.index('bool HasShuffledEntranceRoutes()'):mm_ui.index('void Window::DrawElement()')]
+              if has_markers else '')
 mm_bridge = mm_ui[mm_ui.index('extern "C" COMBO_EXPORT const char* MM_GetEntranceTrackerDestinationLabel'):mm_ui.rindex('#endif')]
 assert ui.count('IsEntranceDiscovered(entrance.index)') == 2
 assert 'IsEntranceDiscovered(entrance.override)' not in ui
@@ -40,6 +43,7 @@ source = r'''
 #include "combo/rando/CrossDungeonTracker.h"
 #include "combo/rando/EntranceTrackerFilter.h"
 #include "mm/2s2h/Rando/EntranceTrackerNames.h"
+#include "mm/2s2h/Rando/EntranceTrackerDiscovery.h"
 #include <array>
 #include <cassert>
 #include <cctype>
@@ -56,8 +60,17 @@ using ComboRando::EntranceTrackerFilter::Category;
 using s16 = int16_t; using u8 = uint8_t; using u16 = uint16_t;
 constexpr int ENTRANCE_OVERRIDES_MAX_COUNT = 1024;
 struct EntranceOverride { int16_t type, index, destination, override, overrideDestination; };
-static bool combined = true;
+static bool combined = true, randoActive = true;
+#define IS_RANDO randoActive
 bool Combo_IsCombinedGame() { return combined; }
+struct FixtureMmRandoSave {
+ uint16_t discoveredEntrances[32]{};
+ uint16_t discoveredEntranceCount = 0;
+};
+static struct { struct { struct { FixtureMmRandoSave rando; } shipSaveInfo; } save; } gSaveContext;
+namespace ComboSoloMmOverworld {
+int32_t Canonicalize(int32_t index) { return index == 0x406 ? 0x405 : index; }
+}
 namespace ComboCrossOotRuntime {
 RuntimeState state(0);
 std::vector<Dungeon> trackerCatalogue;
@@ -73,17 +86,33 @@ static const EntranceData data[] = {
  {0x3d4,0x88,{},"Ice Cavern","Zoras Fountain",ENTRANCE_GROUP_ZORAS_FOUNTAIN,ENTRANCE_GROUP_ZORAS_FOUNTAIN,ENTRANCE_TYPE_DUNGEON,"ice exit",0},
  {ENTR_POTION_SHOP_MARKET_0,ENTR_MARKET_DAY_OUTSIDE_POTION_SHOP,{},"Market","Potion Shop",ENTRANCE_GROUP_MARKET,ENTRANCE_GROUP_MARKET,ENTRANCE_TYPE_INTERIOR,"",1},
  {ENTR_MARKET_DAY_OUTSIDE_POTION_SHOP,ENTR_POTION_SHOP_MARKET_0,{},"Potion Shop","Market",ENTRANCE_GROUP_MARKET,ENTRANCE_GROUP_MARKET,ENTRANCE_TYPE_INTERIOR,"",0},
- {ENTR_TREASURE_BOX_SHOP_0,ENTR_MARKET_DAY_OUTSIDE_TREASURE_BOX_SHOP,{},"Market","Treasure Box Shop",ENTRANCE_GROUP_MARKET,ENTRANCE_GROUP_MARKET,ENTRANCE_TYPE_INTERIOR,"",1}};
+ {ENTR_TREASURE_BOX_SHOP_0,ENTR_MARKET_DAY_OUTSIDE_TREASURE_BOX_SHOP,{},"Market","Treasure Box Shop",ENTRANCE_GROUP_MARKET,ENTRANCE_GROUP_MARKET,ENTRANCE_TYPE_INTERIOR,"",1},
+ {ENTR_ZORA_SHOP_0,-1,{},"Zora's Domain","Zora Shop",ENTRANCE_GROUP_ZORAS_DOMAIN,ENTRANCE_GROUP_ZORAS_DOMAIN,ENTRANCE_TYPE_INTERIOR,"",1},
+ {0x701,-1,{},"Hyrule Field","Hyrule Field Grotto",ENTRANCE_GROUP_HYRULE_FIELD,ENTRANCE_GROUP_HYRULE_FIELD,ENTRANCE_TYPE_GROTTO,"",1}};
 const EntranceData* GetEntranceData(s16 index) { for(const auto& d:data) if(d.index==index) return &d; return nullptr; }
 bool Entrance_EntranceIsNull(const EntranceOverride* e) {return e->index==0 && e->override==0 && e->destination==0;}
+constexpr int MAX_ENTRANCE_RANDO_USED_INDEX = 0x0820;
+constexpr int ENTRANCE_GROTTO_LOAD_START = 0x0700;
+static std::set<s16> discoveredOot;
+static std::map<s16,s16> nativeOverrides, grottoOverrides;
+EntranceOverride* Randomizer_GetEntranceOverrides();
+extern "C" int Combo_SOH_CrossDungeonRuntimeEnabled() { return combined && ComboCrossOotRuntime::state.Enabled(); }
+bool IsEntranceDiscovered(s16 index) { return discoveredOot.contains(index); }
+s16 Entrance_GetOverride(s16 index) { return nativeOverrides.contains(index) ? nativeOverrides.at(index) : index; }
+s16 Grotto_GetLogicalOverride(s16 index) { return grottoOverrides.contains(index) ? grottoOverrides.at(index) : index; }
 extern "C" const char* MM_GetEntranceTrackerDestinationLabel(int32_t entrance);
 #ifdef FIXTURE_TRACKER_CATEGORIES
+extern "C" const char* SOH_GetEntranceTrackerDestinationLabel(int32_t entrance);
 extern "C" int MM_IsEntranceTrackerShop(int32_t entrance);
 extern "C" int SOH_GetEntranceTrackerCategory(int32_t entrance);
 #endif
 #define COMBO_EXPORT
 void* Combo_ResolveSym(const char* owner, const char* symbol) {
 #ifdef FIXTURE_TRACKER_CATEGORIES
+ if (std::strcmp(symbol, "SOH_GetEntranceTrackerDestinationLabel") == 0) {
+     assert(std::strcmp(owner, "soh") == 0);
+     return reinterpret_cast<void*>(&SOH_GetEntranceTrackerDestinationLabel);
+ }
  if (std::strcmp(symbol, "MM_IsEntranceTrackerShop") == 0) {
      assert(std::strcmp(owner, "2ship") == 0);
      return reinterpret_cast<void*>(&MM_IsEntranceTrackerShop);
@@ -124,11 +153,12 @@ const RuntimeState& GetRuntime(uint64_t& revision) { revision = 0; return mmStat
 std::string PortalSourceName(const Dungeon& portal) {
  return portal.id == "mm:interior:zora_hall_rooms:5" ? "Zora Hall Shop" : "";
 }
-''' + mm_names + '\n}\n' + mm_bridge + r'''
+''' + mm_names + mm_markers + '\n}\n' + mm_bridge + r'''
 ''' + category_helpers + metadata + r'''
 constexpr int RSK_SHUFFLE_ENTRANCES=0;
 struct FixtureShuffler { std::array<EntranceOverride,ENTRANCE_OVERRIDES_MAX_COUNT> entranceOverrides{}; };
 FixtureShuffler fixture;
+EntranceOverride* Randomizer_GetEntranceOverrides() { return fixture.entranceOverrides.data(); }
 namespace Rando { struct Context { static Context* GetInstance() {static Context c;return &c;} FixtureShuffler* GetEntranceShuffler() {return &fixture;} }; }
 struct Randomizer { bool enabled=true; int GetRandoSettingValue(int) {return enabled;} };
 Randomizer randomizer;
@@ -177,7 +207,7 @@ int main() {
  trackerCatalogue={{"oot:gtg",{0,8},{0,0x3a8},{0,0x3d4}},
  {"mm:pirates-fortress",{1,0x165},{1,0x200},{1,0x201}}};++trackerRevision;
  assert(GetDestinationData(ice)->destination=="MM Pirates' Fortress Moat");
- EntranceOverride unknown{0,0x555,0,0x701,0};
+ EntranceOverride unknown{0,0x555,0,0x703,0};
  assert(GetDestinationData(unknown));
  assert(GetDestinationData(unknown)->destination.find("unknown")!=std::string::npos);
  Dungeon ootShop{"oot:potion",{0,0x87},{0,0x120},{0,0x120}};
@@ -223,7 +253,46 @@ int main() {
  Rando::Logic::Regions.clear();
  assert(!MM_GetEntranceTrackerDestinationLabel(0xba00));
  assert(GetDestinationData({0,0,0x209,0x28,0x221})->destination=="MM Secret Shrine");
- std::cout << "tracker host/UI metadata tests passed\n";
+#ifdef FIXTURE_ENTRANCE_MARKERS
+ Dungeon zoraShop{"oot:zora-shop",{0,ENTR_ZORA_SHOP_0},{0,0x120},{0,0x120}};
+ Dungeon tradingPost{"mm:interior:trading_post:0",{1,0x405},{1,0x202},{1,0x202}};
+ zoraShop.pool = tradingPost.pool = Pool::Shop;
+ mmState.Install(Encode({zoraShop,tradingPost},{1,0}));
+ const auto mmMarker = Rando::EntranceTracker::DiscoveredShuffledEntranceDestination;
+ assert(mmMarker(0x405).empty());
+ Rando::EntranceTracker::Discover(gSaveContext.save.shipSaveInfo.rando,0x405);
+ assert(mmMarker(0x405)=="Zora Shop");
+ assert(mmMarker(0x406).empty()); // Alias is only active in solo MM.
+ Dungeon localZoraShop{"mm:interior:zora_hall_rooms:5",{1,0x420},{1,0x480},{1,0x480}};
+ localZoraShop.pool = Pool::Shop;
+ mmState.Install(Encode({localZoraShop,tradingPost},{1,0}));
+ combined = false;
+ assert(mmMarker(0x406)=="Zora Hall Shop");
+ combined = true;
+ mmState.Install(Encode({zoraShop,tradingPost},{0,1}));
+ assert(mmMarker(0x405).empty()); // A visible doorway must actually be remapped.
+
+ trackerCatalogue = {ootShop,mmShop};
+ auto shopSeed = Encode(trackerCatalogue,{1,0});
+ state.Install(shopSeed);
+ mmState.Install(shopSeed);
+ assert(DiscoveredShuffledEntranceDestination(0x87).empty());
+ discoveredOot.insert(0x87);
+ assert(DiscoveredShuffledEntranceDestination(0x87)=="Zora Hall Shop");
+
+ state.Install(nullptr);
+ discoveredOot.insert(0x88);
+ nativeOverrides[0x88]=0x701;
+ grottoOverrides[0x701]=ENTR_ZORA_SHOP_0;
+ assert(DiscoveredShuffledEntranceDestination(0x88)=="Hyrule Field Grotto");
+ assert(DiscoveredShuffledEntranceDestination(0x701).empty());
+ discoveredOot.insert(0x701);
+ assert(DiscoveredShuffledEntranceDestination(0x701)=="Zora Shop");
+ assert(DiscoveredShuffledEntranceDestination(0xFFFF).empty());
+ randoActive = false;
+ assert(!HasShuffledEntranceRoutes() && !Rando::EntranceTracker::HasShuffledEntranceRoutes());
+#endif
+ std::cout << "tracker host/UI metadata and world markers passed\n";
 }
 '''
 # Sorting coverage uses the exact production adapter; baseline has no adapter and
@@ -264,5 +333,7 @@ with tempfile.TemporaryDirectory() as tmp:
     flags = ['-fsanitize=address,undefined','-fno-omit-frame-pointer','-no-pie'] if a.sanitize else []
     if has_category_filter:
         flags.append('-DFIXTURE_TRACKER_CATEGORIES')
+    if has_markers:
+        flags.append('-DFIXTURE_ENTRANCE_MARKERS')
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++20','-DCOMBO_BUILD',*flags,*[f'-I{x}' for x in includes],str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

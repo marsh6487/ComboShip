@@ -1160,6 +1160,7 @@ s32 Player_IsDekuBubbleActive(void);
 Input* Player_GetControlInput(void);
 f32 Player_GetControlStickMagnitude(void);
 s32 Player_GetFloorType(void);
+s16 Player_GetDynamicExitIndex(s16 returnEntrance, s32 spawn);
 s32 Player_GetMeleeWeaponHeld(Player* player);
 s32 Player_HoldsTwoHandedWeapon(Player* player);
 s32 Player_HoldsBrokenKnife(Player* player);

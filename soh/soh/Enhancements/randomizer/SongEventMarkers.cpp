@@ -1,4 +1,5 @@
 #include "SongEvents.h"
+#include "randomizer_entrance_tracker.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -21,11 +22,15 @@ constexpr char kCvar[] = "gSongEventMarkerOotWindow";
 constexpr char kName[] = "OoT Song Event Markers";
 constexpr int kActorCategories[] = { ACTORCAT_PROP };
 
-bool IsEnabled() {
+bool IsForeground() {
 #ifdef COMBO_BUILD
-    if (!Combo_OotIsForeground())
-        return false;
+    return Combo_OotIsForeground();
+#else
+    return true;
 #endif
+}
+
+bool IsEnabled() {
     return IS_RANDO && Randomizer_GetSettingValue(RSK_SHUFFLE_SONG_EVENTS);
 }
 
@@ -52,6 +57,17 @@ int MarkerSong(Actor* actor, Player*, PlayState* play, Vec3f& position) {
 } // namespace SongMarkerHost
 } // namespace
 
+namespace EntranceMarkerHost {
+static bool IsEnabled() {
+    return EntranceTracker::HasShuffledEntranceRoutes();
+}
+
+static std::string DestinationLabel(int32_t source) {
+    return EntranceTracker::DiscoveredShuffledEntranceDestination(source);
+}
+} // namespace EntranceMarkerHost
+
+#include "EntranceMarkerAnchors.inc"
 #include "hud/SongEventMarkerWindow.inc"
 
 static RegisterShipInitFunc songEventMarkerInit([]() {

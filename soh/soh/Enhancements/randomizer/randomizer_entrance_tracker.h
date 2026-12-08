@@ -117,6 +117,8 @@ void InitEntranceTrackingData();
 s16 GetLastEntranceOverride();
 s16 GetCurrentGrottoId();
 bool IsEntranceDiscovered(s16 index);
+bool HasShuffledEntranceRoutes();
+std::string DiscoveredShuffledEntranceDestination(int32_t source);
 const EntranceData* GetEntranceData(s16);
 void LoadFromPreset(const nlohmann::json& info);
 

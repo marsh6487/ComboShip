@@ -6,6 +6,8 @@
 
 namespace Rando::EntranceTracker {
 std::string GetRouteSourceLabel(int32_t entrance);
+bool HasShuffledEntranceRoutes();
+std::string DiscoveredShuffledEntranceDestination(int32_t source);
 
 class Window final : public Ship::GuiWindow {
   public:
