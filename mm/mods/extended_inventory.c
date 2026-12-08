@@ -2017,7 +2017,7 @@ uint8_t Seasons_SeasonOwned(uint8_t season) {
     }
     if (Seasons_RandoMode() == NEI_SEASONS_GATED) {
         Seasons_UpdateGates();
-        return (Nei_Save()->seasonsGates & (1u << season)) != 0;
+        return ((Nei_Save()->seasonsOwned | Nei_Save()->seasonsGates) & (1u << season)) != 0;
     }
     return (Nei_Save()->seasonsOwned & (1u << season)) != 0;
 }

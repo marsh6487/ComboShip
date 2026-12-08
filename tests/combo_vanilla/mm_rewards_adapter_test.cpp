@@ -1,5 +1,7 @@
 #include "global.h"
 #include "combo/vanilla/ComboVanillaRewards.h"
+#include "2s2h/CustomItem/CustomItem.h"
+#include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/Rando/Types.h"
 #include "2s2h/FleetShipCombo/FleetComboIds.h"
 #include "mods/extended_inventory.h"
@@ -20,11 +22,14 @@ using namespace ComboVanilla;
 #define SPDLOG_ERROR(...) ((void)0)
 SaveContext gSaveContext{};
 PlayState* gPlayState;
+GameState* gGameState;
 u32 gBitFlags[32];
 /* ITEM_SLOTS */
 static bool vanilla = true;
 static int writes, stageCalls;
 static bool failBegin, failCommit, failCapture;
+static u8 seasonMode = NEI_SEASONS_INDIVIDUAL;
+static std::string seasonMessage;
 static nlohmann::json document;
 static Receipt receipt;
 static bool Combo_IsVanilla() {
@@ -53,6 +58,14 @@ extern "C" s32 TradeAdult_OwnedCount() {
 extern "C" u8 TradeAdult_CellItem() {
     assert(false);
     return ITEM_NONE;
+}
+u8 Seasons_RandoMode() {
+    return seasonMode;
+}
+void Seasons_UpdateGates() {
+}
+void CustomMessage::SetActiveCustomMessage(std::string text, Entry) {
+    seasonMessage = std::move(text);
 }
 /* NATIVE_GRANTS */
 /* ADAPTER_FUNCTIONS */
@@ -182,6 +195,53 @@ int main() {
     assert(!Active());
     vanilla = true;
     assert(!NativePrerequisite("unrecognized_or_randomizer_gate"));
+    PlayState play{};
+    Player player{};
+    gPlayState = &play;
+    gGameState = &play.state;
+    play.state.running = 1;
+    play.sceneId = SCENE_CLOCKTOWER;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+    const auto* summer = FindReward("vanilla.nei.season.summer");
+    const auto* autumn = FindReward("vanilla.nei.season.autumn");
+    Actor seasonActor{};
+    for (const auto type : { SAVETYPE_VANILLA, SAVETYPE_RANDO }) {
+        EmptySave();
+        EmptyDocument();
+        gSaveContext.save.shipSaveInfo.saveType = type;
+        gSaveContext.save.saveInfo.playerData.threeDayResetCount = 0;
+        gSaveContext.save.playerForm = type == SAVETYPE_VANILLA ? PLAYER_FORM_DEKU : PLAYER_FORM_HUMAN;
+        seasonMode = type == SAVETYPE_VANILLA ? NEI_SEASONS_INDIVIDUAL : NEI_SEASONS_GATED;
+        const auto uncollected = document;
+        auto expected = *Nei_Save();
+        seasonActor.home.rot.z = summer - kRewards;
+        seasonActor.parent = nullptr;
+        GiveWorldSeason(&seasonActor, &play);
+        assert(!Seasons_HasRod());
+        seasonActor.parent = &player.actor;
+        GiveWorldSeason(&seasonActor, &play);
+        expected.seasonsOwned = 1u << SEASON_SUMMER;
+        expected.seasonsRodOwned = 1;
+        expected.ownedItems[SLOT_ROD_OF_SEASONS - 24] = EXT_ITEM_ROD_OF_SEASONS;
+        expected.season = SEASON_OFF;
+        assert(std::memcmp(&expected, Nei_Save(), sizeof(expected)) == 0);
+        assert(Seasons_SeasonOwned(SEASON_SUMMER) && !Seasons_SeasonOwned(SEASON_WINTER));
+        assert(seasonMessage.find("Summer") != std::string::npos &&
+               seasonMessage.find("Rod of Seasons") != std::string::npos);
+        Seasons_SetSeason(SEASON_SUMMER);
+        play.sceneId = SCENE_20SICHITAI;
+        seasonActor.home.rot.z = autumn - kRewards;
+        GiveWorldSeason(&seasonActor, &play);
+        assert(Nei_Save()->seasonsOwned == ((1u << SEASON_SUMMER) | (1u << SEASON_AUTUMN)));
+        assert(Seasons_GetSeason() == SEASON_SUMMER && Seasons_SeasonOwned(SEASON_AUTUMN));
+        assert(seasonMessage.find("Autumn") != std::string::npos &&
+               seasonMessage.find("Rod of Seasons") == std::string::npos);
+        Nei_Save()->seasonsGates = 1u << SEASON_SPRING;
+        assert(Seasons_SeasonOwned(SEASON_SPRING) == (type == SAVETYPE_RANDO));
+        assert(!writes && !stageCalls && document == uncollected);
+        play.sceneId = SCENE_CLOCKTOWER;
+    }
+    seasonMode = NEI_SEASONS_INDIVIDUAL;
     const auto* bottle = FindReward("vanilla.nei.bottomless_bottle");
     assert(bottle && bottle->price == 90);
     for (int failure = 0; failure < 3; ++failure) {

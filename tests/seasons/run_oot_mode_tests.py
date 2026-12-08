@@ -78,6 +78,10 @@ int main() {
         assert(Seasons_SeasonOwned(gate.season));
     }
     state = {};
+    Seasons_GrantSeason(SEASON_SUMMER);
+    assert(Seasons_HasRod() && Seasons_SeasonOwned(SEASON_SUMMER) && Seasons_SeasonCount() == 1);
+    assert(state.seasonsGates == 0 && state.seasonsOwned == (1u << SEASON_SUMMER));
+    state = {};
     gSaveContext.eventChkInf[EVENTCHKINF_USED_FIRE_TEMPLE_BLUE_WARP >> 4] |=
         1u << (EVENTCHKINF_USED_FIRE_TEMPLE_BLUE_WARP & 15);
     Seasons_UpdateGates();

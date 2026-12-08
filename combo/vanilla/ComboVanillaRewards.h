@@ -69,6 +69,28 @@ constexpr const Reward* FindReward(std::string_view check) {
             return &reward;
     return nullptr;
 }
+
+constexpr std::string_view FixedSeasonLocation(const Reward& reward, Game host, bool paired) {
+    if (reward.kind != RewardKind::Season) {
+        return {};
+    }
+    // Either starting world can supply Summer. Both placements grant the same saved season bit.
+    if (reward.payload == 1) {
+        return host == Game::Oot ? "oot_seed_start" : "clock_tower_base";
+    }
+    if (reward.game == host) {
+        return reward.location;
+    }
+    if (paired) {
+        return {};
+    }
+    // Solo worlds supply the other seasonal powers locally.
+    if (host == Game::Oot) {
+        return "sacred_forest_meadow";
+    }
+    return reward.payload == 0 ? "woodfall_approach" : "snowhead_approach";
+}
+
 constexpr bool ValidRewardManifest() {
     for (const auto& reward : kRewards) {
         if (!std::string_view(reward.checkId).starts_with("vanilla.nei.") ||

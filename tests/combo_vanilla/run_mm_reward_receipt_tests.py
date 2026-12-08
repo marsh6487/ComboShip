@@ -28,7 +28,8 @@ for signature in ('bool ContextMatches(', 'void ReleaseReceiptMarker(', 'void Ca
     functions+=function(signature)+'\n'
 fixture=(ROOT/'tests/combo_vanilla/mm_rewards_receipt_test.cpp').read_text()
 fixture=fixture.replace('/* STATE */',state).replace('/* FUNCTIONS */',functions)
-fixture=fixture.replace('/* ACTIVE_SAFE */',function('bool Active(')+'\n'+function('bool Safe('))
+fixture=fixture.replace('/* ACTIVE_SAFE */','\n'.join(function(name) for name in
+    ('bool Active(', 'bool PlayableFile(', 'bool Safe(')))
 with tempfile.TemporaryDirectory(prefix='vanilla-mm-receipt-') as tmp:
     cpp=Path(tmp)/'test.cpp';cpp.write_text(fixture)
     flags=['-std=c++20','-w','-DF3DEX_GBI_2']

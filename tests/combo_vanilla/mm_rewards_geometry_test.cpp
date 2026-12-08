@@ -28,14 +28,15 @@ extern "C" u8 ItemInput_IsBlocked(Player*, PlayState*) {
     return blocked;
 }
 static ActorEntry anchor{};
-static bool missingAnchor, missingFloor, dynamicFloor, steep, exitFloor, submerged, wall;
+static bool missingAnchor, missingFloor, dynamicFloor, steep, exitFloor, submerged, wall, narrowFloor;
 static CollisionPoly floorPoly{};
 extern "C" f32 BgCheck_EntityRaycastFloor5_3(PlayState*, CollisionContext*, CollisionPoly** poly, s32* bg, Actor*,
-                                             Vec3f*) {
-    *poly = missingFloor ? nullptr : &floorPoly;
+                                             Vec3f* point) {
+    const bool missing = missingFloor || (narrowFloor && std::abs(point->x - anchor.pos.x) > 24.0f);
+    *poly = missing ? nullptr : &floorPoly;
     *bg = dynamicFloor ? 1 : BGCHECK_SCENE;
     floorPoly.normal.y = steep ? 10000 : 32767;
-    return missingFloor ? BGCHECK_Y_MIN : anchor.pos.y;
+    return missing ? BGCHECK_Y_MIN : anchor.pos.y;
 }
 extern "C" u32 SurfaceType_GetSceneExitIndex(CollisionContext*, CollisionPoly*, s32) {
     return exitFloor;
@@ -65,10 +66,17 @@ int main() {
     gSaveContext.save.saveInfo.playerData.threeDayResetCount = 1;
     assert(Safe(&play));
     gSaveContext.save.saveInfo.playerData.threeDayResetCount = 0;
+    gSaveContext.save.playerForm = PLAYER_FORM_DEKU;
     assert(!Safe(&play));
-    gSaveContext.save.saveInfo.playerData.threeDayResetCount = 1;
+    assert(Safe(&play, true));
     vanilla = false;
+    gSaveContext.save.shipSaveInfo.saveType = SAVETYPE_RANDO;
     assert(!Safe(&play));
+    assert(Safe(&play, true));
+    gSaveContext.fileNum = 0xFF;
+    assert(!Safe(&play, true));
+    gSaveContext.fileNum = 0;
+    gSaveContext.save.saveInfo.playerData.threeDayResetCount = 1;
     vanilla = true;
     blocked = true;
     assert(!Safe(&play));
@@ -110,9 +118,10 @@ int main() {
                                               { 0, static_cast<s16>((degrees << 7) | cutscene), 0 },
                                               PLAYER_PARAMS(0xFF, PLAYER_START_MODE_E) };
                 const auto unmodified = starts->startPositions[0];
-                Vec3f first{}, second{};
+                Vec3f first{}, second{}, season{};
                 assert(Placement(&play, binding, 0, first));
                 assert(Placement(&play, binding, 1, second));
+                assert(PlaceWorldSeason(&play, binding, season));
                 ActorEntry nativeEntry{};
                 assert(NativeAnchor(&play, binding, nativeEntry));
                 const float angle = NativeSpawnYaw(&nativeEntry) * kAngle;
@@ -123,6 +132,7 @@ int main() {
                 const float distance = std::hypot(first.x - anchor.pos.x, first.z - anchor.pos.z);
                 assert(std::abs(distance - std::hypot(binding.right, binding.forward)) < .01f);
                 assert(std::abs(std::hypot(second.x - first.x, second.z - first.z) - 80) < .01f);
+                assert(std::abs(std::hypot(season.x - first.x, season.z - first.z) - 2 * std::abs(binding.right)) < .01f);
                 assert(first.y == 20 && second.y == 20);
                 for (auto* failure :
                      { &missingAnchor, &missingFloor, &dynamicFloor, &steep, &exitFloor, &submerged, &wall }) {
@@ -131,6 +141,7 @@ int main() {
                         play.sceneSegment = nullptr;
                     Vec3f rejected{};
                     assert(!Placement(&play, binding, 0, rejected));
+                    assert(!PlaceWorldSeason(&play, binding, rejected));
                     play.sceneSegment = scene.get();
                     *failure = false;
                 }
@@ -147,6 +158,12 @@ int main() {
     // Native alternates inherit lists already executed from the base header.
     const auto& binding = kBindings[0];
     entrances->entrances = { { 0, static_cast<u8>(binding.room) } };
+    starts->startPositions[0].rot.y = 0;
+    narrowFloor = true;
+    Vec3f narrowPlacement{};
+    assert(PlaceWorldSeason(&play, binding, narrowPlacement));
+    assert(narrowPlacement.x == anchor.pos.x && narrowPlacement.z == anchor.pos.z + 55);
+    narrowFloor = false;
     auto alternate = std::make_shared<SOH::Scene>();
     auto headers = std::make_shared<SOH::SetAlternateHeaders>(nullptr);
     headers->cmdId = SOH::SceneCommandID::SetAlternateHeaders;

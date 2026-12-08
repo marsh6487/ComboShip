@@ -21,7 +21,8 @@ def function(signature):
 fixture=(ROOT/'tests/combo_vanilla/mm_rewards_geometry_test.cpp').read_text()
 fixture=fixture.replace('/* BINDINGS */',source[source.index('struct Binding {'):source.index('bool NativePrerequisite')])
 fixture=fixture.replace('/* PRODUCTION_FUNCTIONS */','\n'.join(function(name) for name in
-    ('bool Active','bool Safe','bool ReadNativeAnchors','bool NativeAnchor','bool DryFloor','bool ClearApproach','bool Placement')))
+    ('bool Active','bool PlayableFile','bool Safe','bool ReadNativeAnchors','bool NativeAnchor','bool DryFloor',
+     'bool ClearApproach','bool Placement','bool PlaceWorldSeason')))
 native_actor=(ROOT/'mm/src/code/z_actor.c').read_text()
 yaw_start=native_actor.index('    s16 rotY = (actorEntry->rot.y >> 7) & 0x1FF;')
 yaw_end=native_actor.index('    if (!(actorEntry->id & 0x4000))',yaw_start)

@@ -26,6 +26,9 @@ extern "C" void Play_InitScene(PlayState* play, s32 spawn);
 extern "C" void Play_InitEnvironment(PlayState* play, s16 skyboxId);
 void OTRPlay_InitScene(PlayState* play, s32 spawn);
 s32 OTRScene_ExecuteCommands(PlayState* play, SOH::Scene* scene);
+#ifdef COMBO_BUILD
+extern "C" void ComboFixedSeasonOot_BeginScene(PlayState* play);
+#endif
 
 extern "C" void ActorCatalogue_LogLifecycle(const char* stage, int params, int type, int pose, int modelObjectId,
                                             int modelSlot, int animationObjectId, int animationSlot) {
@@ -177,6 +180,9 @@ void OTRPlay_InitScene(PlayState* play, s32 spawn) {
     func_80096FD4(play, &play->roomCtx.curRoom);
     YREG(15) = 0;
     gSaveContext.worldMapArea = 0;
+#ifdef COMBO_BUILD
+    ComboFixedSeasonOot_BeginScene(play);
+#endif
     OTRScene_ExecuteCommands(play, (SOH::Scene*)play->sceneSegment);
 
     GameInteractor_ExecuteAfterSceneCommands(play->sceneNum);

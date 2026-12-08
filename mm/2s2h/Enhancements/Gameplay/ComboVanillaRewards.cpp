@@ -176,11 +176,8 @@ RandoItemId DrawIdentity(const Reward& reward) {
                 return RI_OOT_NEI_SLATE_RUNE_MASTER_CYCLE;
             return RI_UNKNOWN;
         case RewardKind::Season:
-            if (reward.payload == 1)
-                return RI_OOT_NEI_SEASON_SUMMER;
-            if (reward.payload == 2)
-                return RI_OOT_NEI_SEASON_AUTUMN;
-            return RI_UNKNOWN;
+            return reward.payload < SEASON_COUNT ? static_cast<RandoItemId>(RI_OOT_NEI_SEASON_SPRING + reward.payload)
+                                                 : RI_UNKNOWN;
         case RewardKind::Equipment:
             switch (reward.payload) {
                 case 0x001:
@@ -376,9 +373,12 @@ bool Active() {
     return Combo_IsVanilla() && gSaveContext.fileNum <= 2 &&
            gSaveContext.save.saveInfo.playerData.threeDayResetCount > 0;
 }
-bool Safe(PlayState* play, bool ownMessage = false) {
-    if (!Active() || !play || gGameState != &play->state || !play->state.running || !GET_PLAYER(play) ||
-        gSaveContext.gameMode != GAMEMODE_NORMAL || play->transitionTrigger != TRANS_TRIGGER_OFF ||
+bool PlayableFile(PlayState* play) {
+    return gSaveContext.fileNum <= 2 && gSaveContext.gameMode == GAMEMODE_NORMAL && play && gPlayState == play &&
+           gGameState == &play->state && play->state.running && GET_PLAYER(play);
+}
+bool Safe(PlayState* play, bool worldSeason = false) {
+    if (!PlayableFile(play) || (!worldSeason && !Active()) || play->transitionTrigger != TRANS_TRIGGER_OFF ||
         play->transitionMode != TRANS_MODE_OFF || play->pauseCtx.state != 0 ||
         play->gameOverCtx.state != GAMEOVER_INACTIVE || play->csCtx.state != CS_STATE_IDLE ||
         gSaveContext.cutsceneTrigger || play->soaringCsOrSoTCsPlaying)
@@ -386,7 +386,7 @@ bool Safe(PlayState* play, bool ownMessage = false) {
     const auto* player = GET_PLAYER(play);
     if (!(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || player->stateFlags1 & PLAYER_STATE1_DEAD)
         return false;
-    if (!ownMessage && (play->msgCtx.msgMode != MSGMODE_NONE || ItemInput_IsBlocked(GET_PLAYER(play), play)))
+    if (play->msgCtx.msgMode != MSGMODE_NONE || ItemInput_IsBlocked(GET_PLAYER(play), play))
         return false;
     for (const auto state : gSaveContext.timerStates)
         if (state != TIMER_STATE_OFF)
@@ -780,7 +780,8 @@ void Update() {
     }
     for (unsigned index = 0; index < std::size(kRewards); ++index) {
         const auto& reward = kRewards[index];
-        if (reward.game != Game::Mm || sAttempted.contains(index) || !NativePrerequisite(reward.prerequisite))
+        if (reward.game != Game::Mm || reward.kind == RewardKind::Season || reward.kind == RewardKind::SeasonRod ||
+            sAttempted.contains(index) || !NativePrerequisite(reward.prerequisite))
             continue;
         // A missing exact rendering/grant identity is deliberately unavailable;
         // it must be repaired/audited, never silently replaced with another item.
@@ -819,8 +820,125 @@ void Update() {
         }
     }
 }
+const Reward* LocalSeason(Actor* actor, PlayState* play) {
+    const auto index = static_cast<unsigned>(CUSTOM_ITEM_PARAM);
+    if (!PlayableFile(play) || actor->room != play->roomCtx.curRoom.num || index >= std::size(kRewards) ||
+        FixedSeasonLocation(kRewards[index], Game::Mm, Combo_IsCombinedGame()).empty()) {
+        return nullptr;
+    }
+    return &kRewards[index];
+}
+
+void GiveWorldSeason(Actor* actor, PlayState* play) {
+    const auto* reward = LocalSeason(actor, play);
+    if (!reward || actor->parent != &GET_PLAYER(play)->actor) {
+        return;
+    }
+    const bool hadRod = Seasons_HasRod();
+    const u8 previous = hadRod ? Seasons_GetSeason() : SEASON_OFF;
+    if (!Grant(*reward)) {
+        return;
+    }
+    Seasons_SetSeason(previous);
+    CustomMessage::Entry message;
+    message.textboxType = TEXTBOX_TYPE_2;
+    message.msg = std::string("You found the %g") + reward->label + "%w season!";
+    if (!hadRod) {
+        message.msg += "\nYou received the %gRod of Seasons%w!";
+    }
+    CustomMessage::SetActiveCustomMessage(message.msg, message);
+}
+
+void DrawWorldSeason(Actor* actor, PlayState* play) {
+    if (const auto* reward = LocalSeason(actor, play)) {
+        Matrix_Scale(30.0f, 30.0f, 30.0f, MTXMODE_APPLY);
+        DrawReward(*reward, actor, play);
+    }
+}
+
+void UpdateWorldSeason(Actor* actor, PlayState* play) {
+    const auto* reward = LocalSeason(actor, play);
+    if (!reward) {
+        Actor_Kill(actor);
+        return;
+    }
+    if (actor->parent == &GET_PLAYER(play)->actor) {
+        CustomItem00_Update(actor, play);
+        return;
+    }
+    if (Owns(*reward)) {
+        Actor_Kill(actor);
+        return;
+    }
+    const auto* interactor = GameInteractor::Instance;
+    if (Safe(play, true) && interactor->events.empty() &&
+        std::holds_alternative<GIEventNone>(interactor->currentEvent)) {
+        CustomItem00_Update(actor, play);
+    }
+}
+
+bool PlaceWorldSeason(PlayState* play, Binding binding, Vec3f& position) {
+    // Use the opposite side of the landing from legacy rewards. Compact fallbacks
+    // keep the item on a walkable apron when the native entrance has narrow sides.
+    const std::array<std::array<float, 2>, 5> offsets = { {
+        { -binding.right, binding.forward },
+        { -binding.right, 45 },
+        { 0, 55 },
+        { -binding.right * 0.5f, 30 },
+        { binding.right * 0.5f, 30 },
+    } };
+    for (const auto& [right, forward] : offsets) {
+        binding.right = right;
+        binding.forward = forward;
+        if (Placement(play, binding, 0, position)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void SpawnWorldSeasons() {
+    auto* play = gPlayState;
+    if (!Safe(play, true) || !play->sceneSegment || !play->colCtx.colHeader || play->gameplayFrames % 16 != 0) {
+        return;
+    }
+    for (unsigned index = 0; index < std::size(kRewards); ++index) {
+        const auto& reward = kRewards[index];
+        const auto location = FixedSeasonLocation(reward, Game::Mm, Combo_IsCombinedGame());
+        if (location.empty() || Owns(reward)) {
+            continue;
+        }
+        bool present = false;
+        for (auto* actor = play->actorCtx.actorLists[ACTORCAT_MISC].first; actor; actor = actor->next) {
+            if (actor->update == UpdateWorldSeason && CUSTOM_ITEM_PARAM == index) {
+                present = true;
+                break;
+            }
+        }
+        if (present) {
+            continue;
+        }
+        for (const auto& binding : kBindings) {
+            if (location != binding.location || binding.scene != play->sceneId ||
+                binding.room != play->roomCtx.curRoom.num) {
+                continue;
+            }
+            Vec3f position{};
+            if (PlaceWorldSeason(play, binding, position)) {
+                if (auto* item =
+                        CustomItem::Spawn(position.x, position.y, position.z, 0, CustomItem::GIVE_ITEM_CUTSCENE,
+                                          static_cast<s16>(index), GiveWorldSeason, DrawWorldSeason)) {
+                    item->actor.update = UpdateWorldSeason;
+                }
+            }
+            break;
+        }
+    }
+}
+
 void Register() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateMainStart>(Update);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateMainStart>(SpawnWorldSeasons);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnOpenText>(OpenText);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s8, s8) { Reset(); });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDestroy>(Reset);
