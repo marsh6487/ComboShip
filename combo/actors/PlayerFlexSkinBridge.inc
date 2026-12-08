@@ -32,14 +32,17 @@ struct PlayerSkinSourceBuffer {
     std::vector<Vtx> original;
     PlayerSkinSourceCommands commands;
 };
+using PlayerSkinBindVertex = std::pair<uint16_t, std::array<int8_t, 3>>;
 struct PlayerSkinSourcePlan {
     PlayerSkinSource::Plan plan;
     std::array<PlayerSkinSourceCommands, 32> limbs;
     std::vector<PlayerSkinSourceBuffer> buffers;
+    std::vector<PlayerSkinBindVertex> bindVertices;
+    Combo::PlayerSkinFrameInterpolation<Vtx>::VertexSlots vertexSlots;
     std::vector<uint8_t> used;
     std::array<bool, PlayerSkinSource::MaxBones> usedBones{};
     std::vector<PlayerSkinSource::Binding> springs;
-    std::vector<PlayerSkinSource::Vec> positions;
+    std::vector<std::array<s16, 3>> roundedPositions;
     std::vector<PlayerSkinSource::Quat> directions;
 };
 
@@ -50,6 +53,7 @@ struct PlayerSkinSourceFrame {
     std::array<std::vector<Gfx>, 32> limbs;
     std::vector<std::vector<Gfx>> meshes;
     std::vector<std::vector<Vtx>> vertices;
+    std::vector<Vtx> pose;
 };
 struct PlayerSkinSourcePool {
     const GraphicsContext* graphics = nullptr;
@@ -228,11 +232,13 @@ uint64_t PlayerSkinSourceMaterial(const std::string& path, const std::string& ro
     return CRC64(material.c_str());
 }
 
-std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& base, const PlayerSkinEntry& entry,
-                                                               unsigned limbCount) {
-    const auto folder = base + "Source/";
+std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& path, const PlayerSkinEntry& entry,
+                                                        unsigned limbCount) {
+    if (entry.plan.inverse.size() != 18)
+        return nullptr;
+    const auto folder = path + "/Skin/Source/";
     const auto resource = std::dynamic_pointer_cast<Ship::Blob>(PlayerFlexSkin_Load(folder + "Weights"));
-    if (!resource || entry.plan.inverse.size() != 18)
+    if (!resource)
         return nullptr;
     auto decoded = PlayerSkinSource::Decode(PlayerSkinSource::Payload(resource->Data), entry.plan.inverse,
                                            "__OTR__" + folder);
@@ -242,7 +248,7 @@ std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& ba
     auto source = std::make_unique<PlayerSkinSourcePlan>();
     const size_t count = decoded->vertices.size();
     source->used.resize(count);
-    source->positions.resize(count);
+    source->roundedPositions.resize(count);
     source->directions.resize(count);
     const auto springBlob = std::dynamic_pointer_cast<Ship::Blob>(PlayerFlexSkin_Load(folder + "Springs"));
     if (springBlob) {
@@ -257,8 +263,10 @@ std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& ba
         }
     }
 
-    const auto root = base.substr(0, base.rfind("/gLink") + 1);
+    const auto separator = path.rfind('/');
+    const auto root = separator == std::string::npos ? std::string{} : path.substr(0, separator + 1);
     std::map<uint64_t, unsigned> meshIds;
+    std::map<PlayerSkinBindVertex, unsigned> poseSlots;
     for (const auto& binding : decoded->buffers) {
         const auto vertexPath = binding.name.substr(7);
         const auto meshPath = vertexPath.substr(0, vertexPath.size() - std::strlen("/Vertices"));
@@ -270,11 +278,20 @@ std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& ba
         const auto* original = static_cast<const Vtx*>(vertices->GetRawPointer());
         if (!original)
             return nullptr;
+        auto& slots = source->vertexSlots.emplace_back();
+        slots.reserve(binding.count);
         for (size_t i = 0; i < binding.count; ++i) {
-            const auto index = original[i].n.flag;
+            const auto& vertex = original[i].n;
+            const auto index = vertex.flag;
             if (index >= count)
                 return nullptr;
             source->used[index] = 1;
+            // UV seams and cosmetic overlays can share a pose while retaining their own vertex attributes.
+            const PlayerSkinBindVertex key{ index, { vertex.n[0], vertex.n[1], vertex.n[2] } };
+            const auto [slot, inserted] = poseSlots.try_emplace(key, source->bindVertices.size());
+            if (inserted)
+                source->bindVertices.push_back(key);
+            slots.push_back(slot->second);
         }
 
         const auto dl = std::dynamic_pointer_cast<Fast::DisplayList>(PlayerFlexSkin_Load(meshPath));
@@ -366,8 +383,7 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
     entry.springs = PlayerSkinLoadSprings(base + "Springs", entry.plan, words, exact);
     if (!exact) {
         entry.volume = PlayerSkinLoadVolume(base + "Volume", entry.plan, words);
-        if (base.starts_with("objects/seasonal_outfits/din/"))
-            entry.source = PlayerSkinLoadSource(base, entry, rig->limbCount);
+        entry.source = PlayerSkinLoadSource(path, entry, rig->limbCount);
     }
     return &playerSkinCache.emplace(cacheKey, std::move(entry)).first->second;
 }
@@ -611,10 +627,12 @@ extern "C" void* PlayerFlexSkin_PrepareSource(const void* opaque, PlayState* pla
             for (size_t axis = 0; axis < position.size(); ++axis)
                 position[axis] += localOffsets[index][axis] * (amount * .01f);
         }
-        for (float coordinate : position)
+        for (size_t axis = 0; axis < position.size(); ++axis) {
+            const float coordinate = position[axis];
             if (!PlayerFlexSkin::Finite(coordinate) || coordinate < -32768.f || coordinate > 32767.f)
                 return nullptr;
-        source.positions[i] = position;
+            source.roundedPositions[i][axis] = static_cast<s16>(std::lround(coordinate));
+        }
         source.directions[i] = blend.real;
     }
 
@@ -633,23 +651,28 @@ extern "C" void* PlayerFlexSkin_PrepareSource(const void* opaque, PlayState* pla
     if (pool.used == pool.draws.size())
         pool.draws.push_back(std::make_unique<PlayerSkinSourceFrame>());
     auto& frame = *pool.draws[pool.used++];
+    frame.pose.resize(source.bindVertices.size());
+    for (size_t slot = 0; slot < source.bindVertices.size(); ++slot) {
+        const auto& [index, bindNormal] = source.bindVertices[slot];
+        const auto normal = PlayerSkinSource::Rotate(source.directions[index],
+            { static_cast<float>(bindNormal[0]), static_cast<float>(bindNormal[1]), static_cast<float>(bindNormal[2]) });
+        const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+        const float scale = length > 0.f ? 127.f / length : 0.f;
+        auto& pose = frame.pose[slot].n;
+        for (size_t axis = 0; axis < normal.size(); ++axis) {
+            pose.ob[axis] = source.roundedPositions[index][axis];
+            pose.n[axis] = std::lround(normal[axis] * scale);
+        }
+    }
     frame.vertices.resize(source.buffers.size());
     frame.meshes.resize(source.buffers.size());
     for (size_t mesh = 0; mesh < source.buffers.size(); ++mesh) {
         const auto& buffer = source.buffers[mesh];
+        const auto& slots = source.vertexSlots[mesh];
         auto& vertices = frame.vertices[mesh];
         vertices = buffer.original;
-        for (auto& vertex : vertices) {
-            auto& live = vertex.n;
-            const auto index = live.flag;
-            const auto normal = PlayerSkinSource::Rotate(source.directions[index],
-                { static_cast<float>(live.n[0]), static_cast<float>(live.n[1]), static_cast<float>(live.n[2]) });
-            const float length = std::sqrt(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
-            const float scale = length > 0.f ? 127.f / length : 0.f;
-            for (size_t axis = 0; axis < normal.size(); ++axis) {
-                live.ob[axis] = std::lround(source.positions[index][axis]);
-                live.n[axis] = std::lround(normal[axis] * scale);
-            }
+        for (size_t vertex = 0; vertex < vertices.size(); ++vertex) {
+            Combo::CopyPlayerSkinPose(frame.pose[slots[vertex]], vertices[vertex]);
         }
         auto& commands = frame.meshes[mesh];
         commands = buffer.commands.instructions;
@@ -667,7 +690,7 @@ extern "C" void* PlayerFlexSkin_PrepareSource(const void* opaque, PlayState* pla
     Combo::GetPlayerSkinFrameInterpolation<Vtx>().Record(
         { play, actor, entry.source.get(), graphics, play->gameplayFrames, generation,
           PlayerFlexSkin_SpringScene(*play), play->roomCtx.curRoom.num, { origin.x, origin.y, origin.z } },
-        frame.vertices);
+        frame.vertices, frame.pose, source.vertexSlots);
     return &frame;
 }
 

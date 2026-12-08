@@ -2629,6 +2629,13 @@ static void DrawRitoMaskEditor() {
 static void DrawNeiTab() {
     DrawMagicMirrorEditor();
     DrawRitoMaskEditor();
+
+    ImGui::SeparatorText("Crossover Item Ownership");
+    bool banjoMask = Nei_Save()->banjoMaskOwned != 0;
+    if (ImGui::Checkbox("Banjo Mask", &banjoMask)) {
+        Nei_Save()->banjoMaskOwned = banjoMask ? 1 : 0;
+    }
+
     // Unified trade wheel — visual cell 22 (row 4, col 5). MM had NO trade editor at all, so there was
     // no way to inspect or set ownership here and the shared slot was untestable from this side.
     // Same 23 entries, same order, same indices as soh's debugSaveEditor: the index IS the
@@ -2698,6 +2705,7 @@ static void DrawNeiTab() {
     ImGui::SeparatorText("Custom Items (inventory slots 24-47)");
     if (ImGui::Button("Give All Custom Items")) {
         NeiEditor::GrantAll();
+        Nei_Save()->banjoMaskOwned = 1;
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear Custom Items")) {

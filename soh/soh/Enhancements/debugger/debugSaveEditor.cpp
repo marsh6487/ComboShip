@@ -1970,6 +1970,7 @@ void DrawInventoryTab() {
             OotNeiEditor::GrantAll();
             Nei_Save()->pokeballOwned = 1;
             Flags_SetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK);
+            Flags_SetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK);
         }
         UIWidgets::Tooltip("All current Page 2 items and powers, including wand medallions when required.");
         ImGui::SameLine();
@@ -2110,6 +2111,14 @@ void DrawInventoryTab() {
                 Flags_SetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK);
             } else {
                 Flags_UnsetRandomizerInf(RAND_INF_OBTAINED_MARIO_MASK);
+            }
+        }
+        bool banjoMask = Flags_GetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK);
+        if (ImGui::Checkbox("Banjo Mask", &banjoMask)) {
+            if (banjoMask) {
+                Flags_SetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK);
+            } else {
+                Flags_UnsetRandomizerInf(RAND_INF_OBTAINED_BANJO_MASK);
             }
         }
         bool bombArrows = Nei_Save()->bombArrowsOwned != 0;
