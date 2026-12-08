@@ -46,8 +46,13 @@ blocks += [function(inv, 'ExtInv_GetItemSlot')]
 editor = (ROOT / 'soh/soh/Enhancements/debugger/NeiEditorItems.h').read_text()
 blocks += [function(editor, 'SetRitoMaskOwned')]
 # Exact icon routing must precede all generic fallback and array accesses.
-icon = inv[inv.index('void* ExtInv_GetItemIcon('):]
-assert re.search(r'^void\* ExtInv_GetItemIcon\(uint16_t itemId\)\s*\{\s*(?://[^\n]*\n\s*)*if \(itemId == ITEM_RITO_MASK\)\s*\{\s*return \(void\*\)"__OTR__textures/icon_item_custom/gItemIconRitoMaskTex";', icon)
+icon_start = inv.index('void* ExtInv_GetItemIcon(')
+early_icons = inv[icon_start:inv.index('    if (ExtEquip_IsButtonItem(itemId))', icon_start)]
+assert re.search(
+    r'if \(itemId == ITEM_RITO_MASK\)\s*\{\s*return \(void\*\)'
+    r'"__OTR__textures/icon_item_custom/gItemIconRitoMaskTex";',
+    early_icons,
+)
 # The actual pause handler and renderer use the same existing corner slot, with no Farore cycler.
 pause = (ROOT / 'soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_item.c').read_text()
 handle = function(pause, 'KaleidoScope_HandleItemCycles')
