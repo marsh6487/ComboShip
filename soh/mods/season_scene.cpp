@@ -22,7 +22,6 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
 #include "soh/ActorDB.h"
-#include "soh/OTRGlobals.h"
 #include <cstring>
 #include <string>
 #include <vector>
@@ -54,6 +53,7 @@ extern "C" {
 
 // External linkage in its own overlay.
 void BgMizuWater_SetWaterBoxesHeight(WaterBox* waterBoxes, s32 height);
+u8 Randomizer_GetSettingValue(RandomizerSettingKey key);
 }
 
 extern PlayState* gPlayState;
