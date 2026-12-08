@@ -212,8 +212,11 @@ int KokiriChainLevel() {
 int GetEquippedSwordCanonical() {
     const u8 current = MM_EQ.buttonItems[0][EQUIP_SLOT_B];
     const u8 stashed = gSaveContext.buttonStatus[EQUIP_SLOT_B];
-    if (MmSword_IsLongsword(current) ||
-        ((current == ITEM_NONE || MmSword_IsTemporaryBItem(current)) && MmSword_IsLongsword(stashed))) {
+    const u8 sword = (current == ITEM_NONE || MmSword_IsTemporaryBItem(current)) ? stashed : current;
+    if (sword == ITEM_SWORD_MASTER) {
+        return 2;
+    }
+    if (MmSword_IsLongsword(sword) || sword == ITEM_SWORD_KNIFE) {
         return 3;
     }
     const int tier = MM_EQ.equipment & 0xF;
@@ -1104,23 +1107,25 @@ void ApplyShared(const nlohmann::json& sh, bool arriving = false) {
             }
         }
     }
-    if (sh.contains("equippedSword")) {
-        int sw = sh["equippedSword"].get<int>();
-        // A vanilla sword on the peer means no ext sword here; only the Kokiri line the peer actually
-        // OWNS may land in the nibble (never a Kokiri Sword out of thin air).
+    if (arriving && sh.contains("equippedSword")) {
+        const int sw = sh["equippedSword"].get<int>();
         const bool kokiriOwned = sh.contains("swordFlags") && sh["swordFlags"].value("kokiri", false);
         u8& bItem = MM_EQ.buttonItems[0][EQUIP_SLOT_B];
+        const u8 stashed = gSaveContext.buttonStatus[EQUIP_SLOT_B];
         const bool temporaryB = MmSword_IsTemporaryBItem(bItem) ||
-                                (bItem == ITEM_NONE && MmSword_IsLongsword(gSaveContext.buttonStatus[EQUIP_SLOT_B]));
-        const bool keepLongsword = GetEquippedSwordCanonical() == 3 && (!arriving || temporaryB);
-        if (sw == 1 && kokiriOwned && !keepLongsword) {
+                                (bItem == ITEM_NONE && stashed != BTN_ENABLED && stashed != BTN_DISABLED);
+        const bool canSelect = !temporaryB && GET_PLAYER_FORM == PLAYER_FORM_HUMAN;
+        if (sw == 1 && kokiriOwned && canSelect) {
             int target = 1 + KokiriChainLevel();
             ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             MM_EQ.equipment = (uint16_t)((MM_EQ.equipment & ~0xF) | target);
             bItem = (uint8_t)(ITEM_SWORD_KOKIRI + KokiriChainLevel());
-        } else if (sw == 3 && arriving && !temporaryB &&
-                   MM_INV.items[SLOT_SWORD_GREAT_FAIRY] == ITEM_SWORD_GREAT_FAIRY &&
-                   GET_PLAYER_FORM == PLAYER_FORM_HUMAN) {
+        } else if (sw == 2 && canSelect && Nei_Save()->comboObtained[FC_OOT_SWORD_MASTER] != 0) {
+            ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
+            MM_EQ.equipment = (uint16_t)((MM_EQ.equipment & ~0xF) | EQUIP_VALUE_SWORD_GILDED);
+            bItem = ITEM_SWORD_MASTER;
+        } else if (sw == 3 && canSelect && (Nei_Save()->comboObtained[FC_OOT_SWORD_BIGGORON] != 0 ||
+                                           MM_INV.items[SLOT_SWORD_GREAT_FAIRY] == ITEM_SWORD_GREAT_FAIRY)) {
             ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             // This is the equipment-page representation; native GFS remains a C/D item.
             bItem = ITEM_SWORD_BGS;

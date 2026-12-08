@@ -14,6 +14,13 @@ for name in ['Interface_DrawAButton','Interface_DrawBButtonIcons']:
     fixture=fixture.replace(function(fixture,name).strip(),'')
 fixture += r'''
 #include "mods/extended_equipment.h"
+#include "mods/nei_save.h"
+static NeiSaveData swordSave;
+NeiSaveData* Nei_Save(void) { return &swordSave; }
+u16 ExtEquip_GetItemId(s16 type, u8 index) {
+    assert(type == EQUIP_TYPE_SWORD && index >= 1 && index <= 3);
+    return ITEM_EXT_SWORD_1 + index - 1;
+}
 static int itemIcons, ammo, actionLabels;
 static s16 sAButtonDoActionTexScales[LANGUAGE_MAX] = {100,100,100,100,100};
 static f32 sBButtonDoActionTextureScales[LANGUAGE_MAX] = {100,100,100,100,100};
@@ -52,9 +59,8 @@ fixture+=action[:action.index('    if ((this->actor.velocity.y > 0.0f)')]+ '}\n'
 fixture+=function(player_source,'Player_IsDekuFlowerFlying')
 inventory_source=(ROOT/'mm/src/code/z_inventory.c').read_text()
 fixture+=function(inventory_source,'Inventory_GetEquippedBItem')
-if "static void Interface_RestoreStashedLongsword(" in source:
-    fixture+='#include "mods/items/helpers/sword_equip.h"\n'
-    fixture+=function(source,'Interface_RestoreStashedLongsword')
+fixture+='#include "mods/items/helpers/sword_equip.h"\n'
+fixture+=function(source,'Interface_RestoreStashedSword')
 fixture+='\n'.join(function(source,name) for name in ['Interface_IsFullUi','Interface_DrawBButtonIcons','Interface_DrawAButton',
                                                        'Interface_UpdateDekuFlightBButton','Interface_UpdateButtonsPart2'])
 fixture+=r'''
@@ -111,6 +117,62 @@ static void CheckDekuFlower(PlayState* play, Player* player) {
     assert(gSaveContext.shipSaveContext.dpad.status[EQUIP_SLOT_D_RIGHT] == BTN_DISABLED);
 }
 
+static void CheckStashedSwordOnArrival(PlayState* play, Player* player) {
+    memset(&gSaveContext, 0, sizeof(gSaveContext));
+    memset(play, 0, sizeof(*play));
+    memset(player, 0, sizeof(*player));
+    play->actorCtx.actorLists[ACTORCAT_PLAYER].first = &player->actor;
+    gSaveContext.save.playerForm = player->transformation = PLAYER_FORM_HUMAN;
+    gEquipMasks[EQUIP_TYPE_SWORD] = 0xF;
+
+    const u8 swords[] = { ITEM_SWORD_KOKIRI, ITEM_SWORD_RAZOR, ITEM_SWORD_GILDED, ITEM_SWORD_MASTER,
+                         ITEM_SWORD_BGS, ITEM_SWORD_GREAT_FAIRY, ITEM_SWORD_KNIFE };
+    const u8 tiers[] = { EQUIP_VALUE_SWORD_KOKIRI, EQUIP_VALUE_SWORD_RAZOR, EQUIP_VALUE_SWORD_GILDED,
+                         EQUIP_VALUE_SWORD_GILDED, EQUIP_VALUE_SWORD_NONE, EQUIP_VALUE_SWORD_NONE,
+                         EQUIP_VALUE_SWORD_NONE };
+    for (size_t i = 0; i < ARRAY_COUNT(swords); ++i) {
+        gSaveContext.save.saveInfo.equips.equipment = tiers[i];
+        // The mounted HUD stores B in buttonStatus and uses an empty B when Link has no bow.
+        CUR_FORM_EQUIP(EQUIP_SLOT_B) = ITEM_NONE;
+        gSaveContext.buttonStatus[EQUIP_SLOT_B] = swords[i];
+        const int before = iconLoads;
+        Interface_UpdateButtonsPart2(play);
+        assert(CUR_FORM_EQUIP(EQUIP_SLOT_B) == swords[i]);
+        assert(gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_ENABLED && iconLoads == before + 1);
+        Interface_UpdateButtonsPart2(play);
+        assert(iconLoads == before + 1);
+    }
+
+    gSaveContext.save.saveInfo.equips.equipment = EQUIP_VALUE_SWORD_RAZOR;
+    CUR_FORM_EQUIP(EQUIP_SLOT_B) = ITEM_BOW;
+    gSaveContext.buttonStatus[EQUIP_SLOT_B] = ITEM_SWORD_RAZOR;
+    play->interfaceCtx.restrictions.bButton = 1;
+    Interface_UpdateButtonsPart2(play);
+    assert(CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_SWORD_RAZOR);
+    assert(gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_DISABLED);
+
+    play->interfaceCtx.restrictions.bButton = 0;
+    gSaveContext.save.saveInfo.equips.equipment = EQUIP_VALUE_SWORD_NONE;
+    CUR_FORM_EQUIP(EQUIP_SLOT_B) = ITEM_NONE;
+    gSaveContext.buttonStatus[EQUIP_SLOT_B] = ITEM_SWORD_KOKIRI;
+    Interface_UpdateButtonsPart2(play);
+    assert(CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_NONE);
+    assert(gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_DISABLED);
+
+    swordSave.extEquipSword = 2;
+    gSaveContext.buttonStatus[EQUIP_SLOT_B] = ITEM_EXT_SWORD_2;
+    Interface_UpdateButtonsPart2(play);
+    assert(CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_EXT_SWORD_2);
+    assert(gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_ENABLED);
+
+    swordSave.extEquipSword = 0;
+    gSaveContext.save.playerForm = player->transformation = PLAYER_FORM_ZORA;
+    CUR_FORM_EQUIP(EQUIP_SLOT_B) = ITEM_NONE;
+    gSaveContext.buttonStatus[EQUIP_SLOT_B] = ITEM_SWORD_BGS;
+    Interface_UpdateButtonsPart2(play);
+    assert(CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_NONE);
+}
+
 int main(void) {
  GraphicsContext gfx={0}; PlayState play={0}; Player player={0};
  ActionLabel labels[2]={0}; char* icons[4]={0};
@@ -134,7 +196,8 @@ int main(void) {
  enabled=0; play.pauseCtx.state=PAUSE_STATE_MAIN;
  Interface_DrawAButton(&play); assert(shadowCalls==2 && actionLabels==3);
  CheckDekuFlower(&play, &player);
- puts("PASS native MM Minimal A/B draws and Deku flight, landing, magic and playground buttons");
+ CheckStashedSwordOnArrival(&play, &player);
+ puts("PASS native MM Minimal A/B draws, Deku controls and stashed sword recovery on arrival");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='mm-ui-buttons-') as directory:

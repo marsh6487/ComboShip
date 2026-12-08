@@ -1,6 +1,8 @@
 #include "global.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "mods/extended_equipment.h"
+#include "mods/nei_save.h"
 #include "tests/test_require.h"
 #include <string.h>
 
@@ -10,6 +12,15 @@ static Player player;
 static int enabled;
 static s32 hazard;
 static s16 sPictoState;
+static NeiSaveData swordSave;
+
+NeiSaveData* Nei_Save(void) {
+    return &swordSave;
+}
+u16 ExtEquip_GetItemId(s16 equipType, u8 index) {
+    REQUIRE(equipType == EQUIP_TYPE_SWORD && index >= 1 && index <= 3);
+    return ITEM_EXT_SWORD_1 + index - 1;
+}
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
     return !strcmp(name, "gCheats.UnrestrictedItems") ? enabled : fallback;

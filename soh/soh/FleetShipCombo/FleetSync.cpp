@@ -886,26 +886,24 @@ void ApplyShared(const nlohmann::json& sh, bool arriving = false) {
         if (s.value("biggoron", false))
             gSaveContext.inventory.equipment |= (1 << 2);
     }
-    if (sh.contains("equippedSword")) {
-        int sw = sh["equippedSword"].get<int>();
+    if (arriving && sh.contains("equippedSword")) {
+        const int sw = sh["equippedSword"].get<int>();
         u8& bItem = gSaveContext.equips.buttonItems[0];
-        const bool hasGreatFairy = WeaponUpgrade_HasGreatFairy();
-        const bool keepLocalGreatFairy = !arriving && hasGreatFairy && bItem == ITEM_SWORD_BGS &&
-                                         (gSaveContext.equips.equipment & 0xF) == EQUIP_VALUE_SWORD_BIGGORON &&
-                                         CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON);
-        if (sw == EQUIP_VALUE_SWORD_BIGGORON && hasGreatFairy) {
-            const bool temporarilyOverridden = bItem == ITEM_SLINGSHOT || bItem == ITEM_BOW || bItem == ITEM_BOMBCHU ||
-                                               bItem == ITEM_FISHING_POLE ||
-                                               (bItem == ITEM_NONE && gSaveContext.buttonStatus[0] == ITEM_SWORD_BGS);
-            if (arriving && !temporarilyOverridden && CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BIGGORON) &&
-                CHECK_AGE_REQ_EQUIP(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_BIGGORON)) {
-                ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
-                gSaveContext.equips.equipment = (gSaveContext.equips.equipment & ~0xF) | sw;
-                bItem = ITEM_SWORD_BGS;
-                Flags_UnsetInfTable(INFTABLE_SWORDLESS);
-            }
-        } else if (sw >= 1 && sw <= 3 && !keepLocalGreatFairy) { // 4 (Deity) has no OoT equip: keep current
+        const u8 stashed = gSaveContext.buttonStatus[0];
+        const bool temporaryB = bItem == ITEM_SLINGSHOT || bItem == ITEM_BOW || bItem == ITEM_BOMBCHU ||
+                                bItem == ITEM_FISHING_POLE ||
+                                (bItem == ITEM_NONE && stashed != BTN_ENABLED && stashed != BTN_DISABLED);
+        if (!temporaryB && sw >= EQUIP_VALUE_SWORD_KOKIRI && sw <= EQUIP_VALUE_SWORD_BIGGORON &&
+            CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, sw - EQUIP_VALUE_SWORD_KOKIRI) &&
+            CHECK_AGE_REQ_EQUIP(EQUIP_TYPE_SWORD, sw)) {
+            ExtEquip_SetSlot(EQUIP_TYPE_SWORD, 0);
             gSaveContext.equips.equipment = (gSaveContext.equips.equipment & ~0xF) | sw;
+            bItem = ITEM_SWORD_KOKIRI + sw - EQUIP_VALUE_SWORD_KOKIRI;
+            if (sw == EQUIP_VALUE_SWORD_BIGGORON && !WeaponUpgrade_HasGreatFairy() && !gSaveContext.bgsFlag &&
+                CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)) {
+                bItem = ITEM_SWORD_KNIFE;
+            }
+            Flags_UnsetInfTable(INFTABLE_SWORDLESS);
         }
     }
 

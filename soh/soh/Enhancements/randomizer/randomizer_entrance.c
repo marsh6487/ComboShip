@@ -25,6 +25,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 extern PlayState* gPlayState;
+u8 MasterCycle_IsRiding(void);
 #ifdef COMBO_BUILD
 extern int32_t Combo_SOH_CrossDungeonRoute(int32_t index, int beforeNative);
 #endif
@@ -577,7 +578,8 @@ void Entrance_HandleEponaState(void) {
     Player* player = GET_PLAYER(gPlayState);
     // If Link is riding Epona but he's about to go through an entrance where she can't spawn,
     // unset the Epona flag to avoid Master glitch, and restore temp B.
-    if (Randomizer_GetSettingValue(RSK_SHUFFLE_OVERWORLD_ENTRANCES) && (player->stateFlags1 & PLAYER_STATE1_ON_HORSE)) {
+    if (Randomizer_GetSettingValue(RSK_SHUFFLE_OVERWORLD_ENTRANCES) &&
+        (player->stateFlags1 & PLAYER_STATE1_ON_HORSE) && !MasterCycle_IsRiding()) {
         // Allow Master glitch to be performed on the Thieves Hideout entrance
         if (entrance == Entrance_GetOverride(ENTR_THIEVES_HIDEOUT_4)) { // Gerudo Fortress -> Theives Hideout
             return;
@@ -625,8 +627,15 @@ void Entrance_HandleEponaState(void) {
         player->stateFlags1 &= ~PLAYER_STATE1_ON_HORSE;
         player->actor.parent = NULL;
         AREG(6) = 0;
-        gSaveContext.equips.buttonItems[0] = gSaveContext.buttonStatus[0]; //"temp B"
-        GameInteractor_Should(VB_TEMP_B_RESTORE_SWORDLESS, true);
+
+        // The mounted HUD uses a bow or an empty B. It may not have assigned
+        // either yet when the player rides directly into an exit.
+        const u8 bItem = gSaveContext.equips.buttonItems[0];
+        const u8 stashed = gSaveContext.buttonStatus[0];
+        if ((bItem == ITEM_BOW || bItem == ITEM_NONE) && stashed != BTN_ENABLED) {
+            gSaveContext.equips.buttonItems[0] = stashed;
+            GameInteractor_Should(VB_TEMP_B_RESTORE_SWORDLESS, true);
+        }
     }
 }
 
