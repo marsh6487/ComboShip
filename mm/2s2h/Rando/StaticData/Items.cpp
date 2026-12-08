@@ -1324,15 +1324,16 @@ const char* GetIconTexturePath(RandoItemId randoItemId) {
             return "__OTR__textures/icon_item_custom/gItemIconBeetleTex";
         case RI_OOT_NEI_BOMB_ARROWS:
             return "__OTR__textures/icon_item_custom/gItemIconBombArrowsTex";
-        // All six Dual Cane skills share the cane's icon — they are one item in the
-        // inventory, so a distinct icon per skill would misrepresent the slot.
+        // Dual Cane modes share one inventory slot. Receipts identify the mode received.
         case RI_OOT_NEI_CANE_OF_SOMARIA:
         case RI_OOT_NEI_CANE_SOMARIA_BLOCK:
         case RI_OOT_NEI_CANE_SOMARIA_PLATFORM:
+            return "__OTR__textures/icon_item_custom/gItemIconCaneOfSomariaTex";
         case RI_OOT_NEI_CANE_PACCI_FLIP:
         case RI_OOT_NEI_CANE_PACCI_STONE:
+            return "__OTR__textures/icon_item_custom/gItemIconCaneOfPacciTex";
         case RI_OOT_NEI_CANE_PACCI_ULTRAHAND:
-            return "__OTR__textures/icon_item_custom/gItemIconCaneOfSomariaTex";
+            return "__OTR__textures/icon_item_custom/gItemIconUltrahandTex";
         case RI_OOT_NEI_DEKU_LEAF:
             return "__OTR__textures/icon_item_custom/gItemIconDekuLeafTex";
         case RI_OOT_NEI_DEMISE_DESTRUCTION:

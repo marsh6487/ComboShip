@@ -495,6 +495,11 @@ uint8_t Nei_CaneOwned(void);
 uint8_t Nei_CaneActiveSkill(void);
 
 void* ExtInv_GetItemIcon(uint16_t itemId) {
+    // Banjo is slotless and has no NEI registry row, so resolve the shipped
+    // texture before the inventory fallbacks.
+    if (itemId == ITEM_BANJO_MASK) {
+        return (void*)sBanjoMaskIcon;
+    }
     // Rito has a native u8 identity outside gItemIcons. Resolve its shipped art
     // before the generic fallback, which otherwise returns the Deku Stick.
     if (itemId == ITEM_RITO_MASK) {
