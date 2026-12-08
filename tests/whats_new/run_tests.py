@@ -29,6 +29,19 @@ class WhatsNewTests(unittest.TestCase):
     def test_cosmetic_effect_families(self):
         self.run_probe("tests/cosmetics_ui/run_tests.py")
 
+    def test_oot_crossover_shuffles_above_rito(self):
+        source = (ROOT / "soh/soh/SohGui/SohMenuNEI.cpp").read_text()
+        path = re.search(r'WidgetPath (\w+) = \{ "Randomizer", "Shuffles", SECTION_COLUMN_1 \};', source)[1]
+        widgets = re.findall(r'AddWidgetAfter\(' + path +
+                             r', CVAR_RANDOMIZER_SETTING\("(\w+)"\),\s*"[^"]+",\s*WIDGET_CVAR_CHECKBOX\)'
+                             r'\s*\.CVar\(CVAR_RANDOMIZER_SETTING\("(\w+)"\)\)', source)
+        self.assertEqual(widgets[:4], [("ShuffleMasks", "CrossoverMarioMask"),
+                                      ("CrossoverMarioMask", "CrossoverBanjoMask"),
+                                      ("CrossoverBanjoMask", "CrossoverPokeball"),
+                                      ("CrossoverPokeball", "ShuffleRitoMask")])
+        for setting in ("CrossoverMarioMask", "CrossoverBanjoMask", "CrossoverPokeball"):
+            self.assertEqual(source.count(f'.CVar(CVAR_RANDOMIZER_SETTING("{setting}"))'), 1)
+
     def test_generate_and_market_controls(self):
         self.run_probe("tests/whats_new/run_generate_tests.py")
 

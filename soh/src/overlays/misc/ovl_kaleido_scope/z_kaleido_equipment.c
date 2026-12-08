@@ -12,6 +12,7 @@
 #include "mods/extended_inventory.h"
 #include "mods/extended_equipment.h"
 #include "mods/broken_items/broken_items.h"
+#include "combo/menu/CrossoverFormGrid.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
@@ -157,10 +158,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 }
 
 // =============================================================================
-// Transform page (B1): a 3rd equipment page that shows the Crossover-Items form
-// selector (Link / Mario / Pikachu) IN the equipment grid — the form icons sit
-// where the swords/shields go and the form's item NAME shows where the equipment
-// item name normally appears. Reuses broken_items.c for the form data + toggle.
+// The crossover form selector uses the three gear columns and the normal equipment name panel.
 // =============================================================================
 static s16 sBrokenTransformPage = 0; // 1 = equipment screen is showing the form selector
 static s16 sTransformCursor = 0;     // highlighted form index (0..count-1)
@@ -177,6 +175,7 @@ static void KaleidoEquip_TransformInput(PlayState* play, Input* input) {
     bool ngc = CVarGetInteger(CVAR_ENHANCEMENT("NGCKaleidoSwitcher"), 0) != 0;
     s16 freedBtn = ngc ? BTN_Z : BTN_L;
     s16 sx = pauseCtx->stickRelX;
+    s16 sy = pauseCtx->stickRelY;
 
     if (sTransformCooldown > 0) {
         sTransformCooldown--;
@@ -194,23 +193,23 @@ static void KaleidoEquip_TransformInput(PlayState* play, Input* input) {
         return;
     }
 
-    // Stick / D-pad left-right over the forms.
+    // Navigate the equipment grid with the stick or the pause D-pad controls.
     s32 left = (sx < -30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DLEFT));
     s32 right = (sx > 30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DRIGHT));
-    if ((sTransformCooldown == 0) && (left || right)) {
-        if (left && (sTransformCursor > 0)) {
-            sTransformCursor--;
-            sTransformCooldown = 8;
-            Audio_PlaySoundGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                   &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-        } else if (right && (sTransformCursor < count - 1)) {
-            sTransformCursor++;
+    s32 up = (sy > 30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DUP));
+    s32 down = (sy < -30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DDOWN));
+    if (sTransformCooldown == 0) {
+        const s32 dx = left ? -1 : right ? 1 : 0;
+        const s32 dy = dx ? 0 : up ? -1 : down ? 1 : 0;
+        const s32 next = CrossoverFormGrid_Move(sTransformCursor, count, dx, dy);
+        if (next != sTransformCursor) {
+            sTransformCursor = next;
             sTransformCooldown = 8;
             Audio_PlaySoundGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                    &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
         }
     }
-    if (ABS(sx) < 10) {
+    if (ABS(sx) < 10 && ABS(sy) < 10) {
         sTransformCooldown = 0;
     }
 
@@ -219,11 +218,13 @@ static void KaleidoEquip_TransformInput(PlayState* play, Input* input) {
         BrokenItems_EquipForm(play, sTransformCursor);
     }
 
-    // Name and cursor follow the selected cell in the top row.
+    // Name and cursor follow the same cell as the form icon.
+    const s16 row = CrossoverFormGrid_Row(sTransformCursor);
+    const s16 col = CrossoverFormGrid_Column(sTransformCursor);
     pauseCtx->cursorItem[PAUSE_EQUIP] = BrokenItems_FormItem(sTransformCursor);
-    pauseCtx->cursorSlot[PAUSE_EQUIP] = sTransformCursor;
+    pauseCtx->cursorSlot[PAUSE_EQUIP] = row * 4 + col;
     pauseCtx->cursorColorSet = 8;
-    KaleidoScope_SetCursorVtx(pauseCtx, sTransformCursor * 4, pauseCtx->equipVtx);
+    KaleidoScope_SetCursorVtx(pauseCtx, pauseCtx->cursorSlot[PAUSE_EQUIP] * 4, pauseCtx->equipVtx);
 }
 
 static s16 KaleidoEquip_SwordRemovalTarget(PauseContext* pauseCtx) {
@@ -451,7 +452,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     u8 extEquipPage;
 
     // #B1 Transform page: the equipment screen shows the Crossover-Items form selector
-    // (Link / Mario / Pikachu) in the grid where the swords go, with the form's item
+    // in the grid where the gear goes, with the form's item
     // name in the usual name spot. Fully self-contained — its OWN OPEN/CLOSE_DISPS +
     // early return, so the normal equipment path below is completely untouched (and
     // there's exactly one OPEN_DISPS/CLOSE_DISPS pair per code path). The 3rd-page
@@ -462,18 +463,19 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
             KaleidoEquip_TransformInput(play, input);
         }
 
-        // Form icons occupy the four cells of the first row.
         Gfx_SetupDL_42Opa(play->state.gfxCtx);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-        gSPVertex(POLY_OPA_DISP++, &pauseCtx->equipVtx[0], 16, 0);
         for (i = 0; i < BrokenItems_FormCount(); i++) {
             void* formTex = BrokenItems_FormIconTex(i);
             if (formTex != NULL) {
                 u8 locked = !BrokenItems_FormUnlocked(i);
+                const s16 row = CrossoverFormGrid_Row(i);
+                const s16 col = CrossoverFormGrid_Column(i);
                 gDPPipeSync(POLY_OPA_DISP++);
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, locked ? 90 : 255, locked ? 90 : 255, locked ? 90 : 255,
                                 locked ? (pauseCtx->alpha * 2 / 3) : pauseCtx->alpha);
-                KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, formTex, 32, 32, i * 4);
+                gSPVertex(POLY_OPA_DISP++, &pauseCtx->equipVtx[(row * 4 + col) * 4], 4, 0);
+                KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, formTex, 32, 32, 0);
             }
         }
 

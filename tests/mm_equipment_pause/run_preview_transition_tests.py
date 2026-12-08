@@ -128,7 +128,14 @@ struct Vtx { struct { s16 ob[3]; u16 flag; s16 tc[2]; u8 cn[4]; } v; };
                         "struct PlayState { struct { void* gfxCtx = nullptr; Input input; } state; PauseContext pauseCtx; struct { int aButtonDoActionDelayed=0; } interfaceCtx; };\nusing InterfaceContext = decltype(PlayState::interfaceCtx);")
     code = code.replace("} gSaveContext;", "u8 buttonStatus[5]={},hudVisibility=0; struct { struct { u8 status[4]={}; } dpad; } shipSaveContext; } gSaveContext;")
     code = code.replace("int BrokenItems_Enabled() { return 0; }", "int BrokenItems_Enabled() { return 1; }")
-    code = code.replace("int BrokenItems_FormCount() { return 0; }", "int BrokenItems_FormCount() { return 3; }")
+    code = code.replace("int BrokenItems_FormCount() { return 0; }", "int BrokenItems_FormCount() { return 4; }")
+    code = code.replace("void* BrokenItems_FormIconTex(int) { return nullptr; }",
+                        "void* BrokenItems_FormIconTex(int i) { static char icons[4]; return &icons[i]; }")
+    code = code.replace("u16 BrokenItems_FormItem(int) { return ITEM_NONE; }",
+                        "u16 BrokenItems_FormItem(int i) { return i == 3 ? ITEM_BANJO_MASK : ITEM_OCARINA_OF_TIME; }")
+    code = code.replace("void BrokenItems_EquipForm(PlayState*, int) {}",
+                        "static int equippedCrossoverForm = -1;\n"
+                        "void BrokenItems_EquipForm(PlayState*, int i) { equippedCrossoverForm = i; }")
     code = code.replace("void KaleidoEquip_DrawDollImage(PlayState*) {}", "static void KaleidoEquip_DrawDollImage(PlayState*);")
     code = code.replace("static Gfx* POLY_OPA_DISP;", "static Gfx opaCommands[4096],overlayCommands[4096];\nstatic Gfx* POLY_OPA_DISP=opaCommands;\nstatic Gfx* OVERLAY_DISP=overlayCommands;")
     # Install the GPU boundary before the production equipment draw function.
@@ -362,6 +369,34 @@ int main() {
         CheckComposite(&play,"every L subpage shares the page-owned preview");
     }
     check(std::memcmp(&save,&saved,sizeof(save))==0&&MM_EQ.equipment==equipped,"L preview checks preserve save and equipped items");
+    sEquipSubPage = EQUIP_SUBPAGE_TRANSFORM;
+    sTransformCursor = 0;
+    play.state.input.press.button = 0;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(play.pauseCtx.cursorSlot[PAUSE_MASK] == EQUIP_CELL(0, 1),
+          "the Ocarina cursor occupies the first regular equipment cell");
+    std::memset(drawCounts, 0, sizeof(drawCounts));
+    CheckComposite(&play, "both crossover rows leave the player preview visible");
+    check(GridDraws() == 4 && drawCounts[EQUIP_CELL(0, 0)] == 0 &&
+          drawCounts[EQUIP_CELL(0, 1)] == 1 && drawCounts[EQUIP_CELL(0, 2)] == 1 &&
+          drawCounts[EQUIP_CELL(0, 3)] == 1 && drawCounts[EQUIP_CELL(1, 1)] == 1,
+          "the draw stream uses three regular top-row cells and Banjo on row two");
+    play.pauseCtx.stickAdjY = -40;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(play.pauseCtx.cursorSlot[PAUSE_MASK] == EQUIP_CELL(1, 1) &&
+          play.pauseCtx.cursorXIndex[PAUSE_MASK] == EQUIP_MASK_COL(1) &&
+          play.pauseCtx.cursorYIndex[PAUSE_MASK] == 1 && play.pauseCtx.cursorItem[PAUSE_MASK] == ITEM_BANJO_MASK,
+          "down selects Banjo's icon, name, and cursor together");
+    play.pauseCtx.stickAdjY = 0;
+    play.state.input.press.button = BTN_A;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(equippedCrossoverForm == 3, "A passes through the saved Banjo form identity");
+    play.state.input.press.button = 0;
+    play.pauseCtx.stickAdjY = 40;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(sTransformCursor == 0, "up returns from Banjo to Link");
+    play.pauseCtx.stickAdjY = 0;
+    sEquipSubPage = EQUIP_SUBPAGE_VANILLA;
     for(int width:{16,32,64,128,192}) {
         auto& loaded=interpreter.mRdp->loaded_texture[0];loaded.line_size_bytes=loaded.full_image_line_size_bytes=width*4;
         loaded.size_bytes=loaded.orig_size_bytes=width*32*4;interpreter.mRdp->textures_changed[0]=true;

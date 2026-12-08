@@ -266,6 +266,7 @@ static void ProbeNovember30Accents() {
         "gEnhancements.PlayerJigglePhysics",
         "gEnhancements.Graphics.RemakeDeathFlame",
         "gEnhancements.Graphics.RagDoll",
+        "gRandoSettings.CrossoverBanjoMask",
         Combo::kTransformationInterpolationCvar}) {
     const auto *entry = WhatsNew::Find(key);
     Check(entry && entry->kind == Kind::New, key);
@@ -274,6 +275,7 @@ static void ProbeNovember30Accents() {
        {"gRandoSettings.IncludeZfgWallet",
         "gRando.Options.RO_SHUFFLE_SONG_SARIA", "gOpenWindows.EntranceTracker",
         "gWindows.EntranceTracker", "gEnhancements.RideYoungEpona",
+        "gRandoSettings.CrossoverMarioMask", "gRandoSettings.CrossoverPokeball",
         "gBrokenItems.Enabled", "gEnhancements.Graphics.SpinStyle",
         "gEnhancements.Graphics.ElementalSpinEffects",
         "gEnhancements.ZeldaRun"}) {

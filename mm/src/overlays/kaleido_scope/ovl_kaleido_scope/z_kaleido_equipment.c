@@ -20,7 +20,7 @@
  *                  OoT tunics/boots display-only (behavior per-item later).
  *   1 "extended":  the full NEI ExtEquip grid (3 swords / 3 shields / 3 tunics / 3 boots).
  *                  A equips on the body, C-left/down/right assigns to that C button.
- *   2 "transform": Crossover-Items form selector (Link / Mario / Pikachu).
+ *   2 "transform": Crossover-Items form selector (Link / Mario / Pikachu / Banjo).
  */
 
 #include "z_kaleido_scope.h"
@@ -37,6 +37,7 @@
 #include "2s2h/FleetShipCombo/FleetShipCombo.h"       // FleetShipCombo_GetActiveGame (combo ownership gate)
 #include "2s2h/Rando/NeiResourceRouting.h"
 #include "../../../../../combo/menu/ComboItemIconOwnership.h"
+#include "../../../../../combo/menu/CrossoverFormGrid.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "mods/extended_equipment.h" // ExtEquip_* (Skijer's NEI)
@@ -857,35 +858,37 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
         KaleidoEquip_CycleSubPage();
     }
 
-    // Transform sub-page: four forms on row 0.
+    // Crossover forms share the regular gear columns.
     if (sEquipSubPage == EQUIP_SUBPAGE_TRANSFORM) {
         s32 count = BrokenItems_FormCount();
 
+        if (count == 0) {
+            return;
+        }
         if (sTransformCursor >= count) {
             sTransformCursor = count - 1;
         }
+        const s32 currentFormRow = CrossoverFormGrid_Row(sTransformCursor);
         if (pauseCtx->cursorSpecialPos != 0) {
             if (pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT && pauseCtx->stickAdjX > 30) {
                 KaleidoScope_MoveCursorFromSpecialPos(play);
-                sTransformCursor = 0;
+                sTransformCursor = currentFormRow * CROSSOVER_FORM_GRID_COLUMNS;
             } else if (pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_RIGHT && pauseCtx->stickAdjX < -30) {
                 KaleidoScope_MoveCursorFromSpecialPos(play);
-                sTransformCursor = count - 1;
+                sTransformCursor = CrossoverFormGrid_RowEnd(currentFormRow, count) - 1;
             } else {
                 return;
             }
-        } else if (pauseCtx->stickAdjX < -30) {
-            if (sTransformCursor > 0) {
-                sTransformCursor--;
+        } else {
+            const s32 dx = pauseCtx->stickAdjX < -30 ? -1 : pauseCtx->stickAdjX > 30 ? 1 : 0;
+            const s32 dy = dx ? 0 : pauseCtx->stickAdjY > 30 ? -1 : pauseCtx->stickAdjY < -30 ? 1 : 0;
+            const s32 next = CrossoverFormGrid_Move(sTransformCursor, count, dx, dy);
+            if (next != sTransformCursor) {
+                sTransformCursor = next;
                 Audio_PlaySfx(NA_SE_SY_CURSOR);
-            } else {
+            } else if (dx < 0) {
                 KaleidoScope_MoveCursorToSpecialPos(play, PAUSE_CURSOR_PAGE_LEFT);
-            }
-        } else if (pauseCtx->stickAdjX > 30) {
-            if (sTransformCursor < count - 1) {
-                sTransformCursor++;
-                Audio_PlaySfx(NA_SE_SY_CURSOR);
-            } else {
+            } else if (dx > 0) {
                 KaleidoScope_MoveCursorToSpecialPos(play, PAUSE_CURSOR_PAGE_RIGHT);
             }
         }
@@ -906,10 +909,12 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
             u16 formItem = BrokenItems_FormItem(sTransformCursor);
             pauseCtx->cursorItem[PAUSE_MASK] = (formItem < 0xE0) ? formItem : PAUSE_ITEM_NONE;
         }
-        pauseCtx->cursorSlot[PAUSE_MASK] = EQUIP_CELL(0, sTransformCursor);
+        const s16 formRow = CrossoverFormGrid_Row(sTransformCursor);
+        const s16 formCol = CrossoverFormGrid_Column(sTransformCursor);
+        pauseCtx->cursorSlot[PAUSE_MASK] = EQUIP_CELL(formRow, formCol);
         pauseCtx->cursorPoint[PAUSE_MASK] = pauseCtx->cursorSlot[PAUSE_MASK];
-        pauseCtx->cursorXIndex[PAUSE_MASK] = sTransformCursor + EQUIP_GRID_COL_BASE;
-        pauseCtx->cursorYIndex[PAUSE_MASK] = 0;
+        pauseCtx->cursorXIndex[PAUSE_MASK] = EQUIP_MASK_COL(formCol);
+        pauseCtx->cursorYIndex[PAUSE_MASK] = formRow;
         KaleidoScope_SetCursorVtxPos(pauseCtx, pauseCtx->cursorSlot[PAUSE_MASK] * 4, pauseCtx->maskVtx);
         return;
     }
@@ -1302,7 +1307,6 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
 
     if (sEquipSubPage == EQUIP_SUBPAGE_TRANSFORM) {
-        // Form icons occupy the four cells of the first row.
         s32 i;
         for (i = 0; i < BrokenItems_FormCount(); i++) {
             void* tex = BrokenItems_FormIconTex(i);
@@ -1310,9 +1314,11 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                 continue;
             }
             u8 locked = !BrokenItems_FormUnlocked(i);
+            const s16 formRow = CrossoverFormGrid_Row(i);
+            const s16 formCol = CrossoverFormGrid_Column(i);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, locked ? 90 : 255, locked ? 90 : 255, locked ? 90 : 255,
                             (i == BrokenItems_CurrentForm()) ? pauseCtx->alpha : (pauseCtx->alpha * 2) / 3);
-            gSPVertex(POLY_OPA_DISP++, &pauseCtx->maskVtx[EQUIP_CELL(0, i) * 4], 4, 0);
+            gSPVertex(POLY_OPA_DISP++, &pauseCtx->maskVtx[EQUIP_CELL(formRow, formCol) * 4], 4, 0);
             KaleidoScope_DrawTexQuadRGBA32(play->state.gfxCtx, tex, 32, 32, 0);
         }
     } else {
