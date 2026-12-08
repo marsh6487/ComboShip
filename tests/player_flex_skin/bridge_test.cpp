@@ -471,11 +471,13 @@ class SourceTestVertices final : public Ship::Resource<Vtx>, public Fast::IVerte
 };
 
 static void CheckSourceSkin() {
-    const std::string path = "objects/seasonal_outfits/din/adult/summer/gLinkAdultSkel";
+    const std::string objectRoot = "objects/player_fixture/";
+    const std::string path = objectRoot + "FittedPlayerRig";
     const auto base = path + "/Skin/";
     const auto source = base + "Source/";
     const auto geometry = source + "Meshes/Skin/Limb01/Mat0";
-    const auto seam = source + "Meshes/Skin/Limb01/Mat1";
+    const auto seam = source + "Meshes/Cosmetics/Skin/Limb01/0_accent";
+    const auto materialPath = objectRoot + "Cosmetics/Materials/accent";
     const auto vertexPath = geometry + "/Vertices";
     const auto seamPath = seam + "/Vertices";
     void* limbs[2]{};
@@ -549,7 +551,12 @@ static void CheckSourceSkin() {
         return list;
     };
     resources[geometry] = makeList({ { 0x32002004, CRC64(vertexPath.c_str()) } });
-    resources[seam] = makeList({ { 0x32001002, CRC64(seamPath.c_str()) } });
+    auto material = std::make_shared<Fast::DisplayList>();
+    material->Instructions.resize(2);
+    material->Instructions[0].words.w0 = 0xFA000000;
+    material->Instructions[1].words.w0 = 0xDF000000;
+    resources[materialPath] = material;
+    resources[seam] = makeList({ { 0x31000000, CRC64(materialPath.c_str()) }, { 0x32001002, CRC64(seamPath.c_str()) } });
     const auto wrapper = source + "Limbs/Limb01";
     const auto wrapperList = makeList({ { 0x31000000, CRC64(geometry.c_str()) }, { 0x31000000, CRC64(seam.c_str()) } });
     resources[wrapper] = wrapperList;

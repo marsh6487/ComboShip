@@ -232,11 +232,13 @@ uint64_t PlayerSkinSourceMaterial(const std::string& path, const std::string& ro
     return CRC64(material.c_str());
 }
 
-std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& base, const PlayerSkinEntry& entry,
-                                                               unsigned limbCount) {
-    const auto folder = base + "Source/";
+std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& path, const PlayerSkinEntry& entry,
+                                                        unsigned limbCount) {
+    if (entry.plan.inverse.size() != 18)
+        return nullptr;
+    const auto folder = path + "/Skin/Source/";
     const auto resource = std::dynamic_pointer_cast<Ship::Blob>(PlayerFlexSkin_Load(folder + "Weights"));
-    if (!resource || entry.plan.inverse.size() != 18)
+    if (!resource)
         return nullptr;
     auto decoded = PlayerSkinSource::Decode(PlayerSkinSource::Payload(resource->Data), entry.plan.inverse,
                                            "__OTR__" + folder);
@@ -261,7 +263,8 @@ std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& ba
         }
     }
 
-    const auto root = base.substr(0, base.rfind("/gLink") + 1);
+    const auto separator = path.rfind('/');
+    const auto root = separator == std::string::npos ? std::string{} : path.substr(0, separator + 1);
     std::map<uint64_t, unsigned> meshIds;
     std::map<PlayerSkinBindVertex, unsigned> poseSlots;
     for (const auto& binding : decoded->buffers) {
@@ -380,8 +383,7 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
     entry.springs = PlayerSkinLoadSprings(base + "Springs", entry.plan, words, exact);
     if (!exact) {
         entry.volume = PlayerSkinLoadVolume(base + "Volume", entry.plan, words);
-        if (base.starts_with("objects/seasonal_outfits/din/"))
-            entry.source = PlayerSkinLoadSource(base, entry, rig->limbCount);
+        entry.source = PlayerSkinLoadSource(path, entry, rig->limbCount);
     }
     return &playerSkinCache.emplace(cacheKey, std::move(entry)).first->second;
 }
