@@ -187,7 +187,7 @@ static void GetItem_DrawBottleShimmer(PlayState*, s16) { assert(false); }
 #include "ComboItemDrawABI.h"
 static BkModel sBanjoModel;
 static BkMesh sBanjoMaskGi;
-static bool PrepareFromDraw() {
+static bool PrepareRomFromDraw() {
     ++banjoRomProbes;
     return banjoModelAvailable;
 }
