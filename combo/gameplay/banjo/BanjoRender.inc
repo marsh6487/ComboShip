@@ -161,7 +161,7 @@ static void SetupDraw(PlayState* play, Gfx** displayList, MtxF* model) {
 
 // A get-item keeps its own colours: like the game's get-item models it ignores
 // the room's light.
-static bool DrawTriangles(PlayState* play, const BkMesh* mesh, const BkModel* model, MtxF* matrix, bool isSceneLit) {
+static Vtx* DrawTriangles(PlayState* play, const BkMesh* mesh, const BkModel* model, MtxF* matrix, bool isSceneLit) {
     GraphicsContext* gfx = play->state.gfxCtx;
     const uintptr_t head = (uintptr_t)gfx->polyOpa.p;
     const uintptr_t tail = (uintptr_t)gfx->polyOpa.d;
@@ -169,12 +169,13 @@ static bool DrawTriangles(PlayState* play, const BkMesh* mesh, const BkModel* mo
     // Leave room for batches, the texture-load commands for each material, and the model matrix.
     const size_t commandBytes = (2u * mesh->triangleCount + 32u * mesh->materialCount + 32u) * sizeof(Gfx);
     if (mesh->triangleCount == 0 || head >= tail || tail - head < ALIGN16(vertexBytes) + commandBytes + sizeof(Mtx)) {
-        return false;
+        return NULL;
     }
-    Vtx* vertex = BANJO_ALLOC_GFX(gfx, vertexBytes);
-    if (vertex == NULL) {
-        return false;
+    Vtx* vertices = BANJO_ALLOC_GFX(gfx, vertexBytes);
+    if (vertices == NULL) {
+        return NULL;
     }
+    Vtx* vertex = vertices;
     uint8_t tint[3];
     if (isSceneLit) {
         ComputeTint(play, tint);
@@ -221,11 +222,11 @@ static bool DrawTriangles(PlayState* play, const BkMesh* mesh, const BkModel* mo
     gDPSetTextureLUT((*displayList)++, G_TT_NONE);
 
     CLOSE_DISPS(play->state.gfxCtx);
-    return true;
+    return vertices;
 }
 
-static bool BanjoRender_DrawMesh(PlayState* play, const BkMesh* mesh, const BkModel* model,
-                                 const BanjoPlacement* placement) {
+static Vtx* BanjoRender_DrawMesh(PlayState* play, const BkMesh* mesh, const BkModel* model,
+                                const BanjoPlacement* placement) {
     MtxF matrix;
 
     MakeModelMatrix(placement, &matrix);
@@ -240,5 +241,5 @@ static bool BanjoRender_DrawMeshHere(PlayState* play, const BkMesh* mesh, const 
     Matrix_Scale(modelScale, modelScale, modelScale, MTXMODE_APPLY);
     Matrix_Get(&matrix);
     Matrix_Pop();
-    return DrawTriangles(play, mesh, model, &matrix, false);
+    return DrawTriangles(play, mesh, model, &matrix, false) != NULL;
 }

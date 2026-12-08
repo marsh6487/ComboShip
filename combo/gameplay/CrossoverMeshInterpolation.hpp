@@ -38,16 +38,17 @@ class CrossoverMeshInterpolation {
             return {};
         }
 
-        const bool skinned = mCurrent.kind != CROSSOVER_MESH_MARIO;
-        const bool sameLayout = HasMatchingVertices(mPrevious, mCurrent, skinned);
-        if (skinned && !sameLayout) {
+        const bool worldSpace = mCurrent.kind == CROSSOVER_MESH_MARIO;
+        const bool sameLayout = HasMatchingVertices(mPrevious, mCurrent, worldSpace);
+        if (!worldSpace && !sameLayout) {
             return {};
         }
 
         mInterpolated = mCurrent.vertices;
         if (sameLayout) {
+            const bool lit = mCurrent.kind == CROSSOVER_MESH_PIKACHU || mCurrent.kind == CROSSOVER_MESH_WOLF_LINK;
             for (size_t i = 0; i < mInterpolated.size(); ++i) {
-                BlendRenderVertex(mPrevious.vertices[i], mInterpolated[i], step, skinned);
+                BlendRenderVertex(mPrevious.vertices[i], mInterpolated[i], step, lit);
             }
         } else {
             // Mario's positions are in world space. A cap or mesh change
@@ -94,12 +95,12 @@ class CrossoverMeshInterpolation {
         return distanceSquared < maxTravelPerTick * maxTravelPerTick;
     }
 
-    static bool HasMatchingVertices(const Snapshot& previous, const Snapshot& current, bool skinned) {
+    static bool HasMatchingVertices(const Snapshot& previous, const Snapshot& current, bool compareUv) {
         if (previous.pose.geometryKey != current.pose.geometryKey ||
             previous.vertices.size() != current.vertices.size()) {
             return false;
         }
-        return skinned ||
+        return !compareUv ||
                std::equal(previous.vertices.begin(), previous.vertices.end(), current.vertices.begin(),
                           [](const Vtx& a, const Vtx& b) { return a.v.tc[0] == b.v.tc[0] && a.v.tc[1] == b.v.tc[1]; });
     }

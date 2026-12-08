@@ -4,6 +4,7 @@
 
 #include "banjo_rom.h"
 #include "combo/gameplay/CrossoverAssetPath.h"
+#include "combo/gameplay/CrossoverMeshInterpolation.h"
 
 #include "BanjoRender.inc"
 
@@ -41,6 +42,7 @@ typedef struct {
     uint32_t ticks;
     BanjoPose pose;
     float cursor;
+    uint64_t geometryKey;
     BkMesh mesh;
 } BanjoAnimationState;
 
@@ -124,10 +126,14 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     state->cursor = span <= 0.0f ? 0.0f : (pose == POSE_JUMP ? fminf(cursor, span) : fmodf(cursor, span));
 
     int16_t selectors[BK_SELECTOR_COUNT] = { 0 };
-    const int16_t eyes = state->ticks % 80 >= 76 ? 8 : 1;
+    const bool eyesClosed = state->ticks % 80 >= 76;
+    const bool showKazooie = pose == POSE_IDLE;
+    const int16_t eyes = eyesClosed ? 8 : 1;
+    // ROM geometry selectors may swap triangles while preserving vertex count.
+    state->geometryKey = (showKazooie << 1) | eyesClosed;
     const uint8_t upperKazooie[] = { 0x01, 0x09, 0x0C, 0x0F };
     for (size_t i = 0; i < ARRAY_COUNT(upperKazooie); ++i) {
-        selectors[upperKazooie[i]] = pose == POSE_IDLE;
+        selectors[upperKazooie[i]] = showKazooie;
     }
     for (size_t i = 0x12; i <= 0x19; ++i) {
         selectors[i] = 1;
@@ -187,9 +193,15 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     const BanjoPlacement placement = { player->actor.world.pos,
                                        { 0.0f, player->actor.shape.rot.y * (180.0f / 32768.0f), 0.0f },
                                        0.4f };
-    if (!BanjoRender_DrawMesh(play, mesh, &sBanjoModel, &placement)) {
+    const Vtx* vertices = BanjoRender_DrawMesh(play, mesh, &sBanjoModel, &placement);
+    if (vertices == NULL) {
         return false;
     }
+    const CrossoverMeshPose pose = {
+        player, play->state.frames, BANJO_SCENE_ID(play), play->roomCtx.curRoom.num,
+        { placement.position.x, placement.position.y, placement.position.z }, sBanjoPlayer.geometryKey,
+    };
+    FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_BANJO, &pose, vertices, 3u * mesh->triangleCount);
     UpdateBanjoBodyParts(player, placement.position, placement.scale);
     return true;
 }
