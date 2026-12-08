@@ -4,6 +4,8 @@
 #include <libultraship/libultra.h>
 #include "global.h"
 
+#define EN_OKARINA_EFFECT_FROM_SONG 2
+
 struct EnOkarinaEffect;
 
 typedef void (*EnOkarinaEffectActionFunc)(struct EnOkarinaEffect*, PlayState*);

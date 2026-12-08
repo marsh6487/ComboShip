@@ -20,6 +20,7 @@ FLAGS = "soh/src/code/code_8006C3A0.c"
 ACTOR = "soh/src/code/z_actor.c"
 GROTTO = "soh/src/overlays/actors/ovl_Door_Ana/z_door_ana.c"
 STORM = "soh/src/overlays/actors/ovl_En_Okarina_Effect/z_en_okarina_effect.c"
+STORM_HEADER = "soh/src/overlays/actors/ovl_En_Okarina_Effect/z_en_okarina_effect.h"
 BEAN = "soh/src/overlays/actors/ovl_Obj_Bean/z_obj_bean.c"
 FU = "soh/src/overlays/actors/ovl_En_Fu/z_en_fu.c"
 GATES = "soh/soh/Enhancements/randomizer/NeiSeasons.cpp"
@@ -166,6 +167,57 @@ static bool Case(int season,int presentation,int mode,bool indoors){
  assert(gSaveContext.eventChkInf[1]==savedSentinel);
  return true;
 }
+static void StormsGrottoInRain(){
+ for(bool existingSongStorm : {false,true}){
+  PlayState play{};
+  play.envCtx.unk_EE[0]=32;
+  play.envCtx.unk_EE[1]=32;
+  play.envCtx.unk_F2[0]=existingSongStorm?20:0;
+  play.envCtx.gloomySkyMode=1;
+  play.envCtx.lightningMode=LIGHTNING_MODE_ON;
+  const auto before=play.envCtx;
+  const int startsBefore=ambienceStarts, stopsBefore=ambienceStops;
+  EnOkarinaEffect previousStorm{};
+  previousStorm.timer=249; // Its own puzzle pulse already passed.
+  EnOkarinaEffect song{};
+  song.actor.params=EN_OKARINA_EFFECT_FROM_SONG;
+  song.actor.update=+[]{};
+  EnOkarinaEffect_Init(&song.actor,&play);
+  assert(song.actor.update);
+  song.actionFunc(&song,&play);
+  assert(song.actor.update&&song.timer==STORMS_DURATION&&!Flags_GetEnv(&play,5));
+  DoorAna nearby{}, outsideRange{}, bombOnly{};
+  nearby.actor.params=outsideRange.actor.params=0x100;
+  nearby.actionFunc=outsideRange.actionFunc=bombOnly.actionFunc=DoorAna_WaitClosed;
+  outsideRange.actor.xyzDistToPlayerSq=40000;
+  bombOnly.actor.params=0x200;
+  chimes=0;
+  for(int timer=STORMS_DURATION;timer>STORMS_PUZZLE_PULSE_TIME;--timer){
+   assert(song.timer==timer&&song.actor.update&&!Flags_GetEnv(&play,5));
+   DoorAna_WaitClosed(&nearby,&play);
+   assert(nearby.actionFunc==DoorAna_WaitClosed);
+   song.actionFunc(&song,&play);
+   if(existingSongStorm) EnOkarinaEffect_ManageStorm(&previousStorm,&play);
+  }
+  assert(Flags_GetEnv(&play,5));
+  DoorAna_WaitClosed(&outsideRange,&play);
+  DoorAna_WaitClosed(&bombOnly,&play);
+  DoorAna_WaitClosed(&nearby,&play);
+  assert(nearby.actionFunc==DoorAna_WaitOpen&&chimes==1);
+  assert(outsideRange.actionFunc==DoorAna_WaitClosed&&bombOnly.actionFunc==DoorAna_WaitClosed);
+  song.actionFunc(&song,&play);
+  assert(!Flags_GetEnv(&play,5)&&!song.actor.update);
+  EnOkarinaEffect_Destroy(&song.actor,&play);
+  assert(play.envCtx.unk_EE[0]==before.unk_EE[0]&&play.envCtx.unk_EE[1]==before.unk_EE[1]);
+  assert(play.envCtx.unk_F2[0]==before.unk_F2[0]&&play.envCtx.gloomySkyMode==before.gloomySkyMode);
+  assert(play.envCtx.lightningMode==before.lightningMode&&ambienceStarts==startsBefore&&ambienceStops==stopsBefore);
+  EnOkarinaEffect wand{};
+  wand.actor.params=1;
+  wand.actor.update=+[]{};
+  EnOkarinaEffect_Init(&wand.actor,&play);
+  assert(!wand.actor.update&&!Flags_GetEnv(&play,5));
+ }
+}
 int main(){
  unsigned cases=0;
  // Winter override first also diagnoses the historical Autumn-saved-state bug.
@@ -174,7 +226,8 @@ int main(){
   if(!Case(season,presentation,mode,indoors)){return 1;}
   ++cases;
  }
- std::printf("PASS %u seasonal/override/rain/indoor cases: no forged/consumed Storms; native actor opens grotto/bean; Windmill gate remains separate\n",cases);
+ StormsGrottoInRain();
+ std::printf("PASS %u seasonal/override/rain/indoor cases and genuine Storms playback during existing rain\n",cases);
 }
 """
 
@@ -191,6 +244,10 @@ def program(read):
     macros = read("soh/include/z64save.h")
     event_defines = "\n".join(re.search(r"^#define " + name + r"\s+[^\n]+", macros, re.M)[0] for name in (
         "EVENTCHKINF_LEARNED_SONG_OF_STORMS", "EVENTCHKINF_LEARNED_SERENADE_OF_WATER"))
+    storm_defines = "\n".join(re.search(r"^#define " + name + r"\s+[^\n]+", read(path), re.M)[0] for path, name in (
+        (STORM_HEADER, "EN_OKARINA_EFFECT_FROM_SONG"),
+        (STORM, "STORMS_DURATION"),
+        (STORM, "STORMS_PUZZLE_PULSE_TIME")))
     pure = "\n".join(function(rain, name) for name in (
         "GlobalOutdoorRain_ClampDensity", "GlobalOutdoorRain_ClampIntensity",
         "GlobalOutdoorRain_AdvanceCycle", "GlobalOutdoorRain_ScaleDensity"))
@@ -207,10 +264,13 @@ def program(read):
     bridge = function(read(ROD), "Seasons_ApplyWeather", True)
     native = "\n".join(function(read(path), name, True) for path, name in (
         (GROTTO,"DoorAna_SetupAction"),(GROTTO,"DoorAna_WaitClosed"),
-        (STORM,"EnOkarinaEffect_TriggerStorm"),(STORM,"EnOkarinaEffect_ManageStorm"),
+        (STORM,"EnOkarinaEffect_TriggerStorm"),(STORM,"EnOkarinaEffect_AdvanceTimer"),
+        (STORM,"EnOkarinaEffect_ManagePuzzleOnly"),(STORM,"EnOkarinaEffect_TriggerPuzzleOnly"),
+        (STORM,"EnOkarinaEffect_Init"),
+        (STORM,"EnOkarinaEffect_Destroy"),(STORM,"EnOkarinaEffect_ManageStorm"),
         (BEAN,"ObjBean_WaitForWater"),(FU,"func_80A1DB60"),(GATES,"Seasons_UpdateGates")))
     call = "Seasons_ApplyWeather(&play, static_cast<u8>(savedSeason))" if ", u8 season)" in bridge else "Seasons_ApplyWeather(&play)"
-    return ("#define GLOBAL_OUTDOOR_RAIN_TEST\n" + policy + rain_header + cicadas + event_defines + "\n" +
+    return ("#define GLOBAL_OUTDOOR_RAIN_TEST\n" + policy + rain_header + cicadas + event_defines + "\n" + storm_defines + "\n" +
             PREFIX + pure + flags + event + state + controller + bridge + native +
             MAIN.replace("ROD_CALL", call))
 

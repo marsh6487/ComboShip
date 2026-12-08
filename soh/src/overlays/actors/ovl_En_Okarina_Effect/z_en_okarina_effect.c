@@ -8,6 +8,8 @@
 #include "vt.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_UPDATE_DURING_OCARINA)
+#define STORMS_DURATION 400
+#define STORMS_PUZZLE_PULSE_TIME 308
 
 void EnOkarinaEffect_Init(Actor* thisx, PlayState* play);
 void EnOkarinaEffect_Destroy(Actor* thisx, PlayState* play);
@@ -15,6 +17,8 @@ void EnOkarinaEffect_Update(Actor* thisx, PlayState* play);
 
 void EnOkarinaEffect_TriggerStorm(EnOkarinaEffect* this, PlayState* play);
 void EnOkarinaEffect_ManageStorm(EnOkarinaEffect* this, PlayState* play);
+static void EnOkarinaEffect_TriggerPuzzleOnly(EnOkarinaEffect* this, PlayState* play);
+static void EnOkarinaEffect_ManagePuzzleOnly(EnOkarinaEffect* this, PlayState* play);
 
 const ActorInit En_Okarina_Effect_InitVars = {
     ACTOR_EN_OKARINA_EFFECT,
@@ -36,6 +40,14 @@ void EnOkarinaEffect_SetupAction(EnOkarinaEffect* this, EnOkarinaEffectActionFun
 void EnOkarinaEffect_Destroy(Actor* thisx, PlayState* play) {
     EnOkarinaEffect* this = (EnOkarinaEffect*)thisx;
 
+    if (this->timer == STORMS_PUZZLE_PULSE_TIME) {
+        Flags_UnsetEnv(play, 5);
+    }
+    if (this->actionFunc == EnOkarinaEffect_TriggerPuzzleOnly ||
+        this->actionFunc == EnOkarinaEffect_ManagePuzzleOnly) {
+        return;
+    }
+
     play->envCtx.unk_F2[0] = 0;
     if ((gWeatherMode != 4) && (gWeatherMode != 5) && (play->envCtx.gloomySkyMode == 1)) {
         play->envCtx.gloomySkyMode = 2; // end gloomy sky
@@ -52,13 +64,18 @@ void EnOkarinaEffect_Init(Actor* thisx, PlayState* play) {
     osSyncPrintf(VT_FGCOL(YELLOW) "☆☆☆☆☆ オカリナあらし効果ビカビカビカ〜 ☆☆☆☆☆ \n" VT_RST);
     osSyncPrintf("\n\n");
     if (play->envCtx.unk_EE[1] != 0) {
+        if (this->actor.params == EN_OKARINA_EFFECT_FROM_SONG) {
+            // Rain already has an owner. Schedule the played song's native puzzle pulse.
+            EnOkarinaEffect_SetupAction(this, EnOkarinaEffect_TriggerPuzzleOnly);
+            return;
+        }
         Actor_Kill(&this->actor);
     }
     EnOkarinaEffect_SetupAction(this, EnOkarinaEffect_TriggerStorm);
 }
 
 void EnOkarinaEffect_TriggerStorm(EnOkarinaEffect* this, PlayState* play) {
-    this->timer = 400;              // 20 seconds
+    this->timer = STORMS_DURATION;  // 20 seconds
     play->envCtx.unk_F2[0] = 20;    // rain intensity target
     play->envCtx.gloomySkyMode = 1; // start gloomy sky
     if ((gWeatherMode != 0) || play->envCtx.unk_17 != 0) {
@@ -69,23 +86,42 @@ void EnOkarinaEffect_TriggerStorm(EnOkarinaEffect* this, PlayState* play) {
     EnOkarinaEffect_SetupAction(this, EnOkarinaEffect_ManageStorm);
 }
 
-void EnOkarinaEffect_ManageStorm(EnOkarinaEffect* this, PlayState* play) {
-    Flags_UnsetEnv(play, 5); // clear storms env flag
-    if (((play->pauseCtx.state == 0) && (play->gameOverCtx.state == GAMEOVER_INACTIVE) &&
-         (play->msgCtx.msgLength == 0) && (!FrameAdvance_IsEnabled(play)) &&
-         ((play->transitionMode == TRANS_MODE_OFF) || (gSaveContext.gameMode != GAMEMODE_NORMAL))) ||
-        (this->timer >= 250)) {
-        if (play->envCtx.indoors || play->envCtx.unk_1F != 1) {
-            this->timer--;
-        }
+static s32 EnOkarinaEffect_AdvanceTimer(EnOkarinaEffect* this, PlayState* play) {
+    // Only retire a pulse this actor issued on the preceding tick.
+    if (this->timer == STORMS_PUZZLE_PULSE_TIME) {
+        Flags_UnsetEnv(play, 5);
+    }
+    const s32 canAdvance =
+        this->timer >= 250 || (play->pauseCtx.state == 0 && play->gameOverCtx.state == GAMEOVER_INACTIVE &&
+                              play->msgCtx.msgLength == 0 && !FrameAdvance_IsEnabled(play) &&
+                              (play->transitionMode == TRANS_MODE_OFF || gSaveContext.gameMode != GAMEMODE_NORMAL));
+    if (canAdvance && (play->envCtx.indoors || play->envCtx.unk_1F != 1)) {
+        this->timer--;
         osSyncPrintf("\nthis->timer=[%d]", this->timer);
-        if (this->timer == 308) {
+        if (this->timer == STORMS_PUZZLE_PULSE_TIME) {
             osSyncPrintf("\n\n\n豆よ のびろ 指定\n\n\n"); // "Let's grow some beans"
             Flags_SetEnv(play, 5);                        // set storms env flag
+            return true;
         }
     }
+    return false;
+}
 
-    if (D_8011FB38 != 0) {
+static void EnOkarinaEffect_ManagePuzzleOnly(EnOkarinaEffect* this, PlayState* play) {
+    EnOkarinaEffect_AdvanceTimer(this, play);
+    if (this->timer < STORMS_PUZZLE_PULSE_TIME) {
+        Actor_Kill(&this->actor);
+    }
+}
+
+static void EnOkarinaEffect_TriggerPuzzleOnly(EnOkarinaEffect* this, PlayState* play) {
+    this->timer = STORMS_DURATION;
+    EnOkarinaEffect_SetupAction(this, EnOkarinaEffect_ManagePuzzleOnly);
+}
+
+void EnOkarinaEffect_ManageStorm(EnOkarinaEffect* this, PlayState* play) {
+    const s32 pulsed = EnOkarinaEffect_AdvanceTimer(this, play);
+    if (D_8011FB38 != 0 && !pulsed) {
         this->timer = 0;
     }
 
