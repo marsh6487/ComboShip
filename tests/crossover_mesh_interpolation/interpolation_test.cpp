@@ -138,10 +138,46 @@ static void TestWolfLinkFormSwitch() {
   REQUIRE(interpolation.Interpolate(0.5f).empty());
 }
 
+static void TestBanjoColoredVerticesAndGeometryChanges() {
+  CrossoverMeshInterpolation interpolation;
+  Vtx vertices[3]{};
+  int player;
+  CrossoverMeshPose pose = {&player, 1, 2, 3, {0.0f, 0.0f, 0.0f}, 0};
+
+  interpolation.StartFrame();
+  vertices[2].v.ob[0] = 10;
+  vertices[2].v.cn[0] = 32;
+  interpolation.Record(CROSSOVER_MESH_BANJO, pose, vertices, 3);
+
+  interpolation.StartFrame();
+  ++pose.tick;
+  vertices[2].v.ob[0] = 30;
+  vertices[2].v.cn[0] = 244;
+  vertices[2].v.cn[1] = 169;
+  vertices[2].v.cn[2] = 63;
+  vertices[2].v.cn[3] = 255;
+  const Vtx current = vertices[2];
+  interpolation.Record(CROSSOVER_MESH_BANJO, pose, vertices, 3);
+  const Vtx *mid = Resolve(&vertices[2], interpolation.Interpolate(0.5f));
+  REQUIRE(mid->v.ob[0] == 20);
+  for (int i = 0; i < 4; ++i) {
+    REQUIRE(mid->v.cn[i] == current.v.cn[i]);
+  }
+  REQUIRE(Resolve(&vertices[2], interpolation.Interpolate(1.0f)) ==
+          &vertices[2]);
+
+  interpolation.StartFrame();
+  ++pose.tick;
+  ++pose.geometryKey; // Closed eyes can use different triangles.
+  interpolation.Record(CROSSOVER_MESH_BANJO, pose, vertices, 3);
+  REQUIRE(interpolation.Interpolate(0.5f).empty());
+}
+
 int main() {
   TestPikachuBetweenTicks();
   TestMarioTopologyChanges();
   TestWolfLinkFormSwitch();
-  std::puts("PASS Pikachu, Mario and Wolf Link interpolation, native endpoint "
+  TestBanjoColoredVerticesAndGeometryChanges();
+  std::puts("PASS Pikachu, Mario, Wolf Link and Banjo interpolation, native endpoint "
             "and pose discontinuities");
 }

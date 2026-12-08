@@ -13,6 +13,7 @@
 #include "combo/rando/CrossEntranceMmCatalogue.h"
 #include "combo/rando/EntranceTrackerFilter.h"
 #include "combo/rando/SoloEntranceMmRuntime.h"
+#include "combo/rando/SoloEntranceMmOverworld.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 #include <ship/window/Window.h>
@@ -300,6 +301,34 @@ std::string GetRouteSourceLabel(int32_t entrance) {
     }
     auto name = MmArrivalName(portal->entrance, runtime.Catalogue());
     return name.empty() ? name : "Exit from " + name;
+}
+
+bool HasShuffledEntranceRoutes() {
+    uint64_t revision;
+    return IS_RANDO && GetRuntime(revision).Enabled();
+}
+
+std::string DiscoveredShuffledEntranceDestination(int32_t source) {
+    if (!Combo_IsCombinedGame()) {
+        source = ComboSoloMmOverworld::Canonicalize(source);
+    }
+    const auto discovered = Discovered(gSaveContext.save.shipSaveInfo.rando);
+    if (std::find(discovered.begin(), discovered.end(), source) == discovered.end())
+        return {};
+
+    uint64_t revision;
+    const auto& runtime = GetRuntime(revision);
+    auto route = runtime.Lookup(Phase::BeforeNative, source);
+    if (!route) {
+        route = runtime.Lookup(Phase::AfterNative, source);
+    }
+    if (!route || route->to == Endpoint{ 1, source })
+        return {};
+    auto name = ArrivalName(route->to, runtime.Catalogue());
+    if (constexpr std::string_view prefix = "OoT · "; route->to.game == 0 && name.starts_with(prefix)) {
+        name.erase(0, prefix.size());
+    }
+    return name;
 }
 
 void Window::DrawElement() {

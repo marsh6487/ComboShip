@@ -1058,6 +1058,8 @@ static int32_t OOT_FillItemDrawInfo(RandomizerGet rg, CwItemDrawInfo* out, const
                                                              : rg;
     if (effRg == RG_MAGIC_MIRROR)
         return CwDescribeMagicMirror(out);
+    if (effRg == RG_BANJO_MASK)
+        return CwDescribeBanjoMask(out);
     switch (effRg) {
         case RG_KOKIRI_SWORD:
         case RG_MASTER_SWORD:

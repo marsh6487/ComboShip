@@ -369,6 +369,15 @@ static bool EnItem00_GiveRecoveryHeart(PlayState* play) {
 #endif
 }
 
+static bool EnItem00_CanRefillBeans(void) {
+    return INV_CONTENT(ITEM_BEAN) == ITEM_BEAN && AMMO(ITEM_BEAN) < 10;
+}
+
+bool Item_TryDropMagicBean(PlayState* play, Vec3f* spawnPos) {
+    return EnItem00_CanRefillBeans() && !CVarGetInteger(CVAR_ENHANCEMENT("NoRandomDrops"), 0) &&
+           Rand_ZeroOne() < 1.0f / 64.0f && Item_DropCollectible(play, spawnPos, ITEM00_MAGIC_BEAN) != NULL;
+}
+
 void EnItem00_Init(Actor* thisx, PlayState* play) {
     EnItem00* this = (EnItem00*)thisx;
     s32 pad;
@@ -451,6 +460,7 @@ void EnItem00_Init(Actor* thisx, PlayState* play) {
         case ITEM00_MAGIC_SMALL:
         case ITEM00_SEEDS:
         case ITEM00_BOMBS_SPECIAL:
+        case ITEM00_MAGIC_BEAN:
             Actor_SetScale(&this->actor, 0.03f);
             this->scale = 0.03f;
             yOffset = 320.0f;
@@ -796,11 +806,13 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
     s32 pad;
 
     // Rotate some drops when 3D drops are on, otherwise reset rotation back to 0 for billboard effect
-    if ((this->actor.params == ITEM00_HEART && this->unk_15A >= 0) ||
-        (this->actor.params >= ITEM00_ARROWS_SMALL && this->actor.params <= ITEM00_SMALL_KEY) ||
-        this->actor.params == ITEM00_BOMBS_A || this->actor.params == ITEM00_ARROWS_SINGLE ||
-        this->actor.params == ITEM00_BOMBS_SPECIAL ||
-        (this->actor.params >= ITEM00_BOMBCHU && this->actor.params <= ITEM00_SOH_GIVE_ITEM_ENTRY_GI)) {
+    if (this->actor.params == ITEM00_MAGIC_BEAN) {
+        this->actor.shape.rot.y += 960;
+    } else if ((this->actor.params == ITEM00_HEART && this->unk_15A >= 0) ||
+               (this->actor.params >= ITEM00_ARROWS_SMALL && this->actor.params <= ITEM00_SMALL_KEY) ||
+               this->actor.params == ITEM00_BOMBS_A || this->actor.params == ITEM00_ARROWS_SINGLE ||
+               this->actor.params == ITEM00_BOMBS_SPECIAL ||
+               (this->actor.params >= ITEM00_BOMBCHU && this->actor.params <= ITEM00_SOH_GIVE_ITEM_ENTRY_GI)) {
         if (CVarGetInteger(CVAR_ENHANCEMENT("NewDrops"), 0) ||
             (this->actor.params >= ITEM00_SOH_DUMMY && this->actor.params <= ITEM00_SOH_GIVE_ITEM_ENTRY_GI)) {
             this->actor.shape.rot.y += 960;
@@ -957,6 +969,12 @@ void EnItem00_Update(Actor* thisx, PlayState* play) {
         case ITEM00_ARROWS_LARGE:
             Item_Give(play, ITEM_ARROWS_LARGE);
             customPickupSfx = PickupSfx_TryPlay(PICKUP_SFX_AMMO);
+            break;
+        case ITEM00_MAGIC_BEAN:
+            if (EnItem00_CanRefillBeans()) {
+                // A grass refill does not advance the salesman's purchase counter.
+                Inventory_ChangeAmmo(ITEM_BEAN, 1);
+            }
             break;
         case ITEM00_SEEDS:
             getItemId = GI_SEEDS_5;
@@ -1238,6 +1256,10 @@ void EnItem00_Draw(Actor* thisx, PlayState* play) {
                 break;
             case ITEM00_TUNIC_GORON:
                 GetItem_Draw(play, GID_TUNIC_GORON);
+                break;
+            case ITEM00_MAGIC_BEAN:
+                Matrix_Scale(9.0f, 9.0f, 9.0f, MTXMODE_APPLY);
+                GetItem_Draw(play, GID_BEAN);
                 break;
             case ITEM00_FLEXIBLE:
                 break;

@@ -4,8 +4,8 @@
 This is a partial-source regression fixture, not a game build. Soil executes the
 real latch/spawner and native parameter/collected-token/chime branches. The well
 executes its complete native init/update. Market executes native entry guards,
-the complete target search, and the complete A-talk offer functions. The large
-unchanged graphics bodies and ordinary companion update tails are sentinels.
+the complete target search, and the complete A-talk offer functions. Ice
+executes the registered season actor hooks without an engine to load rooms.
 """
 from pathlib import Path
 import argparse
@@ -377,14 +377,95 @@ int main() {
     return COMMON + defines + functions + main
 
 
+def ice_actors(root):
+    scene = (root / 'soh/mods/season_scene.cpp').read_text()
+    start = scene.index('typedef enum {\n    SEASON_RULE_ABSENT')
+    rules = scene[start:scene.index('\n// ===', start)]
+    registration = block(scene, 'void RegisterSeasonSceneEffects()')
+    hooks = '\n'.join(re.findall(
+        r'COND_ID_HOOK\(OnActorInit, (?:ACTOR_BG_ICE_SHELTER|ACTOR_BG_ICE_TURARA|ACTOR_OBJECT_KANKYO),[^;]+;',
+        registration))
+    return COMMON + r'''
+enum { SCENE_ICE_CAVERN = 0x09, SCENE_ZORAS_DOMAIN = 0x58, SCENE_KOKIRI_FOREST = 0x55 };
+enum { ACTOR_BG_ICE_SHELTER = 0xEF, ACTOR_BG_ICE_TURARA = 0x1C7, ACTOR_OBJECT_KANKYO = 0x97 };
+enum { RSK_SHUFFLE_RED_ICE, RSK_SHUFFLE_ICICLES, BGACTOR_NEG_ONE = -1 };
+struct PlayState {
+    int sceneNum = SCENE_ICE_CAVERN;
+    struct { int dyna; } colCtx;
+};
+struct DynaPolyActor { Actor actor; int bgId; };
+static PlayState* gPlayState;
+static bool randomizer, settings[2];
+static int killed, removedCollision;
+static void (*onInit[512])(void*);
+#define IS_RANDO randomizer
+#define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define COND_ID_HOOK(event, actor, enabled, callback) do { if (enabled) onInit[actor] = callback; } while (0)
+static u8 Randomizer_GetSettingValue(int key) { return settings[key]; }
+static void Actor_Kill(Actor*) { ++killed; }
+static void DynaPoly_DeleteBgActor(PlayState*, int*, int) { ++removedCollision; }
+''' + block(scene, 'static u8 SeasonScene_Active(void) {') + '\n' + rules + '\n' + r'''
+int main() {
+    ''' + hooks + r'''
+    PlayState play;
+    gPlayState = &play;
+    auto survives = [](s16 id, s16 params) {
+        DynaPolyActor actor{{}, 7};
+        actor.actor.id = id;
+        actor.actor.params = params;
+        killed = removedCollision = 0;
+        assert(onInit[id] != nullptr);
+        onInit[id](&actor.actor);
+        return !killed && !removedCollision && actor.bgId == 7;
+    };
+    for (int currentSeason : { SEASON_OFF, SEASON_SPRING, SEASON_SUMMER, SEASON_AUTUMN, SEASON_WINTER }) {
+        season = currentSeason;
+        for (bool isRando : {false, true}) {
+            randomizer = isRando;
+            for (bool redIceShuffled : {false, true}) {
+                settings[RSK_SHUFFLE_RED_ICE] = redIceShuffled;
+                for (bool iciclesShuffled : {false, true}) {
+                    settings[RSK_SHUFFLE_ICICLES] = iciclesShuffled;
+                    play.sceneNum = SCENE_ICE_CAVERN;
+                    check(survives(ACTOR_BG_ICE_SHELTER, 0x0100) && survives(ACTOR_BG_ICE_SHELTER, 0x0341),
+                          "Ice Cavern red ice lost its actor or collision");
+                    check(survives(ACTOR_BG_ICE_TURARA, 0) && survives(ACTOR_BG_ICE_TURARA, 1) &&
+                              survives(ACTOR_BG_ICE_TURARA, 2),
+                          "Ice Cavern stalagmites or falling icicles lost their actor or collision");
+                    play.sceneNum = SCENE_ZORAS_DOMAIN;
+                    check(survives(ACTOR_BG_ICE_SHELTER, 0x0400) ==
+                              (season != SEASON_SUMMER || (isRando && redIceShuffled)),
+                          "Summer must preserve shuffled red ice and retain the ordinary thaw");
+                    check(survives(ACTOR_BG_ICE_TURARA, 1) ==
+                              (season != SEASON_SUMMER || (isRando && iciclesShuffled)),
+                          "Summer must preserve shuffled icicles and retain the ordinary thaw");
+                }
+            }
+        }
+    }
+    play.sceneNum = SCENE_KOKIRI_FOREST;
+    season = SEASON_WINTER;
+    check(!survives(ACTOR_OBJECT_KANKYO, 0) && survives(ACTOR_OBJECT_KANKYO, 3),
+          "Winter fairy and seasonal snow rules changed");
+    if (failures.empty()) {
+        std::puts("PASS ice actors: all seasons, native collision, independent shuffle settings and winter scenery");
+    }
+    return !failures.empty();
+}
+'''
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument('--case', choices=('soil','well','market','all'), default='all')
+    parser.add_argument('--case', choices=('soil','well','market','ice','all'), default='all')
     args = parser.parse_args()
     cases = []
     if args.case in ('soil','all'): cases.append(('soil',soil(args.root),True))
     if args.case in ('well','all'): cases.append(('well',well(args.root),True))
+    if args.case in ('ice','all'):
+        for combo in (True, False):
+            cases.append((f'ice-{combo}', ice_actors(args.root), combo))
     if args.case in ('market','all'):
         for host in ('soh','mm'):
             for combo in (True,False): cases.append((f'market-{host}-{combo}',market(args.root,host),combo))

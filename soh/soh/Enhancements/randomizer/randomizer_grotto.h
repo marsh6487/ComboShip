@@ -27,6 +27,7 @@ extern "C" {
 void Grotto_InitExitAndLoadLists(void);
 void Grotto_SetExitOverride(s16 originalIndex, s16 overrideIndex);
 void Grotto_SetLoadOverride(s16 originalIndex, s16 overrideIndex);
+s16 Grotto_GetLogicalOverride(s16 source);
 s16 Grotto_GetEntranceValueHandlingGrottoRando(s16 nextEntranceIndex);
 s16 Grotto_OverrideSpecialEntrance(s16 nextEntranceIndex);
 void Grotto_OverrideActorEntrance(Actor* thisx);
@@ -34,6 +35,7 @@ void Grotto_ForceGrottoReturnOnSpecialEntrance(void);
 void Grotto_ForceGrottoReturn(void);
 void Grotto_ForceRegularVoidOut(void);
 void Grotto_SanitizeEntranceType(void);
+s16 Grotto_FindLoadSource(s8 content, s16 scene);
 s16 Grotto_GetRenamedGrottoIndexFromOriginal(s8 content, s16 scene); // SOH [Unbound] scene s8 -> s16
 s8 Grotto_CurrentGrotto();
 #ifdef __cplusplus

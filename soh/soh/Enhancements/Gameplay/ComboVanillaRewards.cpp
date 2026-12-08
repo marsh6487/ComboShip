@@ -22,7 +22,10 @@ extern "C" {
 #include "mods/items/logic/twilight_upgrade.h"
 #include "mods/transformation_masks/custom_forms.h"
 #include "soh/Enhancements/randomizer/RocsFeatherCycle.h"
+#include "soh/Enhancements/randomizer/randomizer_entrance.h"
+#include "soh/Enhancements/randomizer/randomizer_grotto.h"
 u8 Cane_GiveSkill(u8 skill);
+u8 Randomizer_GetSettingValue(RandomizerSettingKey key);
 extern PlayState* gPlayState;
 }
 
@@ -355,6 +358,8 @@ static bool NativeBowlingPrize(PlayState* play, const GetItemEntry& entry) {
 
 constexpr int kReceiptBit = 0x40000000;
 constexpr u16 kOfferText = 0x8EE0, kReceiptText = 0x8EE1, kResultText = 0x8EE2;
+constexpr u16 kWorldSeasonText = 0x8EF0;
+constexpr std::array kSeasonItems = { RG_SEASON_SPRING, RG_SEASON_SUMMER, RG_SEASON_AUTUMN, RG_SEASON_WINTER };
 RewardHost sHost = nullptr;
 const Reward* sReceiptReward = nullptr;
 int sReceiptSlot = -1, sReceiptTicket = 0, sSequence = 0;
@@ -381,8 +386,8 @@ static int Host(RewardAction action, const Reward& reward, int slot, const char*
     return sHost ? sHost(static_cast<int>(action), 0, slot, reward.checkId, native) : -1;
 }
 
-static bool Safe(PlayState* play) {
-    if (!Active() || play != gPlayState || play->transitionTrigger != TRANS_TRIGGER_OFF ||
+static bool Safe(PlayState* play, bool worldPickup = false) {
+    if ((!worldPickup && !Active()) || !play || play != gPlayState || play->transitionTrigger != TRANS_TRIGGER_OFF ||
         play->transitionMode != TRANS_MODE_OFF || play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0 ||
         play->gameOverCtx.state != GAMEOVER_INACTIVE || play->csCtx.state != CS_STATE_IDLE ||
         gSaveContext.cutsceneTrigger)
@@ -420,10 +425,8 @@ static RandomizerGet PresentationId(const Reward& reward) {
                                               RG_SLATE_RUNE_MASTER_CYCLE, RG_DESIRE_SENSOR };
             return reward.payload < std::size(ids) ? ids[reward.payload] : RG_NONE;
         }
-        case RewardKind::Season: {
-            constexpr RandomizerGet ids[] = { RG_SEASON_SPRING, RG_SEASON_SUMMER, RG_SEASON_AUTUMN, RG_SEASON_WINTER };
-            return reward.payload < std::size(ids) ? ids[reward.payload] : RG_NONE;
-        }
+        case RewardKind::Season:
+            return reward.payload < kSeasonItems.size() ? kSeasonItems[reward.payload] : RG_NONE;
         case RewardKind::SeasonRod:
             return RG_ROD_OF_SEASONS;
         case RewardKind::Equipment: {
@@ -649,6 +652,20 @@ static Actor* CurrentTalkActor(PlayState* play) {
 }
 
 static void RewardText(u16* textId, bool* fromTable) {
+    if (*textId >= kWorldSeasonText && *textId < kWorldSeasonText + kSeasonItems.size()) {
+        const unsigned season = *textId - kWorldSeasonText;
+        for (const auto& reward : kRewards) {
+            if (reward.kind == RewardKind::Season && reward.payload == season) {
+                const char* instruction = Seasons_HasRod() ? "&Use the Rod of Seasons to select it."
+                                                           : "&You received the %gRod of Seasons%w!";
+                CustomMessage message(std::string("You found the %g") + reward.label + "%w season!" + instruction);
+                message.AutoFormat();
+                message.LoadIntoFont();
+                *fromTable = false;
+                return;
+            }
+        }
+    }
     if (*textId != kOfferText && *textId != kReceiptText && *textId != kResultText)
         return;
     const Reward* reward = nullptr;
@@ -750,14 +767,6 @@ static bool Anchor(const Reward& reward, const NativeRewardBinding& binding, Vec
     auto* play = gPlayState;
     if (binding.scene != play->sceneNum)
         return false;
-    if (reward.kind == RewardKind::SeasonRod && std::string_view(reward.location) == "lost_woods_kokiri") {
-        if (play->roomCtx.curRoom.num != 0)
-            return false;
-        // The native room-zero clearing is centered at x/z zero. The loaded
-        // collision still validates the floor and clearance before spawning.
-        point = { 0, 0, 0 };
-        return true;
-    }
     if (!sEntryReady || !play->linkActorEntry)
         return false;
     const bool forestMeadow = std::string_view(reward.location) == "sacred_forest_meadow";
@@ -879,7 +888,8 @@ static void SpawnRewards() {
     sLastSpawnRoom = play->roomCtx.curRoom.num;
     for (unsigned i = 0; i < std::size(kRewards); ++i) {
         const auto& reward = kRewards[i];
-        if (reward.game != Game::Oot)
+        // Seasons have their own free world actors. Keep the legacy receipt IDs for old saves.
+        if (reward.game != Game::Oot || reward.kind == RewardKind::Season || reward.kind == RewardKind::SeasonRod)
             continue;
         const auto binding = NativeBinding(reward.location);
         if (binding.scene != play->sceneNum || !NativePrerequisite(reward.prerequisite) ||
@@ -899,11 +909,168 @@ static void SpawnRewards() {
         if (present)
             continue;
         Vec3f anchor, position;
-        const bool centerRod =
-            reward.kind == RewardKind::SeasonRod && std::string_view(reward.location) == "lost_woods_kokiri";
-        if (!Anchor(reward, binding, anchor) || !SafeRewardPosition(play, anchor, i, position, centerRod))
+        if (!Anchor(reward, binding, anchor) || !SafeRewardPosition(play, anchor, i, position))
             continue;
         Actor_Spawn(&play->actorCtx, play, sActorId, position.x, position.y, position.z, 0, 0, 0, i);
+    }
+}
+
+struct FixedSeasonActor {
+    Actor actor;
+    GetItemEntry entry;
+};
+
+struct SeasonSpawns {
+    PlayState* play = nullptr;
+    unsigned entranceCount = 0;
+    const ActorEntry* entries = nullptr;
+    unsigned entryCount = 0;
+} sSeasonSpawns;
+s16 sSeasonActorId = -1;
+
+static bool WorldSeasonsActive() {
+    return gPlayState && gPlayState->state.running && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+           gSaveContext.fileNum <= 2 && !IS_BOSS_RUSH;
+}
+
+static bool WorldSeasonGrant(PlayState* play, const GetItemEntry& entry) {
+    if (entry.textId < kWorldSeasonText || entry.textId >= kWorldSeasonText + kSeasonItems.size() ||
+        entry.comboMarketReceipt || entry.comboForeignCheck) {
+        return false;
+    }
+    const unsigned season = entry.textId - kWorldSeasonText;
+    const auto* player = WorldSeasonsActive() && gPlayState == play ? GET_PLAYER(play) : nullptr;
+    if (player && (player->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) && entry.getItemId == kSeasonItems[season] &&
+        player->getItemEntry.textId == entry.textId && !(Nei_Save()->seasonsOwned & (1u << season))) {
+        const u8 previous = Seasons_HasRod() ? Seasons_GetSeason() : SEASON_OFF;
+        Seasons_GrantSeason(season);
+        Seasons_SetSeason(previous);
+    }
+    // The native item animation completes, but this grant does not enter the shuffled-item ledger.
+    return true;
+}
+
+static const Reward* LocalSeason(const Actor* actor) {
+    const auto index = static_cast<unsigned>(actor->params);
+    if (index >= std::size(kRewards) ||
+        FixedSeasonLocation(kRewards[index], Game::Oot, Combo_IsCombinedGame()).empty()) {
+        return nullptr;
+    }
+    return &kRewards[index];
+}
+
+static NativeRewardBinding FixedSeasonStartBinding() {
+    const bool adult = IS_RANDO ? Randomizer_GetSettingValue(RSK_SELECTED_STARTING_AGE) == RO_AGE_ADULT : LINK_IS_ADULT;
+    int entrance = adult ? ENTR_TEMPLE_OF_TIME_WARP_PAD : ENTR_LINKS_HOUSE_CHILD_SPAWN;
+    if (IS_RANDO && Randomizer_GetSettingValue(RSK_SHUFFLE_OVERWORLD_SPAWNS)) {
+        const s16 source = adult ? ENTR_HYRULE_FIELD_10 : ENTR_LINKS_HOUSE_CHILD_SPAWN;
+        const s16 target = Entrance_GetOverride(source);
+        if (target >= ENTRANCE_GROTTO_LOAD_START && target < ENTRANCE_GROTTO_LOAD_START + NUM_GROTTOS &&
+            Grotto_CurrentGrotto() != target - ENTRANCE_GROTTO_LOAD_START) {
+            return {};
+        }
+        entrance = Entrance_PeekNextIndexOverride(source);
+    }
+    if (!gEntranceTable || entrance < 0 || entrance >= ENTR_MAX) {
+        return {};
+    }
+    return { gEntranceTable[entrance].scene, entrance };
+}
+
+static bool FixedSeasonAnchor(PlayState* play, const NativeRewardBinding& binding, Vec3f& point,
+                              bool useLoadedStart = false) {
+    if (sSeasonSpawns.play != play || !sSeasonSpawns.entries || !play->setupEntranceList || !gEntranceTable ||
+        binding.entrance < 0 || binding.entrance >= ENTR_MAX ||
+        gEntranceTable[binding.entrance].scene != play->sceneNum) {
+        return false;
+    }
+    const unsigned entrance = gEntranceTable[binding.entrance].spawn;
+    if (entrance >= sSeasonSpawns.entranceCount) {
+        return false;
+    }
+    const auto& native = play->setupEntranceList[entrance];
+    if (native.room != play->roomCtx.curRoom.num || native.spawn >= sSeasonSpawns.entryCount) {
+        return false;
+    }
+    // The rando scene initializer can adjust a landing after the header loads.
+    const ActorEntry* entry = useLoadedStart && play->curSpawn == entrance && play->linkActorEntry
+                                  ? play->linkActorEntry
+                                  : &sSeasonSpawns.entries[native.spawn];
+    const auto& position = entry->pos;
+    point = { static_cast<float>(position.x), static_cast<float>(position.y), static_cast<float>(position.z) };
+    return true;
+}
+
+static void FixedSeasonInit(Actor* actor, PlayState*) {
+    const auto* reward = LocalSeason(actor);
+    if (!reward || NativeOwned(*reward)) {
+        Actor_Kill(actor);
+        return;
+    }
+    const auto entry = Rando::StaticData::RetrieveItem(PresentationId(*reward)).GetGIEntryUnresolved();
+    if (!entry || entry->modIndex != MOD_RANDOMIZER) {
+        Actor_Kill(actor);
+        return;
+    }
+    auto* pickup = reinterpret_cast<FixedSeasonActor*>(actor);
+    pickup->entry = *entry;
+    pickup->entry.getItemFrom = ITEM_FROM_FREESTANDING;
+    pickup->entry.textId = kWorldSeasonText + reward->payload;
+    Actor_SetScale(actor, 0.2f);
+}
+
+static void FixedSeasonUpdate(Actor* actor, PlayState* play) {
+    const auto* reward = LocalSeason(actor);
+    if (!WorldSeasonsActive() || !reward || NativeOwned(*reward)) {
+        Actor_Kill(actor);
+        return;
+    }
+    if (Actor_HasParent(actor, play)) {
+        actor->draw = nullptr;
+        return;
+    }
+    actor->shape.rot.y += 600;
+    if (Safe(play, true) && Message_GetState(&play->msgCtx) == TEXT_STATE_NONE) {
+        GiveItemEntryFromActor(actor, play, reinterpret_cast<FixedSeasonActor*>(actor)->entry, 28.0f, 45.0f);
+    }
+}
+
+static void FixedSeasonDraw(Actor* actor, PlayState* play) {
+    func_8002EBCC(actor, play, 0);
+    func_8002ED80(actor, play, 0);
+    GetItemEntry_Draw(play, reinterpret_cast<FixedSeasonActor*>(actor)->entry);
+}
+
+static void SpawnFixedSeasons() {
+    auto* play = gPlayState;
+    if (!WorldSeasonsActive() || !Safe(play, true) || sSeasonActorId < 0 || !play->colCtx.colHeader ||
+        play->gameplayFrames % 16 != 0) {
+        return;
+    }
+    for (unsigned index = 0; index < std::size(kRewards); ++index) {
+        const auto& reward = kRewards[index];
+        const auto location = FixedSeasonLocation(reward, Game::Oot, Combo_IsCombinedGame());
+        if (location.empty() || NativeOwned(reward)) {
+            continue;
+        }
+        const bool atSeedStart = location == "oot_seed_start";
+        const auto binding = atSeedStart ? FixedSeasonStartBinding() : NativeBinding(location);
+        if (binding.scene != play->sceneNum) {
+            continue;
+        }
+        bool present = false;
+        for (auto* actor = play->actorCtx.actorLists[ACTORCAT_MISC].head; actor; actor = actor->next) {
+            if (actor->id == sSeasonActorId && actor->params == index && actor->update) {
+                present = true;
+                break;
+            }
+        }
+        Vec3f anchor, position;
+        if (!present && FixedSeasonAnchor(play, binding, anchor, atSeedStart) &&
+            (SafeRewardPosition(play, anchor, index, position) ||
+             (atSeedStart && SafeRewardPosition(play, anchor, index, position, true)))) {
+            Actor_Spawn(&play->actorCtx, play, sSeasonActorId, position.x, position.y, position.z, 0, 0, 0, index);
+        }
     }
 }
 
@@ -922,6 +1089,17 @@ static void Register() {
     actor.update = RewardUpdate;
     actor.draw = RewardDraw;
     sActorId = ActorDB::Instance->AddEntry(actor).entry.id;
+    ActorDBInit season;
+    season.name = "FixedSeasonPickup";
+    season.desc = "Fixed location for a Rod of Seasons power";
+    season.category = ACTORCAT_MISC;
+    season.flags = ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED;
+    season.objectId = OBJECT_GAMEPLAY_KEEP;
+    season.instanceSize = sizeof(FixedSeasonActor);
+    season.init = FixedSeasonInit;
+    season.update = FixedSeasonUpdate;
+    season.draw = FixedSeasonDraw;
+    sSeasonActorId = ActorDB::Instance->AddEntry(season).entry.id;
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s16) {
         CancelReceipt(true);
         sEntryReady = false;
@@ -937,6 +1115,7 @@ static void Register() {
             SaveManager::Instance->SaveFile(gSaveContext.fileNum);
     });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>(SpawnRewards);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>(SpawnFixedSeasons);
 }
 static RegisterShipInitFunc sInit(Register);
 
@@ -947,6 +1126,23 @@ extern "C" COMBO_EXPORT void SOH_SetComboVanillaRewardCallback(ComboVanilla::Rew
 }
 
 extern "C" bool ComboVanillaOot_TryReceiptGrant(PlayState* play, GetItemEntry entry) {
-    return FixedReceiptGrant(play, entry);
+    return WorldSeasonGrant(play, entry) || FixedReceiptGrant(play, entry);
+}
+
+extern "C" void ComboFixedSeasonOot_BeginScene(PlayState* play) {
+    sSeasonSpawns = { play };
+}
+
+extern "C" void ComboFixedSeasonOot_ReadEntrances(PlayState* play, unsigned count) {
+    if (sSeasonSpawns.play == play) {
+        sSeasonSpawns.entranceCount = count;
+    }
+}
+
+extern "C" void ComboFixedSeasonOot_ReadSpawns(PlayState* play, const ActorEntry* entries, unsigned count) {
+    if (sSeasonSpawns.play == play) {
+        sSeasonSpawns.entries = entries;
+        sSeasonSpawns.entryCount = count;
+    }
 }
 #endif

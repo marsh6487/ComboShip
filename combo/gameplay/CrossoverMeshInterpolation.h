@@ -13,6 +13,7 @@ typedef enum {
     CROSSOVER_MESH_PIKACHU,
     CROSSOVER_MESH_MARIO,
     CROSSOVER_MESH_WOLF_LINK,
+    CROSSOVER_MESH_BANJO,
 } CrossoverMeshKind;
 
 typedef struct {
@@ -34,6 +35,6 @@ namespace Combo {
 inline constexpr char kTransformationInterpolationCvar[] = "gSettings.InterpolateTransformationForms";
 inline constexpr char kTransformationInterpolationLabel[] = "Interpolate Transformation Forms";
 inline constexpr char kTransformationInterpolationTooltip[] =
-    "Smooth Pikachu, Mario, and Wolf Link when Current FPS is above 20.";
+    "Smooth Pikachu, Mario, Wolf Link, and Banjo when Current FPS is above 20.";
 } // namespace Combo
 #endif

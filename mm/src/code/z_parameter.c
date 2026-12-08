@@ -2978,13 +2978,24 @@ static bool Interface_UpdateDekuFlightBButton(PlayState* play) {
  * A continuation of the if-else chain from Interface_UpdateButtonsPart1
  * Also used directly when opening the pause menu i.e. skips part 1
  */
-static void Interface_RestoreStashedLongsword(PlayState* play) {
-    // B may be empty during horseback play without a bow. The temporary B
-    // assignment saved the actual sword in buttonStatus; the short-sword tier
-    // cannot identify that sword after a dismount or a scene change.
-    if (GET_PLAYER_FORM == PLAYER_FORM_HUMAN && MmSword_IsLongsword(gSaveContext.buttonStatus[EQUIP_SLOT_B]) &&
-        (CUR_FORM_EQUIP(EQUIP_SLOT_B) == ITEM_NONE || MmSword_IsTemporaryBItem(CUR_FORM_EQUIP(EQUIP_SLOT_B)))) {
-        CUR_FORM_EQUIP(EQUIP_SLOT_B) = gSaveContext.buttonStatus[EQUIP_SLOT_B];
+static void Interface_RestoreStashedSword(PlayState* play) {
+    const u8 bItem = CUR_FORM_EQUIP(EQUIP_SLOT_B);
+    if (GET_PLAYER_FORM != PLAYER_FORM_HUMAN || (bItem != ITEM_NONE && !MmSword_IsTemporaryBItem(bItem))) {
+        return;
+    }
+
+    // Riding without a bow leaves B empty. The stashed item preserves the exact
+    // weapon, including Master Sword and longswords that borrow another equip value.
+    const u8 stashed = gSaveContext.buttonStatus[EQUIP_SLOT_B];
+    const u8 tier = GET_CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD);
+    const u8 extSword = Nei_Save()->extEquipSword;
+    const bool shortSword =
+        tier >= EQUIP_VALUE_SWORD_KOKIRI && tier <= EQUIP_VALUE_SWORD_GILDED &&
+        ((stashed >= ITEM_SWORD_KOKIRI && stashed <= ITEM_SWORD_GILDED) || stashed == ITEM_SWORD_MASTER);
+    const bool longSword = MmSword_IsLongsword(stashed) || stashed == ITEM_SWORD_KNIFE;
+    const bool extendedSword = extSword != 0 && stashed == ExtEquip_GetItemId(EQUIP_TYPE_SWORD, extSword);
+    if (shortSword || longSword || extendedSword) {
+        CUR_FORM_EQUIP(EQUIP_SLOT_B) = stashed;
         gSaveContext.buttonStatus[EQUIP_SLOT_B] = BTN_ENABLED;
         Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
     }
@@ -3363,7 +3374,7 @@ void Interface_UpdateButtonsPart2(PlayState* play) {
         }
     } else {
         // End of special event cases
-        Interface_RestoreStashedLongsword(play);
+        Interface_RestoreStashedSword(play);
 
         // B button
         if ((interfaceCtx->bButtonPlayerDoAction == DO_ACTION_EXPLODE) && (player->currentMask == PLAYER_MASK_BLAST) &&
@@ -4286,7 +4297,7 @@ void Interface_LoadItemIcon(PlayState* play, u8 btn) {
  */
 void Interface_UpdateButtonsAlt(PlayState* play, u16 flag) {
     if (flag) {
-        Interface_RestoreStashedLongsword(play);
+        Interface_RestoreStashedSword(play);
         if ((BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_BOW) ||
             (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_BOMB) ||
             (BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_BOMBCHU) ||

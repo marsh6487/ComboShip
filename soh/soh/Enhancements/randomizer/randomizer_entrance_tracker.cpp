@@ -4,6 +4,7 @@
 #include "soh/SohGui/SohGui.hpp"
 
 #include <string>
+#include <string_view>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -17,6 +18,7 @@ bool Combo_OotIsForeground(void);
 extern "C" uint64_t Combo_SOH_TrackerSeedRevision(void);
 extern "C" int Combo_SOH_GetTrackerDestination(int32_t, int32_t, int*, int32_t*, const char**, int*, int32_t*, int*);
 extern "C" int32_t Combo_SOH_TrackerSource(size_t);
+extern "C" int Combo_SOH_CrossDungeonRuntimeEnabled(void);
 #endif
 #include <vector>
 #include <libultraship/controller/controldeck/ControlDeck.h>
@@ -30,6 +32,7 @@ extern "C" {
 extern PlayState* gPlayState;
 
 #include "soh/Enhancements/randomizer/randomizer_entrance.h"
+#include "soh/Enhancements/randomizer/randomizer_grotto.h"
 #include "soh/Enhancements/randomizer/randomizerTypes.h"
 }
 
@@ -567,13 +570,15 @@ static const EntranceData* GetSourceData(s16 index) {
     const auto* data = GetEntranceData(index);
     return data ? data : &unknownEntrance;
 }
-static const EntranceData* GetDestinationData(const EntranceOverride& entrance) {
+static const EntranceData* GetDestinationData(const EntranceOverride& entrance, bool* changed = nullptr) {
     int game = 0, pool = -1, ingress = 1;
     int32_t index = entrance.override, reverse = -1;
     const char* id = nullptr;
 #ifdef COMBO_BUILD
     Combo_SOH_GetTrackerDestination(entrance.index, entrance.override, &game, &index, &id, &pool, &reverse, &ingress);
 #endif
+    if (changed)
+        *changed = game != 0 || index != entrance.index;
     if (game == 0)
         if (const auto* native = GetEntranceData(static_cast<s16>(index)))
             return native;
@@ -625,6 +630,37 @@ static const EntranceData* GetDestinationData(const EntranceOverride& entrance) 
     auto& stored = trackerDestinations[{ entrance.index, entrance.override }];
     stored = std::move(data);
     return &stored;
+}
+
+bool HasShuffledEntranceRoutes() {
+    if (!IS_RANDO)
+        return false;
+#ifdef COMBO_BUILD
+    if (Combo_SOH_CrossDungeonRuntimeEnabled())
+        return true;
+#endif
+    auto* native = Randomizer_GetEntranceOverrides();
+    return native && !Entrance_EntranceIsNull(native);
+}
+
+std::string DiscoveredShuffledEntranceDestination(int32_t source) {
+    if (source < 0 || source > MAX_ENTRANCE_RANDO_USED_INDEX || !IsEntranceDiscovered(static_cast<s16>(source)))
+        return {};
+
+    EntranceOverride route{};
+    route.index = static_cast<s16>(source);
+    // A regular entrance can lead to a grotto. Only a physical grotto source reads the grotto override table.
+    route.override = route.index >= ENTRANCE_GROTTO_LOAD_START ? Grotto_GetLogicalOverride(route.index)
+                                                               : Entrance_GetOverride(route.index);
+    bool changed;
+    const auto* destination = GetDestinationData(route, &changed);
+    if (!changed)
+        return {};
+    std::string_view name = destination->destination;
+    if (destination->dstGroup == ENTRANCE_GROUP_MM && name.starts_with("MM ")) {
+        name.remove_prefix(3);
+    }
+    return std::string(name);
 }
 
 void LoadFromPreset(const nlohmann::json& info) {

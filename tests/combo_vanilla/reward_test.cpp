@@ -20,6 +20,21 @@ int main() {
     const auto* cape = FindReward("vanilla.nei.rocs_cape");
     assert(cape && cape->payload == 0x9F); // Exact Cape, never a progressive Feather.
     assert(!FindReward("native.master_sword"));
+    assert(FixedSeasonLocation(*lantern, Game::Oot, true).empty());
+    assert(FixedSeasonLocation(*FindReward("vanilla.nei.rod_of_seasons"), Game::Oot, false).empty());
+    const auto& summer = *FindReward("vanilla.nei.season.summer");
+    for (const bool paired : { false, true }) {
+        assert(FixedSeasonLocation(summer, Game::Oot, paired) == "oot_seed_start");
+        assert(FixedSeasonLocation(summer, Game::Mm, paired) == "clock_tower_base");
+    }
+    for (const auto& reward : kRewards) {
+        if (reward.kind == RewardKind::Season && &reward != &summer) {
+            const auto other = reward.game == Game::Oot ? Game::Mm : Game::Oot;
+            assert(FixedSeasonLocation(reward, reward.game, true) == reward.location);
+            assert(FixedSeasonLocation(reward, other, true).empty());
+            assert(!FixedSeasonLocation(reward, other, false).empty());
+        }
+    }
     json live = NewFile(), disk = live;
     auto writer = [&](const json& draft) { disk = draft; return true; };
     Receipt receipt;

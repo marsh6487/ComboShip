@@ -65,11 +65,14 @@ fixture = fixture.replace("/* NATIVE_COPY */", function(
 fixture = fixture.replace("/* NATIVE_SAVE */", "\n".join(function(save, name) for name in (
     'extern "C" NeiSaveData* Nei_Save(', 'extern "C" uint16_t Nei_GetOwnedItem(',
     'extern "C" void Nei_SetOwnedItem(')))
-fixture = fixture.replace("/* NATIVE_ROD */", function(inventory, "void Seasons_GrantRod("))
+fixture = fixture.replace("/* NATIVE_ROD */", "\n".join(function(inventory, name) for name in (
+    "uint8_t Seasons_HasRod(", "void Seasons_GrantRod(")))
 # Preserve registry identities and native lookup. Only graphics/actor callbacks
 # and their unused metadata are omitted from this fixture's registry storage.
 registry_rows = []
 presentation_ids = set(re.findall(r"\bRG_[A-Z0-9_]+\b", function(adapter, "static RandomizerGet PresentationId(")))
+season_items = re.search(r"constexpr std::array kSeasonItems = .*?;", adapter)[0]
+presentation_ids.update(re.findall(r"\bRG_[A-Z0-9_]+\b", season_items))
 for row in re.findall(r"\{\s*(?:EXT_)?ITEM_[A-Z0-9_]+\s*,[^{}]*?\}", registry, re.S):
     fields = row[1:-1].split(",", 10)
     if len(fields) != 11:

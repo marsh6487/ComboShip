@@ -26,6 +26,7 @@
 
 #include "ComboSpinAttackGi.h"
 #include "ComboMaskShimmer.h"
+#include "ComboBanjoMaskGi.h"
 #include "ComboFairyBottle.h"
 #include "ComboBottleContents.h"
 #include "ComboSwordGiFit.h"
@@ -147,9 +148,10 @@ inline ComboForeignResolve ComboFillForeignDrawInfo(RandomizerCheck rc, int slot
     if (rcStatic == CW_DRAW_NOT_READY) {
         return ComboForeignResolve::NotReady; // MM's rando state isn't up — retry, don't freeze
     }
-    if (rcStatic == 0 || (raw.dlistCount <= 0 && raw.drawKind != CW_DRAW_KIND_SEASON_GI &&
-                          raw.drawKind != CW_DRAW_KIND_OOT_NATIVE_EQUIPMENT &&
-                          raw.drawKind != CW_DRAW_KIND_MAGIC_MIRROR && raw.drawKind != CW_DRAW_KIND_ZFG_WALLET)) {
+    if (rcStatic == 0 ||
+        (raw.dlistCount <= 0 && raw.drawKind != CW_DRAW_KIND_SEASON_GI &&
+         raw.drawKind != CW_DRAW_KIND_OOT_NATIVE_EQUIPMENT && raw.drawKind != CW_DRAW_KIND_MAGIC_MIRROR &&
+         raw.drawKind != CW_DRAW_KIND_ZFG_WALLET && raw.drawKind != CW_DRAW_KIND_BANJO_MASK)) {
         // ComboShip: no static DL row — try the animated ABI (MM stray fairies). MM only describes
         // the item; ComboForeignAnim_Draw (combo/menu/ComboForeignAnim.h) loads + draws it.
         static Fn_GetItemAnimDrawInfo sGetItemAnimDrawInfo = nullptr;
@@ -174,7 +176,8 @@ inline ComboForeignResolve ComboFillForeignDrawInfo(RandomizerCheck rc, int slot
 
     if (raw.drawKind == CW_DRAW_KIND_MM_KEY_RING && !CwValidMmKeyRingRecipe(&raw))
         return ComboForeignResolve::Unknown;
-    if ((raw.drawKind == CW_DRAW_KIND_MAGIC_MIRROR || raw.drawKind == CW_DRAW_KIND_ZFG_WALLET) &&
+    if ((raw.drawKind == CW_DRAW_KIND_MAGIC_MIRROR || raw.drawKind == CW_DRAW_KIND_ZFG_WALLET ||
+         raw.drawKind == CW_DRAW_KIND_BANJO_MASK) &&
         (raw.dlistCount != 0 || raw.opCount != 0))
         return ComboForeignResolve::Unknown;
     static constexpr char kOtrPrefix[] = "__OTR__";
@@ -1271,6 +1274,9 @@ inline void OOT_DrawComboForeign(PlayState* play, GetItemEntry* getItemEntry, bo
             break;
         case CW_DRAW_KIND_ZFG_WALLET:
             OOT_DrawForeignZfgWallet(play);
+            break;
+        case CW_DRAW_KIND_BANJO_MASK:
+            ComboDrawBanjoMaskGi(play);
             break;
         case CW_DRAW_KIND_MM_KEY_RING:
             ComboMmKeyRing::Draw(play, static_cast<int>(info->ops[0].b), info->dls[0], info->dls[1], info->dls[2],

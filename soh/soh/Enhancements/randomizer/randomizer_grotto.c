@@ -158,6 +158,16 @@ void Grotto_SetLoadOverride(s16 originalIndex, s16 overrideIndex) {
     grottoLoadList[id] = overrideIndex;
 }
 
+s16 Grotto_GetLogicalOverride(s16 source) {
+    if (source >= ENTRANCE_GROTTO_LOAD_START && source < ENTRANCE_GROTTO_LOAD_START + NUM_GROTTOS) {
+        return grottoLoadList[source - ENTRANCE_GROTTO_LOAD_START];
+    }
+    if (source >= ENTRANCE_GROTTO_EXIT_START && source < ENTRANCE_GROTTO_EXIT_START + NUM_GROTTOS) {
+        return grottoExitList[source - ENTRANCE_GROTTO_EXIT_START];
+    }
+    return source;
+}
+
 static void Grotto_SetupReturnInfo(GrottoReturnInfo grotto, RespawnMode respawnMode) {
     // Set necessary grotto return data to the Entrance Point, so that voiding out and setting FW work correctly
     gSaveContext.respawn[respawnMode].entranceIndex = grotto.entranceIndex;
@@ -346,31 +356,23 @@ void Grotto_OverrideActorEntrance(Actor* thisx) {
         return;
     }
 
-    s8 grottoContent = thisx->params & 0x00FF;
-
-    // Loop through the grotto load table until we find the matching index based
-    // on content and scene
-    for (s16 index = 0; index < NUM_GROTTOS; index++) {
-
-        if (grottoContent == grottoLoadTable[index].content && gPlayState->sceneNum == grottoLoadTable[index].scene) {
-            // Find the override for the matching index from the grotto Load List
-            Entrance_SetEntranceDiscovered(ENTRANCE_GROTTO_LOAD_START + index, false);
-            EntranceTracker_SetLastEntranceOverride(ENTRANCE_GROTTO_LOAD_START + index);
-            index = grottoLoadList[index];
-#ifdef COMBO_BUILD
-            // This native list lookup bypasses Entrance_OverrideNextIndex. Compose once here.
-            int32_t composed = Combo_IsCombinedGame() ? Combo_SOH_CrossDungeonRoute(index, false) : -1;
-            if (composed >= 0)
-                index = composed;
-#endif
-
-            // Run the index through the special entrances override check
-            lastEntranceType = GROTTO_LOAD;
-            gPlayState->nextEntranceIndex = Grotto_OverrideSpecialEntrance(index);
-            grottoEnteredViaDoorAna = true;
-            return;
-        }
+    s16 source = Grotto_FindLoadSource(thisx->params & 0x00FF, gPlayState->sceneNum);
+    if (source < 0) {
+        return;
     }
+    Entrance_SetEntranceDiscovered(source, false);
+    EntranceTracker_SetLastEntranceOverride(source);
+    s16 target = Grotto_GetLogicalOverride(source);
+#ifdef COMBO_BUILD
+    // This native list lookup bypasses Entrance_OverrideNextIndex. Compose once here.
+    int32_t composed = Combo_IsCombinedGame() ? Combo_SOH_CrossDungeonRoute(target, false) : -1;
+    if (composed >= 0) {
+        target = composed;
+    }
+#endif
+    lastEntranceType = GROTTO_LOAD;
+    gPlayState->nextEntranceIndex = Grotto_OverrideSpecialEntrance(target);
+    grottoEnteredViaDoorAna = true;
 }
 
 // Set necessary flags for when warp songs/overworld spawns are shuffled to grotto return points
@@ -443,15 +445,19 @@ void Grotto_SanitizeEntranceType(void) {
     overridingNextEntrance = false;
 }
 
-// Get the renamed entrance index based on the grotto contents and exit scene number
-s16 Grotto_GetRenamedGrottoIndexFromOriginal(s8 content, s16 scene) { // SOH [Unbound] scene s8 -> s16
+s16 Grotto_FindLoadSource(s8 content, s16 scene) {
     for (s16 index = 0; index < NUM_GROTTOS; index++) {
         if (content == grottoLoadTable[index].content && scene == grottoLoadTable[index].scene) {
-            return ENTRANCE_GROTTO_LOAD_START | index;
+            return ENTRANCE_GROTTO_LOAD_START + index;
         }
     }
+    return -1;
+}
 
-    return ENTRANCE_GROTTO_LOAD_START;
+// Get the renamed entrance index based on the grotto contents and exit scene number.
+s16 Grotto_GetRenamedGrottoIndexFromOriginal(s8 content, s16 scene) {
+    s16 source = Grotto_FindLoadSource(content, scene);
+    return source >= 0 ? source : ENTRANCE_GROTTO_LOAD_START;
 }
 
 s8 Grotto_CurrentGrotto() {
@@ -465,6 +471,9 @@ s8 Grotto_CurrentGrotto() {
         return grottoId;
     } else {
         s16 entrance = gSaveContext.respawn[RESPAWN_MODE_RETURN].entranceIndex;
+        if (entrance < 0 || entrance >= ENTR_MAX) {
+            return -1;
+        }
         s16 scene = gEntranceTable[entrance].scene; // SOH [Unbound] s8 -> s16
         s8 data = gSaveContext.respawn[RESPAWN_MODE_RETURN].data;
         return Grotto_GetRenamedGrottoIndexFromOriginal(data, scene) & 0xFF;

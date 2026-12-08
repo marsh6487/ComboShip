@@ -1282,6 +1282,8 @@ static int32_t MM_FillItemDrawInfo(RandoItemId id, CwItemDrawInfo* out) {
                                     CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0) != 0);
     if (id == RI_OOT_NEI_MAGIC_MIRROR)
         return CwDescribeMagicMirror(out);
+    if (id == RI_BANJO_MASK)
+        return CwDescribeBanjoMask(out);
     bool progressiveConverted = false;
     // ComboShip (#88): a progressive item's model is the tier the player is owed, not the static base
     // drawId (which is always tier 1 — every Progressive Sword drew a Kokiri Sword). Resolve it the way

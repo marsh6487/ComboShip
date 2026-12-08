@@ -526,7 +526,38 @@ void RegisterNEIMenu() {
         { NEI_SEASONS_GATED, "Gated" },
     };
     mSohMenu
-        ->AddWidgetAfter(seasonsPath, CVAR_RANDOMIZER_SETTING("ShuffleMasks"), "Shuffle Rito Mask",
+        ->AddWidgetAfter(seasonsPath, CVAR_RANDOMIZER_SETTING("ShuffleMasks"), "Include Mario Mask",
+                         WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverMarioMask"))
+        .RaceDisable(false)
+        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
+        .Options(CheckboxOptions().Tooltip(
+            "Adds the Mario Mask to the randomizer pool. It has no inventory cell — finding it unlocks\n"
+            "MARIO MODE on the equipment page's Crossover Items sub-page (the same unlock the\n"
+            "Peach's Castle set piece grants).\n\n"
+            "Seed-locked rando setting (also enables the in-game form selector)."));
+    mSohMenu
+        ->AddWidgetAfter(seasonsPath, CVAR_RANDOMIZER_SETTING("CrossoverMarioMask"), "Include Banjo Mask",
+                         WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverBanjoMask"))
+        .RaceDisable(false)
+        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
+        .Options(CheckboxOptions().Tooltip(
+            "Adds the Banjo Mask to the pool and unlocks Banjo Mode when found. Requires your own "
+            "Banjo-Kazooie USA or USA Rev 1 ROM named banjo.z64, banjo.v64, or banjo.n64. "
+            "Put it beside the game or in nei/. Uses native movement and has no logic requirements."));
+    mSohMenu
+        ->AddWidgetAfter(seasonsPath, CVAR_RANDOMIZER_SETTING("CrossoverBanjoMask"), "Include Pikachu Pokeball",
+                         WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverPokeball"))
+        .RaceDisable(false)
+        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
+        .Options(CheckboxOptions().Tooltip(
+            "Adds the Pikachu Pokeball to the randomizer pool. It has no inventory cell — finding it\n"
+            "unlocks PIKACHU MODE on the equipment page's Crossover Items sub-page.\n\n"
+            "Seed-locked rando setting (also enables the in-game form selector)."));
+    mSohMenu
+        ->AddWidgetAfter(seasonsPath, CVAR_RANDOMIZER_SETTING("CrossoverPokeball"), "Shuffle Rito Mask",
                          WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_RANDOMIZER_SETTING("ShuffleRitoMask"))
         .RaceDisable(false)
@@ -1556,36 +1587,6 @@ void RegisterNEIMenu() {
         .Options(IntSliderOptions().Min(0).Max(13).DefaultValue(4).Tooltip(
             "Counts collected OoT spiritual stones/medallions and MM boss remains.\n"
             "Magic is still required. A combined seed offers thirteen distinct rewards."));
-
-    mSohMenu->AddWidget(path, "Crossover Items", WIDGET_SEPARATOR_TEXT);
-
-    mSohMenu->AddWidget(path, "Include Pikachu Pokeball", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverPokeball"))
-        .RaceDisable(false)
-        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
-        .Options(CheckboxOptions().Tooltip(
-            "Adds the Pikachu Pokeball to the randomizer pool. It has no inventory cell — finding it\n"
-            "unlocks PIKACHU MODE on the equipment page's Crossover Items sub-page.\n\n"
-            "Seed-locked rando setting (also enables the in-game form selector)."));
-
-    mSohMenu->AddWidget(path, "Include Mario Mask", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverMarioMask"))
-        .RaceDisable(false)
-        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
-        .Options(CheckboxOptions().Tooltip(
-            "Adds the Mario Mask to the randomizer pool. It has no inventory cell — finding it unlocks\n"
-            "MARIO MODE on the equipment page's Crossover Items sub-page (the same unlock the\n"
-            "Peach's Castle set piece grants).\n\n"
-            "Seed-locked rando setting (also enables the in-game form selector)."));
-
-    mSohMenu->AddWidget(path, "Include Banjo Mask", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_RANDOMIZER_SETTING("CrossoverBanjoMask"))
-        .RaceDisable(false)
-        .PostFunc([](WidgetInfo& info) { NeiRando_EnableCrossover(); })
-        .Options(CheckboxOptions().Tooltip(
-            "Adds the Banjo Mask to the pool and unlocks Banjo Mode when found. Requires your own "
-            "Banjo-Kazooie USA or USA Rev 1 ROM named banjo.z64, banjo.v64, or banjo.n64. "
-            "Put it beside the game or in nei/. Uses native movement and has no logic requirements."));
 
     // ===================== Tab: Controls =====================
     path.sidebarName = "Controls";

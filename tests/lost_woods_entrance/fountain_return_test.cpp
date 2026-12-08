@@ -136,7 +136,7 @@ void Ground(float x, float z, int room = 4, s16 yaw = 0) {
     floorPoly.type = 0;
     Tick();
 }
-void Resolve(int entrance) {
+s32 Resolve(int entrance) {
     s16 exits[] = {static_cast<s16>(entrance)};
     play.setupExitList = exits;
     Player* current = &player;
@@ -145,6 +145,7 @@ void Resolve(int entrance) {
     const int exitIndex = 1, bgId = BGCHECK_SCENE;
     /* NATIVE_COLLISION_EXIT */
     play->transitionTrigger = TRANS_TRIGGER_START;
+    return 1;
 }
 void Enter(int fountain = ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMT, int room = 4) {
     Scene(SCENE_LOST_WOODS, ENTR_LOST_WOODS_SOUTH_EXIT, room);
@@ -258,9 +259,13 @@ int main() {
     Require(!std::memcmp(&returnBefore, &gSaveContext.respawn[RESPAWN_MODE_RETURN], sizeof(returnBefore)),
             "temporary arrival respawn must be restored after spawning");
     Scene(SCENE_GREAT_FAIRYS_FOUNTAIN_MAGIC, ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMT);
-    Resolve(ENTR_RETURN_DAIYOUSEI_IZUMI);
-    Require(play.nextEntranceIndex == ENTR_MARKET_DAY_4 && dynamicShuffled == 1,
+    Require(Resolve(ENTR_RETURN_DAIYOUSEI_IZUMI) == 1 &&
+                play.nextEntranceIndex == ENTR_MARKET_DAY_4 && dynamicShuffled == 1,
             "later normal visit must retain its randomized exit");
+    Scene(SCENE_GREAT_FAIRYS_FOUNTAIN_MAGIC, ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMT, 0, 99);
+    Require(Resolve(ENTR_RETURN_DAIYOUSEI_IZUMI) == 0 &&
+                play.transitionTrigger == TRANS_TRIGGER_OFF && dynamicShuffled == 1,
+            "an invalid dynamic exit spawn must leave the transition idle");
 
     for (const auto mode : {COMBO_GAME_BOTH, COMBO_GAME_OOT}) {
         for (const int fountain : {ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMT, ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMC,

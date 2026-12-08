@@ -56,6 +56,8 @@ int main(void) {
  after=0x800;grottoCalls=0;assert(Entrance_OverrideNextIndex(100)==582 && grottoCalls==1 && gSaveContext.respawnFlag==2);
  puts("positioned-grotto PASS");
  assert(Entrance_OverrideDynamicExit(0)==582 && gSaveContext.respawnFlag==2);
+ assert(Entrance_GetDynamicExitSource(0)==100);
+ assert(Entrance_OverrideDynamicExit(-1)==-1 && Entrance_OverrideDynamicExit(1)==-1);
  puts("dynamic-exit PASS");
  gSaveContext.respawnFlag=99;assert(Entrance_TraceResolved("invalid-record",100,200,300)==300);
  puts("trace-invalid-respawn PASS");
@@ -65,7 +67,8 @@ with tempfile.TemporaryDirectory() as folder:
     path = pathlib.Path(folder)
     test = path / 'test.c'
     test.write_text(prefix + '\n'.join(function(s) for s in [
-        'static s16 Entrance_TraceResolved(', 's16 Entrance_OverrideNextIndex(', 's16 Entrance_OverrideDynamicExit('
+        'static s16 Entrance_TraceResolved(', 's16 Entrance_OverrideNextIndex(',
+        's16 Entrance_GetDynamicExitSource(', 's16 Entrance_OverrideDynamicExit('
     ]) + main)
     subprocess.run(['cc', '-std=c11', '-Werror=format', '-fsanitize=undefined', '-fno-sanitize-recover=all',
                     str(test), '-o', str(path / 'test')], check=True)

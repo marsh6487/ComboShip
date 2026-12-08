@@ -5,6 +5,8 @@
 #define BANJO_ALLOC_GFX(gfx, size) GRAPH_ALLOC(gfx, size)
 #define BANJO_FINALIZE_MATRIX(gfx) Matrix_Finalize(gfx)
 #define BANJO_SETUP_OPA(gfx) Gfx_SetupDL25_Opa(gfx)
+#define BANJO_RESOURCE_OWNER "mm"
+#define BANJO_SCENE_ID(play) ((play)->sceneId)
 #define BANJO_PLAYER_SPEED(player) ((player)->speedXZ)
 #define BANJO_SWIMMING_FLAG PLAYER_STATE1_8000000
 #define BANJO_MASK_OWNED() Nei_Save()->banjoMaskOwned

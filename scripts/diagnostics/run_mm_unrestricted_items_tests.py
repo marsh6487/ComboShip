@@ -30,7 +30,7 @@ def main():
               function(source, "Interface_SetSceneRestrictions"),
               function(source, "Interface_UpdateDekuFlightBButton"),
               function(inventory, "Inventory_GetEquippedBItem"),
-              function(source, "Interface_RestoreStashedLongsword"),
+              function(source, "Interface_RestoreStashedSword"),
               function(source, "Interface_UpdateButtonsPart2")]
     flags = ["-DF3DEX_GBI_2", "-DCOMBO_BUILD", "-DMM_BUILD_DLL", "-DCONTROLLERBUTTONS_T=uint32_t",
              "-DNON_EQUIVALENT", "-DNON_MATCHING", "-Wno-int-conversion", "-Wno-incompatible-pointer-types",

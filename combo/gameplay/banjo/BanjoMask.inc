@@ -4,8 +4,11 @@
 
 #include "banjo_rom.h"
 #include "combo/gameplay/CrossoverAssetPath.h"
+#include "combo/gameplay/CrossoverMeshInterpolation.h"
 
 #include "BanjoRender.inc"
+#include "BanjoMaskGiMesh.inc"
+#include "BanjoHdDraw.inc"
 
 // Asset and appendage IDs used by Skijer's ROM-backed Banjo Mask (2Ship Unbound
 // ef49674e).
@@ -20,18 +23,7 @@ enum {
     BANJO_PLAYER_MODEL = 0x34E,
 };
 
-typedef enum {
-    POSE_IDLE,
-    POSE_WALK,
-    POSE_RUN,
-    POSE_JUMP,
-    POSE_FALL,
-    POSE_SWIM,
-    POSE_TREAD,
-    POSE_COUNT,
-} BanjoPose;
-
-static const uint16_t sBanjoClipIds[POSE_COUNT] = {
+static const uint16_t sBanjoClipIds[POSE_TROT] = {
     BANJO_IDLE, BANJO_WALK, BANJO_RUN, BANJO_JUMP, BANJO_FALL, BANJO_SWIM, BANJO_TREAD_WATER,
 };
 
@@ -41,17 +33,18 @@ typedef struct {
     uint32_t ticks;
     BanjoPose pose;
     float cursor;
+    uint64_t geometryKey;
     BkMesh mesh;
 } BanjoAnimationState;
 
 static BkModel sBanjoModel;
-static BkAnimation sBanjoClips[POSE_COUNT];
+static BkAnimation sBanjoClips[POSE_TROT];
 static BkBoneChannels sBanjoChannels[BK_BONE_MAX];
 static BkMatrix sBanjoBones[BK_BONE_MAX + 1];
 static BanjoAnimationState sBanjoPlayer;
-static BanjoAnimationState sBanjoFigure;
+static BkMesh sBanjoMaskGi;
 
-bool BanjoMask_Prepare(void) {
+static bool BanjoMask_PrepareRom(void) {
     if (sBanjoModel.data != NULL) {
         return true;
     }
@@ -80,6 +73,10 @@ bool BanjoMask_Prepare(void) {
         return false;
     }
     return true;
+}
+
+bool BanjoMask_Prepare(void) {
+    return BanjoHdPrepare() || BanjoMask_PrepareRom();
 }
 
 static BanjoPose SelectBanjoPose(Player* player) {
@@ -124,10 +121,14 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     state->cursor = span <= 0.0f ? 0.0f : (pose == POSE_JUMP ? fminf(cursor, span) : fmodf(cursor, span));
 
     int16_t selectors[BK_SELECTOR_COUNT] = { 0 };
-    const int16_t eyes = state->ticks % 80 >= 76 ? 8 : 1;
+    const bool eyesClosed = state->ticks % 80 >= 76;
+    const bool showKazooie = pose == POSE_IDLE;
+    const int16_t eyes = eyesClosed ? 8 : 1;
+    // ROM geometry selectors may swap triangles while preserving vertex count.
+    state->geometryKey = (showKazooie << 1) | eyesClosed;
     const uint8_t upperKazooie[] = { 0x01, 0x09, 0x0C, 0x0F };
     for (size_t i = 0; i < ARRAY_COUNT(upperKazooie); ++i) {
-        selectors[upperKazooie[i]] = pose == POSE_IDLE;
+        selectors[upperKazooie[i]] = showKazooie;
     }
     for (size_t i = 0x12; i <= 0x19; ++i) {
         selectors[i] = 1;
@@ -161,7 +162,7 @@ static void UpdateBanjoBodyParts(Player* player, Vec3f origin, float scale) {
     player->actor.focus.pos = player->bodyPartsPos[PLAYER_BODYPART_HEAD];
 }
 
-static bool PrepareFromDraw(void) {
+static bool PrepareRomFromDraw(void) {
     static bool attempted = false;
     if (sBanjoModel.data != NULL) {
         return true;
@@ -170,41 +171,110 @@ static bool PrepareFromDraw(void) {
         return false;
     }
     attempted = true;
-    return BanjoMask_Prepare();
+    return BanjoMask_PrepareRom();
 }
 
 bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     if (player != GET_PLAYER(play) || !CVarGetInteger(BANJO_MODE_CVAR, 0) || !BANJO_MASK_OWNED() ||
-        !BANJO_CAN_USE_BODY(player) || !PrepareFromDraw()) {
+        !BANJO_CAN_USE_BODY(player)) {
         return false;
     }
 
     const float speed = fabsf(BANJO_PLAYER_SPEED(player));
-    const BkMesh* mesh = BuildBanjoPose(play, &sBanjoPlayer, SelectBanjoPose(player), speed);
+    if (!isfinite(speed)) {
+        return false;
+    }
+    const BanjoPose original = SelectBanjoPose(player);
+    const BanjoPlacement placement = {
+        player->actor.world.pos, { 0.0f, player->actor.shape.rot.y * (180.0f / 32768.0f), 0.0f }, 0.4f,
+    };
+    if (BanjoHdDrawPlayer(play, player, original, speed, &placement)) {
+        UpdateBanjoBodyParts(player, placement.position, placement.scale);
+        return true;
+    }
+    if (!PrepareRomFromDraw()) {
+        return false;
+    }
+    const BkMesh* mesh = BuildBanjoPose(play, &sBanjoPlayer, original, speed);
     if (!mesh->triangleCount) {
         return false;
     }
-    const BanjoPlacement placement = { player->actor.world.pos,
-                                       { 0.0f, player->actor.shape.rot.y * (180.0f / 32768.0f), 0.0f },
-                                       0.4f };
-    if (!BanjoRender_DrawMesh(play, mesh, &sBanjoModel, &placement)) {
+    const Vtx* vertices = BanjoRender_DrawMesh(play, mesh, &sBanjoModel, &placement);
+    if (vertices == NULL) {
         return false;
     }
+    const CrossoverMeshPose pose = {
+        player, play->state.frames, BANJO_SCENE_ID(play), play->roomCtx.curRoom.num,
+        { placement.position.x, placement.position.y, placement.position.z }, sBanjoPlayer.geometryKey,
+    };
+    FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_BANJO, &pose, vertices, 3u * mesh->triangleCount);
     UpdateBanjoBodyParts(player, placement.position, placement.scale);
     return true;
 }
 
-bool BanjoMask_DrawGetItem(PlayState* play) {
-    if (!PrepareFromDraw()) {
+uint8_t ResourceMgr_FileExists(const char* filePath);
+uint8_t ResourceMgr_FileAltExists(const char* filePath);
+bool ResourceMgr_IsAltAssetsEnabled(void);
+int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path);
+
+#define BANJO_GI_ASSET "objects/object_gi_banjo_mask/gGiBanjoMaskDL"
+static const char sBanjoGiAsset[] = "__OTR__" BANJO_GI_ASSET;
+#ifdef COMBO_BUILD
+static const char sBanjoGiDrawPath[] = "__OTR__@" BANJO_RESOURCE_OWNER ":" BANJO_GI_ASSET;
+#else
+static const char sBanjoGiDrawPath[] = "__OTR__" BANJO_GI_ASSET;
+#endif
+
+static bool DrawBanjoGiArchive(PlayState* play) {
+    if (!ResourceMgr_FileExists(sBanjoGiAsset) &&
+        !(ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(sBanjoGiAsset))) {
         return false;
     }
-    const BkMesh* mesh = BuildBanjoPose(play, &sBanjoFigure, POSE_IDLE, 0.0f);
-    if (!mesh->triangleCount) {
+    if (!ResourceMgr_IsGiModelAvailableForGame(BANJO_RESOURCE_OWNER, sBanjoGiAsset)) {
         return false;
     }
+
+    GraphicsContext* gfx = play->state.gfxCtx;
+    const uintptr_t begin = (uintptr_t)gfx->polyOpa.p;
+    const uintptr_t end = (uintptr_t)gfx->polyOpa.d;
+    if (begin >= end || end - begin < ALIGN16(sizeof(Mtx)) + 8 * sizeof(Gfx)) {
+        return true; // Avoid offering the exhausted arena to the fallback.
+    }
+
+    OPEN_DISPS(gfx);
+    BANJO_SETUP_OPA(gfx);
+    gSPGrayscale(POLY_OPA_DISP++, false);
     Matrix_Push();
-    Matrix_Translate(0.0f, -15.0f, 0.0f, MTXMODE_APPLY);
-    const bool drawn = BanjoRender_DrawMeshHere(play, mesh, &sBanjoModel, 0.25f);
+    const float unit = 1.0f / 32.0f; // Archive vertices store centered GI units at 32 steps per unit.
+    Matrix_Scale(unit, unit, unit, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, BANJO_FINALIZE_MATRIX(gfx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     Matrix_Pop();
-    return drawn;
+    // Defer the whole model to the receiving host, including its hashed texture and vertex children.
+    gDma1p(POLY_OPA_DISP++, G_DL_OTR_FILEPATH, sBanjoGiDrawPath, 0, G_DL_PUSH);
+    BANJO_SETUP_OPA(gfx);
+    CLOSE_DISPS(gfx);
+    return true;
+}
+
+bool BanjoMask_DrawGetItem(PlayState* play) {
+    if (!play || !play->state.gfxCtx) {
+        return false;
+    }
+    if (DrawBanjoGiArchive(play)) {
+        return true;
+    }
+    if (!PrepareRomFromDraw()) {
+        return false;
+    }
+    if (!sBanjoMaskGi.triangleCount) {
+        static bool attempted = false;
+        if (attempted) {
+            return false;
+        }
+        attempted = true;
+        if (!BanjoMask_BuildGiMesh(&sBanjoMaskGi, &sBanjoModel)) {
+            return false;
+        }
+    }
+    return BanjoRender_DrawMeshHere(play, &sBanjoMaskGi, &sBanjoModel, 1.0f);
 }

@@ -14,7 +14,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from run_mm_scene_randomization_tests import function
-from foreign_gi_fixture_dependencies import MAGIC_JAR_DRAW_BOUNDARY, startup_foreign_receipt_boundary
+from foreign_gi_fixture_dependencies import BANJO_MASK_GI_BOUNDARY, MAGIC_JAR_DRAW_BOUNDARY, startup_foreign_receipt_boundary
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -116,7 +116,7 @@ def main():
     bodies += 'template<class...T>void ComboSwordGi_ApplyEffectFit(T...) { assert(false); }\n'
     bodies += 'template<class...T>void ComboSwordGi_ApplyPresentationSize(T...) { assert(false); }\n'
     bodies += 'template<class...T>float ComboSwordGi_ParticleScale(T...) { assert(false); return 1.f; }\n'
-    bodies += startup_foreign_receipt_boundary(ROOT) + dispatch + '\n'
+    bodies += startup_foreign_receipt_boundary(ROOT) + BANJO_MASK_GI_BOUNDARY + dispatch + '\n'
     source = (ROOT / 'combo/menu/ComboForeignDrawMM.h').read_text()
     bodies += function(source, 'MM_DrawForeignFairy') + '\n'
     with tempfile.TemporaryDirectory(prefix='fairy-bottle-test-') as temporary:

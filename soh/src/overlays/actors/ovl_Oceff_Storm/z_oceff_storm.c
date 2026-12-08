@@ -5,6 +5,7 @@
  */
 
 #include "z_oceff_storm.h"
+#include "overlays/actors/ovl_En_Okarina_Effect/z_en_okarina_effect.h"
 #include "soh/OTRGlobals.h"
 #include "soh/ResourceManagerHelpers.h"
 
@@ -54,7 +55,7 @@ void OceffStorm_Init(Actor* thisx, PlayState* play) {
         this->actor.draw = OceffStorm_Draw2;
     } else {
         Actor_Spawn(&play->actorCtx, play, ACTOR_EN_OKARINA_EFFECT, this->actor.world.pos.x,
-                    this->actor.world.pos.y - 30.0f, this->actor.world.pos.z, 0, 0, 0, 1);
+                    this->actor.world.pos.y - 30.0f, this->actor.world.pos.z, 0, 0, 0, EN_OKARINA_EFFECT_FROM_SONG);
     }
 }
 

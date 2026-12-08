@@ -30,7 +30,8 @@ source=(ROOT/adapter).read_text()
 binding=source[source.index('struct Binding {'):source.index('bool NativePrerequisite')]
 production=binding+'\n'
 for signature in ('bool NativePrerequisite','RandoItemId DrawIdentity','bool HasPresentation','int ItemSlot',
-                  'bool Owns','bool Grant','bool Active'):
+                  'bool Owns','bool Grant','bool Active','bool PlayableFile','const Reward* LocalSeason',
+                  'void GiveWorldSeason'):
     production+=function(adapter,signature)+'\n'
 native='''#define NEI_CANE_SKILL_MAX 6
 #define NEI_CANE_TYPE_MAX 4
@@ -54,7 +55,9 @@ for signature in ('extern "C" NeiSaveData* Nei_Save', 'extern "C" uint16_t Nei_G
 native+=function(inventory,'uint8_t RitoMask_IsOwned')+'\n'
 native+='extern "C" '+function(cane,'u8 Cane_GiveSkill')+'\n'
 for signature in ('uint8_t Wand_RandoMode','void Wand_GrantMode','void Slate_GrantRune',
-                  'void Seasons_GrantSeason','void TravelTools_Heal','void TravelTools_Grant',
+                  'uint8_t Seasons_HasRod','uint8_t Seasons_SeasonOwned','void Seasons_GrantSeason',
+                  'uint8_t Seasons_SeasonAt','uint8_t Seasons_GetSeason','void Seasons_SetSeason',
+                  'void TravelTools_Heal','void TravelTools_Grant',
                   'void GraceHourglass_Heal','void GraceHourglass_Grant'):
     native+=function(inventory,signature)+'\n'
 for signature in ('static u32 ExtEquip_GetBit','u8 ExtEquip_HasItem','void ExtEquip_GiveItem',

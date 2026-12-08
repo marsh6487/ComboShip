@@ -25,6 +25,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 extern PlayState* gPlayState;
+u8 MasterCycle_IsRiding(void);
 #ifdef COMBO_BUILD
 extern int32_t Combo_SOH_CrossDungeonRoute(int32_t index, int beforeNative);
 #endif
@@ -345,25 +346,32 @@ s16 Entrance_OverrideNextIndex(s16 nextEntranceIndex) {
                                   Grotto_OverrideSpecialEntrance(resolved));
 }
 
+s16 Entrance_GetDynamicExitSource(s16 dynamicExitIndex) {
+    return dynamicExitIndex >= 0 && dynamicExitIndex < ARRAY_COUNT(dynamicExitList) ? dynamicExitList[dynamicExitIndex]
+                                                                                    : -1;
+}
+
 s16 Entrance_OverrideDynamicExit(s16 dynamicExitIndex) {
-    Entrance_SetEntranceDiscovered(dynamicExitList[dynamicExitIndex], false);
-    EntranceTracker_SetLastEntranceOverride(dynamicExitList[dynamicExitIndex]);
+    s16 source = Entrance_GetDynamicExitSource(dynamicExitIndex);
+    if (source < 0) {
+        return source;
+    }
+    Entrance_SetEntranceDiscovered(source, false);
+    EntranceTracker_SetLastEntranceOverride(source);
 #ifdef COMBO_BUILD
-    int32_t composed =
-        Combo_IsCombinedGame() ? Combo_SOH_CrossDungeonRoute(dynamicExitList[dynamicExitIndex], true) : -1;
+    int32_t composed = Combo_IsCombinedGame() ? Combo_SOH_CrossDungeonRoute(source, true) : -1;
     if (composed >= 0)
-        return Entrance_TraceResolved("dynamic-before-native", dynamicExitList[dynamicExitIndex], composed,
+        return Entrance_TraceResolved("dynamic-before-native", source, composed,
                                       Grotto_OverrideSpecialEntrance(composed));
 #endif
-    s16 resolved = Entrance_GetOverride(dynamicExitList[dynamicExitIndex]);
-    LUSLOG_INFO("[EntranceTrace] dynamic-native input=%#x override=%#x", dynamicExitList[dynamicExitIndex], resolved);
+    s16 resolved = Entrance_GetOverride(source);
+    LUSLOG_INFO("[EntranceTrace] dynamic-native input=%#x override=%#x", source, resolved);
 #ifdef COMBO_BUILD
     composed = Combo_IsCombinedGame() ? Combo_SOH_CrossDungeonRoute(resolved, false) : -1;
     if (composed >= 0)
         resolved = composed;
 #endif
-    return Entrance_TraceResolved("dynamic-after-native", dynamicExitList[dynamicExitIndex], resolved,
-                                  Grotto_OverrideSpecialEntrance(resolved));
+    return Entrance_TraceResolved("dynamic-after-native", source, resolved, Grotto_OverrideSpecialEntrance(resolved));
 }
 
 u32 Entrance_SceneAndSpawnAre(u8 scene, u8 spawn) {
@@ -577,7 +585,8 @@ void Entrance_HandleEponaState(void) {
     Player* player = GET_PLAYER(gPlayState);
     // If Link is riding Epona but he's about to go through an entrance where she can't spawn,
     // unset the Epona flag to avoid Master glitch, and restore temp B.
-    if (Randomizer_GetSettingValue(RSK_SHUFFLE_OVERWORLD_ENTRANCES) && (player->stateFlags1 & PLAYER_STATE1_ON_HORSE)) {
+    if (Randomizer_GetSettingValue(RSK_SHUFFLE_OVERWORLD_ENTRANCES) && (player->stateFlags1 & PLAYER_STATE1_ON_HORSE) &&
+        !MasterCycle_IsRiding()) {
         // Allow Master glitch to be performed on the Thieves Hideout entrance
         if (entrance == Entrance_GetOverride(ENTR_THIEVES_HIDEOUT_4)) { // Gerudo Fortress -> Theives Hideout
             return;
@@ -625,8 +634,15 @@ void Entrance_HandleEponaState(void) {
         player->stateFlags1 &= ~PLAYER_STATE1_ON_HORSE;
         player->actor.parent = NULL;
         AREG(6) = 0;
-        gSaveContext.equips.buttonItems[0] = gSaveContext.buttonStatus[0]; //"temp B"
-        GameInteractor_Should(VB_TEMP_B_RESTORE_SWORDLESS, true);
+
+        // The mounted HUD uses a bow or an empty B. It may not have assigned
+        // either yet when the player rides directly into an exit.
+        const u8 bItem = gSaveContext.equips.buttonItems[0];
+        const u8 stashed = gSaveContext.buttonStatus[0];
+        if ((bItem == ITEM_BOW || bItem == ITEM_NONE) && stashed != BTN_ENABLED) {
+            gSaveContext.equips.buttonItems[0] = stashed;
+            GameInteractor_Should(VB_TEMP_B_RESTORE_SWORDLESS, true);
+        }
     }
 }
 

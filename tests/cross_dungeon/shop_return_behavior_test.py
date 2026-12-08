@@ -27,7 +27,9 @@ def body(name):
     return native[start:end]
 source += '\nstatic s16 entranceOverrideTable[ENTRANCE_TABLE_SIZE];\n'
 source += re.search(r's16 dynamicExitList\[\] = \{.*?\};', native, re.S).group() + '\n'
-source += '\n'.join(body(name) for name in ('Entrance_GetOverride', 'Entrance_OverrideNextIndex', 'Entrance_OverrideDynamicExit'))
+source += '\n'.join(body(name) for name in (
+    'Entrance_GetOverride', 'Entrance_OverrideNextIndex', 'Entrance_GetDynamicExitSource', 'Entrance_OverrideDynamicExit'
+))
 scene=(ROOT/'mm/include/z64scene.h').read_text()
 mm_scenes={name:int(value,16) for value,name in re.findall(r'/\*\s*(0x[0-9A-Fa-f]+)\s*\*/\s*(ENTR_SCENE_\w+)',scene)}
 source += f'\nconstexpr int MM_BOMB_SHOP={mm_scenes["ENTR_SCENE_BOMB_SHOP"]<<9};\n'

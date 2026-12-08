@@ -881,6 +881,9 @@ uint8_t Nei_CaneActiveSkill(void);
 u8 KafeiLandmine_Active(void);
 
 void* ExtInv_GetItemIcon(uint16_t itemId) {
+    if (itemId == ITEM_BANJO_MASK) {
+        return (void*)sBanjoMaskIcon;
+    }
     if (ExtEquip_IsButtonItem(itemId)) {
         u16 legacyItem = ExtEquip_GetLegacyButtonItem(itemId);
         return ExtEquip_GetIcon((legacyItem - ITEM_EXT_SWORD_1) / 3, (legacyItem - ITEM_EXT_SWORD_1) % 3 + 1);
@@ -2014,7 +2017,7 @@ uint8_t Seasons_SeasonOwned(uint8_t season) {
     }
     if (Seasons_RandoMode() == NEI_SEASONS_GATED) {
         Seasons_UpdateGates();
-        return (Nei_Save()->seasonsGates & (1u << season)) != 0;
+        return ((Nei_Save()->seasonsOwned | Nei_Save()->seasonsGates) & (1u << season)) != 0;
     }
     return (Nei_Save()->seasonsOwned & (1u << season)) != 0;
 }

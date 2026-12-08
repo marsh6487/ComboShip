@@ -65,13 +65,15 @@ int main() {
         check(descCalls==calls+1&&lastPage==1&&lastRow==row&&lastCol==col,"MM actual C-Up action routes every extended cell");
         check(play.pauseCtx.itemDescriptionOn&&equipWrites==writes,"C-Up opens description without equipping or granting");
     }
+    const int formSlots[] = { EQUIP_CELL(0, 1), EQUIP_CELL(0, 2), EQUIP_CELL(0, 3), EQUIP_CELL(1, 1) };
     for(int form=0;form<4;++form) {
         sEquipSubPage=2;sTransformCursor=form;play.pauseCtx.itemDescriptionOn=0;
         int calls=descCalls,writes=equipWrites;play.state.input.press.button=BTN_CUP;
         KaleidoScope_UpdateEquipmentCursor(&play);
         check(descCalls==calls+1&&lastForm==form,"MM actual form-page C-Up opens selected controls");
         check(play.pauseCtx.itemDescriptionOn&&equipWrites==writes,"form C-Up leaves equipped form unchanged");
-        check(play.pauseCtx.cursorSlot[PAUSE_MASK] == EQUIP_CELL(0, form), "each crossover form stays on row 0");
+        check(play.pauseCtx.cursorSlot[PAUSE_MASK] == formSlots[form],
+              "each crossover description keeps the cursor in the selected form's cell");
     }
     // The kaleido dispatcher still calls this cursor while a textbox is open.
     // Every action must yield to that textbox until it closes.

@@ -51,6 +51,11 @@ extern "C" s32 Object_Spawn(ObjectContext* objectCtx, s16 objectId);
 extern "C" RomFile sNaviMsgFiles[];
 s32 OTRScene_ExecuteCommands(PlayState* play, SOH::Scene* scene);
 
+#ifdef COMBO_BUILD
+extern "C" void ComboFixedSeasonOot_ReadEntrances(PlayState* play, unsigned count);
+extern "C" void ComboFixedSeasonOot_ReadSpawns(PlayState* play, const ActorEntry* entries, unsigned count);
+#endif
+
 bool Scene_CommandSpawnList(PlayState* play, SOH::ISceneCommand* cmd) {
     // SOH::SetStartPositionList* cmdStartPos = std::static_pointer_cast<SOH::SetStartPositionList>(cmd);
     SOH::SetStartPositionList* cmdStartPos = (SOH::SetStartPositionList*)cmd;
@@ -59,6 +64,7 @@ bool Scene_CommandSpawnList(PlayState* play, SOH::ISceneCommand* cmd) {
     play->linkActorEntry = &entries[play->setupEntranceList[play->curSpawn].spawn];
 #ifdef COMBO_BUILD
     ComboRegionalPassagesOot_ReadSpawns(play, entries, cmdStartPos->numStartPositions);
+    ComboFixedSeasonOot_ReadSpawns(play, entries, cmdStartPos->numStartPositions);
 #endif
     play->linkAgeOnLoad = gSaveContext.linkAge;
     s16 linkObjectId = gLinkObjectIds[gSaveContext.linkAge];
@@ -109,6 +115,7 @@ bool Scene_CommandEntranceList(PlayState* play, SOH::ISceneCommand* cmd) {
     play->setupEntranceList = (EntranceEntry*)otrEntrance->GetRawPointer();
 #ifdef COMBO_BUILD
     ComboRegionalPassagesOot_ReadEntrances(play, otrEntrance->numEntrances);
+    ComboFixedSeasonOot_ReadEntrances(play, otrEntrance->numEntrances);
 #endif
 
     return false;

@@ -43,6 +43,7 @@ struct LinkAnimationHeader;
 #include "soh/mods/extended_equipment.h"
 #include "soh/mods/nei_save.h"
 #include "combo/vanilla/ComboVanillaMode.h"
+#include "combo/menu/CrossoverFormGrid.h"
 #define EXT_EQUIP_PAGE_SWITCH_COOLDOWN 15
 #define TRADE_ADULT_PENDANT 1
 #define MM_PLAYER_FORM_PIKACHU 9
@@ -60,7 +61,7 @@ void check(bool ok, const char* name) {
 }
 struct Input { struct { u16 button = 0; } press; };
 struct PauseContext {
-    s16 stickRelX = 0, cursorColorSet = 0;
+    s16 stickRelX = 0, stickRelY = 0, cursorColorSet = 0;
     u16 cursorItem[4] = {}, cursorSlot[4] = {};
     void* equipVtx = nullptr;
 };
@@ -69,7 +70,8 @@ ExtendedEquipmentState gExtEquipState{};
 ExtEquipBehaviorState gExtEquipBehavior{};
 static NeiSaveData save;
 NeiSaveData* Nei_Save() { return &save; }
-static int enabled, ngc, crossover, transformed, form, selectedForm;
+static int enabled, ngc, crossover, transformed, form, selectedForm, pauseDpad;
+static s16 cursorVertex;
 static int setCalls, cleanupCalls, behaviorForgets;
 static bool ageAllowed = true, retired, shieldCompatible = true;
 static u8 sExtEquipInitInProgress;
@@ -78,6 +80,7 @@ static int gSfxDefaultPos, gSfxDefaultFreqAndVolScale, gSfxDefaultReverb;
 int CVarGetInteger(const char* key, int fallback) {
     if (!std::strcmp(key, CVAR_EXT_EQUIP_ENABLED)) return enabled;
     if (!std::strcmp(key, CVAR_ENHANCEMENT("NGCKaleidoSwitcher"))) return ngc;
+    if (!std::strcmp(key, CVAR_SETTING("DPadOnPause"))) return pauseDpad;
     return fallback;
 }
 void CVarSetInteger(const char* key, int value) {
@@ -110,11 +113,11 @@ void ExtEquip_SetSlot(s16 type, u8 index) {
 }
 bool BrokenItems_Enabled() { return crossover; }
 s16 BrokenItems_CurrentForm() { return selectedForm; }
-s32 BrokenItems_FormCount() { return 3; }
+s32 BrokenItems_FormCount() { return 4; }
 void BrokenItems_EquipForm(PlayState*, s16 value) { selectedForm = value; }
 u16 BrokenItems_FormItem(s16 index) { return 100 + index; }
 template<class... Args> void Audio_PlaySoundGeneral(Args...) {}
-void KaleidoScope_SetCursorVtx(PauseContext*, s16, void*) {}
+void KaleidoScope_SetCursorVtx(PauseContext*, s16 vertex, void*) { cursorVertex = vertex; }
 '''
     production = "\n".join(function(equipment, name) for name in (
         "ExtEquip_IsEnabled", "ExtEquip_GetBit", "ExtEquip_HasItem", "ExtEquip_GiveItem",
@@ -134,7 +137,7 @@ static void reset(int enable, int ngcMode, int cross) {
     gExtEquipState = {}; gExtEquipBehavior = {};
     enabled = enable; ngc = ngcMode; crossover = cross;
     sBrokenTransformPage = sTransformCursor = sTransformCooldown = 0;
-    transformed = form = selectedForm = setCalls = cleanupCalls = 0;
+    transformed = form = selectedForm = setCalls = cleanupCalls = pauseDpad = 0;
     ageAllowed = shieldCompatible = true; retired = false;
 }
 static void press(u16 button) {
@@ -145,6 +148,39 @@ static void press(u16 button) {
     } else Cycle(&input);
 }
 int main() {
+    reset(0, 0, 1);
+    PlayState formPage;
+    Input formInput;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(formPage.pauseCtx.cursorSlot[PAUSE_EQUIP] == 1 && cursorVertex == 4,
+          "Link mode's Ocarina occupies the first regular gear cell");
+    formPage.pauseCtx.stickRelY = -40;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(formPage.pauseCtx.cursorSlot[PAUSE_EQUIP] == 5 && cursorVertex == 20 &&
+          formPage.pauseCtx.cursorItem[PAUSE_EQUIP] == 103,
+          "down reaches Banjo on row two and publishes its own item name and cursor");
+    formPage.pauseCtx.stickRelY = 0;
+    formInput.press.button = BTN_A;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(selectedForm == 3, "A equips the original Banjo form identity");
+    formInput.press.button = BTN_DUP;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(sTransformCursor == 3, "the pause D-pad setting still gates navigation");
+    pauseDpad = 1;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(sTransformCursor == 0, "D-up returns from Banjo to Link");
+    formInput.press.button = BTN_DRIGHT;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(sTransformCursor == 1 && formPage.pauseCtx.cursorSlot[PAUSE_EQUIP] == 2,
+          "Mario occupies the second regular gear cell");
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(sTransformCursor == 2 && formPage.pauseCtx.cursorSlot[PAUSE_EQUIP] == 3,
+          "Pikachu occupies the third regular gear cell");
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(sTransformCursor == 2, "right stays on the top row at its edge");
+    formInput.press.button = BTN_DDOWN;
+    KaleidoEquip_TransformInput(&formPage, &formInput);
+    check(sTransformCursor == 3, "D-down from Pikachu reaches the occupied Banjo cell");
     for (int cape : {0, 1}) for (int pendant : {0, 1})
     for (int cojiro : {0, 1}) for (int dismissed : {0, 1}) {
         reset(0, 0, 0); save.capeOwned=cape; save.pendantOwned=pendant;

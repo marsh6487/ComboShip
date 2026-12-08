@@ -1,6 +1,7 @@
 #include "banjo_rom.h"
 #include "bk_assets.h"
 #include "bk_mesh.h"
+#include "BanjoMaskGiMesh.inc"
 
 #include <assert.h>
 #include <math.h>
@@ -109,6 +110,9 @@ static void TestAssets(void) {
     assert(mesh.triangles[0].corners[0].color[0] == 200);
     assert(mesh.triangles[0].corners[1].position[0] == 12.0f);
     assert(mesh.triangles[0].corners[2].position[1] == 12.0f);
+    BkTriangle* original = mesh.triangles;
+    assert(!BanjoMask_BuildGiMesh(&mesh, &model));
+    assert(mesh.triangles == original && mesh.triangleCount == 1);
     BkMesh_Free(&mesh);
     BkModel_Free(&model);
 
@@ -127,6 +131,59 @@ static void TestAssets(void) {
     BkAssets_SetRom(NULL, 0);
 }
 
+static void TestMaskGi(const BkModel* model) {
+    BkMesh mask = { 0 };
+    assert(BanjoMask_BuildGiMesh(&mask, model));
+    assert(mask.triangleCount == 861 && mask.materialCount == 7);
+    const BkVertex* eye = &mask.triangles[0].corners[0];
+    assert(mask.materials[mask.triangles[0].material].texture == 18);
+    assert(fabsf(eye->position[0] - (-.68f)) < .0001f && fabsf(eye->position[2] - 2.441f) < .0001f);
+    assert(eye->uv[0] == 14.78125f && eye->uv[1] == 15.203125f && eye->color[0] == 255);
+
+    float minimum[] = { INFINITY, INFINITY, INFINITY }, maximum[] = { -INFINITY, -INFINITY, -INFINITY };
+    unsigned textures[24] = { 0 };
+    for (uint32_t i = 0; i < mask.triangleCount; ++i) {
+        const BkTriangle* triangle = &mask.triangles[i];
+        assert(triangle->material < mask.materialCount);
+        const int16_t texture = mask.materials[triangle->material].texture;
+        if (texture != BK_NO_TEXTURE) {
+            assert(i < 257 && texture >= 0 && texture < 24);
+            ++textures[texture];
+        }
+        for (unsigned corner = 0; corner < 3; ++corner) {
+            const BkVertex* vertex = &triangle->corners[corner];
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                assert(isfinite(vertex->position[axis]));
+                minimum[axis] = fminf(minimum[axis], vertex->position[axis]);
+                maximum[axis] = fmaxf(maximum[axis], vertex->position[axis]);
+            }
+            assert(vertex->color[3] == 255);
+            if (i < 257) {
+                const float x = vertex->position[0] / .68f;
+                const float y = vertex->position[1] / .68f + 103.7f;
+                assert(vertex->position[2] >= -5.6001f && y - .24f * fabsf(x) >= 85.1999f);
+            } else {
+                assert(triangle->material == 6 && vertex->uv[0] == 0.0f && vertex->uv[1] == 0.0f);
+            }
+        }
+    }
+    for (unsigned i = 0; i < 24; ++i) {
+        const unsigned expected = i == 18 ? 17 : i == 4 ? 5 : i == 9 ? 2 : 0;
+        assert(textures[i] == expected);
+    }
+    const float expectedMin[] = { -12.1125f, -12.58f, -16.6209f }, expectedMax[] = { 12.1125f, 12.444f, 15.341f };
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        assert(fabsf(minimum[axis] - expectedMin[axis]) < .001f);
+        assert(fabsf(maximum[axis] - expectedMax[axis]) < .001f);
+    }
+    BkModel invalid = *model;
+    invalid.geoOffset = model->size;
+    assert(!BanjoMask_BuildGiMesh(&mask, &invalid));
+    assert(mask.triangleCount == 861);
+    BkMesh_Free(&mask);
+    puts("  Mask GI: approved face bounds, native eye and tongue materials, and 604 rim/lining/strap triangles");
+}
+
 static void TestUserRom(const char* path) {
     assert(BanjoRom_Load(path));
     assert(BanjoRom_Get() != NULL);
@@ -134,6 +191,7 @@ static void TestUserRom(const char* path) {
     assert(BkModel_Load(&model, 0x34E));
     assert(model.boneCount && model.textureCount);
     printf("Banjo model 0x34E: %u bones, %u textures\n", model.boneCount, model.textureCount);
+    TestMaskGi(&model);
 
     static const uint16_t ids[] = { 0x6F, 0x03, 0x0C, 0x08, 0x39, 0x57, 0xB0 };
     BkMesh mesh = { 0 };

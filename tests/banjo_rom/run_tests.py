@@ -60,6 +60,14 @@ def main():
             arguments += ["--rom", str(options.rom.resolve(strict=True))]
         subprocess.run(arguments, check=True)
 
+        motion = work / ("hd_motion_test.exe" if os.name == "nt" else "hd_motion_test")
+        subprocess.run(
+            [*shlex.split(os.environ.get("CC", "cc")), *flags, f"-I{DECODER}", str(HERE / "hd_motion_test.c"),
+             "-lm", "-o", str(motion)],
+            check=True,
+        )
+        subprocess.run([str(motion)], check=True)
+
 
 if __name__ == "__main__":
     main()

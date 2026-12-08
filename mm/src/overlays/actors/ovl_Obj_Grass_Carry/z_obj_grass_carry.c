@@ -110,7 +110,7 @@ void ObjGrassCarry_UpdateBgCheckInfo(ObjGrassCarry* this, PlayState* play) {
 
 void ObjGrassCarry_DropCollectible(Vec3f* pos, s16 dropTable, PlayState* play) {
     if ((dropTable & 0x10) == 0) {
-        Item_DropCollectibleRandom(play, NULL, pos, dropTable * 0x10);
+        Item_DropCollectibleRandomFromGrass(play, pos, dropTable * 0x10);
     }
 }
 
