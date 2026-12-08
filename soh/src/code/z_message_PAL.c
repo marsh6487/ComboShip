@@ -3406,6 +3406,13 @@ void Message_SetView(View* view) {
         target.b += b;                                                                \
     }
 
+static bool Message_ShouldReplaySongConfirmation(const MessageContext* msgCtx) {
+    // Free-play Storms spawns its weather and puzzle effect before this confirmation.
+    return CVarGetInteger(CVAR_ENHANCEMENT("FastOcarinaPlayback"), 0) == 0 ||
+           msgCtx->lastPlayedSong == OCARINA_SONG_TIME || msgCtx->lastPlayedSong == OCARINA_SONG_SUNS ||
+           (msgCtx->lastPlayedSong == OCARINA_SONG_STORMS && msgCtx->ocarinaAction == OCARINA_ACTION_PLAYBACK_STORMS);
+}
+
 /**
  * Draws the textbox in full and updates ocarina state
  */
@@ -3951,10 +3958,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                 }
                 break;
             case MSGMODE_SETUP_DISPLAY_SONG_PLAYED:
-                if (CVarGetInteger(CVAR_ENHANCEMENT("FastOcarinaPlayback"), 0) == 0 ||
-                    play->msgCtx.lastPlayedSong == OCARINA_SONG_TIME ||
-                    play->msgCtx.lastPlayedSong == OCARINA_SONG_STORMS ||
-                    play->msgCtx.lastPlayedSong == OCARINA_SONG_SUNS) {
+                if (Message_ShouldReplaySongConfirmation(msgCtx)) {
                     if (gSaveContext.language == LANGUAGE_JPN && !sDisplayNextMessageAsEnglish) {
                         Message_DrawTextJPN(play, &gfx);
                     } else {
@@ -4052,10 +4056,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                 Message_Decode(play);
                 msgCtx->msgMode = MSGMODE_DISPLAY_SONG_PLAYED_TEXT;
 
-                if (CVarGetInteger(CVAR_ENHANCEMENT("FastOcarinaPlayback"), 0) == 0 ||
-                    play->msgCtx.lastPlayedSong == OCARINA_SONG_TIME ||
-                    play->msgCtx.lastPlayedSong == OCARINA_SONG_STORMS ||
-                    play->msgCtx.lastPlayedSong == OCARINA_SONG_SUNS) {
+                if (Message_ShouldReplaySongConfirmation(msgCtx)) {
                     msgCtx->stateTimer = 20;
                 } else {
                     msgCtx->stateTimer = 1;

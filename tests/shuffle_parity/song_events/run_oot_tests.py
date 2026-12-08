@@ -48,6 +48,18 @@ with tempfile.TemporaryDirectory(prefix='song-event-oot-') as td:
     code+='void AudioOcarina_Start(u32 flags){observedRecognitionFlags=flags;}\n'
     code+='#undef osSyncPrintf\n#define osSyncPrintf(...) ((void)0)\n'
     code+='void DispatchNativeEventCheck(PlayState*play){auto*msgCtx=&play->msgCtx;'+owned+'\n'+choose+'\n'+dispatch+'}\n'
+    code += '\n' + function(message, 'static bool Message_ShouldReplaySongConfirmation(') + '\n'
+    replay_case = '            case MSGMODE_SETUP_DISPLAY_SONG_PLAYED:\n'
+    begin = message.index(replay_case) + len(replay_case)
+    end = message.index('                // Skijer\'s NEI: sOcarinaSongFanfares', begin)
+    advance = message.index('                play->msgCtx.ocarinaMode = OCARINA_MODE_01;', end)
+    advance_end = message.index('                break;', advance)
+    code += 'void NativeSongReplay(PlayState* play) { auto* msgCtx = &play->msgCtx; Gfx* gfx = nullptr;\n'
+    code += message[begin:end] + message[advance:advance_end] + '}\n'
+    begin = message.index('                if (Message_ShouldReplaySongConfirmation(msgCtx))',
+                          message.index('case MSGMODE_DISPLAY_SONG_PLAYED_TEXT_BEGIN:'))
+    end = message.index('                if (gSaveContext.language', begin)
+    code += 'void NativeSongConfirmationTimer(MessageContext* msgCtx) {\n' + message[begin:end] + '}\n'
     access=(ROOT/'soh/soh/Enhancements/randomizer/location_access.cpp').read_text()
     fill=(ROOT/'soh/soh/Enhancements/randomizer/3drando/fill.cpp').read_text()
     fill_types=(ROOT/'soh/soh/Enhancements/randomizer/3drando/fill.hpp').read_text()
@@ -100,10 +112,13 @@ void ProcessRegion(Region*, GetAccessibleLocationsStruct&, RandomizerGet, bool, 
         condition = edge.split(',', 1)[1].rsplit('),', 1)[0].strip()
         code += f'bool {symbol}() {{ return {condition}; }}\n'
     (Path(td)/'oot_native_functions.inc').write_text(code)
-    flags=['-std=c++20','-DF3DEX_GBI_2','-DGBI_FLOAT_MTX','-DGBI_S32_VTX','-DCONTROLLERBUTTONS_T=uint32_t','-I'+str(ROOT),'-I'+td]
+    flags = ['-std=c++20', '-DF3DEX_GBI_2', '-DGBI_FLOAT_MTX', '-DGBI_S32_VTX', '-DCONTROLLERBUTTONS_T=uint32_t',
+             '-DCVAR_PREFIX_ENHANCEMENT="gEnhancements"', '-I'+str(ROOT), '-I'+td]
     if os.environ.get('SANITIZE'): flags+=['-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-omit-frame-pointer','-fno-pie','-no-pie']
     for p in ('soh','soh/include','soh/src','soh/assets','combo','libultraship/include'):flags+=['-isystem',str(ROOT/p)]
     for combo in (False,True):
         binary=Path(td)/('combo' if combo else 'original')
         subprocess.run([os.environ.get('CXX','c++'),*flags,*(['-DCOMBO_BUILD'] if combo else []),str(Path(__file__).with_name('oot_native.cpp')),'-o',str(binary)],check=True)
-        subprocess.run([str(binary)],check=True);print('PASS native OoT200x18 actual request/solver/clock flags/save and song marker completion',combo,flush=True)
+        subprocess.run([str(binary)], check=True)
+        print('PASS native OoT song-event request/solver/clock/save, marker completion and fast playback', combo,
+              flush=True)

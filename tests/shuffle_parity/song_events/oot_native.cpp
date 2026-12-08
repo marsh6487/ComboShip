@@ -2,6 +2,7 @@
 // Context and CanUse services are explicit inventory boundaries.
 #include "z64.h"
 #include "macros.h"
+#include "soh/cvar_prefixes.h"
 #include "src/overlays/actors/ovl_Bg_Haka_Water/z_bg_haka_water.h"
 #include "src/overlays/actors/ovl_Bg_Mizu_Water/z_bg_mizu_water.h"
 #include "src/overlays/actors/ovl_En_Okarina_Tag/z_en_okarina_tag.h"
@@ -26,7 +27,21 @@ void Actor_SetColorFilter(Actor*, s16, s16, s16, s16) {}
 void EnRd_Stunned(EnRd*, PlayState*) {}
 static bool masterQuest=false;
 uint32_t ResourceMgr_IsSceneMasterQuest(s16){return masterQuest;}
-int32_t CVarGetInteger(const char*,int32_t fallback){return fallback;}
+static bool fastOcarinaPlayback;
+int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    return std::strcmp(name, CVAR_ENHANCEMENT("FastOcarinaPlayback")) == 0 ? fastOcarinaPlayback : fallback;
+}
+static bool sDisplayNextMessageAsEnglish;
+static s16 sOcarinaButtonIndexBufPos;
+static int replaySong;
+void Message_DrawText(PlayState*, Gfx**) {}
+void Message_DrawTextJPN(PlayState*, Gfx**) {}
+void AudioOcarina_SetInstrument(u8) {}
+u8 MmForm_GetOcarinaPlaybackInstrument() { return OCARINA_INSTRUMENT_DEFAULT; }
+void AudioOcarina_SetPlaybackSong(s8 song, s8 count) {
+    REQUIRE(count == 1);
+    replaySong = song;
+}
 void func_80ABEF2C(EnOkarinaTag*, PlayState*);
 void func_80ABF0CC(EnOkarinaTag*, PlayState*);
 void func_80ABF28C(EnOkarinaTag*, PlayState*);
@@ -89,6 +104,34 @@ public:
 #define RAND_GET_OPTION(key) Rando::Context::GetInstance()->GetOption(key)
 using namespace ComboRando::SongEvents;
 #include "oot_native_functions.inc"
+
+static void TestFastOcarinaPlayback() {
+    static PlayState play{};
+    play.sceneNum = SCENE_KOKIRI_FOREST;
+    const auto verify = [](int song, int action, bool shouldReplay) {
+        auto& msg = play.msgCtx;
+        msg.lastPlayedSong = song;
+        msg.ocarinaAction = action;
+        replaySong = -1;
+        NativeSongReplay(&play);
+        REQUIRE(msg.msgMode == MSGMODE_DISPLAY_SONG_PLAYED);
+        NativeSongConfirmationTimer(&msg);
+        REQUIRE(replaySong == (shouldReplay ? song + 1 : -1));
+        REQUIRE(msg.stateTimer == (shouldReplay ? 20 : 1));
+    };
+    fastOcarinaPlayback = false;
+    verify(OCARINA_SONG_STORMS, OCARINA_ACTION_FREE_PLAY, true);
+    fastOcarinaPlayback = true;
+    verify(OCARINA_SONG_STORMS, OCARINA_ACTION_FREE_PLAY, false);
+    verify(OCARINA_SONG_STORMS, OCARINA_ACTION_CHECK_NOWARP, false);
+    verify(OCARINA_SONG_STORMS, OCARINA_ACTION_CHECK_STORMS, false);
+    verify(OCARINA_SONG_STORMS, OCARINA_ACTION_PLAYBACK_STORMS, true);
+    verify(OCARINA_SONG_TIME, OCARINA_ACTION_FREE_PLAY, true);
+    verify(OCARINA_SONG_SUNS, OCARINA_ACTION_FREE_PLAY, true);
+    verify(OCARINA_SONG_EPONAS, OCARINA_ACTION_FREE_PLAY, false);
+    fastOcarinaPlayback = false;
+    verify(OCARINA_SONG_STORMS, OCARINA_ACTION_FREE_PLAY, true);
+}
 
 static EnOkarinaTag SpawnSongTag(PlayState& play, int type, int action, int flag) {
     EnOkarinaTag tag{};
@@ -211,6 +254,7 @@ static void TestSongMarkerCompletion() {
 }
 
 int main() {
+    TestFastOcarinaPlayback();
     static PlayState play{};gPlayState=&play;
     auto ctx=Rando::Context::GetInstance();Rando::Logic logic;
     gSaveContext.ship.quest.id=QUEST_RANDOMIZER;ctx->GetOption(RSK_SHUFFLE_SONG_EVENTS).value=1;
