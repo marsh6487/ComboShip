@@ -464,10 +464,10 @@ static void CheckVolume(const std::string& base, void** skeleton) {
 class SourceTestVertices final : public Ship::Resource<Vtx>, public Fast::IVertexSource {
   public:
     SourceTestVertices() : Resource(nullptr) {}
-    Vtx* GetPointer() override { return &vertex; }
-    size_t GetPointerSize() override { return sizeof(vertex); }
+    Vtx* GetPointer() override { return vertices.data(); }
+    size_t GetPointerSize() override { return vertices.size() * sizeof(Vtx); }
     uint32_t GetVertexRecordSize() const override { return 16; }
-    Vtx vertex{};
+    std::vector<Vtx> vertices;
 };
 
 static void CheckSourceSkin() {
@@ -475,7 +475,9 @@ static void CheckSourceSkin() {
     const auto base = path + "/Skin/";
     const auto source = base + "Source/";
     const auto geometry = source + "Meshes/Skin/Limb01/Mat0";
+    const auto seam = source + "Meshes/Skin/Limb01/Mat1";
     const auto vertexPath = geometry + "/Vertices";
+    const auto seamPath = seam + "/Vertices";
     void* limbs[2]{};
     auto rig = Rig(limbs);
     rig->skeletonData.flexSkeletonHeader.dListCount = 18;
@@ -503,7 +505,7 @@ static void CheckSourceSkin() {
             data.push_back(value >> (i*8));
     };
     const auto fp = [&](float value) { word(std::bit_cast<uint32_t>(value)); };
-    word(1); word(18); word(1); // source vertices, carriers, Vtx streams
+    word(1); word(18); word(2); // source vertices, carriers, Vtx streams
     for (int bone = 0; bone < 18; ++bone)
         for (int col = 0; col < 4; ++col)
             for (int row = 0; row < 4; ++row)
@@ -512,30 +514,45 @@ static void CheckSourceSkin() {
     fp(.25f); fp(.25f); fp(.5f);
     for (int bone = 3; bone < 18; ++bone)
         fp(0.f);
-    const auto tagged = "__OTR__" + vertexPath;
-    word(tagged.size()); word(1);
-    data.insert(data.end(), tagged.begin(), tagged.end());
+    for (const auto& [path, count] : { std::pair{ vertexPath, 2u }, std::pair{ seamPath, 1u } }) {
+        const auto tagged = "__OTR__" + path;
+        word(tagged.size()); word(count);
+        data.insert(data.end(), tagged.begin(), tagged.end());
+    }
     data.resize(data.size()+16); // production BlobFactory padding
     resources[source+"Weights"] = weights;
 
     auto bind = std::make_shared<SourceTestVertices>();
-    bind->vertex.n.n[0] = 127;
+    bind->vertices.resize(2);
+    bind->vertices[0].n.n[0] = 127;
+    bind->vertices[1].n.n[1] = 127;
     resources[vertexPath] = bind;
-    const auto makeList = [](uintptr_t opcode, uint64_t hash) {
+    auto seamBind = std::make_shared<SourceTestVertices>();
+    seamBind->vertices.push_back(bind->vertices[0]);
+    seamBind->vertices[0].n.tc[0] = 640;
+    seamBind->vertices[0].n.a = 96;
+    resources[seamPath] = seamBind;
+    const auto makeList = [](std::initializer_list<std::pair<uintptr_t, uint64_t>> commands) {
         auto list = std::make_shared<Fast::DisplayList>();
         list->UCode = ucode_f3dex2;
-        for (auto [w0,w1] : {std::pair{opcode, uintptr_t(0)}, std::pair{uintptr_t(hash >> 32), uintptr_t(uint32_t(hash))},
-                            std::pair{uintptr_t(0xdf000000), uintptr_t(0)}}) {
-            Gfx word{};
-            word.words.w0 = w0;
-            word.words.w1 = w1;
-            list->Instructions.push_back(word);
+        for (auto [opcode, hash] : commands) {
+            Gfx command{}, reference{};
+            command.words.w0 = opcode;
+            reference.words.w0 = hash >> 32;
+            reference.words.w1 = uint32_t(hash);
+            list->Instructions.push_back(command);
+            list->Instructions.push_back(reference);
         }
+        Gfx end{};
+        end.words.w0 = 0xdf000000;
+        list->Instructions.push_back(end);
         return list;
     };
-    resources[geometry] = makeList(0x32001002, CRC64(vertexPath.c_str()));
+    resources[geometry] = makeList({ { 0x32002004, CRC64(vertexPath.c_str()) } });
+    resources[seam] = makeList({ { 0x32001002, CRC64(seamPath.c_str()) } });
     const auto wrapper = source + "Limbs/Limb01";
-    resources[wrapper] = makeList(0x31000000, CRC64(geometry.c_str()));
+    const auto wrapperList = makeList({ { 0x31000000, CRC64(geometry.c_str()) }, { 0x31000000, CRC64(seam.c_str()) } });
+    resources[wrapper] = wrapperList;
     privatePath = path.c_str();
     privateSkeleton = limbs;
 
@@ -559,24 +576,67 @@ static void CheckSourceSkin() {
     assert(PlayerFlexSkin_SourceSkinVersion() == 1);
     auto plan = PlayerFlexSkin_GetPlan(limbs, 18);
     assert(plan && !PlayerFlexSkin_PrepareSource(plan, &play, &player, joints+1, native, nullptr));
-    const auto drawPoint = [&]() {
-        auto prepared = PlayerFlexSkin_PrepareSource(plan, &play, &player, joints, native, nullptr);
+    const auto drawPose = [&]() {
+        auto* prepared = static_cast<PlayerSkinSourceFrame*>(
+            PlayerFlexSkin_PrepareSource(plan, &play, &player, joints, native, nullptr));
         assert(prepared);
         const auto root = PlayerFlexSkin_SourceLimb(plan, prepared, legacy->GetPointer());
-        assert(root && root[0].words.w0 == 0xDE000000);
+        assert(root && root[0].words.w0 == 0xDE000000 && root[1].words.w0 == 0xDE000000);
         const auto mesh = reinterpret_cast<const Gfx*>(root[0].words.w1);
-        assert(mesh[0].words.w0 == 0x48001002);
-        return reinterpret_cast<const Vtx*>(mesh[0].words.w1);
+        assert(mesh[0].words.w0 == 0x48002004 &&
+               mesh[0].words.w1 == reinterpret_cast<uintptr_t>(prepared->vertices[0].data()));
+        return prepared;
     };
-    const auto first = drawPoint();
-    assert(first->n.ob[0] == 7 && bind->vertex.n.ob[0] == 0);
+    const auto* firstDraw = drawPose();
+    const auto* first = firstDraw->vertices[0].data();
+    const auto& firstSeam = firstDraw->vertices[1][0];
+    assert(firstDraw->pose.size() == 2 && firstSeam.n.ob[0] == 7);
+    assert(firstSeam.n.n[0] == 127 && first[1].n.n[1] == 127 && first[1].n.n[0] == 0);
+    assert(firstSeam.n.tc[0] == 640 && firstSeam.n.a == 96 && first[0].n.tc[0] == 0);
+    assert(first->n.ob[0] == 7 && bind->vertices[0].n.ob[0] == 0);
     native[2].xw = 14;
-    const auto second = drawPoint();
+    const auto second = drawPose()->vertices[0].data();
     assert(second!=first && second->n.ob[0] == 9 && first->n.ob[0] == 7);
     ++graphics.gfxPoolIdx;
-    const auto next = drawPoint();
+    auto& interpolation = Combo::GetPlayerSkinFrameInterpolation<Vtx>();
+    interpolation.StartFrame(true);
+    const auto* previousDraw = drawPose();
+    const auto next = previousDraw->vertices[0].data();
     assert(next!=first && next!=second && next->n.ob[0] == 9 && first->n.ob[0] == 7);
-    assert(bind->vertex.n.ob[0] == 0);
+    assert(bind->vertices[0].n.ob[0] == 0);
+
+    ++graphics.gfxPoolIdx;
+    ++play.gameplayFrames;
+    interpolation.StartFrame(true);
+    native[2].xw = 18;
+    native[0].xx = native[0].yy = 0.f;
+    native[0].yx = 1.f;
+    native[0].xy = -1.f;
+    const auto* currentDraw = drawPose();
+    std::vector<Fast::VertexInterpolationRange> ranges;
+    for (const float step : { 1.f / 3, 2.f / 3 }) {
+        ranges.clear();
+        interpolation.AppendRanges(step, ranges);
+        assert(ranges.size() == currentDraw->vertices.size());
+        for (size_t mesh = 0; mesh < currentDraw->vertices.size(); ++mesh) {
+            const auto& vertices = currentDraw->vertices[mesh];
+            for (size_t vertex = 0; vertex < vertices.size(); ++vertex) {
+                Vtx expected = vertices[vertex];
+                Combo::BlendRenderVertex(previousDraw->vertices[mesh][vertex], expected, step, true);
+                const auto* actual = Fast::ResolveInterpolatedVertices(&vertices[vertex], ranges);
+                assert(actual != &vertices[vertex] && std::memcmp(&expected, actual, sizeof(Vtx)) == 0);
+            }
+        }
+    }
+    ++graphics.gfxPoolIdx;
+    ++play.gameplayFrames;
+    ++play.roomCtx.curRoom.num;
+    interpolation.StartFrame(true);
+    drawPose();
+    ranges.clear();
+    interpolation.AppendRanges(.5f, ranges);
+    assert(ranges.empty());
+    interpolation.StartFrame(false);
 
     // Keep the legacy resolver functional when a Source child DL points outside
     // its inventory or a Source mesh points at an undeclared vertex resource.
@@ -584,10 +644,10 @@ static void CheckSourceSkin() {
         PlayerFlexSkin_ClearCache();
         const auto invalid = CRC64("objects/undeclared");
         if (failure==0)
-            resources[wrapper] = makeList(0x31000000, invalid);
+            resources[wrapper] = makeList({ { 0x31000000, invalid } });
         else {
-            resources[wrapper] = makeList(0x31000000, CRC64(geometry.c_str()));
-            resources[geometry] = makeList(0x32001002, invalid);
+            resources[wrapper] = wrapperList;
+            resources[geometry] = makeList({ { 0x32002004, invalid } });
         }
         plan = PlayerFlexSkin_GetPlan(limbs, 18);
         assert(plan && !PlayerFlexSkin_PrepareSource(plan, &play, &player, joints, native, nullptr));
@@ -598,7 +658,7 @@ static void CheckSourceSkin() {
     privatePath = nullptr;
     privateSkeleton = nullptr;
     PlayerFlexSkin_ClearCache();
-    std::cout << "PASS Blender source weights: three influences, isolated per-draw vertices, safe command references and fallback\n";
+    std::cout << "PASS Blender source weights: shared poses, distinct normals and UVs, interpolation, isolated draw buffers, and fallback\n";
 }
 
 int main() {

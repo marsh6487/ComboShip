@@ -10,6 +10,13 @@
 
 namespace Combo {
 
+template <typename Vertex> void CopyPlayerSkinPose(const Vertex& pose, Vertex& vertex) {
+    for (size_t axis = 0; axis < 3; ++axis) {
+        vertex.n.ob[axis] = pose.n.ob[axis];
+        vertex.n.n[axis] = pose.n.n[axis];
+    }
+}
+
 struct PlayerSkinFrameKey {
     const void* play;
     const void* player;
@@ -24,7 +31,9 @@ struct PlayerSkinFrameKey {
 
 template <typename Vertex> class PlayerSkinFrameInterpolation {
   public:
-    using Buffers = std::vector<std::vector<Vertex>>;
+    using Pose = std::vector<Vertex>;
+    using Buffers = std::vector<Pose>;
+    using VertexSlots = std::vector<std::vector<unsigned>>;
 
     void StartFrame(bool enabled) {
         std::swap(mPrevious, mCurrent);
@@ -37,9 +46,9 @@ template <typename Vertex> class PlayerSkinFrameInterpolation {
         mCurrent.clear();
     }
 
-    void Record(const PlayerSkinFrameKey& key, const Buffers& buffers) {
+    void Record(const PlayerSkinFrameKey& key, const Buffers& buffers, const Pose& pose, const VertexSlots& slots) {
         if (mEnabled && !buffers.empty()) {
-            mCurrent.push_back({ key, &buffers });
+            mCurrent.push_back({ key, &buffers, &pose, &slots });
         }
     }
 
@@ -51,12 +60,19 @@ template <typename Vertex> class PlayerSkinFrameInterpolation {
         for (size_t draw = 0; draw < mCurrent.size(); ++draw) {
             const auto& old = mPrevious[draw];
             const auto& now = mCurrent[draw];
-            if (!IsConsecutive(old.key, now.key) || old.buffers->size() != now.buffers->size()) {
+            if (!IsConsecutive(old.key, now.key) || old.slots != now.slots || old.pose->size() != now.pose->size() ||
+                old.buffers->size() != now.buffers->size()) {
                 continue;
+            }
+            const auto& previousPose = *old.pose;
+            mInterpolatedPose = *now.pose;
+            for (size_t vertex = 0; vertex < mInterpolatedPose.size(); ++vertex) {
+                BlendRenderVertex(previousPose[vertex], mInterpolatedPose[vertex], step, true);
             }
             for (size_t buffer = 0; buffer < now.buffers->size(); ++buffer) {
                 const auto& previous = old.buffers->at(buffer);
                 const auto& current = now.buffers->at(buffer);
+                const auto& slots = now.slots->at(buffer);
                 if (previous.size() != current.size() || current.empty()) {
                     continue;
                 }
@@ -66,7 +82,7 @@ template <typename Vertex> class PlayerSkinFrameInterpolation {
                 auto& result = mInterpolated[output++];
                 result = current;
                 for (size_t vertex = 0; vertex < current.size(); ++vertex) {
-                    BlendRenderVertex(previous[vertex], result[vertex], step, true);
+                    CopyPlayerSkinPose(mInterpolatedPose[slots[vertex]], result[vertex]);
                 }
                 ranges.push_back({ current.data(), result.data(), result.size() * sizeof(Vertex) });
             }
@@ -79,6 +95,8 @@ template <typename Vertex> class PlayerSkinFrameInterpolation {
         // Native display lists and their source buffers share two graphics-pool
         // generations. Never pair skipped generations or different draw owners.
         const Buffers* buffers;
+        const Pose* pose;
+        const VertexSlots* slots;
     };
 
     static bool IsConsecutive(const PlayerSkinFrameKey& a, const PlayerSkinFrameKey& b) {
@@ -97,6 +115,7 @@ template <typename Vertex> class PlayerSkinFrameInterpolation {
     bool mEnabled = false;
     std::vector<Snapshot> mPrevious;
     std::vector<Snapshot> mCurrent;
+    Pose mInterpolatedPose;
     Buffers mInterpolated;
 };
 
