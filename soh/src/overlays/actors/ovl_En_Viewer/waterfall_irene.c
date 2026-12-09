@@ -115,7 +115,8 @@ static void WaterfallIrene_Update(Actor* thisx, PlayState* play) {
 
     if (Actor_ProcessTalkRequest(thisx, play)) {
         SOHTradingPostVoice_Play(MM_TRADING_POST_IRENE_GREETING);
-    } else if (!playerInCutscene && thisx->xzDistToPlayer <= sTalkDistance && fabsf(thisx->yDistToPlayer) <= sTalkHeight) {
+    } else if (!playerInCutscene && thisx->xzDistToPlayer <= sTalkDistance &&
+               fabsf(thisx->yDistToPlayer) <= sTalkHeight) {
         Vec3f hit;
         CollisionPoly* poly;
         if (!BgCheck_AnyLineTest1(&play->colCtx, &GET_PLAYER(play)->actor.focus.pos, &thisx->focus.pos, &hit, &poly,
