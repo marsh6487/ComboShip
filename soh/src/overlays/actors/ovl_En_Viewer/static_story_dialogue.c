@@ -16,8 +16,8 @@ static const StaticStoryDialogueEntry sDialogue[] = {
     { STATIC_STORY_TEXT_LULU, "Pleased to meet you. I'm Lulu." },
     { STATIC_STORY_TEXT_ANJU, "...Kafei... I promised I'd wait for you." },
     { STATIC_STORY_TEXT_MONKEY, "Ook! Ook! The Woods of Mystery are just ahead!" },
-    { STATIC_STORY_TEXT_KAKARIKO_PURAH,
-      "See these marks? I'm comparing the graveyard carvings to old Sheikah tools. I think this one's a maker's stamp!" },
+    { STATIC_STORY_TEXT_KAKARIKO_PURAH, "See these marks? I'm comparing the graveyard carvings to old Sheikah tools. I "
+                                        "think this one's a maker's stamp!" },
     { STATIC_STORY_TEXT_CHAMBER_CHILD_ZELDA,
       "Do you hear it? The stones are humming... as if they remember your footsteps." },
     { STATIC_STORY_TEXT_CHAMBER_ADULT_ZELDA,

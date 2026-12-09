@@ -11,7 +11,8 @@ enum {
 };
 
 static const ALIGN_ASSET(2) char sLanternDL[] = "__OTR__custom/cor/kokiri_graveyard_passage/Irene/Props/Lantern";
-static const ALIGN_ASSET(2) char sLanternGlassDL[] = "__OTR__custom/cor/kokiri_graveyard_passage/Irene/Props/LanternGlass";
+static const ALIGN_ASSET(2) char sLanternGlassDL[] =
+    "__OTR__custom/cor/kokiri_graveyard_passage/Irene/Props/LanternGlass";
 static const Vec3f sIrenePosition = { 475.0f, 6.0f, -516.0f };
 static const s16 sIreneYaw = -0x0800;
 // Irene's fitted rig uses this root-to-hand path. The root is sampled separately.
@@ -30,8 +31,8 @@ void WaterfallIrene_Spawn(PlayState* play) {
         }
     }
 
-    Actor_Spawn(&play->actorCtx, play, ACTOR_EN_VIEWER, sIrenePosition.x, sIrenePosition.y, sIrenePosition.z,
-                0, sIreneYaw, 0, WATERFALL_IRENE_PARAMS);
+    Actor_Spawn(&play->actorCtx, play, ACTOR_EN_VIEWER, sIrenePosition.x, sIrenePosition.y, sIrenePosition.z, 0,
+                sIreneYaw, 0, WATERFALL_IRENE_PARAMS);
 }
 
 static s16 WaterfallIrene_Blend(s16 from, s16 to, s32 frame, bool translation) {
@@ -85,7 +86,7 @@ static void WaterfallIrene_UpdateLantern(Actor* actor, WaterfallIrene* irene) {
     const Vec3f* position = &irene->gripPosition;
     const bool night = IS_NIGHT;
     Lights_PointGlowSetInfo(&irene->light, position->x, position->y - 7.25f, position->z, night ? 255 : 213,
-                           night ? 172 : 138, night ? 78 : 65, night ? 93 : 62);
+                            night ? 172 : 138, night ? 78 : 65, night ? 93 : 62);
 }
 
 static void WaterfallIrene_Update(Actor* thisx, PlayState* play) {
@@ -121,8 +122,8 @@ static void WaterfallIrene_Draw(Actor* thisx, PlayState* play) {
     const TradingPostShopkeeperModel* model = irene->model;
     const s32 blink = play->gameplayFrames % 103;
     const s32 eye = blink == 99 || blink == 102 ? TRADING_POST_EYE_HALF
-                    : blink >= 100             ? TRADING_POST_EYE_CLOSED
-                                               : TRADING_POST_EYE_OPEN;
+                    : blink >= 100              ? TRADING_POST_EYE_CLOSED
+                                                : TRADING_POST_EYE_OPEN;
     const TradingPostShopkeeperVisual* visual = &model->eyes[eye];
     if (visual->skeleton == NULL) {
         visual = &model->eyes[TRADING_POST_EYE_OPEN];
@@ -131,8 +132,8 @@ static void WaterfallIrene_Draw(Actor* thisx, PlayState* play) {
     Vec3s joints[IRENE_JOINT_COUNT];
     WaterfallIrene_SamplePose(irene, joints);
     Gfx_SetupDL_25Opa(play->state.gfxCtx);
-    SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, NULL, NULL,
-                                    thisx, visual->skeletonPath);
+    SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, NULL, NULL, thisx,
+                                     visual->skeletonPath);
 
     const Vec3f* grip = &irene->gripPosition;
     Matrix_Push();

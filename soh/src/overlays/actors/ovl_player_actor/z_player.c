@@ -2089,7 +2089,6 @@ static u16 Player_GetStepSfxOffset(Player* this) {
     return this->floorSfxOffset;
 }
 
-
 void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
     s32 sfxId;
     u16 stepOffset = Player_GetStepSfxOffset(this);

@@ -6317,8 +6317,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     // DpadEquips is off, so the cap icons (Wing/Metal/Vanish) overlaid by
     // Interface_Dpad_LoadItemIconImpl have a visible D-pad sprite to sit
     // on top of.
-    if (showEquipment &&
-        (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
+    if (showEquipment && (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
         s16 dpadAlpha =
             MAX(MAX(MAX(interfaceCtx->shipInterface.dpad.dRightAlpha, interfaceCtx->shipInterface.dpad.dLeftAlpha),
                     interfaceCtx->shipInterface.dpad.dDownAlpha),
@@ -6360,20 +6359,23 @@ void Interface_DrawItemButtons(PlayState* play) {
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_LEFT);
         OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
             OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_LEFT], sBCButtonYPositions[EQUIP_SLOT_C_LEFT],
-            sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2,
-            sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, 255, 240, 0, interfaceCtx->cLeftAlpha, COSMETIC_ID("Buttons.CLeft"));
+            sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonSizes[EQUIP_SLOT_C_LEFT],
+            sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, 255, 240, 0,
+            interfaceCtx->cLeftAlpha, COSMETIC_ID("Buttons.CLeft"));
         // C-Down Button Color & Texture
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_DOWN);
         OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
             OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_DOWN], sBCButtonYPositions[EQUIP_SLOT_C_DOWN],
-            sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2,
-            sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, 255, 240, 0, interfaceCtx->cDownAlpha, COSMETIC_ID("Buttons.CDown"));
+            sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonSizes[EQUIP_SLOT_C_DOWN],
+            sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, 255, 240, 0,
+            interfaceCtx->cDownAlpha, COSMETIC_ID("Buttons.CDown"));
         // C-Right Button Color & Texture
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_RIGHT);
         OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
             OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_RIGHT], sBCButtonYPositions[EQUIP_SLOT_C_RIGHT],
-            sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2,
-            sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, 255, 240, 0, interfaceCtx->cRightAlpha, COSMETIC_ID("Buttons.CRight"));
+            sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonSizes[EQUIP_SLOT_C_RIGHT],
+            sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, 255, 240, 0,
+            interfaceCtx->cRightAlpha, COSMETIC_ID("Buttons.CRight"));
     }
 
     if (!IS_PAUSE_STATE_GAMEOVER(pauseCtx)) {
@@ -6424,8 +6426,8 @@ void Interface_DrawItemButtons(PlayState* play) {
         }
     }
 
-    if (showEquipment && interfaceCtx->tatlCalling && !IS_PAUSED(&play->pauseCtx) && (play->csCtx.state == CS_STATE_IDLE) &&
-        (sPictoState == PICTO_BOX_STATE_OFF)) {
+    if (showEquipment && interfaceCtx->tatlCalling && !IS_PAUSED(&play->pauseCtx) &&
+        (play->csCtx.state == CS_STATE_IDLE) && (sPictoState == PICTO_BOX_STATE_OFF)) {
         if (sCUpInvisible == 0) {
             // C-Up Button Texture, Color & Label (Tatl Text)
             gDPPipeSync(OVERLAY_DISP++);
@@ -10400,8 +10402,7 @@ void Interface_Draw(PlayState* play) {
         // #region 2S2H [Dpad]
         // SM64 Mario Mode also wants D-pad icons drawn (Wing/Metal/Vanish
         // caps overlay), regardless of the DpadEquips toggle.
-        if (showEquipment &&
-            (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
+        if (showEquipment && (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
             Interface_DrawDButtonIcons(play);
         }
         // #endregion

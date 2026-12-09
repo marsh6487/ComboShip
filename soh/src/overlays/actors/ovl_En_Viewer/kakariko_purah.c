@@ -38,8 +38,8 @@ void KakarikoPurah_Spawn(PlayState* play) {
         }
     }
 
-    Actor_Spawn(&play->actorCtx, play, ACTOR_EN_VIEWER, sPurahPosition.x, sPurahPosition.y, sPurahPosition.z,
-                0, sPurahYaw, 0, KAKARIKO_PURAH_PARAMS);
+    Actor_Spawn(&play->actorCtx, play, ACTOR_EN_VIEWER, sPurahPosition.x, sPurahPosition.y, sPurahPosition.z, 0,
+                sPurahYaw, 0, KAKARIKO_PURAH_PARAMS);
 }
 
 static void KakarikoPurah_Update(Actor* actor, PlayState* play) {
@@ -88,7 +88,7 @@ static void KakarikoPurah_Draw(Actor* actor, PlayState* play) {
     const s32 blink = play->gameplayFrames % 105;
     const s32 eye = blink == 101 || blink == 104 ? TRADING_POST_EYE_HALF
                     : blink >= 102               ? TRADING_POST_EYE_CLOSED
-                                                  : TRADING_POST_EYE_OPEN;
+                                                 : TRADING_POST_EYE_OPEN;
     const TradingPostShopkeeperVisual* visual = &model->eyes[eye];
     if (visual->skeleton == NULL) {
         visual = &model->eyes[TRADING_POST_EYE_OPEN];
@@ -129,8 +129,8 @@ void KakarikoPurah_Init(EnViewer* viewer, PlayState* play) {
 
     Vec3f probe = actor->world.pos;
     probe.y += 24.0f;
-    actor->floorHeight = BgCheck_EntityRaycastFloor5(play, &play->colCtx, &actor->floorPoly, &actor->floorBgId,
-                                                   actor, &probe);
+    actor->floorHeight =
+        BgCheck_EntityRaycastFloor5(play, &play->colCtx, &actor->floorPoly, &actor->floorBgId, actor, &probe);
     if (actor->floorPoly == NULL || fabsf(actor->floorHeight - sPurahPosition.y) > 4.0f) {
         Actor_Kill(actor);
         return;
