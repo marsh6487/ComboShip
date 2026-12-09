@@ -16,7 +16,7 @@ struct ArchiveEntry {
     bool optional = false;
 };
 
-constexpr std::array<ArchiveEntry, 13> kEntries = {
+constexpr std::array kEntries = {
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "mesh.bin" },
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "idle.bin" },
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "walk.bin" },
@@ -30,6 +30,20 @@ constexpr std::array<ArchiveEntry, 13> kEntries = {
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "crouch_rig.bin", true },
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "egg_forward_rig.bin", true },
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "egg_rear_rig.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "roll.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_idle.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_walk.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_throw.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_idle_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_walk_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_throw_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_lift_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flap_enter.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flap.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_enter.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_hold.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_exit.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_land_tucked.bin", true },
 };
 constexpr std::array<const char*, 10> kDraws = {
     BANJO_HD_ARCHIVE_ROOT "body",         BANJO_HD_ARCHIVE_ROOT "legs",         BANJO_HD_ARCHIVE_ROOT "banjo_eye0",
@@ -143,7 +157,7 @@ extern "C" const uint8_t* BanjoHdArchive_Load(const char* owner, const char* ent
         auto& bytes = sCache.bytes[index];
         if (!sCache.attempted[index]) {
             sCache.attempted[index] = true;
-            // Crouch poses can ship beside the approved player archive.
+            // Optional action clips can be mounted beside the player archive.
             const auto archives = sCache.manager.lock();
             auto source = pack;
             if (match->optional) {

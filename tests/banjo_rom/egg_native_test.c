@@ -5,31 +5,56 @@
 
 #include "z_en_bom.h"
 #include "combo/gameplay/banjo/BanjoMask.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
+
+void EnBom_Move(EnBom* egg, PlayState* play);
 
 #ifdef MM_BUILD_DLL
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "overlays/actors/ovl_En_Clear_Tag/z_en_clear_tag.h"
 #define EGG_CATEGORY ACTORCAT_EXPLOSIVES
 #define LIST_FIRST(list) ((list)->first)
 #define EGG_SPEED(actor) ((actor).speed)
 #define EGG_OWNER "mm"
+#define EGG_WATER_DEPTH(actor) ((actor).depthInWater)
+#define MoveEggActor Actor_MoveWithGravity
 typedef s32 ActorSpawnParams;
+typedef s32 ActorParentResult;
 #else
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "overlays/effects/ovl_Effect_Ss_Dead_Sound/z_eff_ss_dead_sound.h"
 #define EGG_CATEGORY ACTORCAT_EXPLOSIVE
 #define LIST_FIRST(list) ((list)->head)
 #define EGG_SPEED(actor) ((actor).speedXZ)
 #define EGG_OWNER "oot"
+#define EGG_WATER_DEPTH(actor) ((actor).yDistToWater)
+#define MoveEggActor Actor_MoveXZGravity
 typedef s16 ActorSpawnParams;
+typedef u32 ActorParentResult;
 #endif
 
 static EnBom sEgg;
 static unsigned sSpawns;
 static unsigned sErrors;
+static unsigned sBounceCues;
+static unsigned sEggSplashCues;
+static unsigned sBombTouchCues;
+static unsigned sBombUnexplosionCues;
+static unsigned sMovementSteps;
 static float sWallFraction = -1.0f;
 static bool sAllowMoreEggs;
 static bool sActorPoolFull;
 static bool sEggModelAvailable;
 static Mtx sDrawMatrix;
+#ifdef MM_BUILD_DLL
+static CollisionPoly sFlatFloor;
+static RegEditor sRegEditor;
+RegEditor* gRegEditor = &sRegEditor;
+static const f32 enBomScales[] = { 0.01f, 0.03f };
+static unsigned sWaterRipples;
+static unsigned sWaterSplashes;
+static unsigned sWaterSmoke;
+#endif
 
 // Record the shared renderer's real display commands without opening a graphics frame.
 #undef OPEN_DISPS
@@ -61,6 +86,40 @@ float Math_CosS(s16 angle) {
     return cosf(angle * (3.14159265359f / 32768.0f));
 }
 
+void BanjoSfx_Play(BanjoSfxCue cue) {
+    if (cue == BANJO_SFX_EGG_BOUNCE) {
+        sBounceCues++;
+    } else {
+        assert(cue == BANJO_SFX_EGG_SPLASH);
+        sEggSplashCues++;
+    }
+}
+
+// Integrate the requested movement for one unscaled tick with gravity disabled.
+void MoveEggActor(Actor* actor) {
+    assert(actor == &sEgg.actor && actor->gravity == 0.0f);
+    actor->world.pos.x += Math_SinS(actor->world.rot.y) * EGG_SPEED(*actor);
+    actor->world.pos.z += Math_CosS(actor->world.rot.y) * EGG_SPEED(*actor);
+    actor->world.pos.y += actor->velocity.y;
+    sMovementSteps++;
+}
+
+ActorParentResult Actor_HasParent(Actor* actor, PlayState* play) {
+    (void)play;
+    return actor->parent != NULL;
+}
+
+ActorParentResult Actor_HasNoParent(Actor* actor, PlayState* play) {
+    assert(false);
+    return !Actor_HasParent(actor, play);
+}
+
+s32 Math_StepToF(f32* value, f32 target, f32 step) {
+    f32 delta = target - *value;
+    *value += copysignf(fminf(step, fabsf(delta)), delta);
+    return *value == target;
+}
+
 s32 BgCheck_EntityLineTest1(CollisionContext* colCtx, Vec3f* from, Vec3f* to, Vec3f* hit,
                             CollisionPoly** poly, s32 walls, s32 floor, s32 ceiling, s32 oneFace, s32* bgId) {
     (void)colCtx;
@@ -77,6 +136,13 @@ s32 BgCheck_EntityLineTest1(CollisionContext* colCtx, Vec3f* from, Vec3f* to, Ve
 
 Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 id, f32 x, f32 y, f32 z, s16 rotX, s16 yaw,
                    s16 rotZ, ActorSpawnParams params) {
+#ifdef MM_BUILD_DLL
+    if (id == ACTOR_EN_CLEAR_TAG) {
+        assert(params == CLEAR_TAG_PARAMS(CLEAR_TAG_SMOKE));
+        sWaterSmoke++;
+        return NULL;
+    }
+#endif
     assert(actorCtx == &play->actorCtx && id == ACTOR_EN_BOM && rotX == 0 && rotZ == 0);
     if (sActorPoolFull) {
         return NULL;
@@ -91,7 +157,83 @@ Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 id, f32 x, f32 y
     return &sEgg.actor;
 }
 
+void Actor_Kill(Actor* actor) {
+    actor->update = NULL;
+}
+
 #ifdef MM_BUILD_DLL
+SaveContext gSaveContext;
+
+void EffectSsGRipple_Spawn(PlayState* play, Vec3f* pos, s16 radius, s16 radiusMax, s16 life) {
+    assert(radius == 70 && radiusMax == 500);
+    sWaterRipples++;
+}
+
+void EffectSsGSplash_Spawn(PlayState* play, Vec3f* pos, Color_RGBA8* primColor, Color_RGBA8* envColor,
+                          s16 type, s16 scale) {
+    assert(type == 1 && scale == 500);
+    sWaterSplashes++;
+}
+
+void SoundSource_PlaySfxAtFixedWorldPos(PlayState* play, Vec3f* pos, u32 duration, u16 id) {
+    assert(id == NA_SE_IT_BOMB_UNEXPLOSION && duration == 30);
+    sBombUnexplosionCues++;
+}
+
+FloorType SurfaceType_GetFloorType(CollisionContext* colCtx, CollisionPoly* poly, s32 bgId) {
+    assert(colCtx != NULL && poly == &sFlatFloor && bgId == BGCHECK_SCENE);
+    return FLOOR_TYPE_0;
+}
+
+FloorEffect SurfaceType_GetFloorEffect(CollisionContext* colCtx, CollisionPoly* poly, s32 bgId) {
+    assert(colCtx != NULL && poly == &sFlatFloor && bgId == BGCHECK_SCENE);
+    return FLOOR_EFFECT_0;
+}
+
+void Actor_GetSlopeDirection(CollisionPoly* poly, Vec3f* normal, s16* yaw) {
+    assert(poly == &sFlatFloor);
+    *normal = (Vec3f){ 0.0f, 1.0f, 0.0f };
+    *yaw = 0;
+}
+
+void Math_ApproachF(f32* value, f32 target, f32 fraction, f32 step) {
+    assert(fraction == 1.0f);
+    Math_StepToF(value, target, step);
+}
+
+// The native actor also links its held-bomb and other floor branches.
+void Math_ApproachS(s16* value, s16 target, s16 scale, s16 step) {
+    assert(false);
+}
+
+s32 Math_ScaledStepToS(s16* value, s16 target, s16 step) {
+    assert(false);
+    return false;
+}
+
+s16 Math_Atan2S_XY(f32 x, f32 y) {
+    assert(false);
+    return 0;
+}
+
+void Math_Vec3s_ToVec3f(Vec3f* dest, Vec3s* src) {
+    assert(false);
+}
+
+void Math_Vec3f_ToVec3s(Vec3s* dest, Vec3f* src) {
+    assert(false);
+}
+
+s32 Actor_OfferCarry(Actor* actor, PlayState* play) {
+    assert(false);
+    return false;
+}
+
+void Actor_PlaySfx(Actor* actor, u16 id) {
+    assert(id == NA_SE_EV_BOMB_DROP_WATER);
+    sBombTouchCues++;
+}
+
 bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t result, ...) {
     assert(flag == VB_LIMIT_EXPLOSIVES);
     return result && !sAllowMoreEggs;
@@ -102,6 +244,25 @@ void Audio_PlaySfx(u16 id) {
     sErrors++;
 }
 #else
+void EffectSsDeadSound_SpawnStationary(PlayState* play, Vec3f* pos, u16 id, s16 lowerPriority, s16 repeatMode,
+                                      s32 life) {
+    assert(id == NA_SE_IT_BOMB_UNEXPLOSION && life == 10);
+    sBombUnexplosionCues++;
+}
+
+void Actor_OfferCarry(Actor* actor, PlayState* play) {
+    assert(false);
+}
+
+void Audio_PlayActorSound2(Actor* actor, u16 id) {
+    assert(id == NA_SE_EV_BOMB_DROP_WATER);
+    sBombTouchCues++;
+}
+
+void Actor_PlaySfx_SurfaceBomb(PlayState* play, Actor* actor) {
+    assert(false);
+}
+
 int32_t CVarGetInteger(const char* name, int32_t defaultValue) {
     assert(strstr(name, "RemoveExplosiveLimit") != NULL && defaultValue == 0);
     return sAllowMoreEggs;
@@ -118,6 +279,126 @@ static void CheckPosition(float x, float y, float z, s16 yaw) {
     assert(fabsf(sEgg.actor.world.pos.y - y) < 0.001f);
     assert(fabsf(sEgg.actor.world.pos.z - z) < 0.001f);
     assert(sEgg.actor.world.rot.y == yaw);
+}
+
+static void CheckForwardMovement(PlayState* play) {
+    for (unsigned tick = 1; tick <= 2; tick++) {
+        EnBom_Move(&sEgg, play);
+        CheckPosition(17.25f, 47.0f + tick * 0.6f, 59.75f + tick * 15.0f, 0);
+        assert(EGG_SPEED(sEgg.actor) == 15.0f && sMovementSteps == tick && sBounceCues == 0);
+    }
+}
+
+static void CheckRearBounces(PlayState* play) {
+    sMovementSteps = 0;
+    sEgg.actor.bgCheckFlags = BGCHECKFLAG_WALL;
+    sEgg.actor.wallYaw = 0x4000;
+    EnBom_Move(&sEgg, play);
+    CheckPosition(11.82f, 45.0f, 30.0f, 0x4000);
+    assert(!(sEgg.actor.bgCheckFlags & BGCHECKFLAG_WALL) && sMovementSteps == 2 && sBounceCues == 1);
+
+    EGG_SPEED(sEgg.actor) = 2.0f;
+    sEgg.actor.velocity.y = -8.0f;
+    sEgg.actor.bgCheckFlags = BGCHECKFLAG_GROUND | BGCHECKFLAG_GROUND_TOUCH;
+#ifdef MM_BUILD_DLL
+    sEgg.actor.floorPoly = &sFlatFloor;
+    sEgg.actor.floorBgId = BGCHECK_SCENE;
+#endif
+    EnBom_Move(&sEgg, play);
+    assert(fabsf(sEgg.actor.velocity.y - 2.4f) < 0.001f);
+    assert(fabsf(sEgg.actor.world.pos.y - 47.4f) < 0.001f);
+    assert(sMovementSteps == 3 && sBounceCues == 2);
+#ifdef MM_BUILD_DLL
+    assert(!(sEgg.actor.bgCheckFlags & BGCHECKFLAG_GROUND));
+#else
+    assert(!(sEgg.actor.bgCheckFlags & BGCHECKFLAG_GROUND_TOUCH));
+#endif
+}
+
+// Supply the collision result that the host reports just before the actor handles water.
+static void UpdateBombInWater(EnBom* this, PlayState* play, f32 depth) {
+    Actor* thisx = &this->actor;
+    EGG_WATER_DEPTH(*thisx) = depth;
+    if (depth < 0.0f) {
+        thisx->bgCheckFlags &= ~(BGCHECKFLAG_WATER | BGCHECKFLAG_WATER_TOUCH);
+    } else if (!(thisx->bgCheckFlags & BGCHECKFLAG_WATER)) {
+        thisx->bgCheckFlags |= BGCHECKFLAG_WATER | BGCHECKFLAG_WATER_TOUCH;
+    }
+#include "native_bomb_water.inc"
+}
+
+static void CheckExtinguished(EnBom* bomb) {
+#ifdef MM_BUILD_DLL
+    assert(bomb->unk_1FC == 10 && bomb->actor.velocity.y == -2.0f && bomb->actor.gravity == -0.5f);
+    assert(sWaterRipples == 2 * sWaterSplashes && sWaterSmoke == sWaterSplashes);
+#else
+    assert(bomb->actor.update == NULL);
+#endif
+}
+
+static void CheckShallowToDeepWater(PlayState* play) {
+    EnBom egg = { 0 };
+    egg.actor.update = UpdateActor;
+    egg.actor.scale.x = 0.01f;
+    egg.banjoEggSpawnParam = BOMB_SPAWN_BANJO_FORWARD_EGG;
+
+    UpdateBombInWater(&egg, play, -1.0f);
+    assert(sEggSplashCues == 0);
+    UpdateBombInWater(&egg, play, 1.0f);
+    assert(sEggSplashCues == 1 && !(egg.actor.bgCheckFlags & BGCHECKFLAG_WATER_TOUCH));
+    UpdateBombInWater(&egg, play, 9.0f);
+    assert(sEggSplashCues == 1);
+    UpdateBombInWater(&egg, play, 20.0f);
+    CheckExtinguished(&egg);
+    assert(sEggSplashCues == 1 && sBombUnexplosionCues == 0);
+}
+
+static void CheckEggReentryAndSeparateContacts(PlayState* play) {
+    EnBom rear = { 0 };
+    rear.actor.update = UpdateActor;
+    rear.actor.scale.x = 0.01f;
+    rear.banjoEggSpawnParam = BOMB_SPAWN_BANJO_EGG;
+    EnBom forward = rear;
+    forward.banjoEggSpawnParam = BOMB_SPAWN_BANJO_FORWARD_EGG;
+    const unsigned startingCues = sEggSplashCues;
+
+    UpdateBombInWater(&rear, play, 3.0f);
+    UpdateBombInWater(&forward, play, 24.0f);
+    CheckExtinguished(&forward);
+    assert(sEggSplashCues == startingCues + 2);
+    UpdateBombInWater(&rear, play, -1.0f);
+    assert(sEggSplashCues == startingCues + 2);
+    UpdateBombInWater(&rear, play, 8.0f);
+    assert(sEggSplashCues == startingCues + 3);
+}
+
+static void CheckNormalBombInWater(PlayState* play, EnBom* bomb) {
+    const unsigned startingTouchCues = sBombTouchCues;
+    const unsigned startingDeepCues = sBombUnexplosionCues;
+    const unsigned startingEggCues = sEggSplashCues;
+    UpdateBombInWater(bomb, play, 1.0f);
+    assert(sBombTouchCues == startingTouchCues + 1 && sBombUnexplosionCues == startingDeepCues);
+    UpdateBombInWater(bomb, play, 20.0f);
+    CheckExtinguished(bomb);
+    assert(sBombTouchCues == startingTouchCues + 1 && sBombUnexplosionCues == startingDeepCues + 1);
+    assert(sEggSplashCues == startingEggCues);
+}
+
+static void CheckWaterContacts(PlayState* play) {
+    CheckShallowToDeepWater(play);
+    CheckEggReentryAndSeparateContacts(play);
+    EnBom bomb = { 0 };
+    bomb.actor.update = UpdateActor;
+    bomb.actor.scale.x = 0.01f;
+    CheckNormalBombInWater(play, &bomb);
+#ifdef MM_BUILD_DLL
+    EnBom powderKeg = { 0 };
+    powderKeg.actor.update = UpdateActor;
+    powderKeg.actor.scale.x = 0.03f;
+    powderKeg.isPowderKeg = 1;
+    CheckNormalBombInWater(play, &powderKeg);
+    assert(sWaterSplashes == 4);
+#endif
 }
 
 static void CheckDraw(PlayState* play) {
@@ -167,6 +448,7 @@ int main(void) {
     assert(sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG);
     CheckPosition(17.25f, 47.0f, 59.75f, 0);
     assert(EGG_SPEED(sEgg.actor) == 15.0f && sEgg.actor.velocity.y == 0.6f);
+    CheckForwardMovement(&play);
 
     // A wall between Banjo and the tip of the beak must still get a shot.
     sWallFraction = 0.5f;
@@ -181,6 +463,7 @@ int main(void) {
     assert(sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG);
     CheckPosition(0.0f, 37.0f, 30.0f, -0x4000);
     assert(EGG_SPEED(sEgg.actor) == 7.0f && sEgg.actor.velocity.y == 4.0f);
+    CheckRearBounces(&play);
     CheckDraw(&play);
 
     for (unsigned i = 0; i < 3; ++i) {
@@ -191,5 +474,6 @@ int main(void) {
     assert(BanjoMask_LaunchEgg(&play, &player, BANJO_EGG_FORWARD) && sSpawns == 4);
     sActorPoolFull = true;
     assert(!BanjoMask_LaunchEgg(&play, &player, BANJO_EGG_FORWARD) && sSpawns == 4 && sErrors == 2);
-    puts("PASS native Banjo egg launch, obstruction, rear toss, egg capacity, and extensionless model rendering");
+    CheckWaterContacts(&play);
+    puts("PASS native Banjo egg travel, bounces, capacity, rendering, and water entry cues and extinguish effects");
 }

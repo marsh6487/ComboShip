@@ -1,6 +1,7 @@
 #ifndef BK_MESH_H
 #define BK_MESH_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "bk_model.h"
@@ -38,9 +39,19 @@ typedef struct BkMesh {
     uint32_t materialCount;
 } BkMesh;
 
+typedef struct BkReferencePoint {
+    int16_t index;
+    bool valid;
+    float position[3];
+} BkReferencePoint;
+
 // Skins `model` posed by `bones`; `selectors` picks the geo selector branches (eyes, Kazooie, shoes...).
 void BkMesh_Build(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
                   const int16_t selectors[BK_SELECTOR_COUNT]);
+// Fills requested IDs from the active model branches in the same model space as the skinned mesh.
+void BkMesh_BuildWithReferencePoints(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
+                                    const int16_t selectors[BK_SELECTOR_COUNT], BkReferencePoint* points,
+                                    size_t pointCount);
 void BkMesh_Free(BkMesh* mesh);
 
 #endif

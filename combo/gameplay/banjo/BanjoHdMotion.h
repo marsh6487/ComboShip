@@ -19,6 +19,16 @@ typedef enum {
     POSE_SWIM,
     POSE_TREAD,
     POSE_TROT,
+    POSE_ROLL,
+    POSE_CARRY_IDLE,
+    POSE_CARRY_WALK,
+    POSE_CARRY_THROW,
+    POSE_FLAP_ENTER,
+    POSE_FLAP,
+    POSE_FLIP_ENTER,
+    POSE_FLIP_HOLD,
+    POSE_FLIP_EXIT,
+    POSE_FLIP_LAND_TUCKED,
     POSE_COUNT,
 } BanjoPose;
 
@@ -70,7 +80,24 @@ static inline float BanjoActionEase(float phase) {
 }
 
 static inline bool BanjoActionUsesWings(BanjoActionPose action) {
-    return action == BANJO_ACTION_FLAP || action == BANJO_ACTION_FLIGHT || action == BANJO_ACTION_DART;
+    return action == BANJO_ACTION_FLAP || action == BANJO_ACTION_FLAP_ENTER ||
+           action == BANJO_ACTION_FLIGHT || action == BANJO_ACTION_DART;
+}
+
+static inline bool BanjoActionIsCarry(BanjoActionPose action) {
+    return action >= BANJO_ACTION_CARRY_LIFT && action <= BANJO_ACTION_CARRY_DROP;
+}
+
+static inline bool BanjoActionIsCarryTransfer(BanjoActionPose action) {
+    return action == BANJO_ACTION_CARRY_LIFT || action == BANJO_ACTION_CARRY_DROP;
+}
+
+static inline bool BanjoPoseIsCarry(BanjoPose pose) {
+    return pose >= POSE_CARRY_IDLE && pose <= POSE_CARRY_THROW;
+}
+
+static inline bool BanjoPoseIsNativeAir(BanjoPose pose) {
+    return pose >= POSE_FLAP_ENTER && pose <= POSE_FLIP_LAND_TUCKED;
 }
 
 static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {
@@ -81,13 +108,35 @@ static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {
 static inline BanjoPose BanjoActionBasePose(BanjoActionPose action) {
     switch (action) {
         case BANJO_ACTION_ROLL:
-        case BANJO_ACTION_FLAP:
+            return POSE_ROLL;
+        case BANJO_ACTION_JUMP:
         case BANJO_ACTION_POUND:
         case BANJO_ACTION_POUND_LAND:
             return POSE_JUMP;
         case BANJO_ACTION_FLIGHT:
         case BANJO_ACTION_DART:
             return POSE_FALL;
+        case BANJO_ACTION_CARRY_LIFT:
+        case BANJO_ACTION_CARRY_DROP:
+        case BANJO_ACTION_CARRY_IDLE:
+            return POSE_CARRY_IDLE;
+        case BANJO_ACTION_CARRY_WALK:
+            return POSE_CARRY_WALK;
+        case BANJO_ACTION_CARRY_THROW:
+            return POSE_CARRY_THROW;
+        case BANJO_ACTION_FLAP_ENTER:
+            return POSE_FLAP_ENTER;
+        case BANJO_ACTION_FLAP:
+            return POSE_FLAP;
+        case BANJO_ACTION_FLIP_ENTER:
+        case BANJO_ACTION_FLIP_LAND:
+            return POSE_FLIP_ENTER;
+        case BANJO_ACTION_FLIP_HOLD:
+            return POSE_FLIP_HOLD;
+        case BANJO_ACTION_FLIP_EXIT:
+            return POSE_FLIP_EXIT;
+        case BANJO_ACTION_FLIP_LAND_TUCKED:
+            return POSE_FLIP_LAND_TUCKED;
         default:
             return POSE_IDLE;
     }
@@ -114,12 +163,30 @@ static inline BanjoPeck BanjoActionPeck(float phase) {
                         BanjoActionEase((amount - 0.27f) / 0.73f) };
 }
 
-static inline float BanjoActionClipPhase(BanjoActionPose action, float phase) {
+static inline float BanjoActionClipPhase(BanjoPose pose, BanjoActionPose action, float phase) {
+    if (BanjoPoseIsCarry(pose)) {
+        return BanjoActionIsCarryTransfer(action) ? 0.0f : fminf(fmaxf(phase, 0.0f), 1.0f);
+    }
+    if (BanjoPoseIsNativeAir(pose)) {
+        if (pose == POSE_FLIP_LAND_TUCKED) {
+            // This HD packet contains only the tucked recovery subrange of 0x4B.
+            phase = (phase - BANJO_FLIP_LAND_START_PHASE) / (1.0f - BANJO_FLIP_LAND_START_PHASE);
+        }
+        return fminf(fmaxf(phase, 0.0f), 1.0f);
+    }
+    // The jump controller already selects the original clip's launch, airborne, and landing ranges.
+    if (pose == POSE_ROLL || (pose == POSE_JUMP && action == BANJO_ACTION_JUMP)) {
+        return fminf(fmaxf(phase, 0.0f), 1.0f);
+    }
+    if (pose == POSE_TROT) {
+        return BANJO_HD_TROT_CONTACT_PHASE;
+    }
     switch (action) {
         case BANJO_ACTION_ROLL:
-            // Use the jump's flexed legs while Banjo is tucked into the roll.
+            // The fallback uses the jump's flexed legs during the generated tuck.
             return 0.20f * BanjoActionPulse(phase);
         case BANJO_ACTION_FLAP:
+        case BANJO_ACTION_FLAP_ENTER:
             return 0.22f + 0.10f * BanjoActionPulse(phase);
         case BANJO_ACTION_FLIGHT:
             return 0.16f;
@@ -134,8 +201,16 @@ static inline float BanjoActionClipPhase(BanjoActionPose action, float phase) {
     }
 }
 
+static inline float BanjoCarryLoopAdvance(BanjoActionPose action, float phase, float speed, float seconds) {
+    // bscarry maps 30..300 BK units/s to periods of 0.84..0.40 s.
+    // At world scale .4 and 20 native updates/s these are .6..6 host units/update.
+    const float t = fminf(fmaxf((speed - 0.6f) / 5.4f, 0.0f), 1.0f);
+    const float duration = action == BANJO_ACTION_CARRY_WALK ? 0.84f - 0.44f * t : 1.2f;
+    return fmodf(phase + seconds / duration, 1.0f);
+}
+
 static inline float BanjoActionWingFlap(BanjoActionPose action, float phase) {
-    if (action == BANJO_ACTION_FLAP) {
+    if (action == BANJO_ACTION_FLAP || action == BANJO_ACTION_FLAP_ENTER) {
         return 0.16f + 0.51f * cosf(12.56637061f * phase);
     }
     if (action == BANJO_ACTION_FLIGHT) {
@@ -168,8 +243,15 @@ static inline BanjoActionMotion BanjoActionGetMotion(BanjoActionPose action, flo
             lean = crouchLean - 0.12f * BanjoActionPulse(phase);
             break;
         case BANJO_ACTION_FLAP:
+        case BANJO_ACTION_FLAP_ENTER:
             pitch = 0.19f - 0.18f * BanjoActionWingFlap(action, phase);
             crouch = 0.22f;
+            break;
+        case BANJO_ACTION_FLIP_ENTER:
+            // Older HD base packs have no backward-flip body clip.
+            pitch = -6.28318531f * BanjoActionEase((phase - 0.25f) / 0.50f);
+            tuck = 0.6f * BanjoActionPulse((phase - 0.25f) / 0.50f);
+            crouch = tuck;
             break;
         case BANJO_ACTION_FLIGHT:
             // The deployed carry pose already points Kazooie's beak down slightly.
@@ -264,6 +346,18 @@ static inline bool BanjoHdReadClip(BanjoHdClip* clip, const uint8_t* bytes, size
     return true;
 }
 
+static inline bool BanjoHdReadCarrySocket(BanjoHdClip* socket, const uint8_t* bytes, size_t size,
+                                         uint32_t sampleCount, const uint8_t* last) {
+    BanjoHdClip clip;
+    if (!BanjoHdReadClip(&clip, bytes, size, 1) || clip.count != sampleCount ||
+        (last != NULL && memcmp(clip.samples + (clip.count - 1) * BANJO_HD_VERTEX_BYTES, last,
+                                BANJO_HD_VERTEX_BYTES) != 0)) {
+        return false;
+    }
+    *socket = clip;
+    return true;
+}
+
 static inline bool BanjoHdClipMatchesEndpoints(const BanjoHdClip* clip, uint32_t vertexCount, const uint8_t* first,
                                                const uint8_t* last) {
     const size_t stride = (size_t)vertexCount * BANJO_HD_VERTEX_BYTES;
@@ -287,6 +381,8 @@ static inline bool BanjoGaitCrossedContact(BanjoPose pose, bool hd, float previo
     float first;
     if (pose == POSE_TROT) {
         first = BANJO_HD_TROT_CONTACT_PHASE;
+    } else if (pose == POSE_CARRY_WALK) {
+        first = 0.4f; // Native bscarry step hooks at .4 and .9.
     } else if (pose == POSE_WALK || pose == POSE_RUN) {
         // Normalized contact phases from the loaded walk/run clips' sole strikes.
         first = hd ? 0.46f : 0.45f;
@@ -305,6 +401,9 @@ static inline bool BanjoGaitCrossedContact(BanjoPose pose, bool hd, float previo
 }
 
 static inline float BanjoHdAdvance(BanjoPose pose, float phase, float speed, float tickUnits) {
+    if (pose == POSE_ROLL || BanjoPoseIsCarry(pose) || BanjoPoseIsNativeAir(pose)) {
+        return phase;
+    }
     static const float span[] = { 110.0f, 120.0f, 120.0f, 45.0f, 14.0f, 40.0f, 92.0f, 60.0f };
     float step = tickUnits * 0.5f;
     if (pose == POSE_TROT) {

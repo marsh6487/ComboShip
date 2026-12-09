@@ -22,6 +22,31 @@ static void CheckWireLayout(void) {
     assert(BanjoHdS16(midpoint.a) == 1 && BanjoHdS16(midpoint.b) == -1 && midpoint.blend == .5f);
     BanjoHdSample end = BanjoHdSampleClip(&clip, mesh.count, 1.0f);
     assert(end.a == end.b && BanjoHdS16(end.a + 4) == 9 && end.blend == 0.0f);
+    BanjoHdClip socket = { 0 };
+    assert(!BanjoHdReadCarrySocket(&socket, clipBytes, sizeof(clipBytes), 3, NULL));
+    assert(!BanjoHdReadCarrySocket(&socket, clipBytes, sizeof(clipBytes), 2, midpoint.a));
+    assert(BanjoHdReadCarrySocket(&socket, clipBytes, sizeof(clipBytes), 2, end.a));
+    assert(socket.samples == clip.samples && socket.count == 2);
+}
+
+static void CheckCarryPoses(void) {
+    assert(BanjoActionBasePose(BANJO_ACTION_CARRY_LIFT) == POSE_CARRY_IDLE);
+    assert(BanjoActionBasePose(BANJO_ACTION_CARRY_DROP) == POSE_CARRY_IDLE);
+    assert(BanjoActionBasePose(BANJO_ACTION_CARRY_WALK) == POSE_CARRY_WALK);
+    assert(BanjoActionBasePose(BANJO_ACTION_CARRY_THROW) == POSE_CARRY_THROW);
+    assert(BanjoActionClipPhase(POSE_CARRY_IDLE, BANJO_ACTION_CARRY_LIFT, .5f) == 0.0f);
+    assert(BanjoActionClipPhase(POSE_CARRY_IDLE, BANJO_ACTION_CARRY_DROP, .5f) == 0.0f);
+    assert(BanjoActionClipPhase(POSE_CARRY_IDLE, BANJO_ACTION_CARRY_IDLE, .5f) == .5f);
+    assert(BanjoActionClipPhase(POSE_CARRY_WALK, BANJO_ACTION_CARRY_WALK, .9f) == .9f);
+    assert(BanjoActionClipPhase(POSE_CARRY_THROW, BANJO_ACTION_CARRY_THROW, .35f) == .35f);
+    assert(BanjoActionClipPhase(POSE_CARRY_THROW, BANJO_ACTION_CARRY_THROW, 1.3f) == 1.0f);
+    assert(fabsf(BanjoCarryLoopAdvance(BANJO_ACTION_CARRY_IDLE, 0.0f, 0.0f, .6f) - .5f) < 1e-6f);
+    assert(fabsf(BanjoCarryLoopAdvance(BANJO_ACTION_CARRY_WALK, .75f, .6f, .42f) - .25f) < 1e-6f);
+    assert(fabsf(BanjoCarryLoopAdvance(BANJO_ACTION_CARRY_WALK, .75f, 6.0f, .2f) - .25f) < 1e-6f);
+    assert(BanjoGaitCrossedContact(POSE_CARRY_WALK, false, .39f, .41f));
+    assert(BanjoGaitCrossedContact(POSE_CARRY_WALK, true, .89f, .91f));
+    assert(!BanjoGaitCrossedContact(POSE_CARRY_WALK, true, .91f, .01f));
+    assert(!BanjoGaitCrossedContact(POSE_CARRY_IDLE, true, .39f, .41f));
 }
 
 static void CheckRigClipEndpoints(void) {
@@ -61,10 +86,19 @@ static void CheckBlink(BanjoPose pose, uint32_t start, bool kazooie) {
 }
 
 static void CheckActionPoses(void) {
-    assert(BanjoActionBasePose(BANJO_ACTION_ROLL) == POSE_JUMP);
-    assert(BanjoActionClipPhase(BANJO_ACTION_ROLL, 0.0f) == 0.0f);
-    assert(BanjoActionClipPhase(BANJO_ACTION_ROLL, 0.5f) == 0.2f);
-    assert(BanjoActionClipPhase(BANJO_ACTION_ROLL, 1.0f) == 0.0f);
+    assert(BanjoActionBasePose(BANJO_ACTION_JUMP) == POSE_JUMP);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_JUMP, 0.3f) == 0.3f);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_JUMP, 0.5042f) == 0.5042f);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_JUMP, 0.6667f) == 0.6667f);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_JUMP, 1.1f) == 1.0f);
+    assert(BanjoActionClipPhase(POSE_IDLE, BANJO_ACTION_JUMP, 0.5042f) == 0.0f);
+    assert(BanjoActionBasePose(BANJO_ACTION_ROLL) == POSE_ROLL);
+    assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, -0.1f) == 0.0f);
+    assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, 0.5f) == 0.5f);
+    assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, 1.1f) == 1.0f);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_ROLL, 0.0f) == 0.0f);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_ROLL, 0.5f) == 0.2f);
+    assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_ROLL, 1.0f) == 0.0f);
     assert(BanjoActionBasePose(BANJO_ACTION_CROUCH) == POSE_IDLE);
     assert(BanjoActionBasePose(BANJO_ACTION_EGG) == POSE_IDLE);
 
@@ -106,7 +140,7 @@ static void CheckAerialAndForwardPoses(void) {
     const BanjoActionMotion reset = BanjoActionGetMotion(BANJO_ACTION_EGG_FORWARD, 1.0f, height);
     assert(BanjoActionAnchorsToGround(BANJO_ACTION_EGG_FORWARD));
     assert(BanjoActionBasePose(BANJO_ACTION_EGG_FORWARD) == POSE_IDLE);
-    assert(BanjoActionClipPhase(BANJO_ACTION_EGG_FORWARD, 0.5f) == 0.0f);
+    assert(BanjoActionClipPhase(POSE_IDLE, BANJO_ACTION_EGG_FORWARD, 0.5f) == 0.0f);
     const BanjoActionMotion crouch = BanjoActionGetMotion(BANJO_ACTION_CROUCH, 1.0f, height);
     float shotBody[] = { 0.14f, 1.20f, 0.20f };
     float crouchedBody[] = { 0.14f, 1.20f, 0.20f };
@@ -129,6 +163,21 @@ static void CheckAerialAndForwardPoses(void) {
     }
 
     assert(BanjoActionUsesWings(BANJO_ACTION_FLAP) && BanjoActionUsesWings(BANJO_ACTION_FLIGHT));
+    assert(BanjoActionBasePose(BANJO_ACTION_FLAP_ENTER) == POSE_FLAP_ENTER);
+    assert(BanjoActionBasePose(BANJO_ACTION_FLAP) == POSE_FLAP);
+    assert(BanjoActionBasePose(BANJO_ACTION_FLIP_ENTER) == POSE_FLIP_ENTER);
+    assert(BanjoActionBasePose(BANJO_ACTION_FLIP_HOLD) == POSE_FLIP_HOLD);
+    assert(BanjoActionBasePose(BANJO_ACTION_FLIP_EXIT) == POSE_FLIP_EXIT);
+    assert(BanjoActionBasePose(BANJO_ACTION_FLIP_LAND) == POSE_FLIP_ENTER);
+    assert(BanjoActionBasePose(BANJO_ACTION_FLIP_LAND_TUCKED) == POSE_FLIP_LAND_TUCKED);
+    assert(BanjoActionClipPhase(POSE_FLAP_ENTER, BANJO_ACTION_FLAP_ENTER, .9f) == .9f);
+    assert(BanjoActionClipPhase(POSE_FLAP, BANJO_ACTION_FLAP, .57f) == .57f);
+    assert(BanjoActionClipPhase(POSE_FLIP_ENTER, BANJO_ACTION_FLIP_ENTER, .7866f) == .7866f);
+    assert(BanjoActionClipPhase(POSE_FLIP_ENTER, BANJO_ACTION_FLIP_LAND, .8566f) == .8566f);
+    assert(BanjoActionClipPhase(POSE_FLIP_ENTER, BANJO_ACTION_FLIP_LAND_TUCKED, .8566f) == .8566f);
+    assert(BanjoActionClipPhase(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, .8566f) == 0.0f);
+    assert(fabsf(BanjoActionClipPhase(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, .9283f) - .5f) < 1e-6f);
+    assert(BanjoActionClipPhase(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, 1.0f) == 1.0f);
     assert(BanjoActionUsesWings(BANJO_ACTION_DART) && !BanjoActionUsesWings(BANJO_ACTION_POUND));
     const float up = BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 0.0f);
     const float down = BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 0.5f);
@@ -169,6 +218,7 @@ int main(void) {
     CheckWireLayout();
     CheckRigClipEndpoints();
     CheckActionPoses();
+    CheckCarryPoses();
     CheckAerialAndForwardPoses();
     assert(!BanjoGaitCrossedContact(POSE_WALK, true, .40f, .45f));
     assert(BanjoGaitCrossedContact(POSE_WALK, true, .45f, .48f));

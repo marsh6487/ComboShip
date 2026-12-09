@@ -646,6 +646,11 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
         }
 
         if ((enBomScales[this->isPowderKeg] <= thisx->scale.x) && (thisx->params != BOMB_TYPE_EXPLOSION)) {
+            // Play the egg cue on water contact. Sinking to the extinguish depth is part of the same entry.
+            if (this->banjoEggSpawnParam && (thisx->bgCheckFlags & BGCHECKFLAG_WATER_TOUCH)) {
+                thisx->bgCheckFlags &= ~BGCHECKFLAG_WATER_TOUCH;
+                BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
+            }
             if (thisx->depthInWater >= 20.0f) {
                 Vec3f effPos;
 
@@ -658,9 +663,7 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
                 EffectSsGSplash_Spawn(play, &effPos, NULL, NULL, 1, 500);
                 Actor_Spawn(&play->actorCtx, play, ACTOR_EN_CLEAR_TAG, effPos.x, effPos.y, effPos.z, 0, 0, 1,
                             CLEAR_TAG_PARAMS(CLEAR_TAG_SMOKE));
-                if (this->banjoEggSpawnParam) {
-                    BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
-                } else {
+                if (!this->banjoEggSpawnParam) {
                     SoundSource_PlaySfxAtFixedWorldPos(play, &thisx->world.pos, 30, NA_SE_IT_BOMB_UNEXPLOSION);
                 }
                 this->unk_1F4 = 0.0f;
@@ -669,11 +672,7 @@ void EnBom_Update(Actor* thisx, PlayState* play) {
                 this->unk_1FC = KREG(81) + 10;
             } else if (thisx->bgCheckFlags & BGCHECKFLAG_WATER_TOUCH) {
                 thisx->bgCheckFlags &= ~BGCHECKFLAG_WATER_TOUCH;
-                if (this->banjoEggSpawnParam) {
-                    BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
-                } else {
-                    Actor_PlaySfx(thisx, NA_SE_EV_BOMB_DROP_WATER);
-                }
+                Actor_PlaySfx(thisx, NA_SE_EV_BOMB_DROP_WATER);
             }
         }
     }

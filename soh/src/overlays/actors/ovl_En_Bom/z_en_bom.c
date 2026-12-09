@@ -436,23 +436,22 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
     }
 
     if ((thisx->scale.x >= 0.01f) && (thisx->params != BOMB_EXPLOSION)) {
+        // Play the egg cue on water contact. Sinking to the extinguish depth is part of the same entry.
+        if (this->banjoEggSpawnParam && (thisx->bgCheckFlags & BGCHECKFLAG_WATER_TOUCH)) {
+            thisx->bgCheckFlags &= ~BGCHECKFLAG_WATER_TOUCH;
+            BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
+        }
         if (thisx->yDistToWater >= 20.0f) {
-            if (this->banjoEggSpawnParam) {
-                BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
-            } else {
+            if (!this->banjoEggSpawnParam) {
                 EffectSsDeadSound_SpawnStationary(play, &thisx->projectedPos, NA_SE_IT_BOMB_UNEXPLOSION, true,
                                                   DEADSOUND_REPEAT_MODE_OFF, 10);
             }
             Actor_Kill(thisx);
             return;
         }
-        if (thisx->bgCheckFlags & 0x40) {
-            thisx->bgCheckFlags &= ~0x40;
-            if (this->banjoEggSpawnParam) {
-                BanjoSfx_Play(BANJO_SFX_EGG_SPLASH);
-            } else {
-                Audio_PlayActorSound2(thisx, NA_SE_EV_BOMB_DROP_WATER);
-            }
+        if (thisx->bgCheckFlags & BGCHECKFLAG_WATER_TOUCH) {
+            thisx->bgCheckFlags &= ~BGCHECKFLAG_WATER_TOUCH;
+            Audio_PlayActorSound2(thisx, NA_SE_EV_BOMB_DROP_WATER);
         }
     }
 }

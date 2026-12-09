@@ -83,6 +83,7 @@ void Player_SetIntangibility(Player* this, s32 timer);
 s32 func_80837B18(PlayState* play, Player* this, s32 damage);
 s32 Player_PutAwayHeldItem(PlayState* play, Player* this);
 static s32 Player_IsEnteringMittsClimb(const Player* this);
+static bool Player_BanjoIsCommandRoll(const Player* player);
 #ifdef COMBO_BUILD
 void func_8083C0E8(Player* this, PlayState* play);
 #endif
@@ -112,6 +113,7 @@ void func_8083C0E8(Player* this, PlayState* play);
 #include "expansions/ssbb/ssbb_global.c"
 #include "expansions/ssbb/ssbb_spawn.c"
 #include "expansions/sm64/sm64_mario.h"
+#include "combo/gameplay/banjo/BanjoActions.h"
 #include "combo/gameplay/banjo/BanjoMask.h"
 #include "expansions/sm64/sm64_mario_surfaces.c"
 #include "expansions/sm64/sm64_mario_render.c"
@@ -7107,6 +7109,7 @@ void func_8083AA10(Player* this, PlayState* play) {
                     return;
                 }
 
+                const bool banjoRoll = Player_BanjoIsCommandRoll(this);
                 sp5C = (s16)(this->yaw - this->actor.shape.rot.y);
 
                 Player_SetupAction(play, this, Player_Action_8084411C, 1);
@@ -7114,7 +7117,7 @@ void func_8083AA10(Player* this, PlayState* play) {
 
                 this->floorSfxOffset = this->prevFloorSfxOffset;
 
-                if ((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_LEAVE) &&
+                if (!banjoRoll && (this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_LEAVE) &&
                     !(this->stateFlags1 & PLAYER_STATE1_IN_WATER) && (sPrevFloorProperty != FLOOR_PROPERTY_6) &&
                     (sPrevFloorProperty != FLOOR_PROPERTY_9) && (sYDistToFloor > 20.0f) &&
                     (this->meleeWeaponState == 0) && (ABS(sp5C) < 0x2000) && (this->linearVelocity > 3.0f)) {
@@ -9879,7 +9882,7 @@ void func_8084029C(Player* this, f32 arg1) {
         ((this->hoverBootsTimer != 0) || Player_IsFloatedWithoutBoots(this))) {
         Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_HOBBERBOOTS_LV - SFX_FLAG);
     } else if (func_8084021C(this->unk_868, arg1, 29.0f, 10.0f) || func_8084021C(this->unk_868, arg1, 29.0f, 24.0f)) {
-        if (!BanjoMask_UsesStrideSfx(gPlayState, this)) {
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this) && !BanjoMask_UsesCarryStrideSfx(gPlayState, this)) {
             Player_PlaySteppingSfx(this, this->linearVelocity);
         }
         if (this->linearVelocity > 4.0f) {
@@ -10232,7 +10235,7 @@ void Player_Action_80840DE4(Player* this, PlayState* play) {
     LinkAnimation_Update(play, &this->skelAnime);
 
     if (LinkAnimation_OnFrame(&this->skelAnime, 0.0f) || LinkAnimation_OnFrame(&this->skelAnime, frames * 0.5f)) {
-        if (!BanjoMask_UsesStrideSfx(gPlayState, this)) {
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this) && !BanjoMask_UsesCarryStrideSfx(gPlayState, this)) {
             Player_PlaySteppingSfx(this, this->linearVelocity);
         }
     }
@@ -11624,12 +11627,10 @@ static ColliderCylinderInit sBanjoRollAttackInit = {
 
 static void Player_BanjoRegisterRollAttack(PlayState* play, Player* player) {
     // OoT has no native roll attack type. Use its light blunt hit response.
-    if (player->skelAnime.curFrame >= 8.0f && player->skelAnime.curFrame < 18.0f) {
-        Collider_InitCylinder(play, &sBanjoRollAttack);
-        Collider_SetCylinder(play, &sBanjoRollAttack, &player->actor, &sBanjoRollAttackInit);
-        Collider_UpdateCylinder(&player->actor, &sBanjoRollAttack);
-        CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoRollAttack.base);
-    }
+    Collider_InitCylinder(play, &sBanjoRollAttack);
+    Collider_SetCylinder(play, &sBanjoRollAttack, &player->actor, &sBanjoRollAttackInit);
+    Collider_UpdateCylinder(&player->actor, &sBanjoRollAttack);
+    CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoRollAttack.base);
 }
 
 void Player_Action_Roll(Player* this, PlayState* play) {
@@ -11738,7 +11739,9 @@ void Player_Action_Roll(Player* this, PlayState* play) {
                     Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_ROLL_DUST - SFX_FLAG);
                 }
                 if (banjoRoll) {
-                    Player_BanjoRegisterRollAttack(play, this);
+                    if (this->skelAnime.curFrame >= 8.0f && this->skelAnime.curFrame < 18.0f) {
+                        Player_BanjoRegisterRollAttack(play, this);
+                    }
                 } else {
                     Player_ProcessAnimSfxList(this, sRollAnimSfxList);
                 }
@@ -12422,6 +12425,8 @@ void Player_Action_80846408(Player* this, PlayState* play) {
     }
 }
 
+static void Player_BanjoPlaceDroppedCrate(PlayState* play, Player* player, Actor* held);
+
 void Player_Action_808464B0(Player* this, PlayState* play) {
     Player_DecelerateToZero(this);
 
@@ -12434,6 +12439,7 @@ void Player_Action_808464B0(Player* this, PlayState* play) {
         Actor* heldActor = this->heldActor;
 
         if (!func_80835644(play, this, heldActor)) {
+            Player_BanjoPlaceDroppedCrate(play, this, heldActor);
             heldActor->velocity.y = 0.0f;
             heldActor->speedXZ = 0.0f;
             func_80834644(play, this);
@@ -13873,6 +13879,125 @@ static bool Player_BanjoIsLocomotion(const Player* player) {
            action == Player_Action_8084251C;
 }
 
+static bool Player_BanjoSupportsCarriedActor(const Actor* actor) {
+    return actor != NULL && actor->update != NULL &&
+           (actor->id == ACTOR_EN_KUSA || actor->id == ACTOR_OBJ_TSUBO || actor->id == ACTOR_OBJ_KIBAKO ||
+            (actor->id == ACTOR_EN_ISHI && PARAMS_GET_U(actor->params, 0, 4) == 0));
+}
+
+static Actor* Player_BanjoCarriedActor(const Player* player) {
+    Actor* const held = player->heldActor;
+    if (!(player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) || !Player_BanjoSupportsCarriedActor(held) ||
+        held->parent != &player->actor) {
+        return NULL;
+    }
+    return held;
+}
+
+static const PlayState* sBanjoCarrySocketPlay;
+static const Actor* sBanjoCarrySocketActor;
+static u32 sBanjoCarrySocketFrame;
+
+static void Player_BanjoPlaceDroppedCrate(PlayState* play, Player* player, Actor* held) {
+    if (held->id != ACTOR_OBJ_KIBAKO || held != Player_BanjoCarriedActor(player) || held != sBanjoCarrySocketActor ||
+        play != sBanjoCarrySocketPlay || play->gameplayFrames - sBanjoCarrySocketFrame > 1 ||
+        !BanjoMask_IsEquipped(play, player)) {
+        return;
+    }
+
+    const float radius = 12.0f; // Native small crate collider.
+    const float clearance = player->cylinder.dim.radius + radius + 4.0f;
+    const float sinYaw = Math_SinS(player->actor.shape.rot.y);
+    const float cosYaw = Math_CosS(player->actor.shape.rot.y);
+    Vec3f origin = player->actor.world.pos;
+    Vec3f target = held->world.pos;
+    const float forward = (target.x - origin.x) * sinYaw + (target.z - origin.z) * cosYaw;
+    if (forward >= clearance) {
+        return;
+    }
+    origin.y = target.y;
+    target.x += (clearance - forward) * sinYaw;
+    target.z += (clearance - forward) * cosYaw;
+    CollisionPoly* wall;
+    // Release through the native wall sweep. The original crate action still handles landing.
+    const s32 blocked = BgCheck_EntitySphVsWall1(&play->colCtx, &held->world.pos, &target, &origin, radius, &wall, radius);
+    if (BanjoMask_IsActionTraceEnabled()) {
+        LUSLOG_INFO("[BanjoCarry] OoT set-down frame=%u wall=%d prop=(%.2f,%.2f,%.2f)", play->gameplayFrames, blocked,
+                    held->world.pos.x, held->world.pos.y, held->world.pos.z);
+    }
+}
+
+BanjoActionPose BanjoMask_GetCarryPose(const PlayState* play, const Player* player, float* phase) {
+    if (phase != NULL) {
+        *phase = 0.0f;
+    }
+    // Item receipt can also set CARRYING_ACTOR. Only ordinary field pickups use the carry rig.
+    if (player == NULL || player != GET_PLAYER(play) || player->actor.parent != NULL || player->actor.scale.y < 0.0f ||
+        player->unk_862 != 0 ||
+        (player->stateFlags1 & (PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_IN_CUTSCENE |
+                                PLAYER_STATE1_TALKING | PLAYER_STATE1_DAMAGED | PLAYER_STATE1_FIRST_PERSON |
+                                PLAYER_STATE1_IN_WATER))) {
+        return BANJO_ACTION_NONE;
+    }
+
+    const Actor* held = Player_BanjoCarriedActor(player);
+    if (player->heldActor != NULL && held == NULL) {
+        return BANJO_ACTION_NONE;
+    }
+    const PlayerActionFunc action = player->actionFunc;
+    const float frame = player->skelAnime.curFrame;
+    const float end = player->skelAnime.endFrame;
+    if (action == Player_Action_80846050 && (player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) &&
+        (held != NULL || Player_BanjoSupportsCarriedActor(player->interactRangeActor))) {
+        if (phase != NULL) {
+            *phase = CLAMP(frame / MAX(end, 1.0f), 0.0f, 1.0f);
+        }
+        return BANJO_ACTION_CARRY_LIFT;
+    }
+    if (action == Player_Action_80846578) {
+        if (phase != NULL) {
+            // Native release is on frame 3. Match the start of the ROM throw's release.
+            *phase = frame <= 3.0f ? 0.35f * CLAMP(frame / 3.0f, 0.0f, 1.0f) :
+                                    0.35f + 0.65f * CLAMP((frame - 3.0f) / MAX(end - 3.0f, 1.0f), 0.0f, 1.0f);
+        }
+        return BANJO_ACTION_CARRY_THROW;
+    }
+    if (action == Player_Action_808464B0) {
+        if (phase != NULL) {
+            *phase = 1.0f - CLAMP(frame / 4.0f, 0.0f, 1.0f);
+        }
+        return BANJO_ACTION_CARRY_DROP;
+    }
+    if (held == NULL || !Player_BanjoIsLocomotion(player)) {
+        return BANJO_ACTION_NONE;
+    }
+    return fabsf(player->linearVelocity) > 0.15f ? BANJO_ACTION_CARRY_WALK : BANJO_ACTION_CARRY_IDLE;
+}
+
+void BanjoMask_SyncCarrySocket(PlayState* play, Player* player, const float socket[3]) {
+    if (BanjoMask_GetCarryPose(play, player, NULL) == BANJO_ACTION_NONE || !isfinite(socket[0]) ||
+        !isfinite(socket[1]) || !isfinite(socket[2])) {
+        return;
+    }
+    Actor* const held = Player_BanjoCarriedActor(player);
+    if (held == NULL) {
+        return;
+    }
+
+    // The replaced player body normally writes these values from its limb callbacks. The prop still
+    // updates and draws itself, and the native release action still detaches it and sets its velocity.
+    held->world.pos = (Vec3f){ socket[0], socket[1], socket[2] };
+    held->world.rot.y = held->shape.rot.y = player->actor.shape.rot.y + player->unk_3BC.y;
+    sBanjoCarrySocketPlay = play;
+    sBanjoCarrySocketActor = held;
+    sBanjoCarrySocketFrame = play->gameplayFrames;
+    if (BanjoMask_IsActionTraceEnabled()) {
+        LUSLOG_INFO("[BanjoCarry] OoT frame=%u actor=0x%X player=(%.2f,%.2f,%.2f) prop=(%.2f,%.2f,%.2f)",
+                    play->gameplayFrames, held->id, player->actor.world.pos.x, player->actor.world.pos.y,
+                    player->actor.world.pos.z, socket[0], socket[1], socket[2]);
+    }
+}
+
 static bool Player_BanjoIsAerial(const Player* player) {
     const u32 blocked = PLAYER_STATE1_HOOKSHOT_FALLING | PLAYER_STATE1_START_CHANGING_HELD_ITEM |
                         PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_CUTSCENE |
@@ -13883,6 +14008,20 @@ static bool Player_BanjoIsAerial(const Player* player) {
            player->meleeWeaponState == 0 && player->csAction == PLAYER_CSACTION_NONE &&
            !(player->stateFlags1 & blocked) && !(player->stateFlags2 & PLAYER_STATE2_HOPPING) &&
            !(player->stateFlags3 & PLAYER_STATE3_FLYING_WITH_HOOKSHOT) && !(player->skelAnime.movementFlags & 0x80);
+}
+
+static bool Player_BanjoIsLanding(const Player* player) {
+    const PlayerActionFunc action = player->actionFunc;
+    // Native lock-on recovery seeds this shared action variable with one.
+    if (!(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || !Player_BanjoIsLocomotion(player) ||
+        player->av2.fallDamageStunTimer > 1 ||
+        (action != Player_Action_Idle && action != Player_Action_80840450 && action != Player_Action_808407CC)) {
+        return false;
+    }
+    const void* anim = player->skelAnime.animation;
+    return anim == GET_PLAYER_ANIM(PLAYER_ANIMGROUP_short_landing, player->modelAnimType) ||
+           anim == GET_PLAYER_ANIM(PLAYER_ANIMGROUP_landing, player->modelAnimType) ||
+           anim == &gPlayerAnim_link_anchor_landingR || anim == &gPlayerAnim_link_normal_run_jump_end;
 }
 
 static bool Player_BanjoHasContextAction(const PlayState* play, const Player* player) {
@@ -13902,8 +14041,8 @@ static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) 
            player->heldActor == NULL;
 }
 
-static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
-    Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump, 7.5f, play);
+static bool Player_BanjoTakeOff(PlayState* play, Player* player, bool forFlight) {
+    Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump, forFlight ? 7.5f : BANJO_JUMP_LAUNCH_SPEED, play);
     player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
     player->fallStartHeight = (s16)player->actor.world.pos.y;
     player->fallDistance = 0;
@@ -13948,24 +14087,56 @@ static bool Player_BanjoCanRoll(void) {
     return sFloorType != 7;
 }
 
+static void Player_BanjoRoll(Player* player, PlayState* play);
+
+static bool Player_BanjoIsCommandRoll(const Player* player) {
+    return player->actionFunc == Player_BanjoRoll;
+}
+
+static void Player_BanjoEndRoll(PlayState* play, Player* player) {
+    Player_ZeroSpeedXZ(player);
+    func_80839F90(player, play);
+}
+
 static void Player_BanjoStartRoll(PlayState* play, Player* player) {
     if (Player_BanjoCanRoll()) {
-        // Banjo owns B here. The normal A-roll can be replaced by a worn Remains ability.
-        Player_SetupGroundRoll(player, play);
+        Player_SetupAction(play, player, Player_BanjoRoll, 0);
+        gSaveContext.ship.stats.count[COUNT_ROLLS]++;
         player->yaw = player->actor.shape.rot.y;
-        player->linearVelocity = fmaxf(player->linearVelocity, 3.0f);
+        player->actor.world.rot.y = player->yaw;
+        Player_BanjoRoll(player, play);
     }
 }
 
+#define BANJO_PLAYER_HOST "OoT"
 #define BANJO_PLAYER_SCENE(play) ((play)->sceneNum)
 #define BANJO_PLAYER_IN_WATER PLAYER_STATE1_IN_WATER
 #define BANJO_PLAYER_ROLL Player_Action_Roll
 #define BANJO_PLAYER_BONKED(player) ((player)->av2.bonked)
 #define BANJO_PLAYER_START_ROLL(play, player) Player_BanjoStartRoll(play, player)
 #define BANJO_PLAYER_STOP(player) Player_ZeroSpeedXZ(player)
+#define BANJO_PLAYER_SPEED(player) ((player)->linearVelocity)
 #define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->linearVelocity = (speed))
 #define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS)
 #include "combo/gameplay/banjo/BanjoPlayer.inc"
+
+static void Player_BanjoRoll(Player* player, PlayState* play) {
+    if (func_80842964(player, play)) {
+        return;
+    }
+    const s16 wallYawDiff = player->yaw - (s16)(player->actor.wallYaw + 0x8000);
+    if (!Player_BanjoRollActive(play, player) || !Player_BanjoOnLand(player) || !Player_BanjoCanRoll() ||
+        ((player->actor.bgCheckFlags & BGCHECKFLAG_WALL) && ABS(wallYawDiff) < 0x2000)) {
+        Player_BanjoEndRoll(play, player);
+        return;
+    }
+
+    player->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS;
+    player->linearVelocity = Player_BanjoRollSpeed();
+    if (Player_BanjoRollAttacking()) {
+        Player_BanjoRegisterRollAttack(play, player);
+    }
+}
 
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     s32 pad;
@@ -14101,6 +14272,12 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             func_8084FF7C(this);
         }
 
+        if (Player_BanjoIsCommandRoll(this) &&
+            (!Player_BanjoHasPad(play, this) || !Player_BanjoSameRoom(play, this) ||
+             play->gameplayFrames - sBanjoControls.frame != 1)) {
+            Player_ZeroSpeedXZ(this);
+        }
+
         if (!(this->skelAnime.movementFlags & 0x80)) {
             if (((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && (sFloorType == 5) &&
                  (this->currentBoots != PLAYER_BOOTS_IRON) && !ClimbBoots_HasGrip()) ||
@@ -14137,7 +14314,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
                 this->actor.world.rot.y = this->yaw;
             }
 
-            RocBoots_MoveWithGravity(this, Actor_UpdateVelocityXZGravity); // half gravity while worn
+            Player_BanjoMoveWithGravity(play, this, Actor_UpdateVelocityXZGravity);
 
             if ((this->pushedSpeed != 0.0f) && !Player_InCsMode(play) &&
                 !(this->stateFlags1 &

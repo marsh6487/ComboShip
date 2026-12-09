@@ -12,3 +12,7 @@ and show the number of available cues in the game log. A visual add-on can suppl
 The Banjo-Kazooie decompilation documents the [US sound bank layout](https://github.com/n64decomp/banjo-kazooie/blob/master/decompressed.us.v10.yaml#L129-L141)
 and the [original sound IDs](https://github.com/n64decomp/banjo-kazooie/blob/master/include/enums.h).
 ComboShip's rear grenade uses the Banjo-Kazooie explosion sound for its custom impact behavior.
+
+The stock renderer reads the [jump clip 0x08](https://github.com/n64decomp/banjo-kazooie/blob/158b6e160fc8bec8d31d2bd5115687e0f3d187be/src/core2/bs/jump.c#L57)
+and [forward roll clip 0x4F](https://github.com/n64decomp/banjo-kazooie/blob/158b6e160fc8bec8d31d2bd5115687e0f3d187be/src/core2/bs/twirl.c#L25)
+from the same ROM. An optional `roll.bin` can supply the roll retargeted to the approved HD mesh.

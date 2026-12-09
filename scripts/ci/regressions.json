@@ -116,7 +116,7 @@
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Native companions, Command Melody, custom encounters and Banjo decoding",
-    "run": "NLOHMANN_JSON_INCLUDE=\"${NLOHMANN_JSON_INCLUDE:-/usr/include}\" python3 -B -m unittest discover -s tests/partners -v\npython3 -B -m unittest discover -s tests/custom_encounters -v\npython3 -B tests/banjo_rom/run_tests.py --sanitize\npython3 -B scripts/assets/build_banjo_hud_labels.py --check"
+    "run": "NLOHMANN_JSON_INCLUDE=\"${NLOHMANN_JSON_INCLUDE:-/usr/include}\" python3 -B -m unittest discover -s tests/partners -v\npython3 -B -m unittest discover -s tests/custom_encounters -v\npython3 -B tests/banjo_rom/run_tests.py --sanitize\npython3 -B -m unittest discover -s tools/banjo_hd_roll -v\npython3 -B scripts/assets/build_banjo_hud_labels.py --check"
   },
   {
     "suite": "equipment",

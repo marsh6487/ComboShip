@@ -95,6 +95,7 @@ s32 Player_IsFloatedWithoutBoots(Player* self) { return 0; }
 void Actor_PlaySfx_Flagged2(Actor* actor, u16 id) { ++hoverCalls; }
 // Banjo has a separate controls fixture. Deku and the other forms here leave the native step active.
 static inline bool BanjoMask_UsesStrideSfx(const PlayState* play, const Player* self) { return false; }
+static inline bool BanjoMask_UsesCarryStrideSfx(const PlayState* play, const Player* self) { return false; }
 // Older production bodies selected by --source-ref used this name.
 #define Player_BanjoPlayStep BanjoMask_UsesStrideSfx
 

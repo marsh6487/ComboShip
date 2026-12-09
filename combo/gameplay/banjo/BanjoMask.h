@@ -6,8 +6,10 @@
 #define BANJO_MASK_ICON "__OTR__textures/icon_item_custom/gItemIconBanjoMaskTex"
 #define BANJO_MASK_NAME "__OTR__textures/item_name_custom/gBanjoMaskNameTex"
 #define BANJO_MODE_CVAR "gCrossover.BanjoMode"
+#define BANJO_ACTION_TRACE_CVAR "gDeveloperTools.BanjoActionTrace"
 #define BANJO_TALON_RUN_SPEED 4.0f
 #define BANJO_TALON_SPEED_MULTIPLIER 1.4f
+#define BANJO_FLIP_LAND_START_PHASE 0.8566f
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +29,18 @@ typedef enum {
     BANJO_ACTION_DART,
     BANJO_ACTION_POUND,
     BANJO_ACTION_POUND_LAND,
+    BANJO_ACTION_JUMP,
+    BANJO_ACTION_CARRY_LIFT,
+    BANJO_ACTION_CARRY_IDLE,
+    BANJO_ACTION_CARRY_WALK,
+    BANJO_ACTION_CARRY_THROW,
+    BANJO_ACTION_CARRY_DROP,
+    BANJO_ACTION_FLAP_ENTER,
+    BANJO_ACTION_FLIP_ENTER,
+    BANJO_ACTION_FLIP_HOLD,
+    BANJO_ACTION_FLIP_EXIT,
+    BANJO_ACTION_FLIP_LAND,
+    BANJO_ACTION_FLIP_LAND_TUCKED,
 } BanjoActionPose;
 
 typedef enum {
@@ -56,11 +70,15 @@ typedef struct {
 
 bool BanjoMask_Prepare(void);
 bool BanjoMask_IsEquipped(const struct PlayState* play, const struct Player* player);
+bool BanjoMask_IsActionTraceEnabled(void);
 bool BanjoMask_CanControl(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_OwnsCameraShoulder(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_IsTalonTrotting(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_UsesStrideSfx(const struct PlayState* play, const struct Player* player);
+bool BanjoMask_UsesCarryStrideSfx(const struct PlayState* play, const struct Player* player);
 BanjoActionPose BanjoMask_GetActionPose(const struct PlayState* play, const struct Player* player, float* phase);
+BanjoActionPose BanjoMask_GetCarryPose(const struct PlayState* play, const struct Player* player, float* phase);
+void BanjoMask_SyncCarrySocket(struct PlayState* play, struct Player* player, const float socket[3]);
 BanjoHudActions BanjoMask_GetHudActions(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_LaunchEgg(struct PlayState* play, struct Player* player, BanjoEggDirection direction);
 bool BanjoMask_DrawPlayer(struct PlayState* play, struct Player* player);
