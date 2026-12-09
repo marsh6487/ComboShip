@@ -13821,7 +13821,8 @@ static void Player_BanjoPlaceDroppedCrate(PlayState* play, Player* player, Actor
     target.z += (clearance - forward) * cosYaw;
     CollisionPoly* wall;
     // Release through the native wall sweep. The original crate action still handles landing.
-    const s32 blocked = BgCheck_EntitySphVsWall1(&play->colCtx, &held->world.pos, &target, &origin, radius, &wall, radius);
+    const s32 blocked =
+        BgCheck_EntitySphVsWall1(&play->colCtx, &held->world.pos, &target, &origin, radius, &wall, radius);
     if (BanjoMask_IsActionTraceEnabled()) {
         LUSLOG_INFO("[BanjoCarry] MM set-down frame=%u wall=%d prop=(%.2f,%.2f,%.2f)", play->gameplayFrames, blocked,
                     held->world.pos.x, held->world.pos.y, held->world.pos.z);
@@ -13835,8 +13836,8 @@ BanjoActionPose BanjoMask_GetCarryPose(const PlayState* play, const Player* play
     // Keep item receipt, scripted pickups, underwater lifts, and alternate camera modes native.
     if (player == NULL || player != GET_PLAYER(play) || player->actor.parent != NULL || player->actor.scale.y < 0.0f ||
         player->getItemDrawIdPlusOne != GID_NONE + 1 || player->unk_AA5 != PLAYER_UNKAA5_0 ||
-        (player->stateFlags1 & (PLAYER_STATE1_400 | PLAYER_STATE1_TALKING | PLAYER_STATE1_8000000 |
-                                PLAYER_STATE1_20000000))) {
+        (player->stateFlags1 &
+         (PLAYER_STATE1_400 | PLAYER_STATE1_TALKING | PLAYER_STATE1_8000000 | PLAYER_STATE1_20000000))) {
         return BANJO_ACTION_NONE;
     }
 
@@ -13857,8 +13858,8 @@ BanjoActionPose BanjoMask_GetCarryPose(const PlayState* play, const Player* play
     if (action == Player_Action_42) {
         if (phase != NULL) {
             // Native release is on frame 3. Match the start of the ROM throw's release.
-            *phase = frame <= 3.0f ? 0.35f * CLAMP(frame / 3.0f, 0.0f, 1.0f) :
-                                    0.35f + 0.65f * CLAMP((frame - 3.0f) / MAX(end - 3.0f, 1.0f), 0.0f, 1.0f);
+            *phase = frame <= 3.0f ? 0.35f * CLAMP(frame / 3.0f, 0.0f, 1.0f)
+                                   : 0.35f + 0.65f * CLAMP((frame - 3.0f) / MAX(end - 3.0f, 1.0f), 0.0f, 1.0f);
         }
         return BANJO_ACTION_CARRY_THROW;
     }
@@ -14036,7 +14037,11 @@ static void Player_BanjoRegisterRollAttack(PlayState* play, Player* player) {
     static ColliderCylinder hit;
     static ColliderCylinderInit attack = {
         { COL_MATERIAL_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE, COLSHAPE_CYLINDER },
-        { ELEM_MATERIAL_UNK2, { DMG_DEKU_STICK, 0, 2 }, { 0, 0, 0 }, ATELEM_ON | ATELEM_SFX_NORMAL, ACELEM_NONE,
+        { ELEM_MATERIAL_UNK2,
+          { DMG_DEKU_STICK, 0, 2 },
+          { 0, 0, 0 },
+          ATELEM_ON | ATELEM_SFX_NORMAL,
+          ACELEM_NONE,
           OCELEM_NONE },
         { 16, 24, 0, { 0, 0, 0 } },
     };
@@ -14247,9 +14252,8 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             func_808484F0(this);
         }
 
-        if (Player_BanjoIsCommandRoll(this) &&
-            (!Player_BanjoHasPad(play, this) || !Player_BanjoSameRoom(play, this) ||
-             play->gameplayFrames - sBanjoControls.frame != 1)) {
+        if (Player_BanjoIsCommandRoll(this) && (!Player_BanjoHasPad(play, this) || !Player_BanjoSameRoom(play, this) ||
+                                                play->gameplayFrames - sBanjoControls.frame != 1)) {
             Player_StopHorizontalMovement(this);
         }
 

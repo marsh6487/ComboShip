@@ -50,8 +50,8 @@ void BkMesh_Build(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
                   const int16_t selectors[BK_SELECTOR_COUNT]);
 // Fills requested IDs from the active model branches in the same model space as the skinned mesh.
 void BkMesh_BuildWithReferencePoints(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
-                                    const int16_t selectors[BK_SELECTOR_COUNT], BkReferencePoint* points,
-                                    size_t pointCount);
+                                     const int16_t selectors[BK_SELECTOR_COUNT], BkReferencePoint* points,
+                                     size_t pointCount);
 void BkMesh_Free(BkMesh* mesh);
 
 #endif

@@ -13920,7 +13920,8 @@ static void Player_BanjoPlaceDroppedCrate(PlayState* play, Player* player, Actor
     target.z += (clearance - forward) * cosYaw;
     CollisionPoly* wall;
     // Release through the native wall sweep. The original crate action still handles landing.
-    const s32 blocked = BgCheck_EntitySphVsWall1(&play->colCtx, &held->world.pos, &target, &origin, radius, &wall, radius);
+    const s32 blocked =
+        BgCheck_EntitySphVsWall1(&play->colCtx, &held->world.pos, &target, &origin, radius, &wall, radius);
     if (BanjoMask_IsActionTraceEnabled()) {
         LUSLOG_INFO("[BanjoCarry] OoT set-down frame=%u wall=%d prop=(%.2f,%.2f,%.2f)", play->gameplayFrames, blocked,
                     held->world.pos.x, held->world.pos.y, held->world.pos.z);
@@ -13934,9 +13935,9 @@ BanjoActionPose BanjoMask_GetCarryPose(const PlayState* play, const Player* play
     // Item receipt can also set CARRYING_ACTOR. Only ordinary field pickups use the carry rig.
     if (player == NULL || player != GET_PLAYER(play) || player->actor.parent != NULL || player->actor.scale.y < 0.0f ||
         player->unk_862 != 0 ||
-        (player->stateFlags1 & (PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_IN_CUTSCENE |
-                                PLAYER_STATE1_TALKING | PLAYER_STATE1_DAMAGED | PLAYER_STATE1_FIRST_PERSON |
-                                PLAYER_STATE1_IN_WATER))) {
+        (player->stateFlags1 &
+         (PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_TALKING |
+          PLAYER_STATE1_DAMAGED | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_IN_WATER))) {
         return BANJO_ACTION_NONE;
     }
 
@@ -13957,8 +13958,8 @@ BanjoActionPose BanjoMask_GetCarryPose(const PlayState* play, const Player* play
     if (action == Player_Action_80846578) {
         if (phase != NULL) {
             // Native release is on frame 3. Match the start of the ROM throw's release.
-            *phase = frame <= 3.0f ? 0.35f * CLAMP(frame / 3.0f, 0.0f, 1.0f) :
-                                    0.35f + 0.65f * CLAMP((frame - 3.0f) / MAX(end - 3.0f, 1.0f), 0.0f, 1.0f);
+            *phase = frame <= 3.0f ? 0.35f * CLAMP(frame / 3.0f, 0.0f, 1.0f)
+                                   : 0.35f + 0.65f * CLAMP((frame - 3.0f) / MAX(end - 3.0f, 1.0f), 0.0f, 1.0f);
         }
         return BANJO_ACTION_CARRY_THROW;
     }
@@ -14272,9 +14273,8 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             func_8084FF7C(this);
         }
 
-        if (Player_BanjoIsCommandRoll(this) &&
-            (!Player_BanjoHasPad(play, this) || !Player_BanjoSameRoom(play, this) ||
-             play->gameplayFrames - sBanjoControls.frame != 1)) {
+        if (Player_BanjoIsCommandRoll(this) && (!Player_BanjoHasPad(play, this) || !Player_BanjoSameRoom(play, this) ||
+                                                play->gameplayFrames - sBanjoControls.frame != 1)) {
             Player_ZeroSpeedXZ(this);
         }
 

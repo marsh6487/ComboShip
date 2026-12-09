@@ -145,8 +145,8 @@ static void AddTriangle(Skinner* skinner, int32_t a, int32_t b, int32_t c) {
 // The RSP transforms a vertex when it is loaded, so skinned joints keep vertices loaded under the previous bone.
 static void TransformPoint(const BkMatrix* matrix, const float local[3], float position[3]) {
     for (int32_t axis = 0; axis < 3; axis++) {
-        position[axis] = local[0] * (*matrix)[0][axis] + local[1] * (*matrix)[1][axis] +
-                         local[2] * (*matrix)[2][axis] + (*matrix)[3][axis];
+        position[axis] = local[0] * (*matrix)[0][axis] + local[1] * (*matrix)[1][axis] + local[2] * (*matrix)[2][axis] +
+                         (*matrix)[3][axis];
     }
 }
 
@@ -398,8 +398,8 @@ void BkMesh_Build(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
 }
 
 void BkMesh_BuildWithReferencePoints(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
-                                    const int16_t selectors[BK_SELECTOR_COUNT], BkReferencePoint* points,
-                                    size_t pointCount) {
+                                     const int16_t selectors[BK_SELECTOR_COUNT], BkReferencePoint* points,
+                                     size_t pointCount) {
     Skinner skinner = { 0 };
 
     mesh->triangleCount = 0;

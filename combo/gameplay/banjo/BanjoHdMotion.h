@@ -80,8 +80,8 @@ static inline float BanjoActionEase(float phase) {
 }
 
 static inline bool BanjoActionUsesWings(BanjoActionPose action) {
-    return action == BANJO_ACTION_FLAP || action == BANJO_ACTION_FLAP_ENTER ||
-           action == BANJO_ACTION_FLIGHT || action == BANJO_ACTION_DART;
+    return action == BANJO_ACTION_FLAP || action == BANJO_ACTION_FLAP_ENTER || action == BANJO_ACTION_FLIGHT ||
+           action == BANJO_ACTION_DART;
 }
 
 static inline bool BanjoActionIsCarry(BanjoActionPose action) {
@@ -346,12 +346,12 @@ static inline bool BanjoHdReadClip(BanjoHdClip* clip, const uint8_t* bytes, size
     return true;
 }
 
-static inline bool BanjoHdReadCarrySocket(BanjoHdClip* socket, const uint8_t* bytes, size_t size,
-                                         uint32_t sampleCount, const uint8_t* last) {
+static inline bool BanjoHdReadCarrySocket(BanjoHdClip* socket, const uint8_t* bytes, size_t size, uint32_t sampleCount,
+                                          const uint8_t* last) {
     BanjoHdClip clip;
     if (!BanjoHdReadClip(&clip, bytes, size, 1) || clip.count != sampleCount ||
-        (last != NULL && memcmp(clip.samples + (clip.count - 1) * BANJO_HD_VERTEX_BYTES, last,
-                                BANJO_HD_VERTEX_BYTES) != 0)) {
+        (last != NULL &&
+         memcmp(clip.samples + (clip.count - 1) * BANJO_HD_VERTEX_BYTES, last, BANJO_HD_VERTEX_BYTES) != 0)) {
         return false;
     }
     *socket = clip;
