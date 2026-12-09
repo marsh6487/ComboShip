@@ -6083,20 +6083,23 @@ s32 func_808382DC(Player* this, PlayState* play) {
     return 1;
 }
 
-void func_80838940(Player* this, LinkAnimationHeader* anim, f32 arg2, PlayState* play, u16 sfxId) {
+static void Player_SetupGroundJump(Player* this, LinkAnimationHeader* anim, f32 speed, PlayState* play) {
     Player_SetupAction(play, this, Player_Action_8084411C, 1);
 
     if (anim != NULL) {
         Player_AnimPlayOnceAdjusted(play, this, anim);
     }
 
-    this->actor.velocity.y = arg2 * sWaterSpeedFactor;
+    this->actor.velocity.y = speed * sWaterSpeedFactor;
     // Tornado Rod: every launch off the ground goes through here — plain jump, side hops, backflip —
     // so the wind boost is applied once, where the velocity is written. Skijer's NEI
     WandWind_Boost(this);
     this->hoverBootsTimer = 0;
     this->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND;
+}
 
+void func_80838940(Player* this, LinkAnimationHeader* anim, f32 arg2, PlayState* play, u16 sfxId) {
+    Player_SetupGroundJump(this, anim, arg2, play);
     Player_PlayJumpingSfx(this);
     Player_PlayVoiceSfx(this, sfxId);
 
@@ -7702,6 +7705,14 @@ s32 func_8083BBA0(Player* this, PlayState* play) {
     return 0;
 }
 
+static void Player_SetupGroundRoll(Player* this, PlayState* play) {
+    Player_SetupAction(play, this, Player_Action_Roll, 0);
+    LinkAnimationHeader* rollAnim = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_landing_roll, this->modelAnimType);
+    GameInteractor_Should(VB_PLAYER_ANIM_OVERRIDE, true, VB_PLAYER_ANIM_SITE_ROLL, 0, &rollAnim, this);
+    LinkAnimation_PlayOnceSetSpeed(play, &this->skelAnime, rollAnim, 1.25f * sWaterSpeedFactor);
+    gSaveContext.ship.stats.count[COUNT_ROLLS]++;
+}
+
 void Player_SetupRoll(Player* this, PlayState* play) {
     if (!GameInteractor_Should(VB_PLAYER_ROLL, true, this, play)) {
         return;
@@ -7716,14 +7727,7 @@ void Player_SetupRoll(Player* this, PlayState* play) {
         }
     }
 
-    Player_SetupAction(play, this, Player_Action_Roll, 0);
-    {
-        // Skijer's NEI: anim override (roll)
-        LinkAnimationHeader* rollAnim = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_landing_roll, this->modelAnimType);
-        GameInteractor_Should(VB_PLAYER_ANIM_OVERRIDE, true, VB_PLAYER_ANIM_SITE_ROLL, 0, &rollAnim, this);
-        LinkAnimation_PlayOnceSetSpeed(play, &this->skelAnime, rollAnim, 1.25f * sWaterSpeedFactor);
-    }
-    gSaveContext.ship.stats.count[COUNT_ROLLS]++;
+    Player_SetupGroundRoll(this, play);
 }
 
 s32 Player_TryRoll(Player* this, PlayState* play) {
@@ -13877,9 +13881,11 @@ static bool Player_BanjoIsAerial(const Player* player) {
 }
 
 static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
+    const bool canTalk =
+        player->talkActor != NULL && (player->focusActor == NULL || player->focusActor == player->talkActor);
     if (!Player_BanjoIsLocomotion(player) || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
         (player->stateFlags1 & PLAYER_STATE1_IN_WATER) || sFloorType == 7 || player->actor.parent != NULL ||
-        player->heldActor != NULL || player->doorType != PLAYER_DOORTYPE_NONE || player->talkActor != NULL ||
+        player->heldActor != NULL || player->doorType != PLAYER_DOORTYPE_NONE || canTalk ||
         player->interactRangeActor != NULL || player->rideActor != NULL) {
         return false;
     }
@@ -13890,8 +13896,6 @@ static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) 
         case DO_ACTION_CLIMB:
         case DO_ACTION_ENTER:
         case DO_ACTION_OPEN:
-        case DO_ACTION_SPEAK:
-        case DO_ACTION_CHECK:
             return false;
         default:
             return true;
@@ -13903,14 +13907,12 @@ static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
         return false;
     }
 
-    func_80837B9C(player, play);
-    player->actor.velocity.y = 7.5f;
-    player->actor.bgCheckFlags &= ~(BGCHECKFLAG_GROUND | BGCHECKFLAG_GROUND_TOUCH);
-    player->hoverBootsTimer = 0;
+    Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump, 7.5f, play);
+    player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
     player->fallStartHeight = (s16)player->actor.world.pos.y;
     player->fallDistance = 0;
     player->stateFlags1 |= PLAYER_STATE1_JUMPING;
-    return true;
+    return Player_BanjoIsAerial(player);
 }
 
 static ColliderCylinder sBanjoAirAttack;
@@ -13952,7 +13954,10 @@ static bool Player_BanjoCanRoll(void) {
 
 static void Player_BanjoStartRoll(PlayState* play, Player* player) {
     if (Player_BanjoCanRoll()) {
-        Player_SetupRoll(player, play);
+        // Banjo owns B here. The normal A-roll can be replaced by a worn Remains ability.
+        Player_SetupGroundRoll(player, play);
+        player->yaw = player->actor.shape.rot.y;
+        player->linearVelocity = fmaxf(player->linearVelocity, 3.0f);
     }
 }
 

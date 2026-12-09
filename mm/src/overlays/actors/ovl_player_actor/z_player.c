@@ -7829,14 +7829,7 @@ void func_80836AD8(PlayState* play, Player* this) {
     Player_PlaySfx(this, NA_SE_PL_GORON_TO_BALL);
 }
 
-void func_80836B3C(PlayState* play, Player* this, f32 arg2) {
-    // Boss Remains: while wearing Odolwa's (A = run) or Goht's (A = bull charge) remains, A never
-    // rolls. This is the single choke point every human/Goron roll passes through, so suppressing it
-    // here kills ALL roll entry points at once. Human form only (Goron ball unaffected).
-    if ((BossRemains_SuppressRoll() || CustomForms_SuppressRoll(this)) && (this->transformation == PLAYER_FORM_HUMAN)) {
-        return;
-    }
-
+static void Player_SetupGroundRoll(PlayState* play, Player* this, f32 arg2) {
     if (GameInteractor_Should(VB_PATCH_SIDEROLL, true)) {
         this->yaw = this->actor.shape.rot.y;
         this->actor.world.rot.y = this->actor.shape.rot.y;
@@ -7853,6 +7846,14 @@ void func_80836B3C(PlayState* play, Player* this, f32 arg2) {
         PlayerAnimation_Change(play, &this->skelAnime, anim, 1.25f * sWaterSpeedFactor, arg2,
                                Animation_GetLastFrame(anim), ANIMMODE_ONCE, 0.0f);
     }
+}
+
+void func_80836B3C(PlayState* play, Player* this, f32 arg2) {
+    // Odolwa and Goht use A for their own abilities. Native human rolls yield to them.
+    if ((BossRemains_SuppressRoll() || CustomForms_SuppressRoll(this)) && (this->transformation == PLAYER_FORM_HUMAN)) {
+        return;
+    }
+    Player_SetupGroundRoll(play, this, arg2);
 }
 
 void func_80836C70(PlayState* play, Player* this, PlayerBodyPart bodyPartIndex) {
@@ -13803,9 +13804,11 @@ static bool Player_BanjoIsAerial(const Player* player) {
 
 static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
     // The native action handlers get A when a door, actor, item, or ledge can use it.
+    const bool canTalk =
+        player->talkActor != NULL && (player->focusActor == NULL || player->focusActor == player->talkActor);
     return player == GET_PLAYER(play) && Player_BanjoIsLocomotion(player) && Player_BanjoHasFreeMotion(player) &&
-           (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && player->doorType == PLAYER_DOORTYPE_NONE &&
-           player->talkActor == NULL && player->interactRangeActor == NULL && player->rideActor == NULL &&
+           (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && player->doorType == PLAYER_DOORTYPE_NONE && !canTalk &&
+           player->interactRangeActor == NULL && player->rideActor == NULL &&
            player->ledgeClimbType < PLAYER_LEDGE_CLIMB_2 && !(play->actorCtx.flags & ACTORCTX_FLAG_PICTO_BOX_ON) &&
            !(player->actor.flags & ACTOR_FLAG_OCARINA_INTERACTION);
 }
@@ -13815,6 +13818,8 @@ static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
         return false;
     }
     func_80834D50(play, player, &gPlayerAnim_link_normal_jump, 7.0f, NA_SE_NONE);
+    player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
+    player->fallDistance = 0;
     return Player_BanjoIsAerial(player);
 }
 
@@ -13847,7 +13852,9 @@ static bool Player_BanjoCanRoll(void) {
 
 static void Player_BanjoStartRoll(PlayState* play, Player* player) {
     if (Player_BanjoCanRoll()) {
-        func_80836B3C(play, player, 0.0f);
+        Player_SetupGroundRoll(play, player, 0.0f);
+        player->yaw = player->actor.shape.rot.y;
+        player->speedXZ = fmaxf(player->speedXZ, 3.0f);
     }
 }
 

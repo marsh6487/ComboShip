@@ -14,6 +14,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #define BANJO_EGG_RESOURCE_OWNER "oot"
+#define BANJO_EGG_FIRST(play) ((play)->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head)
 #define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL_25Opa(gfx)
 #define BANJO_EGG_FINALIZE_MATRIX(gfx) MATRIX_NEWMTX(gfx)
 #include "combo/gameplay/banjo/BanjoEggDraw.inc"
@@ -99,8 +100,7 @@ void EnBom_SetupAction(EnBom* this, EnBomActionFunc actionFunc) {
 }
 
 bool BanjoMask_LaunchEgg(PlayState* play, Player* player, BanjoEggDirection direction) {
-    if (play->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].length >= 3 &&
-        !CVarGetInteger(CVAR_ENHANCEMENT("RemoveExplosiveLimit"), 0)) {
+    if (BanjoEgg_CountActive(play) >= 3 && !CVarGetInteger(CVAR_ENHANCEMENT("RemoveExplosiveLimit"), 0)) {
         Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
         return false;
     }
@@ -184,6 +184,11 @@ void EnBom_Destroy(Actor* thisx, PlayState* play) {
 }
 
 void EnBom_Move(EnBom* this, PlayState* play) {
+    if (this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG) {
+        Actor_MoveXZGravity(&this->actor);
+        return;
+    }
+
     // if bomb has a parent actor, the bomb hasnt been released yet
     if (Actor_HasParent(&this->actor, play)) {
         EnBom_SetupAction(this, EnBom_WaitForRelease);

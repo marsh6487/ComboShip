@@ -29,7 +29,11 @@ def main():
     env.setdefault("ASAN_OPTIONS", "detect_leaks=0")
     sanitize_flags = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if args.sanitize else []
     fixture_sources = (
-        ("kakariko_purah", []),
+        ("kakariko_purah", [
+            ROOT / "soh/src/code/z_collision_check.c",
+            ROOT / "soh/src/code/sys_math3d.c",
+            ROOT / "soh/src/code/z_lib.c",
+        ]),
         ("waterfall_irene", [
             ROOT / "soh/src/code/sys_matrix.c",
             ROOT / "soh/src/code/z_skin_matrix.c",

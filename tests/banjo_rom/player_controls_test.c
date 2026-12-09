@@ -355,6 +355,68 @@ static void CheckAerialControls(PlayState* play, Player* player) {
     assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE && sPoundHits == 1);
 }
 
+static void CheckHeldGlideAndFlightChord(void) {
+    Player player = {
+        .actor.bgCheckFlags = BGCHECKFLAG_GROUND, .actor.gravity = -1.2f, .actionFunc = Move, .ready = true,
+    };
+    PlayState play = { .player = &player, .gameplayFrames = 100 };
+    const int takeoffs = sTakeoffs;
+
+    Update(&play, BTN_A, BTN_A);
+    assert(sTakeoffs == takeoffs + 1 && player.actionFunc == Airborne);
+    Update(&play, BTN_A, 0);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_NONE);
+    player.actor.velocity.y = -0.5f;
+    Update(&play, BTN_A, 0);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_FLAP);
+    player.actor.velocity.y = -6.0f;
+    Update(&play, BTN_A, 0);
+    assert(fabsf(player.actor.velocity.y + player.actor.gravity + 1.8f) < 0.001f);
+
+    Input* raw = &play.state.input[0];
+    raw->cur.button = BTN_A | BTN_L;
+    raw->press.button = BTN_L;
+    Player_BanjoBeginInput(&play, &player);
+    // A native input filter has already processed L for its own features.
+    Input filtered = { .cur.button = BTN_A };
+    play.gameplayFrames++;
+    assert(Player_BanjoUpdateControls(&play, &player, &filtered) == BANJO_COMMAND_NONE);
+    Player_BanjoDriveMotion(&play, &player, 0, 0.0f);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_FLIGHT);
+    Player_BanjoEndInput(&play, &player);
+    assert(raw->cur.button == (BTN_A | BTN_L) && raw->press.button == BTN_L);
+
+    Update(&play, 0, 0);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_NONE);
+    player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    player.actionFunc = Move;
+    const int rolls = sRolls;
+    Update(&play, BTN_B, BTN_B);
+    assert(sRolls == rolls + 1 && player.actionFunc == Roll);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_ROLL);
+}
+
+static void CheckForwardShotRelease(void) {
+    Player player = { .actor.bgCheckFlags = BGCHECKFLAG_GROUND, .actionFunc = Move, .ready = true };
+    PlayState play = { .player = &player, .gameplayFrames = 150 };
+    const int forwardEggs = sEggs[BANJO_EGG_FORWARD];
+    Update(&play, BTN_R | BTN_CUP, BTN_CUP);
+    assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_EGG_FORWARD);
+    assert(Update(&play, BTN_A, BTN_A).press.button == 0);
+    for (int i = 0; i < 9; ++i) {
+        Update(&play, 0, 0);
+    }
+    assert(sEggs[BANJO_EGG_FORWARD] == forwardEggs + 1);
+
+    Update(&play, BTN_R | BTN_CUP, BTN_CUP);
+    player.interactionOffered = true;
+    assert(Update(&play, BTN_A, BTN_A).press.button == BTN_A);
+    for (int i = 0; i < 10; ++i) {
+        Update(&play, 0, 0);
+    }
+    assert(sEggs[BANJO_EGG_FORWARD] == forwardEggs + 1);
+}
+
 int main(void) {
     Player player = {
         .actor.bgCheckFlags = BGCHECKFLAG_GROUND, .actor.gravity = -1.2f, .actionFunc = Move, .speed = 6.0f,
@@ -471,6 +533,8 @@ int main(void) {
 
     CheckAerialControls(&play, &player);
     CheckNativePadOwnership();
+    CheckHeldGlideAndFlightChord();
+    CheckForwardShotRelease();
     puts("PASS Banjo player controls, action sound timing, native input handoff, both egg shots, flight, and ground impact");
     return 0;
 }

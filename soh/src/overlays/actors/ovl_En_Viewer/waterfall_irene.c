@@ -15,6 +15,9 @@ static const ALIGN_ASSET(2) char sLanternGlassDL[] =
     "__OTR__custom/cor/kokiri_graveyard_passage/Irene/Props/LanternGlass";
 static const Vec3f sIrenePosition = { 475.0f, 6.0f, -516.0f };
 static const s16 sIreneYaw = -0x0800;
+// Includes the shop-side end of the curved stone approach.
+static const f32 sTalkDistance = 290.0f;
+static const f32 sTalkHeight = 40.0f;
 // Irene's fitted rig uses this root-to-hand path. The root is sampled separately.
 static const u8 sRightArmLimbs[] = { 7, 11, 12, 13 };
 
@@ -112,8 +115,13 @@ static void WaterfallIrene_Update(Actor* thisx, PlayState* play) {
 
     if (Actor_ProcessTalkRequest(thisx, play)) {
         SOHTradingPostVoice_Play(MM_TRADING_POST_IRENE_GREETING);
-    } else if (!playerInCutscene && thisx->xzDistToPlayer <= 70.0f && fabsf(thisx->yDistToPlayer) <= 40.0f) {
-        Actor_OfferTalk(thisx, play, 70.0f);
+    } else if (!playerInCutscene && thisx->xzDistToPlayer <= sTalkDistance && fabsf(thisx->yDistToPlayer) <= sTalkHeight) {
+        Vec3f hit;
+        CollisionPoly* poly;
+        if (!BgCheck_AnyLineTest1(&play->colCtx, &GET_PLAYER(play)->actor.focus.pos, &thisx->focus.pos, &hit, &poly,
+                                  false)) {
+            Actor_OfferTalk(thisx, play, sTalkDistance);
+        }
     }
 }
 

@@ -7,12 +7,11 @@
 
 enum {
     PURAH_JOINT_COUNT = 18,
-    PURAH_TORSO_JOINT = 8,
-    PURAH_HEAD_JOINT = 16,
 };
 
-static const Vec3f sPurahPosition = { 1007.0f, 80.0f, 1558.0f };
-static const s16 sPurahYaw = -0x5000;
+static const Vec3f sPurahPosition = { 988.0f, 80.0f, 1606.0f };
+// The fitted idle faces local -Z. This yaw points her toward the well and the Mountain Trail.
+static const s16 sPurahYaw = 0x0C00;
 static const Vec3f sWorkbenchPosition = { 930.0f, 80.0f, 1624.0f };
 // Local X follows the wall between (241, 1800) and (1200, 1600) in XZ.
 static const s16 sWorkbenchYaw = -30623;
@@ -25,6 +24,24 @@ static ColliderCylinderInit sPurahCollider = {
     { ELEMTYPE_UNK0, { 0 }, { 0 }, TOUCH_NONE, BUMP_NONE, OCELEM_ON },
     { 14, 48, 0, { 0, 0, 0 } },
 };
+
+static void KakarikoPurah_InitWorkbenchColliders(KakarikoPurah* purah, Actor* actor, PlayState* play) {
+    ColliderCylinderInit init = sPurahCollider;
+    init.dim.radius = 22.0f;
+    init.dim.height = 38.0f;
+    const f32 yaw = BINANG_TO_RAD(sWorkbenchYaw);
+    const f32 axisX = cosf(yaw);
+    const f32 axisZ = -sinf(yaw);
+
+    // Overlap the cylinders along the 90-by-40 tabletop, using the same yaw as the display list.
+    for (s32 i = 0; i < ARRAY_COUNT(purah->workbenchColliders); ++i) {
+        const f32 offset = 23.0f * (i - 1);
+        init.dim.pos = (Vec3f){ sWorkbenchPosition.x + offset * axisX, sWorkbenchPosition.y,
+                                sWorkbenchPosition.z + offset * axisZ };
+        Collider_InitCylinder(play, &purah->workbenchColliders[i]);
+        Collider_SetCylinder(play, &purah->workbenchColliders[i], actor, &init);
+    }
+}
 
 void KakarikoPurah_Spawn(PlayState* play) {
     if (play == NULL || play->sceneNum != SCENE_KAKARIKO_VILLAGE || play->roomCtx.curRoom.num != 0 ||
@@ -44,7 +61,6 @@ void KakarikoPurah_Spawn(PlayState* play) {
 
 static void KakarikoPurah_Update(Actor* actor, PlayState* play) {
     KakarikoPurah* purah = &((EnViewer*)actor)->staticState.kakarikoPurah;
-    Player* player = GET_PLAYER(play);
     const bool inCutscene = Player_InCsMode(play);
     const f32 verticalDistance = fabsf(actor->yDistToPlayer);
 
@@ -54,19 +70,14 @@ static void KakarikoPurah_Update(Actor* actor, PlayState* play) {
         Actor_OfferTalk(actor, play, sTalkDistance);
     }
 
-    const bool talking = player->talkActor == actor && (player->stateFlags1 & PLAYER_STATE1_TALKING);
-    const bool tracking = talking || (!inCutscene && actor->xzDistToPlayer <= 170.0f && verticalDistance <= 65.0f);
-    purah->tracking.trackPos = player->actor.focus.pos;
-    Npc_TrackPoint(actor, &purah->tracking, 2, tracking ? NPC_TRACKING_FULL_BODY : NPC_TRACKING_NONE);
-    if (!tracking) {
-        Math_SmoothStepToS(&actor->shape.rot.y, actor->home.rot.y, 6, 2000, 1);
-    }
-
     purah->idleFrame = (purah->idleFrame + 1) % purah->model->idle.frameCount;
     Actor_SetFocus(actor, sFocusHeight);
     if (!inCutscene) {
         Collider_UpdateCylinder(actor, &purah->collider);
         CollisionCheck_SetOC(play, &play->colChkCtx, &purah->collider.base);
+        for (s32 i = 0; i < ARRAY_COUNT(purah->workbenchColliders); ++i) {
+            CollisionCheck_SetOC(play, &play->colChkCtx, &purah->workbenchColliders[i].base);
+        }
     }
 }
 
@@ -75,11 +86,6 @@ static void KakarikoPurah_SamplePose(const KakarikoPurah* purah, Vec3s* joints) 
     for (s32 i = 0; i < PURAH_JOINT_COUNT; ++i, frame += 3) {
         joints[i] = (Vec3s){ frame[0], frame[1], frame[2] };
     }
-    // In the fitted rig, local +X is up and local +Z points to her left.
-    joints[PURAH_TORSO_JOINT].x += purah->tracking.torsoRot.y;
-    joints[PURAH_TORSO_JOINT].z -= purah->tracking.torsoRot.x;
-    joints[PURAH_HEAD_JOINT].x += purah->tracking.headRot.y;
-    joints[PURAH_HEAD_JOINT].z -= purah->tracking.headRot.x;
 }
 
 static void KakarikoPurah_Draw(Actor* actor, PlayState* play) {
@@ -100,7 +106,7 @@ static void KakarikoPurah_Draw(Actor* actor, PlayState* play) {
     SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, NULL, NULL, actor,
                                      visual->skeletonPath);
 
-    // Draw the workbench in scene space so Purah's tracking never moves it.
+    // The workbench has a separate scene transform aligned with the wall.
     Matrix_Push();
     Matrix_Translate(sWorkbenchPosition.x, sWorkbenchPosition.y, sWorkbenchPosition.z, MTXMODE_NEW);
     Matrix_RotateY(BINANG_TO_RAD(sWorkbenchYaw), MTXMODE_APPLY);
@@ -117,6 +123,9 @@ static void KakarikoPurah_Destroy(Actor* actor, PlayState* play) {
     KakarikoPurah* purah = &((EnViewer*)actor)->staticState.kakarikoPurah;
     if (purah->model != NULL) {
         Collider_DestroyCylinder(play, &purah->collider);
+        for (s32 i = 0; i < ARRAY_COUNT(purah->workbenchColliders); ++i) {
+            Collider_DestroyCylinder(play, &purah->workbenchColliders[i]);
+        }
         SOHFittedShopkeeper_Release(purah->model);
     }
 }
@@ -144,7 +153,6 @@ void KakarikoPurah_Init(EnViewer* viewer, PlayState* play) {
     }
 
     purah->model = model;
-    purah->tracking.yOffset = sFocusHeight;
     actor->world.pos.y = actor->floorHeight;
     actor->update = KakarikoPurah_Update;
     actor->draw = KakarikoPurah_Draw;
@@ -156,4 +164,5 @@ void KakarikoPurah_Init(EnViewer* viewer, PlayState* play) {
     Actor_SetFocus(actor, sFocusHeight);
     Collider_InitCylinder(play, &purah->collider);
     Collider_SetCylinder(play, &purah->collider, actor, &sPurahCollider);
+    KakarikoPurah_InitWorkbenchColliders(purah, actor, play);
 }

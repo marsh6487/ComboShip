@@ -6,12 +6,37 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 
 
 HERE = Path(__file__).resolve().parent
-DECODER = HERE.parents[1] / "combo/gameplay/banjo"
+ROOT = HERE.parents[1]
+DECODER = ROOT / "combo/gameplay/banjo"
 SOURCE_NAMES = ("banjo_rom", "bk_assets", "bk_inflate", "bk_model", "bk_mesh", "bk_animation")
+
+
+def check_native_eggs(cc, work):
+    drop_unused = "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections"
+    for game, standard, host in (("soh", "gnu2x", "soh"), ("mm", "gnu17", "2s2h")):
+        game_root = ROOT / game
+        actor = game_root / "src/overlays/actors/ovl_En_Bom"
+        includes = (ROOT, ROOT / "libultraship/include", game_root, actor, *(game_root / path for path in
+                    ("include", "include/PR", "src", "assets", host, "mods")))
+        exe = work / f"egg_{game}{'.exe' if os.name == 'nt' else ''}"
+        # The linker drops unrelated draw/update code from the native actor.
+        # Use the real header layout and compile the launch entry point as shipped.
+        subprocess.run(
+            [*cc, f"-std={standard}", "-ffunction-sections", "-fdata-sections", drop_unused,
+             "-Wno-int-conversion", "-Wno-incompatible-pointer-types",
+             "-DF3DEX_GBI_2", "-DGBI_FLOAT_MTX", "-DGBI_S32_VTX", "-DCONTROLLERBUTTONS_T=uint32_t",
+             f"-D{game.upper()}_BUILD_DLL", "-DCOMBO_BUILD",
+             '-DCVAR_PREFIX_ENHANCEMENT="gEnhancements"', '-DCVAR_PREFIX_CHEAT="gCheats"',
+             '-DCVAR_PREFIX_COSMETIC="gCosmetics"', *(f"-I{path}" for path in includes),
+             str(actor / "z_en_bom.c"), str(HERE / "egg_native_test.c"), "-lm", "-o", str(exe)],
+            check=True,
+        )
+        subprocess.run([str(exe)], check=True)
 
 
 def main():
@@ -71,6 +96,8 @@ def main():
                 check=True,
             )
             subprocess.run([str(binary)], check=True)
+
+        check_native_eggs(cc, work)
 
         objects = []
         for source in ("banjo_rom", "bk_assets", "bk_inflate"):

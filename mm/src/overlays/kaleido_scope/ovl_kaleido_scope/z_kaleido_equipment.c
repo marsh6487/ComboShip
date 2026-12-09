@@ -1041,7 +1041,7 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
                 } else {
                     Audio_PlaySfx(NA_SE_SY_ERROR);
                 }
-            } else if (sEquipSubPage == EQUIP_SUBPAGE_VANILLA || !KaleidoEquip_OpenSwordElement(play)) {
+            } else if (!KaleidoEquip_OpenSwordElement(play)) {
                 KaleidoEquip_EquipCell(play, sEquipCursorY, sEquipCursorX);
             }
         } else if ((sEquipSubPage == EQUIP_SUBPAGE_EXT) && (sEquipCursorX != 0) &&

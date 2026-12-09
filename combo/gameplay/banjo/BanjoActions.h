@@ -28,6 +28,7 @@ typedef struct {
     bool contextPressed;
     bool crouchHeld;
     bool flightHeld;
+    bool flightPressed;
     bool jumpPressed;
     bool attackPressed;
     bool poundPressed;
@@ -166,7 +167,7 @@ static inline void BanjoActions_StepAir(BanjoActionState* action, const BanjoAct
         }
         return;
     }
-    if (input->flightHeld && input->jumpPressed) {
+    if (input->flightPressed) {
         BanjoActions_SetPose(action, BANJO_ACTION_FLIGHT);
         return;
     }

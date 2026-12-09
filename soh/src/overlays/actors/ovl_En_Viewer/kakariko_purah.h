@@ -10,8 +10,8 @@ struct TradingPostShopkeeperModel;
 
 typedef struct {
     const struct TradingPostShopkeeperModel* model;
-    NpcInteractInfo tracking;
     ColliderCylinder collider;
+    ColliderCylinder workbenchColliders[3];
     s32 idleFrame;
 } KakarikoPurah;
 

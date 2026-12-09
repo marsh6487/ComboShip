@@ -28,9 +28,11 @@ void WorldLighting_ApplyFlameFlicker(LightInfo* info, u8* r, u8* g, u8* b) {}
 static bool inCutscene;
 static s32 talkOffers;
 static s32 greetings;
+static bool talkOccluded;
 static bool archiveAvailable;
 static unsigned spawns;
 static EnViewer placedIrene;
+static Player player;
 
 uint8_t ResourceMgr_FileExists(const char* path) {
     assert(strcmp(path, "custom/cor/kokiri_graveyard_passage/Irene/Props/Lantern") == 0);
@@ -100,9 +102,15 @@ u32 Actor_ProcessTalkRequest(Actor* actor, PlayState* play) {
 }
 
 s32 Actor_OfferTalk(Actor* actor, PlayState* play, f32 distance) {
-    assert(!inCutscene && actor->xzDistToPlayer <= distance);
+    assert(!inCutscene && !talkOccluded && distance == 290.0f && actor->xzDistToPlayer <= distance);
     ++talkOffers;
     return true;
+}
+
+s32 BgCheck_AnyLineTest1(CollisionContext* colCtx, Vec3f* start, Vec3f* end, Vec3f* hit, CollisionPoly** poly,
+                         s32 chkOneFace) {
+    assert(start == &player.actor.focus.pos && !chkOneFace);
+    return talkOccluded;
 }
 
 void SOHTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
@@ -139,6 +147,8 @@ int main(void) {
         notice[f][14 * 3] = 0x4000;
     }
     Matrix_Init(&play.state);
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].head = &player.actor;
+    talkOccluded = true;
     actor->scale = (Vec3f){ .01f, .01f, .01f };
     actor->world.pos = (Vec3f){ 10.f, 20.f, 30.f };
     actor->xzDistToPlayer = 200.0f;
@@ -212,13 +222,30 @@ int main(void) {
     assert(irene->noticeFrame == 0 && !irene->armed);
     assert(talkOffers == 0 && greetings == 0);
 
-    // Approach, target, accept, dismiss, and talk a second time.
-    actor->xzDistToPlayer = 64.0f;
-    actor->yDistToPlayer = -41.0f;
+    // Stand on the authored stone approach near the shop end, then accept twice.
+    actor->world.pos = sIrenePosition;
+    actor->focus.pos = (Vec3f){ 475.0f, 53.0f, -516.0f };
+    player.actor.world.pos = (Vec3f){ 671.0f, 4.0f, -349.0f };
+    player.actor.focus.pos = (Vec3f){ 671.0f, 34.0f, -349.0f };
+    const f32 stoneDistance = hypotf(player.actor.world.pos.x - actor->world.pos.x,
+                                     player.actor.world.pos.z - actor->world.pos.z);
+    assert(stoneDistance > 250.0f);
+    actor->xzDistToPlayer = stoneDistance;
+    actor->yDistToPlayer = -2.0f;
+    WaterfallIrene_Update(actor, &play);
+    assert(talkOffers == 0 && greetings == 0);
+
+    talkOccluded = false;
+    actor->xzDistToPlayer = 291.0f;
     actor->isTargeted = true;
     WaterfallIrene_Update(actor, &play);
     assert(talkOffers == 0 && greetings == 0);
-    actor->yDistToPlayer = 5.0f;
+    actor->isTargeted = false;
+    actor->xzDistToPlayer = stoneDistance;
+    actor->yDistToPlayer = -41.0f;
+    WaterfallIrene_Update(actor, &play);
+    assert(talkOffers == 0 && greetings == 0);
+    actor->yDistToPlayer = -2.0f;
     inCutscene = true;
     WaterfallIrene_Update(actor, &play);
     assert(talkOffers == 0 && greetings == 0);
@@ -241,5 +268,5 @@ int main(void) {
 
     LightContext_RemoveLight(&play, &play.lightCtx, irene->lightNode);
     assert(play.lightCtx.listHead == NULL);
-    puts("PASS Irene all scene-layer indices, baked-actor deduplication, lantern, and repeated greetings");
+    puts("PASS Irene scene-layer deduplication, lantern, stone step Talk reach, occlusion, and repeated greetings");
 }

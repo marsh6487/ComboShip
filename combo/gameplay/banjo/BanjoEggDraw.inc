@@ -43,21 +43,28 @@ static Actor* BanjoEgg_Spawn(PlayState* play, const Player* player, BanjoEggDire
     Vec3f origin = player->actor.world.pos;
     origin.y += forward ? 34.0f : 17.0f;
     const s16 yaw = forward ? player->actor.shape.rot.y : (s16)(player->actor.shape.rot.y + 0x8000);
-    const f32 offset = forward ? 29.75f : 10.0f;
+    const f32 forwardOffset = forward ? 29.75f : 10.0f;
     // Match Kazooie's beak position over Banjo's lowered head at release.
     const f32 right = forward ? 7.25f : 0.0f;
     const f32 sinYaw = Math_SinS(yaw);
     const f32 cosYaw = Math_CosS(yaw);
-    Vec3f spawn = { origin.x + sinYaw * offset + cosYaw * right, origin.y,
-                    origin.z + cosYaw * offset - sinYaw * right };
+    const f32 offsetX = sinYaw * forwardOffset + cosYaw * right;
+    const f32 offsetZ = cosYaw * forwardOffset - sinYaw * right;
+    Vec3f spawn = { origin.x + offsetX, origin.y, origin.z + offsetZ };
     Vec3f hit;
     CollisionPoly* hitPoly;
     s32 bgId;
     if (BgCheck_EntityLineTest1(&play->colCtx, &origin, &spawn, &hit, &hitPoly, true, false, false, false, &bgId)) {
         if (forward) {
-            return NULL;
+            // Start on Banjo's side of the obstruction so the shot can hit
+            // the wall instead of vanishing during the release animation.
+            const f32 distance = hypotf(hit.x - origin.x, hit.z - origin.z);
+            const f32 fraction = CLAMP((distance - 8.0f) / hypotf(offsetX, offsetZ), 0.0f, 1.0f);
+            spawn.x = origin.x + offsetX * fraction;
+            spawn.z = origin.z + offsetZ * fraction;
+        } else {
+            spawn = origin;
         }
-        spawn = origin;
     }
     if (forward) {
         // The bomb's native shape offset lifts the egg center seven units above its actor position.
@@ -66,3 +73,15 @@ static Actor* BanjoEgg_Spawn(PlayState* play, const Player* player, BanjoEggDire
     const s16 params = forward ? BOMB_SPAWN_BANJO_FORWARD_EGG : BOMB_SPAWN_BANJO_EGG;
     return Actor_Spawn(&play->actorCtx, play, ACTOR_EN_BOM, spawn.x, spawn.y, spawn.z, 0, yaw, 0, params);
 }
+
+static s32 BanjoEgg_CountActive(const PlayState* play) {
+    s32 count = 0;
+    for (const Actor* actor = BANJO_EGG_FIRST(play); actor != NULL; actor = actor->next) {
+        if (actor->id == ACTOR_EN_BOM && actor->update != NULL && ((const EnBom*)actor)->banjoEggSpawnParam != 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+#undef BANJO_EGG_FIRST

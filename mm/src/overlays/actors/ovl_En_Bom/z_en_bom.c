@@ -14,6 +14,7 @@
 #include "combo/gameplay/banjo/BanjoSfx.h"
 
 #define BANJO_EGG_RESOURCE_OWNER "mm"
+#define BANJO_EGG_FIRST(play) ((play)->actorCtx.actorLists[ACTORCAT_EXPLOSIVES].first)
 #define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL25_Opa(gfx)
 #define BANJO_EGG_FINALIZE_MATRIX(gfx) Matrix_Finalize(gfx)
 #include "combo/gameplay/banjo/BanjoEggDraw.inc"
@@ -136,7 +137,7 @@ static InitChainEntry sInitChain[] = {
 };
 
 bool BanjoMask_LaunchEgg(PlayState* play, Player* player, BanjoEggDirection direction) {
-    if (GameInteractor_Should(VB_LIMIT_EXPLOSIVES, play->actorCtx.actorLists[ACTORCAT_EXPLOSIVES].length >= 3)) {
+    if (GameInteractor_Should(VB_LIMIT_EXPLOSIVES, BanjoEgg_CountActive(play) >= 3)) {
         Audio_PlaySfx(NA_SE_SY_ERROR);
         return false;
     }
@@ -235,6 +236,11 @@ void EnBom_Destroy(Actor* thisx, PlayState* play) {
 }
 
 void EnBom_Move(EnBom* this, PlayState* play) {
+    if (this->banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG) {
+        Actor_MoveWithGravity(&this->actor);
+        return;
+    }
+
     static Vec3f D_80872E68[] = {
         { 2.0f, -6.0f, -0.3f },
         { 1.5f, -5.0f, -0.6f },
