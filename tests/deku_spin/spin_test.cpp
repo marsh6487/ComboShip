@@ -1,6 +1,7 @@
 // Engine service doubles host the unmodified production bodies inserted by
 // run_tests.py. They are a logic boundary, not substitutes for engine ABI or
 // in-game rendering/collision/camera testing.
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -120,6 +121,8 @@ f32 MmForm_GetSpeedMultiplier() { return 1.0f; }
 static f32 BossRemains_RunSpeedMul() { return 1.0f; }
 static f32 GerudoMhr_RunSpeedMul() { return 1.0f; }
 static f32 KafeiForm_RunSpeedMul() { return 1.0f; }
+// The Deku transformation owns the player in this fixture.
+bool BanjoMask_IsTalonTrotting(const PlayState*, const Player*) { return false; }
 static void Player_SetupTurnInPlace(PlayState*, Player*, s16) { std::abort(); }
 /* PRODUCTION_MOVEMENT_INPUT */
 static void OotNeutralIdleTail(Player* self, PlayState* play) {
