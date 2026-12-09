@@ -3,11 +3,51 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "banjo_rom.h"
+#include "BanjoSfx.h"
 #include "combo/gameplay/CrossoverAssetPath.h"
 #include "combo/gameplay/CrossoverMeshInterpolation.h"
 
 #include "BanjoRender.inc"
 #include "BanjoMaskGiMesh.inc"
+#include "BanjoHdMotion.h"
+
+static void BanjoMask_PlayStrideSfx(const PlayState* play, const Player* player, BanjoPose pose, bool hd, float phase) {
+    static struct {
+        const PlayState* play;
+        const Player* player;
+        int32_t scene;
+        int32_t room;
+        uint32_t frame;
+        BanjoPose pose;
+        bool hd;
+        float phase;
+    } previous;
+
+    if (!BanjoMask_UsesStrideSfx(play, player) || (pose != POSE_WALK && pose != POSE_RUN && pose != POSE_TROT)) {
+        return;
+    }
+
+    const int32_t scene = BANJO_SCENE_ID(play);
+    const int32_t room = play->roomCtx.curRoom.num;
+    const uint32_t frame = play->gameplayFrames;
+    const bool sameGait = previous.play == play && previous.player == player && previous.scene == scene &&
+                          previous.room == room && previous.pose == pose && previous.hd == hd;
+    if (sameGait && frame == previous.frame) {
+        return;
+    }
+    if (sameGait && frame - previous.frame == 1 && BanjoGaitCrossedContact(pose, hd, previous.phase, phase)) {
+        BanjoSfx_Play(pose == POSE_TROT ? BANJO_SFX_TROT_STEP : BANJO_SFX_STEP);
+    }
+    previous.play = play;
+    previous.player = player;
+    previous.scene = scene;
+    previous.room = room;
+    previous.frame = frame;
+    previous.pose = pose;
+    previous.hd = hd;
+    previous.phase = phase;
+}
+
 #include "BanjoHdDraw.inc"
 
 // Asset and appendage IDs used by Skijer's ROM-backed Banjo Mask (2Ship Unbound
@@ -330,9 +370,13 @@ static bool PrepareRomFromDraw(void) {
     return BanjoMask_PrepareRom();
 }
 
+bool BanjoMask_IsEquipped(const PlayState* play, const Player* player) {
+    return player != NULL && player == GET_PLAYER(play) && CVarGetInteger(BANJO_MODE_CVAR, 0) && BANJO_MASK_OWNED() &&
+           BANJO_CAN_USE_FORM(player);
+}
+
 static bool BanjoMask_UsesBody(const PlayState* play, const Player* player) {
-    return player == GET_PLAYER(play) && CVarGetInteger(BANJO_MODE_CVAR, 0) && BANJO_MASK_OWNED() &&
-           BANJO_CAN_USE_BODY(player);
+    return BanjoMask_IsEquipped(play, player) && BANJO_CAN_USE_BODY(player);
 }
 
 bool BanjoMask_CanControl(const PlayState* play, const Player* player) {
@@ -387,6 +431,13 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
         { placement.position.x, placement.position.y, placement.position.z }, sBanjoPlayer.geometryKey,
     };
     FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_BANJO, &pose, vertices, 3u * mesh->triangleCount);
+    if (action == BANJO_ACTION_NONE && (romPose == POSE_WALK || romPose == POSE_RUN)) {
+        const BkAnimation* clip = &sBanjoClips[romPose];
+        const float span = (float)(clip->lastFrame - clip->firstFrame);
+        if (span > 0.0f) {
+            BanjoMask_PlayStrideSfx(play, player, romPose, false, sBanjoPlayer.cursor / span);
+        }
+    }
     UpdateBanjoBodyParts(player, placement.position, placement.scale);
     return true;
 }

@@ -24,6 +24,17 @@ extern "C" const TradingPostShopkeeperModel* SOHFittedShopkeeper_Load(bool irene
     return model;
 }
 
+extern "C" const TradingPostShopkeeperModel* SOHFittedShopkeeper_LoadWaterfallIrene(void) {
+    auto paths = kIrene;
+    paths.root = "custom/cor/kokiri_graveyard_passage/Irene/";
+    const auto* model = LoadTradingPostShopkeeper(OoTResourceManager(), paths, false);
+    if (model != nullptr && (model->idle.samples == nullptr || model->notice.samples == nullptr)) {
+        ReleaseTradingPostShopkeeper(model);
+        return nullptr;
+    }
+    return model;
+}
+
 extern "C" void SOHFittedShopkeeper_Release(const TradingPostShopkeeperModel* model) {
     ReleaseTradingPostShopkeeper(model);
 }

@@ -54,7 +54,9 @@ typedef struct {
 } BanjoHudActions;
 
 bool BanjoMask_Prepare(void);
+bool BanjoMask_IsEquipped(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_CanControl(const struct PlayState* play, const struct Player* player);
+bool BanjoMask_UsesStrideSfx(const struct PlayState* play, const struct Player* player);
 BanjoActionPose BanjoMask_GetActionPose(const struct PlayState* play, const struct Player* player, float* phase);
 BanjoHudActions BanjoMask_GetHudActions(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_LaunchEgg(struct PlayState* play, struct Player* player, BanjoEggDirection direction);

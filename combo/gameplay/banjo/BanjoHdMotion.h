@@ -283,6 +283,27 @@ static inline BanjoPose BanjoHdSelectPose(BanjoPose original, bool holdTalon) {
     return original == POSE_RUN && holdTalon ? POSE_TROT : original;
 }
 
+static inline bool BanjoGaitCrossedContact(BanjoPose pose, bool hd, float previous, float current) {
+    float first;
+    if (pose == POSE_TROT) {
+        first = BANJO_HD_TROT_CONTACT_PHASE;
+    } else if (pose == POSE_WALK || pose == POSE_RUN) {
+        // Normalized contact phases from the loaded walk/run clips' sole strikes.
+        first = hd ? 0.46f : 0.45f;
+        if (pose == POSE_RUN) {
+            first += 0.015f;
+        }
+    } else {
+        return false;
+    }
+
+    const float second = first + 0.5f;
+    if (current < previous) {
+        return previous < second || current >= first;
+    }
+    return (previous < first && current >= first) || (previous < second && current >= second);
+}
+
 static inline float BanjoHdAdvance(BanjoPose pose, float phase, float speed, float tickUnits) {
     static const float span[] = { 110.0f, 120.0f, 120.0f, 45.0f, 14.0f, 40.0f, 92.0f, 60.0f };
     float step = tickUnits * 0.5f;

@@ -105,6 +105,13 @@
     "run": "python3 -B scripts/diagnostics/run_kokiri_pose_tests.py"
   },
   {
+    "suite": "world",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Kakariko Purah and Kokiri Irene native placement, talk and lantern",
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/overworld_npcs/run_tests.py --sanitize"
+  },
+  {
     "suite": "equipment",
     "origin": "gate",
     "native_abi": "explicit",

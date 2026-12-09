@@ -420,6 +420,9 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
         UINT64_C(0x8000000000000000) | ((uint64_t)action << 8) | pose,
     };
     FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_BANJO, &record, vertices, sHdMesh.count);
+    if (action == BANJO_ACTION_NONE) {
+        BanjoMask_PlayStrideSfx(play, player, pose, true, phase);
+    }
     return true;
 }
 

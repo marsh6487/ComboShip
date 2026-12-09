@@ -170,6 +170,15 @@ int main(void) {
     CheckRigClipEndpoints();
     CheckActionPoses();
     CheckAerialAndForwardPoses();
+    assert(!BanjoGaitCrossedContact(POSE_WALK, true, .40f, .45f));
+    assert(BanjoGaitCrossedContact(POSE_WALK, true, .45f, .48f));
+    assert(!BanjoGaitCrossedContact(POSE_WALK, true, .48f, .48f));
+    assert(BanjoGaitCrossedContact(POSE_RUN, true, .96f, .01f));
+    assert(!BanjoGaitCrossedContact(POSE_RUN, true, .98f, .02f));
+    assert(BanjoGaitCrossedContact(POSE_RUN, false, .46f, .47f));
+    assert(BanjoGaitCrossedContact(POSE_TROT, true, .75f, .80f));
+    assert(!BanjoGaitCrossedContact(POSE_TROT, true, .98f, .05f));
+    assert(!BanjoGaitCrossedContact(POSE_SWIM, true, .40f, .50f));
     assert(BanjoHdSelectPose(POSE_RUN, true) == POSE_TROT);
     assert(BanjoHdSelectPose(POSE_RUN, false) == POSE_RUN);
     assert(BanjoHdSelectPose(POSE_JUMP, true) == POSE_JUMP);

@@ -1910,7 +1910,6 @@ static u16 Player_GetStepSfxOffset(Player* this) {
 }
 
 // ANIMSFX_TYPE_6 and ANIMSFX_TYPE_8
-static bool Player_BanjoPlayStep(const PlayState* play, const Player* player);
 
 void Player_AnimSfx_PlayFloorWalk(Player* this, f32 freqVolumeLerp) {
     s32 sfxId;
@@ -11187,7 +11186,7 @@ void func_8083EA44(Player* this, f32 arg1) {
     sp24 = func_8083E9C4(this->unk_B38, arg1, 29.0f, 10.0f);
 
     if (sp24 || func_8083E9C4(this->unk_B38, arg1, 29.0f, 24.0f)) {
-        if (!Player_BanjoPlayStep(gPlayState, this)) {
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this)) {
             Player_AnimSfx_PlayFloorWalk(this, this->speedXZ);
         }
         if (this->speedXZ > 4.0f) {
@@ -13772,9 +13771,14 @@ static bool Player_BanjoIsLocomotion(const Player* player) {
 }
 
 static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
+#ifdef COMBO_BUILD
+    if (MagicMirror_PromptOwnsPlayer(play, player)) {
+        return false;
+    }
+#endif
     return !play->actorCtx.isOverrideInputOn && play->bButtonAmmoPlusOne == 0 &&
            gSaveContext.minigameStatus == MINIGAME_STATUS_INACTIVE && player->heldItemAction != PLAYER_IA_FISHING_ROD &&
-           player->unk_AA5 == PLAYER_UNKAA5_0 &&
+           player->unk_AA5 == PLAYER_UNKAA5_0 && !CustomItems_BlocksMovement(player) &&
            !(player->stateFlags1 &
              (PLAYER_STATE1_20 | PLAYER_STATE1_TALKING | PLAYER_STATE1_400 | PLAYER_STATE1_CARRYING_ACTOR |
               PLAYER_STATE1_100000 | PLAYER_STATE1_800000 | PLAYER_STATE1_4000000 | PLAYER_STATE1_20000000)) &&
@@ -13855,7 +13859,6 @@ static void Player_BanjoStartRoll(PlayState* play, Player* player) {
 #define BANJO_PLAYER_STOP(player) Player_StopHorizontalMovement(player)
 #define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->speedXZ = (speed))
 #define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_40)
-#define BANJO_PLAYER_MOVE_SPEED(player) ((player)->speedXZ)
 #include "combo/gameplay/banjo/BanjoPlayer.inc"
 
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
@@ -14215,8 +14218,9 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         // Damage/freezing/thawing installed above remain native actions; Wolf releases before dispatch.
         WolfLinkHost_BeforeAction(play, this, sPlayerControlInput);
         if (!(this->stateFlags3 & PLAYER_STATE3_4)) {
-            Player_BanjoRunCommand(play, this, banjoCommand);
-            this->actionFunc(this, play);
+            if (!Player_BanjoRunCommand(play, this, banjoCommand)) {
+                this->actionFunc(this, play);
+            }
             Player_BanjoDriveMotion(play, this, sControlStickWorldYaw, sControlStickMagnitude);
         }
 
@@ -14588,6 +14592,8 @@ void Player_Update(Actor* thisx, PlayState* play) {
     u16 pikachuAttackPress = 0;
     s32 pad2;
 
+    Player_BanjoBeginInput(play, this);
+
     // FleetSync may import raw tiers/slots; base bag ownership stays local.
     RandoCapacity_RepairBagAmmo();
     RandoCapacity_RepairWallet();
@@ -14806,6 +14812,7 @@ skipUpdate:
     Sm64Mario_UpdateAttackCollider(play, this);
     Sm64Mario_ScrubDamageState(play, this);
     PikachuForm_Update(play, this, pikachuAttackPress);
+    Player_BanjoEndInput(play, this);
 }
 
 #define LINK_RAG_DOLL_HOST_MM
@@ -16675,7 +16682,7 @@ void Player_Action_5(Player* this, PlayState* play) {
 
     PlayerAnimation_Update(play, &this->skelAnime);
     if (PlayerAnimation_OnFrame(&this->skelAnime, 0.0f) || PlayerAnimation_OnFrame(&this->skelAnime, var_fv0 / 2.0f)) {
-        if (!Player_BanjoPlayStep(gPlayState, this)) {
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this)) {
             Player_AnimSfx_PlayFloorWalk(this, this->speedXZ);
         }
     }

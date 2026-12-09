@@ -2089,7 +2089,6 @@ static u16 Player_GetStepSfxOffset(Player* this) {
     return this->floorSfxOffset;
 }
 
-static bool Player_BanjoPlayStep(const PlayState* play, const Player* player);
 
 void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
     s32 sfxId;
@@ -9873,7 +9872,7 @@ void func_8084029C(Player* this, f32 arg1) {
         ((this->hoverBootsTimer != 0) || Player_IsFloatedWithoutBoots(this))) {
         Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_HOBBERBOOTS_LV - SFX_FLAG);
     } else if (func_8084021C(this->unk_868, arg1, 29.0f, 10.0f) || func_8084021C(this->unk_868, arg1, 29.0f, 24.0f)) {
-        if (!Player_BanjoPlayStep(gPlayState, this)) {
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this)) {
             Player_PlaySteppingSfx(this, this->linearVelocity);
         }
         if (this->linearVelocity > 4.0f) {
@@ -10226,7 +10225,7 @@ void Player_Action_80840DE4(Player* this, PlayState* play) {
     LinkAnimation_Update(play, &this->skelAnime);
 
     if (LinkAnimation_OnFrame(&this->skelAnime, 0.0f) || LinkAnimation_OnFrame(&this->skelAnime, frames * 0.5f)) {
-        if (!Player_BanjoPlayStep(gPlayState, this)) {
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this)) {
             Player_PlaySteppingSfx(this, this->linearVelocity);
         }
     }
@@ -13935,8 +13934,13 @@ static void Player_BanjoAirHit(PlayState* play, Player* player, bool groundPound
 }
 
 static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
+#ifdef COMBO_BUILD
+    if (MagicMirror_PromptOwnsPlayer(play, player)) {
+        return false;
+    }
+#endif
     return play->shootingGalleryStatus == 0 && play->bombchuBowlingStatus == 0 &&
-           player->heldItemAction != PLAYER_IA_FISHING_POLE &&
+           player->heldItemAction != PLAYER_IA_FISHING_POLE && !Beetle_HasFlightCamera(play) &&
            !(player->stateFlags1 & (PLAYER_STATE1_LOADING | PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_TALKING |
                                     PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_FIRST_PERSON |
                                     PLAYER_STATE1_DAMAGED | PLAYER_STATE1_CARRYING_ACTOR)) &&
@@ -13961,7 +13965,6 @@ static void Player_BanjoStartRoll(PlayState* play, Player* player) {
 #define BANJO_PLAYER_STOP(player) Player_ZeroSpeedXZ(player)
 #define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->linearVelocity = (speed))
 #define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS)
-#define BANJO_PLAYER_MOVE_SPEED(player) ((player)->linearVelocity)
 #include "combo/gameplay/banjo/BanjoPlayer.inc"
 
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
@@ -14323,8 +14326,9 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
 
         if (GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, !(this->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC),
                                   this, input)) {
-            Player_BanjoRunCommand(play, this, banjoCommand);
-            this->actionFunc(this, play);
+            if (!Player_BanjoRunCommand(play, this, banjoCommand)) {
+                this->actionFunc(this, play);
+            }
             Player_BanjoDriveMotion(play, this, sControlStickWorldYaw, sControlStickMagnitude);
         }
 
@@ -14484,6 +14488,8 @@ void Player_Update(Actor* thisx, PlayState* play) {
     s32 dogParams;
     s32 pad;
     Input input;
+
+    Player_BanjoBeginInput(play, this);
 
     // Leave the horse action before the young actor is removed after a live age change.
     Player_DetachYoungEponaOnAgeChange(this, play);
@@ -14880,6 +14886,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
 
         Wand_TickInput(play, this);
     }
+    Player_BanjoEndInput(play, this);
 }
 
 typedef struct BunnyEarKinematics {

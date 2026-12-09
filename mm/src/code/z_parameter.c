@@ -6302,6 +6302,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
     PauseContext* pauseCtx = &play->pauseCtx;
+    const bool showEquipment = IS_PAUSED(pauseCtx) || !BanjoMask_IsEquipped(play, player);
     MessageContext* msgCtx = &play->msgCtx;
     s16 temp; // Used as both an alpha value and a button index
     s32 pad;
@@ -6316,7 +6317,8 @@ void Interface_DrawItemButtons(PlayState* play) {
     // DpadEquips is off, so the cap icons (Wing/Metal/Vanish) overlaid by
     // Interface_Dpad_LoadItemIconImpl have a visible D-pad sprite to sit
     // on top of.
-    if (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0)) {
+    if (showEquipment &&
+        (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
         s16 dpadAlpha =
             MAX(MAX(MAX(interfaceCtx->shipInterface.dpad.dRightAlpha, interfaceCtx->shipInterface.dpad.dLeftAlpha),
                     interfaceCtx->shipInterface.dpad.dDownAlpha),
@@ -6336,7 +6338,7 @@ void Interface_DrawItemButtons(PlayState* play) {
         const HudLayoutId layoutIds[] = { HUD_LAYOUT_B, HUD_LAYOUT_C_LEFT, HUD_LAYOUT_C_DOWN, HUD_LAYOUT_C_RIGHT };
         const s16 buttonAlphas[] = { interfaceCtx->bAlpha, interfaceCtx->cLeftAlpha, interfaceCtx->cDownAlpha,
                                      interfaceCtx->cRightAlpha };
-        for (s32 i = 0; i < ARRAY_COUNT(layoutIds); ++i) {
+        for (s32 i = 0; i < (showEquipment ? ARRAY_COUNT(layoutIds) : 1); ++i) {
             if (buttonAlphas[i] != 0) {
                 HudEditor_RecordLayoutRect(layoutIds[i], sBCButtonXPositions[i], sBCButtonYPositions[i],
                                            sBCButtonSizes[i], sBCButtonSizes[i]);
@@ -6353,24 +6355,26 @@ void Interface_DrawItemButtons(PlayState* play) {
         COSMETIC_ID("Buttons.B"));
     gDPPipeSync(OVERLAY_DISP++);
 
-    // C-Left Button Color & Texture
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_LEFT);
-    OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
-        OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_LEFT], sBCButtonYPositions[EQUIP_SLOT_C_LEFT],
-        sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2,
-        sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, 255, 240, 0, interfaceCtx->cLeftAlpha, COSMETIC_ID("Buttons.CLeft"));
-    // C-Down Button Color & Texture
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_DOWN);
-    OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
-        OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_DOWN], sBCButtonYPositions[EQUIP_SLOT_C_DOWN],
-        sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2,
-        sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, 255, 240, 0, interfaceCtx->cDownAlpha, COSMETIC_ID("Buttons.CDown"));
-    // C-Right Button Color & Texture
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_RIGHT);
-    OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
-        OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_RIGHT], sBCButtonYPositions[EQUIP_SLOT_C_RIGHT],
-        sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2,
-        sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, 255, 240, 0, interfaceCtx->cRightAlpha, COSMETIC_ID("Buttons.CRight"));
+    if (showEquipment) {
+        // C-Left Button Color & Texture
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_LEFT);
+        OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
+            OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_LEFT], sBCButtonYPositions[EQUIP_SLOT_C_LEFT],
+            sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2,
+            sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, 255, 240, 0, interfaceCtx->cLeftAlpha, COSMETIC_ID("Buttons.CLeft"));
+        // C-Down Button Color & Texture
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_DOWN);
+        OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
+            OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_DOWN], sBCButtonYPositions[EQUIP_SLOT_C_DOWN],
+            sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2,
+            sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, 255, 240, 0, interfaceCtx->cDownAlpha, COSMETIC_ID("Buttons.CDown"));
+        // C-Right Button Color & Texture
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_RIGHT);
+        OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
+            OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_RIGHT], sBCButtonYPositions[EQUIP_SLOT_C_RIGHT],
+            sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2,
+            sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, 255, 240, 0, interfaceCtx->cRightAlpha, COSMETIC_ID("Buttons.CRight"));
+    }
 
     if (!IS_PAUSE_STATE_GAMEOVER(pauseCtx)) {
         if (IS_PAUSED(&play->pauseCtx)) {
@@ -6420,7 +6424,7 @@ void Interface_DrawItemButtons(PlayState* play) {
         }
     }
 
-    if (interfaceCtx->tatlCalling && !IS_PAUSED(&play->pauseCtx) && (play->csCtx.state == CS_STATE_IDLE) &&
+    if (showEquipment && interfaceCtx->tatlCalling && !IS_PAUSED(&play->pauseCtx) && (play->csCtx.state == CS_STATE_IDLE) &&
         (sPictoState == PICTO_BOX_STATE_OFF)) {
         if (sCUpInvisible == 0) {
             // C-Up Button Texture, Color & Label (Tatl Text)
@@ -9941,6 +9945,7 @@ void Interface_Draw(PlayState* play) {
     s16 sp2CA;
     s16 sp2C8;
     PauseContext* pauseCtx = &play->pauseCtx;
+    const bool showEquipment = IS_PAUSED(pauseCtx) || !BanjoMask_IsEquipped(play, player);
     f32 minigameCountdownScale;
     s16 counterDigits[RUPEE_COUNTER_MAX_DIGITS];
     s16 magicAlpha;
@@ -10388,12 +10393,15 @@ void Interface_Draw(PlayState* play) {
         if (player->transformation == GET_PLAYER_FORM) {
             Interface_DrawBButtonIcons(play);
         }
-        Interface_DrawCButtonIcons(play);
+        if (showEquipment) {
+            Interface_DrawCButtonIcons(play);
+        }
 
         // #region 2S2H [Dpad]
         // SM64 Mario Mode also wants D-pad icons drawn (Wing/Metal/Vanish
         // caps overlay), regardless of the DpadEquips toggle.
-        if (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0)) {
+        if (showEquipment &&
+            (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
             Interface_DrawDButtonIcons(play);
         }
         // #endregion
