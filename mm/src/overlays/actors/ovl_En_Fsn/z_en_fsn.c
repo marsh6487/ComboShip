@@ -417,12 +417,16 @@ void EnFsn_SpawnShopItems(EnFsn* this, PlayState* play) {
     }
 }
 
-static bool EnFsn_UsesPurahModel(EnFsn* this, PlayState* play) {
+static bool EnFsn_UsesPurahModel(const EnFsn* this, const PlayState* play) {
     return ENFSN_IS_SHOP(&this->actor) && play->sceneId == SCENE_AYASHIISHOP && ResourceMgr_IsAltAssetsEnabled();
 }
 
-static bool EnFsn_HasPurahModel(EnFsn* this, PlayState* play) {
+static bool EnFsn_HasPurahModel(const EnFsn* this, const PlayState* play) {
     return this->purahModel != NULL && EnFsn_UsesPurahModel(this, play);
+}
+
+bool EnFsn_IsPurahVoiceActor(const PlayState* play, const Actor* actor) {
+    return actor != NULL && actor->id == ACTOR_EN_FSN && EnFsn_HasPurahModel((const EnFsn*)actor, play);
 }
 
 static void EnFsn_PlayPurahVoice(EnFsn* this, PlayState* play, MMTradingPostVoiceCue cue) {
@@ -1513,11 +1517,65 @@ void EnFsn_Blink(EnFsn* this) {
     }
 }
 
+#define PURAH_IDLE_TICKS_PER_FRAME 3
+
+static s32 EnFsn_PurahIdleLength(const TradingPostShopkeeperModel* model) {
+    if (model == NULL || model->idle.samples == NULL || model->idle.jointCount != ENFSN_LIMB_MAX ||
+        model->idle.frameCount <= 0 || model->idle.frameCount > INT32_MAX / PURAH_IDLE_TICKS_PER_FRAME) {
+        return 0;
+    }
+    return model->idle.frameCount * PURAH_IDLE_TICKS_PER_FRAME;
+}
+
+static void EnFsn_UpdatePurahPresentation(EnFsn* this, PlayState* play) {
+    if (!EnFsn_UsesPurahModel(this, play)) {
+        this->purahIdleTicks = 0;
+        if (this->purahModel == NULL) {
+            this->purahModelChecked = false;
+        }
+        return;
+    }
+
+    if (!this->purahModelChecked) {
+        this->purahModel = TradingPostShopkeeper_LoadModel(false);
+        this->purahModelChecked = true;
+        return;
+    }
+
+    const s32 length = EnFsn_PurahIdleLength(this->purahModel);
+    if (length != 0) {
+        this->purahIdleTicks = (this->purahIdleTicks + MAX(1, play->state.framerateDivisor)) % length;
+    }
+}
+
+static bool EnFsn_SamplePurahCounterPose(const EnFsn* this, Vec3s* joints) {
+    switch (this->animIndex) {
+        case FSN_ANIM_IDLE:
+        case FSN_ANIM_SCRATCH_BACK:
+        case FSN_ANIM_HANDS_ON_COUNTER_START:
+        case FSN_ANIM_HANDS_ON_COUNTER_LOOP:
+            break;
+        default:
+            return false;
+    }
+
+    if (EnFsn_PurahIdleLength(this->purahModel) == 0) {
+        return false;
+    }
+    const size_t frame = this->purahIdleTicks / PURAH_IDLE_TICKS_PER_FRAME;
+    const s16* samples = this->purahModel->idle.samples + frame * (ENFSN_LIMB_MAX * 3);
+    for (s32 i = 0; i < ENFSN_LIMB_MAX; ++i, samples += 3) {
+        joints[i] = (Vec3s){ samples[0], samples[1], samples[2] };
+    }
+    return true;
+}
+
 void EnFsn_Init(Actor* thisx, PlayState* play) {
     s32 pad;
     EnFsn* this = (EnFsn*)thisx;
 
     this->purahModel = NULL;
+    this->purahIdleTicks = 0;
     this->purahModelChecked = false;
     ActorShape_Init(&this->actor.shape, 0.0f, ActorShadow_DrawCircle, 20.0f);
 
@@ -1564,6 +1622,7 @@ void EnFsn_Destroy(Actor* thisx, PlayState* play) {
 void EnFsn_Update(Actor* thisx, PlayState* play) {
     EnFsn* this = (EnFsn*)thisx;
 
+    EnFsn_UpdatePurahPresentation(this, play);
     this->actionFunc(this, play);
     Actor_MoveWithGravity(&this->actor);
     Actor_TrackPlayer(play, &this->actor, &this->headRot, &this->torsoRot, this->actor.focus.pos);
@@ -1758,24 +1817,18 @@ void EnFsn_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3s* rot,
 static void EnFsn_DrawShopkeeper(EnFsn* this, PlayState* play) {
     static TexturePtr sEyeTextures[] = { gFsnEyeOpenTex, gFsnEyeHalfTex, gFsnEyeClosedTex };
 
-    if (EnFsn_UsesPurahModel(this, play)) {
-        if (!this->purahModelChecked) {
-            this->purahModel = TradingPostShopkeeper_LoadModel(false);
-            this->purahModelChecked = true;
-        }
+    if (EnFsn_HasPurahModel(this, play)) {
         const TradingPostShopkeeperModel* model = this->purahModel;
-        if (model != NULL) {
-            const TradingPostShopkeeperVisual* visual = &model->eyes[this->eyeTexIndex];
-            if (visual->skeleton == NULL) {
-                visual = &model->eyes[TRADING_POST_EYE_OPEN];
-            }
-            SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, this->skelAnime.jointTable, model->dListCount,
-                                             EnFsn_OverrideLimbDraw, EnFsn_PostLimbDraw, &this->actor,
-                                             visual->skeletonPath);
-            return;
+        const TradingPostShopkeeperVisual* visual = &model->eyes[this->eyeTexIndex];
+        if (visual->skeleton == NULL) {
+            visual = &model->eyes[TRADING_POST_EYE_OPEN];
         }
-    } else if (this->purahModel == NULL) {
-        this->purahModelChecked = false;
+        // The fitted pose is for drawing. Native animation frames still drive haggling and shop actions.
+        Vec3s counterPose[ENFSN_LIMB_MAX];
+        Vec3s* joints = EnFsn_SamplePurahCounterPose(this, counterPose) ? counterPose : this->skelAnime.jointTable;
+        SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, EnFsn_OverrideLimbDraw,
+                                         EnFsn_PostLimbDraw, &this->actor, visual->skeletonPath);
+        return;
     }
 
     OPEN_DISPS(play->state.gfxCtx);

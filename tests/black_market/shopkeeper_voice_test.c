@@ -87,9 +87,16 @@ int main(void) {
 SaveContext gSaveContext;
 static int lastText;
 static int notebookEvents;
+static unsigned nativeSfxCount;
+static u16 lastNativeSfx;
 
 void MMTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
     CaptureCue(cue);
+}
+
+void Audio_PlaySfx(u16 sfxId) {
+    ++nativeSfxCount;
+    lastNativeSfx = sfxId;
 }
 
 void Message_StartTextbox(PlayState* play, u16 textId, Actor* actor) {
@@ -106,10 +113,18 @@ void Message_BombersNotebookQueueEvent(PlayState* play, u8 event) {
 int main(void) {
     static PlayState play;
     EnFsn shopkeeper = { 0 };
+    Actor otherSpeaker = { .id = ACTOR_EN_OSSAN };
     play.sceneId = SCENE_AYASHIISHOP;
+    shopkeeper.actor.id = ACTOR_EN_FSN;
     shopkeeper.purahModel = &fittedModel;
+    play.msgCtx.talkActor = &shopkeeper.actor;
     EnFsn_PlayPurahVoice(&shopkeeper, &play, MM_TRADING_POST_PURAH_GREETING);
     assert(lastCue == MM_TRADING_POST_PURAH_GREETING && cueCount == 1);
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO01);
+    assert(nativeSfxCount == 0 && cueCount == 1);
+    Message_PlayTextboxSfx(&play, NA_SE_SY_CURSOR);
+    assert(nativeSfxCount == 1 && lastNativeSfx == NA_SE_SY_CURSOR);
 
     gSaveContext.save.day = 3;
     assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
@@ -120,15 +135,32 @@ int main(void) {
 
     shopkeeper.actor.params = 1;
     assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
+    assert(nativeSfxCount == 2 && lastNativeSfx == NA_SE_VO_FPVO00);
     shopkeeper.actor.params = 0;
     altAssets = false;
     assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO01);
+    assert(nativeSfxCount == 3 && lastNativeSfx == NA_SE_VO_FPVO01);
     altAssets = true;
+    play.msgCtx.talkActor = &otherSpeaker;
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
+    assert(nativeSfxCount == 4 && lastNativeSfx == NA_SE_VO_FPVO00);
+    play.msgCtx.talkActor = NULL;
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO01);
+    assert(nativeSfxCount == 5 && lastNativeSfx == NA_SE_VO_FPVO01);
+    play.msgCtx.talkActor = &shopkeeper.actor;
+    play.sceneId = SCENE_8ITEMSHOP;
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
+    assert(nativeSfxCount == 6 && lastNativeSfx == NA_SE_VO_FPVO00);
+    play.sceneId = SCENE_AYASHIISHOP;
     shopkeeper.purahModel = NULL;
     assert(!EnFsn_CancelPurahPrompt(&shopkeeper, &play));
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO01);
+    assert(nativeSfxCount == 7 && lastNativeSfx == NA_SE_VO_FPVO01);
     gSaveContext.save.day = 1;
     EnFsn_ShowExitText(&shopkeeper, &play);
     assert(cueCount == 2 && lastText == 0x29D1 && notebookEvents == 2);
-    puts("PASS MM Curiosity Shop cue, cancel, notebook and native fallback routing");
+    puts("PASS MM Curiosity Shop custom voice, native textbox SFX, cancel and notebook routing");
 }
 #endif

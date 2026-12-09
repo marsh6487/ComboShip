@@ -22,6 +22,9 @@ def run_host(directory, host, overlay, functions, defines):
         if not match:
             raise ValueError(f"Missing {name} in {actor}")
         bodies.append(block_from(source, match.start()))
+    if host == "mm":
+        message = (ROOT / "mm/src/code/z_message.c").read_text()
+        bodies.append(block_from(message, message.index("void Message_PlayTextboxSfx(")))
 
     (directory / "shopkeeper_voice_actor.inc").write_text("\n\n".join(bodies) + "\n")
     binary = directory / host
@@ -46,7 +49,7 @@ def main():
             "EnOssan_PlayPurahVoice", "EnOssan_State_Idle",
         ), ("-DSHOPKEEPER_VOICE_OOT", "-DLOG_LEVEL_GAME_PRINTS=0"))
         run_host(directory, "mm", "ovl_En_Fsn", (
-            "EnFsn_UsesPurahModel", "EnFsn_HasPurahModel", "EnFsn_PlayPurahVoice",
+            "EnFsn_UsesPurahModel", "EnFsn_HasPurahModel", "EnFsn_IsPurahVoiceActor", "EnFsn_PlayPurahVoice",
             "EnFsn_ShowExitText", "EnFsn_CancelPurahPrompt",
         ), ())
 

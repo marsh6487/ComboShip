@@ -63,6 +63,17 @@ def native_motion_source():
     return "\n\n".join(native) + "\n"
 
 
+def curiosity_purah_source():
+    source = (ROOT / "mm/src/overlays/actors/ovl_En_Fsn/z_en_fsn.c").read_text()
+    names = ("EnFsn_UsesPurahModel", "EnFsn_HasPurahModel", "EnFsn_PurahIdleLength", "EnFsn_UpdatePurahPresentation",
+             "EnFsn_SamplePurahCounterPose", "EnFsn_DrawShopkeeper")
+    enum_start = source.index("typedef enum {", source.index("ActorProfile En_Fsn_Profile"))
+    enum_end = source.index("} FsnAnimation;", enum_start) + len("} FsnAnimation;")
+    timing = re.search(r"^#define PURAH_IDLE_TICKS_PER_FRAME [0-9]+$", source, re.M).group()
+    bodies = functions(source, names)
+    return "\n\n".join((source[enum_start:enum_end], timing, *(bodies[name] for name in names))) + "\n"
+
+
 def main():
     configured = os.environ.get("CC", "cc")
     compiler = [configured] if shutil.which(configured) else shlex.split(configured)
@@ -70,6 +81,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="shopkeeper-actors-") as temporary:
         build = Path(temporary)
         (build / "shopkeeper_native_motion.inc").write_text(native_motion_source())
+        (build / "curiosity_purah.inc").write_text(curiosity_purah_source())
         for host, fixture in (("soh", "oot"), ("mm", "mm")):
             declarations, bodies = production_source(host)
             (build / "shopkeeper_paths.inc").write_text(declarations)

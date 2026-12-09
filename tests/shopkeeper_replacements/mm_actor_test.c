@@ -4,7 +4,9 @@
 #include <string.h>
 
 #include "overlays/actors/ovl_En_Sob1/z_en_sob1.h"
+#include "overlays/actors/ovl_En_Fsn/z_en_fsn.h"
 #include "2s2h/BenPort.h"
+#include "2s2h/Enhancements/Graphics/TradingPostShopkeeper.h"
 
 #include "shopkeeper_paths.inc"
 
@@ -35,6 +37,12 @@ static AnimationHeader sSitStart = { { 35 }, sSitFrames, sStaticIndices, 1 };
 static AnimationHeader sSitLoop = { { 26 }, sSitFrames, sStaticIndices, 1 };
 static AnimationHeader sStockWalk = { { 30 }, sWalkFrames, sStaticIndices, 1 };
 static f32 sActorMovementScale = 1.5f;
+static EnFsn* sCuriosity;
+static TradingPostShopkeeperModel sPurahModel;
+static bool sPurahAvailable;
+static unsigned sPurahLoads;
+static Vec3s sPurahDrawnHand;
+static bool sPurahDrawnWithNativeJoints;
 f32 gChampionSlowFactor = 1.0f;
 f32 gFramerateDivisorThird = 1.0f;
 
@@ -138,6 +146,14 @@ static void EnSob1_DrawStickDirectionPrompt(PlayState* play, EnSob1* actor) {}
 static s32 EnSob1_BombShopkeeper_OverrideLimbDraw(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot,
                                                 Actor* actor) { return false; }
 static void EnSob1_BombShopkeeper_PostLimbDraw(PlayState* play, s32 limb, Gfx** dl, Vec3s* rot, Actor* actor) {}
+s32 EnFsn_OverrideLimbDraw(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, Actor* actor) { return false; }
+void EnFsn_PostLimbDraw(PlayState* play, s32 limb, Gfx** dl, Vec3s* rot, Actor* actor) {}
+
+const TradingPostShopkeeperModel* TradingPostShopkeeper_LoadModel(bool partTimer) {
+    assert(!partTimer && sCuriosity != NULL);
+    sPurahLoads++;
+    return sPurahAvailable ? &sPurahModel : NULL;
+}
 
 Gfx* Gfx_TwoTexScrollEx(GraphicsContext* gfx, s32 tile1, u32 x1, u32 y1, s32 width1, s32 height1, s32 tile2, u32 x2,
                         u32 y2, s32 width2, s32 height2, s32 xStep1, s32 yStep1, s32 xStep2, s32 yStep2) {
@@ -146,6 +162,10 @@ Gfx* Gfx_TwoTexScrollEx(GraphicsContext* gfx, s32 tile1, u32 x1, u32 y1, s32 wid
 }
 
 void gSPSegment(void* packet, int seg, uintptr_t target) {
+    if (sCuriosity != NULL) {
+        assert(seg == 8 || seg == 9);
+        return;
+    }
     assert(seg == 8);
     if (packet == sOpaque) {
         sDrawTexture = (const char*)target;
@@ -157,6 +177,11 @@ void gSPSegment(void* packet, int seg, uintptr_t target) {
 
 void SkelAnime_DrawFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, s32 count,
                           OverrideLimbDrawOpa override, PostLimbDrawOpa post, Actor* actor) {
+    if (sCuriosity != NULL) {
+        assert(actor == &sCuriosity->actor && jointTable == sCuriosity->jointTable);
+        sDrawPath = NULL;
+        return;
+    }
     assert(actor == &sActor->actor && jointTable == sActor->jointTable);
     assert(override == EnSob1_BombShopkeeper_OverrideLimbDraw && post == EnSob1_BombShopkeeper_PostLimbDraw);
     assert(sDrawTexture != NULL);
@@ -165,6 +190,14 @@ void SkelAnime_DrawFlexOpa(PlayState* play, void** skeleton, Vec3s* jointTable, 
 void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* jointTable, s32 count,
                                      OverrideLimbDrawOpa override, PostLimbDrawOpa post, Actor* actor,
                                      const char* skeletonPath) {
+    if (sCuriosity != NULL) {
+        assert(actor == &sCuriosity->actor && count == sPurahModel.dListCount);
+        assert(override == EnFsn_OverrideLimbDraw && post == EnFsn_PostLimbDraw);
+        sPurahDrawnWithNativeJoints = jointTable == sCuriosity->jointTable;
+        sPurahDrawnHand = jointTable[FSN_LIMB_LEFT_HAND];
+        sDrawPath = skeletonPath;
+        return;
+    }
     SkelAnime_DrawFlexOpa(play, skeleton, jointTable, count, override, post, actor);
     sDrawPath = skeletonPath;
 }
@@ -178,6 +211,68 @@ void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* j
 
 #include "shopkeeper_native_motion.inc"
 #include "shopkeeper_init.inc"
+#define gSPSegment(packet, segment, address) gSPSegment(packet, segment, (uintptr_t)(address))
+#include "curiosity_purah.inc"
+#undef gSPSegment
+
+static void CheckCuriosityPurah(void) {
+    static const s16 idle[2][ENFSN_LIMB_MAX * 3] = {
+        { [FSN_LIMB_LEFT_HAND * 3] = 100, [FSN_LIMB_LEFT_HAND * 3 + 1] = -300 },
+        { [FSN_LIMB_LEFT_HAND * 3] = 210, [FSN_LIMB_LEFT_HAND * 3 + 1] = -500 },
+    };
+    static void* skeleton[] = { NULL };
+    static PlayState play;
+    EnFsn actor = { .animIndex = FSN_ANIM_SCRATCH_BACK };
+    actor.skelAnime.jointTable = actor.jointTable;
+    actor.jointTable[FSN_LIMB_LEFT_HAND] = (Vec3s){ 765, 60, -14 };
+    sCuriosity = &actor;
+    sPurahModel = (TradingPostShopkeeperModel){ .eyes = { { skeleton, "open" } },
+                                                .idle = { idle[0], ARRAY_COUNT(idle), ENFSN_LIMB_MAX },
+                                                .dListCount = 16 };
+    sGfx.polyOpa.p = sOpaque;
+    play.state.gfxCtx = &sGfx;
+    play.state.framerateDivisor = 2;
+    play.sceneId = SCENE_AYASHIISHOP;
+
+    sAltEnabled = true;
+    actor.actor.params = 1;
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    assert(sPurahLoads == 0 && !EnFsn_HasPurahModel(&actor, &play));
+
+    actor.actor.params = 0;
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    EnFsn_DrawShopkeeper(&actor, &play);
+    assert(sPurahLoads == 1 && sDrawPath == NULL);
+
+    sAltEnabled = false;
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    sAltEnabled = true;
+    sPurahAvailable = true;
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    assert(EnFsn_HasPurahModel(&actor, &play) && sPurahLoads == 2);
+    EnFsn_DrawShopkeeper(&actor, &play);
+    assert(strcmp(sDrawPath, "open") == 0 && !sPurahDrawnWithNativeJoints);
+    assert(sPurahDrawnHand.x == 100 && sPurahDrawnHand.y == -300);
+
+    actor.animIndex = FSN_ANIM_HANDS_ON_COUNTER_LOOP;
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    EnFsn_DrawShopkeeper(&actor, &play);
+    assert(sPurahDrawnHand.x == 210 && sPurahDrawnHand.y == -500);
+    EnFsn_UpdatePurahPresentation(&actor, &play);
+    EnFsn_DrawShopkeeper(&actor, &play);
+    assert(actor.purahIdleTicks == 0 && sPurahDrawnHand.x == 100);
+
+    actor.animIndex = FSN_ANIM_MAKE_OFFER;
+    EnFsn_DrawShopkeeper(&actor, &play);
+    assert(sPurahDrawnWithNativeJoints && sPurahDrawnHand.x == 765);
+    actor.animIndex = FSN_ANIM_IDLE;
+    sPurahModel.idle.samples = NULL;
+    EnFsn_DrawShopkeeper(&actor, &play);
+    assert(sPurahDrawnWithNativeJoints);
+    sCuriosity = NULL;
+    puts("PASS Curiosity Purah uses the fitted counter pose and keeps native offer animation frames");
+}
 
 static void ExpectFrame(PlayState* play, const char* skeleton, const char* texture) {
     sGfx.polyOpa.p = sOpaque;
@@ -333,6 +428,7 @@ static void ExpectEndPhases(void) {
 }
 
 int main(void) {
+    CheckCuriosityPurah();
     sIndices[0].x = 1;
     for (size_t location = 0; location < ARRAY_COUNT(sWalkFrames); ++location) {
         sWalkFrames[location] = location * 9;
