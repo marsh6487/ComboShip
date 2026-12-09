@@ -6200,9 +6200,9 @@ void Interface_Draw(PlayState* play) {
     static s16 timerDigits[5];
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     PauseContext* pauseCtx = &play->pauseCtx;
-    const bool showEquipment = pauseCtx->state != 0 || pauseCtx->debugState != 0 || !BanjoMask_IsEquipped(play, player);
     MessageContext* msgCtx = &play->msgCtx;
     Player* player = GET_PLAYER(play);
+    const bool showEquipment = pauseCtx->state != 0 || pauseCtx->debugState != 0 || !BanjoMask_IsEquipped(play, player);
     s16 svar1;
     s16 svar2;
     s16 svar3;
