@@ -31,7 +31,9 @@ typedef enum {
     BANJO_SFX_COUNT,
 } BanjoSfxCue;
 
-// Play on the game thread. Mix and Reset may run on the audio thread.
+// Prepare returns the number of cues ready to play.
+// Prepare and Play run on the game thread. Mix and Reset may run on the audio thread.
+size_t BanjoSfx_Prepare(void);
 void BanjoSfx_Play(BanjoSfxCue cue);
 void BanjoSfx_Mix(int16_t* output, size_t frames, float gain);
 void BanjoSfx_Reset(void);

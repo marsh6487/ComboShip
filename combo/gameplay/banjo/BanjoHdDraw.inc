@@ -341,7 +341,7 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
         return false;
     }
     BanjoPose pose = action == BANJO_ACTION_NONE
-                         ? BanjoHdSelectPose(original, CHECK_BTN_ALL(play->state.input[0].cur.button, BTN_L))
+                         ? BanjoHdSelectPose(original, BanjoMask_IsTalonTrotting(play, player))
                          : original;
     if (sHdApprovedLayout && BanjoActionUsesWings(action)) {
         // Reuse the deployed wing geometry, holding the run cycle still in the air.

@@ -7,6 +7,7 @@
 #define BANJO_MASK_NAME "__OTR__textures/item_name_custom/gBanjoMaskNameTex"
 #define BANJO_MODE_CVAR "gCrossover.BanjoMode"
 #define BANJO_TALON_RUN_SPEED 4.0f
+#define BANJO_TALON_SPEED_MULTIPLIER 1.4f
 
 #ifdef __cplusplus
 extern "C" {
@@ -56,6 +57,8 @@ typedef struct {
 bool BanjoMask_Prepare(void);
 bool BanjoMask_IsEquipped(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_CanControl(const struct PlayState* play, const struct Player* player);
+bool BanjoMask_OwnsCameraShoulder(const struct PlayState* play, const struct Player* player);
+bool BanjoMask_IsTalonTrotting(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_UsesStrideSfx(const struct PlayState* play, const struct Player* player);
 BanjoActionPose BanjoMask_GetActionPose(const struct PlayState* play, const struct Player* player, float* phase);
 BanjoHudActions BanjoMask_GetHudActions(const struct PlayState* play, const struct Player* player);

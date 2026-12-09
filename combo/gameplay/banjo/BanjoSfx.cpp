@@ -41,34 +41,40 @@ static_assert(kSamples.size() == BANJO_SFX_COUNT);
 // Separate voices keep a release cue from cutting off the earlier windup.
 using Mixer = ComboOptionalSfx::Mixer<BANJO_SFX_COUNT, BANJO_SFX_COUNT>;
 Mixer sMixer;
-bool sBankLoaded;
+bool sBankPrepared;
+size_t sLoadedCues;
 
 void PrepareBank(std::span<const uint8_t> rom) {
     Mixer::Bank bank;
     for (size_t cue = 0; cue < kSamples.size(); ++cue) {
         const auto& sample = kSamples[cue];
         bank[cue] = BanjoSfxDecode(rom, sample.sound, sample.pitch);
+        if (!bank[cue].empty()) {
+            ++sLoadedCues;
+        }
         for (auto& frame : bank[cue]) {
             frame = static_cast<int16_t>(static_cast<int32_t>(frame) * static_cast<int32_t>(sample.volume) / 32767);
         }
     }
     sMixer.SetBank(std::move(bank));
-    sBankLoaded = true;
+    sBankPrepared = true;
 }
 } // namespace
 
-void BanjoSfx_Play(BanjoSfxCue cue) {
-    if (static_cast<unsigned>(cue) >= kSamples.size()) {
-        return;
-    }
-    if (!sBankLoaded) {
+size_t BanjoSfx_Prepare(void) {
+    if (!sBankPrepared) {
         const uint8_t* rom = BanjoRom_Get();
-        if (!rom) {
-            return;
+        if (rom != nullptr) {
+            PrepareBank({ rom, BANJO_ROM_SIZE });
         }
-        PrepareBank({ rom, BANJO_ROM_SIZE });
     }
-    sMixer.Play(cue, cue);
+    return sLoadedCues;
+}
+
+void BanjoSfx_Play(BanjoSfxCue cue) {
+    if (static_cast<unsigned>(cue) < kSamples.size() && BanjoSfx_Prepare() != 0) {
+        sMixer.Play(cue, cue);
+    }
 }
 
 void BanjoSfx_Mix(int16_t* output, size_t frames, float gain) {

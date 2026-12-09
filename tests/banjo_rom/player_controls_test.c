@@ -14,7 +14,7 @@ typedef int16_t s16;
 enum {
     BTN_A = 1 << 0, BTN_B = 1 << 1, BTN_R = 1 << 2, BTN_L = 1 << 3,
     BTN_CUP = 1 << 4, BTN_CLEFT = 1 << 5, BTN_CDOWN = 1 << 6, BTN_CRIGHT = 1 << 7,
-    BTN_DUP = 1 << 8, BTN_DLEFT = 1 << 9, BTN_DDOWN = 1 << 10, BTN_DRIGHT = 1 << 11,
+    BTN_DUP = 1 << 8, BTN_DLEFT = 1 << 9, BTN_DDOWN = 1 << 10, BTN_DRIGHT = 1 << 11, BTN_Z = 1 << 12,
     BGCHECKFLAG_GROUND = 1, BGCHECKFLAG_WALL = 2, BGCHECKFLAG_CEILING = 4, ACTOR_FLAG_TALK = 1, IN_WATER = 1,
     TRANS_TRIGGER_OFF = 0, TRANS_MODE_OFF = 0, TEXT_STATE_NONE = 0,
 };
@@ -34,6 +34,7 @@ typedef struct {
 
 typedef struct {
     Pad cur;
+    Pad prev;
     Pad press;
     Pad rel;
 } Input;
@@ -200,13 +201,20 @@ static void Math_ScaledStepToS(s16* current, s16 target, s16 step) {
 #include "BanjoPlayer.inc"
 
 static Input Update(PlayState* play, u32 held, u32 pressed) {
-    Input input = { .cur.button = held, .press.button = pressed, .rel = { BTN_B | BTN_R, 30, 40 } };
+    Input* pad = &play->state.input[0];
+    *pad = (Input){ .cur.button = held, .prev.button = pad->cur.button, .press.button = pressed,
+                    .rel = { BTN_B | BTN_R, 30, 40 } };
     play->gameplayFrames++;
-    const BanjoCommand command = Player_BanjoUpdateControls(play, play->player, &input);
+    Player_BanjoBeginInput(play, play->player);
+    Input input = *pad;
+    Player_BanjoFilterTargetInput(play, play->player, &input);
+    Player_BanjoFilterMovementInput(play, play->player, &input, play->player->interactionOffered);
+    const BanjoCommand command = Player_BanjoUpdateControls(play, play->player, &input, play->player->interactionOffered);
     if (!Player_BanjoRunCommand(play, play->player, command)) {
         play->player->actionFunc(play->player, play);
     }
     Player_BanjoDriveMotion(play, play->player, 0x4000, 30.0f);
+    Player_BanjoEndInput(play, play->player);
     return input;
 }
 
@@ -220,29 +228,31 @@ static void CheckNativePadOwnership(void) {
     PlayState play = { .player = &player };
     Input* raw = &play.state.input[0];
     const u32 jump = BTN_A | BTN_CLEFT | BTN_DUP;
-    raw->cur.button = raw->press.button = jump;
+    raw->cur.button = jump;
+    raw->press.button = BTN_CLEFT | BTN_DUP;
     Player_BanjoBeginInput(&play, &player);
-    assert(raw->cur.button == BTN_A && raw->press.button == BTN_A);
+    assert(raw->cur.button == BTN_A && raw->press.button == 0);
     Input filtered = *raw;
     filtered.press.button = 0;
-    BanjoCommand command = Player_BanjoUpdateControls(&play, &player, &filtered);
+    BanjoCommand command = Player_BanjoUpdateControls(&play, &player, &filtered, false);
     assert(command == BANJO_COMMAND_JUMP && Player_BanjoRunCommand(&play, &player, command));
     assert(player.actor.velocity.y == 7.5f && filtered.cur.button == 0);
     Player_BanjoEndInput(&play, &player);
-    assert(raw->cur.button == jump && raw->press.button == jump);
+    assert(raw->cur.button == jump && raw->press.button == (BTN_CLEFT | BTN_DUP));
 
     player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
     player.actionFunc = Move;
     play.gameplayFrames++;
-    raw->cur.button = raw->press.button = BTN_B | BTN_CDOWN;
+    raw->cur.button = BTN_B | BTN_CDOWN;
+    raw->press.button = BTN_CDOWN;
     raw->rel.button = BTN_R;
     Player_BanjoBeginInput(&play, &player);
     assert(raw->cur.button == 0 && raw->press.button == 0 && raw->rel.button == 0);
     filtered = *raw;
-    command = Player_BanjoUpdateControls(&play, &player, &filtered);
+    command = Player_BanjoUpdateControls(&play, &player, &filtered, false);
     assert(command == BANJO_COMMAND_ROLL && Player_BanjoRunCommand(&play, &player, command));
     Player_BanjoEndInput(&play, &player);
-    assert(raw->cur.button == (BTN_B | BTN_CDOWN) && raw->press.button == (BTN_B | BTN_CDOWN));
+    assert(raw->cur.button == (BTN_B | BTN_CDOWN) && raw->press.button == BTN_CDOWN);
     assert(raw->rel.button == BTN_R);
 
     player.actionFunc = Move;
@@ -250,9 +260,18 @@ static void CheckNativePadOwnership(void) {
     raw->cur.button = raw->press.button = BTN_B;
     Player_BanjoBeginInput(&play, &player);
     filtered = *raw;
-    assert(Player_BanjoUpdateControls(&play, &player, &filtered) == BANJO_COMMAND_NONE);
+    assert(Player_BanjoUpdateControls(&play, &player, &filtered, false) == BANJO_COMMAND_NONE);
     Player_BanjoEndInput(&play, &player);
     assert(raw->cur.button == BTN_B && raw->press.button == BTN_B);
+
+    player.textboxBtnCooldownTimer = 0;
+    play.gameplayFrames++;
+    raw->cur.button = raw->press.button = 0;
+    Player_BanjoBeginInput(&play, &player);
+    filtered = (Input){ .cur.button = BTN_B, .press.button = BTN_B };
+    assert(Player_BanjoUpdateControls(&play, &player, &filtered, false) == BANJO_COMMAND_NONE);
+    assert(filtered.cur.button == 0 && filtered.press.button == 0);
+    Player_BanjoEndInput(&play, &player);
 }
 
 static void CheckAerialControls(PlayState* play, Player* player) {
@@ -280,13 +299,13 @@ static void CheckAerialControls(PlayState* play, Player* player) {
         assert(sSounds[BANJO_SFX_FLAP] == 1);
         assert(sSounds[BANJO_SFX_FLAP_EFFORT] == (frame >= 5));
     }
-    assert(Update(play, BTN_A, BTN_A).press.button == BTN_A);
+    assert(Update(play, BTN_A, BTN_A).press.button == 0);
     assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_NONE);
     CheckHud(play, BANJO_HUD_NONE, BANJO_HUD_NONE, false);
 
     Update(play, BTN_L, 0);
     CheckHud(play, BANJO_HUD_FLY, BANJO_HUD_NONE, false);
-    assert(Update(play, BTN_L | BTN_A, BTN_A).cur.button == BTN_L);
+    assert(Update(play, BTN_L | BTN_A, BTN_A).cur.button == 0);
     assert(BanjoMask_GetActionPose(play, player, NULL) == BANJO_ACTION_FLIGHT);
     assert(player->yaw > 0 && player->speed == 6.0f && player->actor.gravity == -1.2f);
     CheckHud(play, BANJO_HUD_CLIMB, BANJO_HUD_DART, false);
@@ -380,7 +399,7 @@ static void CheckHeldGlideAndFlightChord(void) {
     // A native input filter has already processed L for its own features.
     Input filtered = { .cur.button = BTN_A };
     play.gameplayFrames++;
-    assert(Player_BanjoUpdateControls(&play, &player, &filtered) == BANJO_COMMAND_NONE);
+    assert(Player_BanjoUpdateControls(&play, &player, &filtered, false) == BANJO_COMMAND_NONE);
     Player_BanjoDriveMotion(&play, &player, 0, 0.0f);
     assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_FLIGHT);
     Player_BanjoEndInput(&play, &player);
@@ -427,7 +446,7 @@ int main(void) {
 
     player.ready = true;
     play.state.input[0].press.button = BTN_B;
-    assert(Player_BanjoUpdateControls(&play, &player, &play.state.input[0]) == BANJO_COMMAND_NONE);
+    assert(Player_BanjoUpdateControls(&play, &player, &play.state.input[0], false) == BANJO_COMMAND_NONE);
     assert(play.state.input[0].press.button == BTN_B);
     play.msgCtx = 1;
     assert(Update(&play, BTN_B, BTN_B).press.button == BTN_B && sRolls == 0);
@@ -438,21 +457,26 @@ int main(void) {
     player.contextBlocksInput = false;
 
     player.speed = BANJO_TALON_RUN_SPEED - 0.1f;
-    Update(&play, BTN_L, 0);
+    const Input shoulderInput = Update(&play, BTN_L | BTN_Z, BTN_L | BTN_Z);
+    assert(shoulderInput.cur.button == 0 && shoulderInput.press.button == 0);
+    assert(play.state.input[0].cur.button == (BTN_L | BTN_Z));
+    play.state.input[0].cur.button = 0; // MM clears its pad before drawing.
+    assert(BanjoMask_OwnsCameraShoulder(&play, &player) && BanjoMask_IsTalonTrotting(&play, &player));
     assert(BanjoMask_UsesStrideSfx(&play, &player));
     player.speed = BANJO_TALON_RUN_SPEED;
     Update(&play, BTN_L, 0);
     assert(BanjoMask_UsesStrideSfx(&play, &player));
     assert(sSounds[BANJO_SFX_STEP] == 0 && sSounds[BANJO_SFX_TROT_STEP] == 0);
 
-    Update(&play, 0, 0);
+    assert(Update(&play, BTN_Z, BTN_Z).press.button == BTN_Z);
+    assert(!BanjoMask_OwnsCameraShoulder(&play, &player) && !BanjoMask_IsTalonTrotting(&play, &player));
     CheckHud(&play, BANJO_HUD_JUMP, BANJO_HUD_ROLL, false);
     const Input itemInput = Update(&play, BTN_CLEFT | BTN_DUP, BTN_CLEFT | BTN_DUP);
     assert(itemInput.cur.button == 0 && itemInput.press.button == 0);
     play.gameplayFrames++;
     assert(!BanjoMask_GetHudActions(&play, &player).active);
     const Input rollInput = Update(&play, BTN_L | BTN_B, BTN_B);
-    assert(rollInput.cur.button == BTN_L && rollInput.press.button == 0 && rollInput.rel.button == 0);
+    assert(rollInput.cur.button == 0 && rollInput.press.button == 0 && rollInput.rel.button == 0);
     assert(sRolls == 1 && player.actionFunc == Roll && sSounds[BANJO_SFX_ROLL] == 1);
     float phase = -1.0f;
     player.skelAnime.curFrame = 10.0f;
@@ -476,6 +500,8 @@ int main(void) {
     assert(sSoundEvents == soundsBeforeCrouch);
     assert(!BanjoMask_UsesStrideSfx(&play, &player));
     CheckHud(&play, BANJO_HUD_NONE, BANJO_HUD_TOSS_EGG, true);
+    assert(Update(&play, BTN_R | BTN_A, BTN_A).press.button == 0);
+    assert(player.actionFunc == Move && BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_CROUCH);
     Update(&play, BTN_R | BTN_B, BTN_B);
     assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_EGG && phase == 0.0f);
     CheckHud(&play, BANJO_HUD_NONE, BANJO_HUD_NONE, false);
@@ -525,9 +551,11 @@ int main(void) {
     assert(sEggs[BANJO_EGG_FORWARD] == 1 && sSounds[BANJO_SFX_FORWARD_EGG] == 1);
     sEggSpawnBlocked = false;
 
+    player.interactionOffered = true;
     const Input contextInput = Update(&play, BTN_A | BTN_R | BTN_B, BTN_A | BTN_R | BTN_B);
     assert(contextInput.press.button == BTN_A && contextInput.rel.stick_x == 30);
     assert(BanjoMask_GetActionPose(&play, &player, NULL) == BANJO_ACTION_NONE);
+    player.interactionOffered = false;
     player.ready = false;
     assert(Update(&play, BTN_B | BTN_R, BTN_B).press.button == BTN_B && sRolls == 1);
 

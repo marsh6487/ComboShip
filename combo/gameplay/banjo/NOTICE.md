@@ -4,10 +4,10 @@ That revision's source is available under
 [CC0 1.0](https://github.com/skijer/2ship2harkinian/blob/ef49674e62f004f17dd5cc4f242146461d7abfa8/LICENSE).
 The decoders read model and animation data from a player-provided Banjo-Kazooie USA or USA Rev 1 ROM.
 
-The action audio reads the original sound bank from the same locally supplied ROM. Keep the ROM in the
-game install folder as `banjo.z64`, or use the existing `gBanjoRomPath` setting. The HD model can load
-without the ROM, in which case its Banjo-specific cues are silent. The source and visual add-ons contain
-no sound samples.
+The action audio reads the original sound bank from the same locally supplied ROM. Put `banjo.z64`,
+`banjo.v64`, or `banjo.n64` beside the executable or in `nei/` to use one copy for both games. The
+`gBanjoRomPath` setting takes precedence when it points to a valid ROM. Equip Banjo to load the audio
+and show the number of available cues in the game log. A visual add-on can supply the HD model on its own.
 
 The Banjo-Kazooie decompilation documents the [US sound bank layout](https://github.com/n64decomp/banjo-kazooie/blob/master/decompressed.us.v10.yaml#L129-L141)
 and the [original sound IDs](https://github.com/n64decomp/banjo-kazooie/blob/master/include/enums.h).

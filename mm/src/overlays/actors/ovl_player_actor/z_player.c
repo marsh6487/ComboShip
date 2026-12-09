@@ -5902,6 +5902,10 @@ s32 Player_GetMovementSpeedAndYaw(Player* this, f32* outSpeedTarget, s16* outYaw
     *outSpeedTarget *= CustomForms_RunSpeedMul();
     *outSpeedTarget *= WolfLinkForm_SpeedMultiplier();
 
+    if (BanjoMask_IsTalonTrotting(play, this)) {
+        *outSpeedTarget *= BANJO_TALON_SPEED_MULTIPLIER;
+    }
+
     return true;
 }
 
@@ -13768,7 +13772,7 @@ static bool Player_BanjoIsLocomotion(const Player* player) {
            action == Player_Action_TurnInPlace || action == Player_Action_2 || action == Player_Action_3 ||
            action == Player_Action_5 || action == Player_Action_6 || action == Player_Action_7 ||
            action == Player_Action_8 || action == Player_Action_9 || action == Player_Action_13 ||
-           action == Player_Action_14;
+           action == Player_Action_14 || action == Player_Action_15 || action == Player_Action_16;
 }
 
 static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
@@ -13780,6 +13784,8 @@ static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
     return !play->actorCtx.isOverrideInputOn && play->bButtonAmmoPlusOne == 0 &&
            gSaveContext.minigameStatus == MINIGAME_STATUS_INACTIVE && player->heldItemAction != PLAYER_IA_FISHING_ROD &&
            player->unk_AA5 == PLAYER_UNKAA5_0 && !CustomItems_BlocksMovement(player) &&
+           !(play->actorCtx.flags & ACTORCTX_FLAG_PICTO_BOX_ON) &&
+           !(player->actor.flags & ACTOR_FLAG_OCARINA_INTERACTION) &&
            !(player->stateFlags1 &
              (PLAYER_STATE1_20 | PLAYER_STATE1_TALKING | PLAYER_STATE1_400 | PLAYER_STATE1_CARRYING_ACTOR |
               PLAYER_STATE1_100000 | PLAYER_STATE1_800000 | PLAYER_STATE1_4000000 | PLAYER_STATE1_20000000)) &&
@@ -13802,21 +13808,23 @@ static bool Player_BanjoIsAerial(const Player* player) {
            Player_BanjoHasFreeMotion(player);
 }
 
+static bool Player_BanjoHasContextAction(const PlayState* play, const Player* player) {
+    const bool canTalk = player->talkActor != NULL && player->talkActor->update != NULL &&
+                         (player->focusActor == NULL || player->focusActor == player->talkActor);
+    const bool canUseActor = player->interactRangeActor != NULL && player->interactRangeActor->update != NULL &&
+                             (player->getItemId != GI_NONE || play->interfaceCtx.aButtonDoAction == DO_ACTION_GRAB);
+    return canTalk || canUseActor || player->doorType != PLAYER_DOORTYPE_NONE || player->rideActor != NULL ||
+           (player->stateFlags2 & (PLAYER_STATE2_1 | PLAYER_STATE2_4 | PLAYER_STATE2_10000)) ||
+           ((player->actor.bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) &&
+            player->ledgeClimbType >= PLAYER_LEDGE_CLIMB_2);
+}
+
 static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
-    // The native action handlers get A when a door, actor, item, or ledge can use it.
-    const bool canTalk =
-        player->talkActor != NULL && (player->focusActor == NULL || player->focusActor == player->talkActor);
-    return player == GET_PLAYER(play) && Player_BanjoIsLocomotion(player) && Player_BanjoHasFreeMotion(player) &&
-           (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && player->doorType == PLAYER_DOORTYPE_NONE && !canTalk &&
-           player->interactRangeActor == NULL && player->rideActor == NULL &&
-           player->ledgeClimbType < PLAYER_LEDGE_CLIMB_2 && !(play->actorCtx.flags & ACTORCTX_FLAG_PICTO_BOX_ON) &&
-           !(player->actor.flags & ACTOR_FLAG_OCARINA_INTERACTION);
+    return player == GET_PLAYER(play) && (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
+           Player_BanjoHasFreeMotion(player);
 }
 
 static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
-    if (!Player_BanjoCanTakeOff(play, player)) {
-        return false;
-    }
     func_80834D50(play, player, &gPlayerAnim_link_normal_jump, 7.0f, NA_SE_NONE);
     player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
     player->fallDistance = 0;
@@ -13873,6 +13881,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     f32 temp_fv1;
 
     sPlayerControlInput = input;
+    Player_BanjoFilterTargetInput(play, this, input);
 
     // Spiritual Stones — per-frame C-button hold/tap driver (summon a warp statue on a >=60f hold,
     // open the tap-to-warp prompt on a short release, and poll the prompt's choice). Gated internally
@@ -14174,6 +14183,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             this->stateFlags2 &= ~(PLAYER_STATE2_CAN_ACCEPT_TALK_OFFER | PLAYER_STATE2_200000);
         }
 
+        const bool banjoContext = Player_BanjoHasPad(play, this) && Player_BanjoHasContextAction(play, this);
         this->stateFlags1 &= ~(PLAYER_STATE1_10 | PLAYER_STATE1_CHARGING_SPIN_ATTACK | PLAYER_STATE1_400000);
         this->stateFlags2 &=
             ~(PLAYER_STATE2_1 | PLAYER_STATE2_4 | PLAYER_STATE2_8 | PLAYER_STATE2_20 | PLAYER_STATE2_40 |
@@ -14183,7 +14193,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
                                PLAYER_STATE3_1000 | PLAYER_STATE3_100000 | PLAYER_STATE3_2000000 |
                                PLAYER_STATE3_4000000 | PLAYER_STATE3_8000000 | PLAYER_STATE3_10000000);
         func_808425B4(this);
-        const BanjoCommand banjoCommand = Player_BanjoUpdateControls(play, this, input);
+        Player_BanjoFilterMovementInput(play, this, input, banjoContext);
         Player_ProcessControlStick(play, this);
 
         sWaterSpeedFactor = (this->stateFlags1 & PLAYER_STATE1_8000000) ? 0.5f : 1.0f;
@@ -14225,6 +14235,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         // Damage/freezing/thawing installed above remain native actions; Wolf releases before dispatch.
         WolfLinkHost_BeforeAction(play, this, sPlayerControlInput);
         if (!(this->stateFlags3 & PLAYER_STATE3_4)) {
+            const BanjoCommand banjoCommand = Player_BanjoUpdateControls(play, this, input, banjoContext);
             if (!Player_BanjoRunCommand(play, this, banjoCommand)) {
                 this->actionFunc(this, play);
             }

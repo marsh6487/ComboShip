@@ -29,7 +29,7 @@ static BanjoPlayerControls sBanjoControls;
 
 enum {
     BANJO_EQUIPMENT_BUTTONS =
-        BTN_B | BTN_R | BTN_CUP | BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT | BTN_DUP | BTN_DLEFT | BTN_DDOWN | BTN_DRIGHT,
+        BTN_B | BTN_L | BTN_R | BTN_CUP | BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT | BTN_DUP | BTN_DLEFT | BTN_DDOWN | BTN_DRIGHT,
     BANJO_ACTION_BUTTONS = BTN_A | BTN_B | BTN_L | BTN_R | BTN_CUP,
 };
 
@@ -37,6 +37,7 @@ static struct {
     const PlayState* play;
     const Player* player;
     u32 held;
+    u32 previous;
     u32 pressed;
     u32 released;
     u32 actionMask;
@@ -65,6 +66,7 @@ static void Player_BanjoBeginInput(PlayState* play, Player* player) {
     sBanjoPad.play = play;
     sBanjoPad.player = player;
     sBanjoPad.held = pad->cur.button;
+    sBanjoPad.previous = pad->prev.button;
     sBanjoPad.pressed = pad->press.button;
     sBanjoPad.released = pad->rel.button;
     sBanjoPad.actionMask = player->textboxBtnCooldownTimer == 0 ? BANJO_ACTION_BUTTONS : BTN_R | BTN_L;
@@ -84,6 +86,21 @@ static void Player_BanjoEndInput(PlayState* play, const Player* player) {
     sBanjoPad.player = NULL;
 }
 
+static bool Player_BanjoHasPad(const PlayState* play, const Player* player) {
+    return sBanjoPad.play == play && sBanjoPad.player == player;
+}
+
+static u32 Player_BanjoPadPress(void) {
+    return (sBanjoPad.pressed | (sBanjoPad.held & ~sBanjoPad.previous)) & sBanjoPad.actionMask;
+}
+
+static void Player_BanjoFilterTargetInput(const PlayState* play, const Player* player, Input* input) {
+    if (Player_BanjoHasPad(play, player) && (sBanjoPad.held & BTN_L)) {
+        // If L and Z share a physical binding, use that shoulder for Banjo's move.
+        Player_BanjoClearButtons(input, BTN_L | BTN_Z);
+    }
+}
+
 static bool Player_BanjoSameRoom(const PlayState* play, const Player* player) {
     return sBanjoControls.play == play && sBanjoControls.player == player &&
            sBanjoControls.scene == BANJO_PLAYER_SCENE(play) && sBanjoControls.room == play->roomCtx.curRoom.num;
@@ -96,6 +113,27 @@ static bool Player_BanjoOnLand(const Player* player) {
 static bool Player_BanjoControlsThisFrame(const PlayState* play, const Player* player) {
     return sBanjoControls.controls && Player_BanjoSameRoom(play, player) &&
            sBanjoControls.frame == play->gameplayFrames;
+}
+
+bool BanjoMask_OwnsCameraShoulder(const PlayState* play, const Player* player) {
+    return player != NULL && Player_BanjoControlsThisFrame(play, player) && sBanjoControls.holdL;
+}
+
+bool BanjoMask_IsTalonTrotting(const PlayState* play, const Player* player) {
+    return BanjoMask_OwnsCameraShoulder(play, player) && Player_BanjoOnLand(player) &&
+           Player_BanjoIsLocomotion(player) && sBanjoControls.action.pose == BANJO_ACTION_NONE;
+}
+
+static void Player_BanjoFilterMovementInput(const PlayState* play, const Player* player, Input* input,
+                                            bool contextAction) {
+    if (Player_BanjoHasPad(play, player) && Player_BanjoOnLand(player) && Player_BanjoIsLocomotion(player) &&
+        !(contextAction && (Player_BanjoPadPress() & BTN_A)) &&
+        ((sBanjoPad.held & BTN_R) ||
+         (Player_BanjoSameRoom(play, player) && play->gameplayFrames - sBanjoControls.frame == 1 &&
+          BanjoActions_IsEgg(sBanjoControls.action.pose)))) {
+        input->rel.stick_x = 0;
+        input->rel.stick_y = 0;
+    }
 }
 
 bool BanjoMask_UsesStrideSfx(const PlayState* play, const Player* player) {
@@ -193,7 +231,7 @@ BanjoActionPose BanjoMask_GetActionPose(const PlayState* play, const Player* pla
     return action->pose;
 }
 
-static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, Input* input) {
+static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, Input* input, bool contextAction) {
     if (player != GET_PLAYER(play)) {
         return BANJO_COMMAND_NONE;
     }
@@ -219,15 +257,14 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         .rolling = rolling,
     };
 
-    // The copy is private to the native player update. Raw pad input still drives menus and dialogue.
-    if (input == &play->state.input[0] || !Player_BanjoCanReadInput(play, player) ||
-        !BanjoMask_CanControl(play, player)) {
+    if (input == &play->state.input[0] || !Player_BanjoHasPad(play, player) || !Player_BanjoCanReadInput(play, player)) {
         return BANJO_COMMAND_NONE;
     }
 
-    const u32 captured = sBanjoPad.play == play && sBanjoPad.player == player ? sBanjoPad.actionMask : 0;
-    const u32 press = input->press.button | (sBanjoPad.pressed & captured);
-    const u32 held = input->cur.button | (sBanjoPad.held & captured);
+    // Use the same controller sample for held modifiers and action edges. Native
+    // item hooks receive a filtered copy and can clear or remap its A/B state.
+    const u32 press = Player_BanjoPadPress();
+    const u32 held = sBanjoPad.held & sBanjoPad.actionMask;
     const bool pressA = CHECK_BTN_ALL(press, BTN_A);
     const bool holdA = CHECK_BTN_ALL(held, BTN_A);
     const bool holdL = CHECK_BTN_ALL(held, BTN_L);
@@ -236,12 +273,13 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     const bool canAir = !(player->stateFlags1 & BANJO_PLAYER_IN_WATER) && Player_BanjoIsAerial(player);
     const bool forwardEgg = canWalk && crouch && !pressA && CHECK_BTN_ALL(press, BTN_CUP);
     const bool eggInProgress = BanjoActions_IsEgg(action.pose);
-    const bool freeToJump = canWalk && Player_BanjoCanTakeOff(play, player);
+    const bool interaction = canWalk && contextAction;
+    const bool freeToJump = canWalk && !interaction && Player_BanjoCanTakeOff(play, player);
     const bool takeoffOffered = freeToJump && !crouch && !eggInProgress;
     const bool takeoff = takeoffOffered && pressA;
     // A real interaction can interrupt a shot. Pressing A on open ground
     // during the windup must not discard the egg before the release frame.
-    const bool contextPressed = ground && pressA && !takeoff && (!eggInProgress || !freeToJump);
+    const bool contextPressed = interaction && pressA;
     const bool hoverFromJump =
         jumpHeld && holdA && player->actor.velocity.y <= 0.0f && !(player->actor.bgCheckFlags & BGCHECKFLAG_CEILING);
     const BanjoActionInput buttons = {
@@ -265,12 +303,13 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         BanjoActions_StepAir(&action, &buttons, ticks);
     }
 
-    u32 owned = BANJO_EQUIPMENT_BUTTONS;
-    if (command == BANJO_COMMAND_JUMP || BanjoActions_IsFlying(action.pose) || action.pose == BANJO_ACTION_FLAP ||
-        (eggInProgress && !contextPressed)) {
-        owned |= BTN_A;
+    Player_BanjoClearButtons(input, BANJO_EQUIPMENT_BUTTONS);
+    if (contextPressed) {
+        input->cur.button |= held & BTN_A;
+        input->press.button |= BTN_A;
+    } else if (canWalk || canAir) {
+        Player_BanjoClearButtons(input, BTN_A);
     }
-    Player_BanjoClearButtons(input, owned);
     sBanjoControls.controls = true;
     sBanjoControls.holdA = holdA;
     sBanjoControls.holdL = holdL;
@@ -296,10 +335,7 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     }
     sBanjoControls.action = action;
 
-    if (action.pose == BANJO_ACTION_CROUCH || action.pose == BANJO_ACTION_POUND_LAND ||
-        BanjoActions_IsEgg(action.pose)) {
-        input->rel.stick_x = 0;
-        input->rel.stick_y = 0;
+    if (action.pose == BANJO_ACTION_CROUCH || action.pose == BANJO_ACTION_POUND_LAND || BanjoActions_IsEgg(action.pose)) {
         BANJO_PLAYER_STOP(player);
     } else if (wasDarting && action.pose == BANJO_ACTION_NONE && canAir && !ground) {
         // Releasing flight during a dart returns to the usual airborne speed.
@@ -365,6 +401,11 @@ static void Player_BanjoDriveMotion(PlayState* play, Player* player, s16 stickYa
         return;
     }
     if (!BanjoActions_IsAerial(action->pose)) {
+        if (Player_BanjoOnLand(player) && Player_BanjoIsLocomotion(player) &&
+            (action->pose == BANJO_ACTION_CROUCH || action->pose == BANJO_ACTION_POUND_LAND ||
+             BanjoActions_IsEgg(action->pose))) {
+            BANJO_PLAYER_STOP(player);
+        }
         if (sBanjoControls.forwardWindup && Player_BanjoOnLand(player) && Player_BanjoIsLocomotion(player)) {
             BanjoSfx_Play(BANJO_SFX_FORWARD_WINDUP);
         }

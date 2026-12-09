@@ -1,6 +1,7 @@
 #include "BanjoMask.h"
 
 #include <libultraship/bridge/consolevariablebridge.h>
+#include <libultraship/log/luslog.h>
 
 #include "banjo_rom.h"
 #include "BanjoSfx.h"
@@ -85,26 +86,36 @@ static BkBoneChannels sBanjoChannels[BK_BONE_MAX];
 static BkMatrix sBanjoBones[BK_BONE_MAX + 1];
 static BanjoAnimationState sBanjoPlayer;
 static BkMesh sBanjoMaskGi;
+static bool sBanjoRomAttempted;
 
 static bool BanjoMask_LoadRom(void) {
+    sBanjoRomAttempted = true;
     if (BanjoRom_Get() == NULL) {
         const char* explicitPath = CVarGetString("gBanjoRomPath", "");
-        if (explicitPath != NULL && explicitPath[0] != '\0') {
-            if (!BanjoRom_Load(explicitPath)) {
-                return false;
-            }
-        } else {
-            const char* const romNames[] = { "banjo.z64", "banjo.v64", "banjo.n64", "Banjo-Kazooie (USA).z64",
-                                             "Banjo-Kazooie (USA) (Rev 1).z64" };
-            for (size_t i = 0; i < ARRAY_COUNT(romNames) && BanjoRom_Get() == NULL; i++) {
-                const char* path = Nei_FindCrossoverAsset(romNames[i]);
-                if (path != NULL) {
-                    BanjoRom_Load(path);
-                }
+        if (explicitPath != NULL && explicitPath[0] != '\0' && !BanjoRom_Load(explicitPath)) {
+            LUSLOG_WARN("[Banjo] Could not open or validate the ROM configured in gBanjoRomPath");
+        }
+        const char* const romNames[] = { "banjo.z64", "banjo.v64", "banjo.n64", "Banjo-Kazooie (USA).z64",
+                                         "Banjo-Kazooie (USA) (Rev 1).z64" };
+        for (size_t i = 0; i < ARRAY_COUNT(romNames) && BanjoRom_Get() == NULL; i++) {
+            const char* path = Nei_FindCrossoverAsset(romNames[i]);
+            if (path != NULL) {
+                BanjoRom_Load(path);
             }
         }
+        if (BanjoRom_Get() == NULL) {
+            LUSLOG_WARN("[Banjo] A Banjo-Kazooie USA or USA Rev 1 ROM is needed for sound. Place banjo.z64 beside the "
+                        "game or in nei/");
+            return false;
+        }
+        const size_t clips = BanjoSfx_Prepare();
+        if (clips == BANJO_SFX_COUNT) {
+            LUSLOG_INFO("[Banjo] Ready to play all %zu sound cues", clips);
+        } else {
+            LUSLOG_WARN("[Banjo] Ready to play %zu of %u sound cues", clips, (unsigned)BANJO_SFX_COUNT);
+        }
     }
-    return BanjoRom_Get() != NULL;
+    return true;
 }
 
 static bool BanjoMask_PrepareRom(void) {
@@ -380,14 +391,18 @@ static bool BanjoMask_UsesBody(const PlayState* play, const Player* player) {
 }
 
 bool BanjoMask_CanControl(const PlayState* play, const Player* player) {
-    if (!BanjoMask_UsesBody(play, player)) {
+    if (!BanjoMask_IsEquipped(play, player)) {
+        if (player == GET_PLAYER(play)) {
+            sBanjoRomAttempted = false;
+        }
+        return false;
+    }
+    if (!BANJO_CAN_USE_BODY(player)) {
         return false;
     }
     if (BanjoHdReady() && BanjoHdLoadClip(POSE_IDLE)) {
         // An already enabled HD mode may enter gameplay without using the menu toggle.
-        static bool attemptedAudioRom;
-        if (!attemptedAudioRom) {
-            attemptedAudioRom = true;
+        if (!sBanjoRomAttempted) {
             BanjoMask_LoadRom();
         }
         return true;
@@ -417,7 +432,9 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     if (!PrepareRomFromDraw()) {
         return false;
     }
-    const BanjoPose romPose = BanjoActionUsesWings(action) ? POSE_TROT : original;
+    const BanjoPose romPose = BanjoActionUsesWings(action)
+                                  ? POSE_TROT
+                                  : BanjoHdSelectPose(original, BanjoMask_IsTalonTrotting(play, player));
     const BkMesh* mesh = BuildBanjoPose(play, &sBanjoPlayer, romPose, speed, action, actionPhase);
     if (!mesh->triangleCount) {
         return false;
@@ -431,7 +448,7 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
         { placement.position.x, placement.position.y, placement.position.z }, sBanjoPlayer.geometryKey,
     };
     FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_BANJO, &pose, vertices, 3u * mesh->triangleCount);
-    if (action == BANJO_ACTION_NONE && (romPose == POSE_WALK || romPose == POSE_RUN)) {
+    if (action == BANJO_ACTION_NONE && (romPose == POSE_WALK || romPose == POSE_RUN || romPose == POSE_TROT)) {
         const BkAnimation* clip = &sBanjoClips[romPose];
         const float span = (float)(clip->lastFrame - clip->firstFrame);
         if (span > 0.0f) {

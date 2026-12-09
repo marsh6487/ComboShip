@@ -74,6 +74,7 @@ static void CheckMixer(const char *path) {
     return std::all_of(buffer.begin(), buffer.end(),
                        [](int16_t pcm) { return pcm == 0; });
   };
+  assert(BanjoSfx_Prepare() == 0);
   BanjoSfx_Play(BANJO_SFX_ROLL);
   BanjoSfx_Mix(buffer.data(), buffer.size() / 2, 1.0f);
   assert(silent());
@@ -82,6 +83,10 @@ static void CheckMixer(const char *path) {
     return;
   }
   assert(BanjoRom_Load(path));
+  assert(BanjoSfx_Prepare() == BANJO_SFX_COUNT);
+  assert(BanjoSfx_Prepare() == BANJO_SFX_COUNT);
+  BanjoSfx_Mix(buffer.data(), buffer.size() / 2, 1.0f);
+  assert(silent());
   for (int cue = 0; cue < BANJO_SFX_COUNT; ++cue) {
     buffer.fill(0);
     BanjoSfx_Play(static_cast<BanjoSfxCue>(cue));

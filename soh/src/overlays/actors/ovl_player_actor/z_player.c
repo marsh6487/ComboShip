@@ -4976,6 +4976,10 @@ s32 Player_GetMovementSpeedAndYaw(Player* this, f32* outSpeedTarget, s16* outYaw
         // Kafei's stamina sprint rides the same chokepoint.
         *outSpeedTarget *= KafeiForm_RunSpeedMul();
 
+        if (BanjoMask_IsTalonTrotting(play, this)) {
+            *outSpeedTarget *= BANJO_TALON_SPEED_MULTIPLIER;
+        }
+
         return true;
     }
 }
@@ -13865,7 +13869,8 @@ static bool Player_BanjoIsLocomotion(const Player* player) {
            action == Player_Action_TurnInPlace || action == Player_Action_80840450 ||
            action == Player_Action_808407CC || action == Player_Action_80840DE4 || action == Player_Action_808414F8 ||
            action == Player_Action_8084170C || action == Player_Action_808417FC || action == Player_Action_8084193C ||
-           action == Player_Action_80842180 || action == Player_Action_8084227C;
+           action == Player_Action_80842180 || action == Player_Action_8084227C || action == Player_Action_808423EC ||
+           action == Player_Action_8084251C;
 }
 
 static bool Player_BanjoIsAerial(const Player* player) {
@@ -13880,33 +13885,24 @@ static bool Player_BanjoIsAerial(const Player* player) {
            !(player->stateFlags3 & PLAYER_STATE3_FLYING_WITH_HOOKSHOT) && !(player->skelAnime.movementFlags & 0x80);
 }
 
-static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
-    const bool canTalk =
-        player->talkActor != NULL && (player->focusActor == NULL || player->focusActor == player->talkActor);
-    if (!Player_BanjoIsLocomotion(player) || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
-        (player->stateFlags1 & PLAYER_STATE1_IN_WATER) || sFloorType == 7 || player->actor.parent != NULL ||
-        player->heldActor != NULL || player->doorType != PLAYER_DOORTYPE_NONE || canTalk ||
-        player->interactRangeActor != NULL || player->rideActor != NULL) {
-        return false;
-    }
+static bool Player_BanjoHasContextAction(const PlayState* play, const Player* player) {
+    const bool canTalk = player->talkActor != NULL && player->talkActor->update != NULL &&
+                         (player->focusActor == NULL || player->focusActor == player->talkActor);
+    const bool canUseActor = player->interactRangeActor != NULL && player->interactRangeActor->update != NULL &&
+                             (player->getItemId != GI_NONE || play->interfaceCtx.unk_1F0 == DO_ACTION_GRAB);
+    return canTalk || canUseActor || player->doorType != PLAYER_DOORTYPE_NONE || player->rideActor != NULL ||
+           (player->stateFlags2 &
+            (PLAYER_STATE2_DO_ACTION_GRAB | PLAYER_STATE2_DO_ACTION_CLIMB | PLAYER_STATE2_DO_ACTION_ENTER)) ||
+           ((player->actor.bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) && player->ledgeClimbType >= 2);
+}
 
-    // The native HUD already checks offers that have no associated actor, such as movable blocks.
-    switch (play->interfaceCtx.unk_1F0) {
-        case DO_ACTION_GRAB:
-        case DO_ACTION_CLIMB:
-        case DO_ACTION_ENTER:
-        case DO_ACTION_OPEN:
-            return false;
-        default:
-            return true;
-    }
+static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
+    return player == GET_PLAYER(play) && (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
+           !(player->stateFlags1 & PLAYER_STATE1_IN_WATER) && sFloorType != 7 && player->actor.parent == NULL &&
+           player->heldActor == NULL;
 }
 
 static bool Player_BanjoTakeOff(PlayState* play, Player* player) {
-    if (!Player_BanjoCanTakeOff(play, player)) {
-        return false;
-    }
-
     Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump, 7.5f, play);
     player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
     player->fallStartHeight = (s16)player->actor.world.pos.y;
@@ -13977,6 +13973,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     BgTokiSwd_UpdateTimePedestalFill(play, this);
     sControlInput = input;
     Seasons_FilterPlayerInput(play, this, input);
+    Player_BanjoFilterTargetInput(play, this, input);
 
     if (this->unk_A86 < 0) {
         this->unk_A86++;
@@ -14266,6 +14263,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             this->stateFlags2 &= ~(PLAYER_STATE2_CAN_ACCEPT_TALK_OFFER | PLAYER_STATE2_NAVI_ALERT);
         }
 
+        const bool banjoContext = Player_BanjoHasPad(play, this) && Player_BanjoHasContextAction(play, this);
         this->stateFlags1 &= ~(PLAYER_STATE1_SWINGING_BOTTLE | PLAYER_STATE1_READY_TO_FIRE |
                                PLAYER_STATE1_CHARGING_SPIN_ATTACK | PLAYER_STATE1_SHIELDING);
         this->stateFlags2 &= ~(PLAYER_STATE2_DO_ACTION_GRAB | PLAYER_STATE2_DO_ACTION_CLIMB | PLAYER_STATE2_FOOTSTEP |
@@ -14276,7 +14274,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         this->stateFlags3 &= ~PLAYER_STATE3_CHECK_FLOOR_WATER_COLLISION;
 
         func_80847298(this);
-        const BanjoCommand banjoCommand = Player_BanjoUpdateControls(play, this, input);
+        Player_BanjoFilterMovementInput(play, this, input, banjoContext);
         Player_ProcessControlStick(play, this);
 
         if (this->stateFlags1 & PLAYER_STATE1_IN_WATER) {
@@ -14330,6 +14328,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
 
         if (GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, !(this->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC),
                                   this, input)) {
+            const BanjoCommand banjoCommand = Player_BanjoUpdateControls(play, this, input, banjoContext);
             if (!Player_BanjoRunCommand(play, this, banjoCommand)) {
                 this->actionFunc(this, play);
             }

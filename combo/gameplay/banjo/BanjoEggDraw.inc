@@ -7,16 +7,10 @@ static const char sBanjoEggDrawPath[] = "__OTR__" BANJO_EGG_MODEL;
 #endif
 #undef BANJO_EGG_MODEL
 
-uint8_t ResourceMgr_FileExists(const char* filePath);
-uint8_t ResourceMgr_FileAltExists(const char* filePath);
-bool ResourceMgr_IsAltAssetsEnabled(void);
 int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path);
 
 static bool BanjoEgg_Draw(PlayState* play) {
-    if (!ResourceMgr_FileExists(sBanjoEggModel) &&
-        !(ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(sBanjoEggModel))) {
-        return false;
-    }
+    // The host resource manager resolves extensionless egg archives and their alternate entries.
     if (!ResourceMgr_IsGiModelAvailableForGame(BANJO_EGG_RESOURCE_OWNER, sBanjoEggModel)) {
         return false;
     }

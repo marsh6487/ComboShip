@@ -11,12 +11,14 @@
 #define EGG_CATEGORY ACTORCAT_EXPLOSIVES
 #define LIST_FIRST(list) ((list)->first)
 #define EGG_SPEED(actor) ((actor).speed)
+#define EGG_OWNER "mm"
 typedef s32 ActorSpawnParams;
 #else
 #include <libultraship/bridge/consolevariablebridge.h>
 #define EGG_CATEGORY ACTORCAT_EXPLOSIVE
 #define LIST_FIRST(list) ((list)->head)
 #define EGG_SPEED(actor) ((actor).speedXZ)
+#define EGG_OWNER "oot"
 typedef s16 ActorSpawnParams;
 #endif
 
@@ -26,6 +28,25 @@ static unsigned sErrors;
 static float sWallFraction = -1.0f;
 static bool sAllowMoreEggs;
 static bool sActorPoolFull;
+static bool sEggModelAvailable;
+static Mtx sDrawMatrix;
+
+// Record the shared renderer's real display commands without opening a graphics frame.
+#undef OPEN_DISPS
+#undef CLOSE_DISPS
+#define OPEN_DISPS(gfx) GraphicsContext* __gfxCtx = (gfx)
+#define CLOSE_DISPS(gfx) (void)(gfx)
+#define BANJO_EGG_RESOURCE_OWNER EGG_OWNER
+#define BANJO_EGG_FIRST(play) LIST_FIRST(&(play)->actorCtx.actorLists[EGG_CATEGORY])
+#define BANJO_EGG_SETUP_OPA(gfx) gDPPipeSync((gfx)->polyOpa.p++)
+#define BANJO_EGG_FINALIZE_MATRIX(gfx) (&sDrawMatrix)
+#include "combo/gameplay/banjo/BanjoEggDraw.inc"
+
+int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path) {
+    assert(strcmp(game, EGG_OWNER) == 0);
+    assert(strcmp(path, "__OTR__objects/object_banjo_grenade_egg/gBanjoGrenadeEggDL") == 0);
+    return sEggModelAvailable;
+}
 
 static void UpdateActor(Actor* actor, PlayState* play) {
     (void)actor;
@@ -99,6 +120,34 @@ static void CheckPosition(float x, float y, float z, s16 yaw) {
     assert(sEgg.actor.world.rot.y == yaw);
 }
 
+static void CheckDraw(PlayState* play) {
+    Gfx commands[32] = { 0 };
+    static GraphicsContext gfx;
+    gfx.polyOpa.p = commands;
+    gfx.polyOpa.d = commands + ARRAY_COUNT(commands);
+    play->state.gfxCtx = &gfx;
+
+    sEggModelAvailable = false;
+    assert(!BanjoEgg_Draw(play) && gfx.polyOpa.p == commands);
+
+    sEggModelAvailable = true;
+    assert(BanjoEgg_Draw(play));
+    const char* path = NULL;
+    for (Gfx* cmd = commands; cmd < gfx.polyOpa.p; ++cmd) {
+        if ((cmd->words.w0 >> 24) == G_DL_OTR_FILEPATH) {
+            assert(path == NULL);
+            path = (const char*)cmd->words.w1;
+        }
+    }
+#ifdef COMBO_BUILD
+    const char expected[] = "__OTR__@" EGG_OWNER ":objects/object_banjo_grenade_egg/gBanjoGrenadeEggDL";
+#else
+    const char expected[] = "__OTR__objects/object_banjo_grenade_egg/gBanjoGrenadeEggDL";
+#endif
+    assert(path != NULL && strcmp(path, expected) == 0);
+    play->state.gfxCtx = NULL;
+}
+
 int main(void) {
     static PlayState play;
     static Player player;
@@ -132,6 +181,7 @@ int main(void) {
     assert(sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG);
     CheckPosition(0.0f, 37.0f, 30.0f, -0x4000);
     assert(EGG_SPEED(sEgg.actor) == 7.0f && sEgg.actor.velocity.y == 4.0f);
+    CheckDraw(&play);
 
     for (unsigned i = 0; i < 3; ++i) {
         bombs[i].banjoEggSpawnParam = BOMB_SPAWN_BANJO_FORWARD_EGG;
@@ -141,5 +191,5 @@ int main(void) {
     assert(BanjoMask_LaunchEgg(&play, &player, BANJO_EGG_FORWARD) && sSpawns == 4);
     sActorPoolFull = true;
     assert(!BanjoMask_LaunchEgg(&play, &player, BANJO_EGG_FORWARD) && sSpawns == 4 && sErrors == 2);
-    puts("PASS native Banjo egg launch from Kazooie's beak, obstruction, rear toss, and egg capacity");
+    puts("PASS native Banjo egg launch, obstruction, rear toss, egg capacity, and extensionless model rendering");
 }

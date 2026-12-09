@@ -44,6 +44,7 @@
  */
 
 #include "global.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "libc/string.h"
 #include "z64malloc.h"
@@ -56,6 +57,11 @@
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+
+static bool Camera_TargetPressed(PlayState* play) {
+    return CHECK_BTN_ANY(CONTROLLER1(&play->state)->press.button, BTN_Z | BTN_L) &&
+           !BanjoMask_OwnsCameraShoulder(play, GET_PLAYER(play));
+}
 
 void func_800DDFE0(Camera* camera);
 s32 Camera_ChangeMode(Camera* camera, s16 mode);
@@ -4489,8 +4495,7 @@ s32 Camera_KeepOn3(Camera* camera) {
             // #region 2S2H [Dpad]
             CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
             // #endregion
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+            Camera_TargetPressed(camera->play) ||
             CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R)) {
             Camera_SetStateFlag(camera, CAM_STATE_2);
             Camera_UnsetStateFlag(camera, CAM_STATE_3);
@@ -5653,8 +5658,7 @@ s32 Camera_Unique0(Camera* camera) {
                             // #region 2S2H [Dpad]
                             CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                             // #endregion
-                            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                            Camera_TargetPressed(camera->play) ||
                             CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
                             (roData->interfaceFlags & UNIQUE0_FLAG_1))) {
                     rwData->unk_3E = 1;
@@ -5680,8 +5684,7 @@ s32 Camera_Unique0(Camera* camera) {
                         // #region 2S2H [Dpad]
                         CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                         // #endregion
-                        CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                        CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                        Camera_TargetPressed(camera->play) ||
                         CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
                         (roData->interfaceFlags & UNIQUE0_FLAG_1)) {
                         rwData->unk_3E = 1;
@@ -6176,8 +6179,7 @@ s32 Camera_Demo2(Camera* camera) {
                    // #region 2S2H [Dpad]
                    CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                    // #endregion
-                   CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                   CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                   Camera_TargetPressed(camera->play) ||
                    CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R)) &&
                   (camera->stateFlags & CAM_STATE_3))) {
                 goto skipeyeUpdate;
@@ -6921,8 +6923,7 @@ s32 Camera_Special8(Camera* camera) {
             // #region 2S2H [Dpad]
             CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
             // #endregion
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+            Camera_TargetPressed(camera->play) ||
             CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
             (roData->interfaceFlags & SPECIAL8_FLAG_3)) {
             func_800CC938(camera);
@@ -7088,8 +7089,7 @@ s32 Camera_Special9(Camera* camera) {
                 // #region 2S2H [Dpad]
                 CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                 // #endregion
-                CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                Camera_TargetPressed(camera->play) ||
                 CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
                 (roData->interfaceFlags & SPECIAL9_FLAG_3)) {
 
