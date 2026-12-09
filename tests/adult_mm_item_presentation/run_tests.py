@@ -74,7 +74,8 @@ def source():
                        (camera, ('Camera_fabsf','Camera_ScaledStepToCeilF','Camera_ScaledStepToCeilS',
                         'Camera_ScaledStepToCeilVec3f','Camera_SetStateFlag','Camera_UnsetStateFlag',
                         'Camera_SetUpdateRatesSlow','Camera_SetUpdateRatesFastPitch','Camera_SetFocalActorAtOffset',
-                        'Camera_GetFocalActorHeight','Camera_CalcXZAngle','Camera_KeepOn4','Camera_Demo2'))):
+                        'Camera_GetFocalActorHeight','Camera_CalcXZAngle','Camera_KeepOn4','Camera_TargetPressed',
+                        'Camera_Demo2'))):
         pieces.extend(function(src, name) for name in names)
     for name in ('D_801B9E64','D_801B9E84','D_801B9EB4','D_801B9ED4'):
         pos = re.search(r'^(?:VecGeo|Vec3f) '+name+r'\[\]', camera, re.M).start()

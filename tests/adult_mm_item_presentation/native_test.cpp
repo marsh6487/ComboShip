@@ -4,6 +4,7 @@
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "variables.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "combo/render/DinsFireTiming.h"
 #include <cassert>
 #include <cmath>
@@ -27,6 +28,7 @@ static u8 sReady = 1, sIsChildRig = 0;
 static s32 mode = 1, form = CUSTOM_FORM_NONE;
 static f32 modelScale = .01f, modelYOffset = 0;
 static bool mario = false, wolf = false;
+static bool sBanjoOwnsCameraShoulder;
 static int rewards, kills, offers, nativeDraws, adultDraws, collisions;
 static int chargeDraws, chargeAdultDraws, chargeItemDraws;
 static float chargePhase;
@@ -45,6 +47,11 @@ f32 CVarGetFloat(const char *name, f32 fallback) {
 }
 u8 Sm64Mario_ShouldHideLink(void) { return mario; }
 u8 WolfLinkForm_IsSelected(void) { return wolf; }
+bool BanjoMask_OwnsCameraShoulder(const PlayState *sourcePlay,
+                                  const Player *sourcePlayer) {
+  return sBanjoOwnsCameraShoulder && sourcePlay == &play &&
+         sourcePlayer == &player;
+}
 s32 AdultLink_ShouldHide(void) { return mode && sReady; }
 void AdultLink_Draw(PlayState *, Player *) { ++adultDraws; }
 void Player_DrawGetItem(PlayState *, Player *) { ++nativeDraws; }
@@ -152,6 +159,7 @@ static void Reset() {
   modelScale = .01f;
   modelYOffset = 0;
   mario = wolf = false;
+  sBanjoOwnsCameraShoulder = false;
   rewards = kills = offers = nativeDraws = adultDraws = collisions = 0;
   chargeDraws = chargeAdultDraws = chargeItemDraws = 0;
   chargePhase = -1;
@@ -245,6 +253,17 @@ static void Chest(bool adult) {
   Camera_Demo2(&c);
   Expect(c.at.y, adult ? 171.f : 147.f, "large chest final target Y");
   assert(c.animState == 30 && c.paramData.demo2.rwData.animFrame == 168);
+
+  for (const auto button : {BTN_L, BTN_Z}) {
+    play.state.input[0].press.button = button;
+    for (const bool owned : {true, false}) {
+      sBanjoOwnsCameraShoulder = owned;
+      c.animState = 4;
+      c.stateFlags = CAM_STATE_3;
+      Camera_Demo2(&c);
+      assert(bool(c.stateFlags & CAM_STATE_3) == owned);
+    }
+  }
 }
 static void Scaled() {
 #ifdef ADULT_ITEM_QUERY
