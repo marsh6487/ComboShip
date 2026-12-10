@@ -318,9 +318,13 @@ static void CheckTradingPostMotion() {
       update();
     }
     draw(TRADING_POST_EYE_OPEN);
-    assert(drawnShopJoints == shop.jointTable);
-    assert(drawnShopOverride == (partTimer ? EnOssan_PartTimer_OverrideLimbDraw :
-                                            EnOssan_CuriosityShopMan_OverrideLimbDraw));
+    if (partTimer) {
+      assert(drawnShopJoints == shop.jointTable);
+      assert(drawnShopOverride == EnOssan_PartTimer_OverrideLimbDraw);
+    } else {
+      assert(drawnShopJoints != shop.jointTable && drawnShopPose[0].x == 1016);
+      assert(drawnShopOverride != EnOssan_CuriosityShopMan_OverrideLimbDraw && drawnShopPost == nullptr);
+    }
 
     tradingPostAltEnabled = false;
     update();
