@@ -100,6 +100,10 @@ static inline bool BanjoPoseIsNativeAir(BanjoPose pose) {
     return pose >= POSE_FLAP_ENTER && pose <= POSE_FLIP_LAND_TUCKED;
 }
 
+static inline bool BanjoPosePrefersRomFallback(BanjoPose pose) {
+    return pose == POSE_ROLL || BanjoPoseIsCarry(pose) || BanjoPoseIsNativeAir(pose);
+}
+
 static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {
     return action == BANJO_ACTION_ROLL || action == BANJO_ACTION_CROUCH || action == BANJO_ACTION_EGG ||
            action == BANJO_ACTION_EGG_FORWARD || action == BANJO_ACTION_POUND_LAND;

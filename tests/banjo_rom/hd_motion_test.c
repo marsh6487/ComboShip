@@ -93,6 +93,10 @@ static void CheckActionPoses(void) {
     assert(BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_JUMP, 1.1f) == 1.0f);
     assert(BanjoActionClipPhase(POSE_IDLE, BANJO_ACTION_JUMP, 0.5042f) == 0.0f);
     assert(BanjoActionBasePose(BANJO_ACTION_ROLL) == POSE_ROLL);
+    assert(BanjoPosePrefersRomFallback(POSE_ROLL));
+    assert(BanjoPosePrefersRomFallback(POSE_CARRY_IDLE));
+    assert(BanjoPosePrefersRomFallback(POSE_FLIP_ENTER));
+    assert(!BanjoPosePrefersRomFallback(POSE_JUMP));
     assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, -0.1f) == 0.0f);
     assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, 0.5f) == 0.5f);
     assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, 1.1f) == 1.0f);

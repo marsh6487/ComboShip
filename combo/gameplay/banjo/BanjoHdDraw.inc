@@ -383,7 +383,7 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
         pose = POSE_TROT;
     }
     const BanjoHdClip* clip = BanjoHdLoadClip(pose);
-    if (nativeAir && !legacyMotion && clip == NULL) {
+    if (clip == NULL && !legacyMotion && BanjoPosePrefersRomFallback(original)) {
         return false;
     }
     const BanjoHdClip* socket = NULL;
