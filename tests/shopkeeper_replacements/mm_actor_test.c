@@ -265,13 +265,14 @@ static void CheckCuriosityPurah(void) {
 
     actor.animIndex = FSN_ANIM_MAKE_OFFER;
     EnFsn_DrawShopkeeper(&actor, &play);
-    assert(sPurahDrawnWithNativeJoints && sPurahDrawnHand.x == 765);
+    assert(!sPurahDrawnWithNativeJoints && sPurahDrawnHand.x == 100);
+    assert(actor.animIndex == FSN_ANIM_MAKE_OFFER && actor.jointTable[FSN_LIMB_LEFT_HAND].x == 765);
     actor.animIndex = FSN_ANIM_IDLE;
     sPurahModel.idle.samples = NULL;
     EnFsn_DrawShopkeeper(&actor, &play);
     assert(sPurahDrawnWithNativeJoints);
     sCuriosity = NULL;
-    puts("PASS Curiosity Purah uses the fitted counter pose and keeps native offer animation frames");
+    puts("PASS Curiosity Purah draws the fitted pose through haggling and leaves the native shop state intact");
 }
 
 static void ExpectFrame(PlayState* play, const char* skeleton, const char* texture) {

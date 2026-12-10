@@ -83,4 +83,6 @@ typedef enum {
     /* 1 */ ENOSSAN_PART_TIME_WORKER
 } EnOssanWorker;
 
+bool EnOssan_IsPurahVoiceActor(PlayState* play, Actor* actor);
+
 #endif // Z_EN_OSSAN_H

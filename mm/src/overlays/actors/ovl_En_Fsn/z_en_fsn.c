@@ -838,7 +838,8 @@ void EnFsn_Haggle(EnFsn* this, PlayState* play) {
         this->animIndex = FSN_ANIM_SLAM_COUNTER_LOOP;
         SubS_ChangeAnimationByInfoS(&this->skelAnime, sAnimationInfo, this->animIndex);
     } else {
-        if ((this->animIndex == FSN_ANIM_SLAM_COUNTER_LOOP) && Animation_OnFrame(&this->skelAnime, 18.0f)) {
+        if (!EnFsn_HasPurahModel(this, play) && (this->animIndex == FSN_ANIM_SLAM_COUNTER_LOOP) &&
+            Animation_OnFrame(&this->skelAnime, 18.0f)) {
             Actor_PlaySfx(&this->actor, NA_SE_EV_HANKO);
         }
         if (this->flags & ENFSN_CALM_DOWN) {
@@ -855,7 +856,7 @@ void EnFsn_Haggle(EnFsn* this, PlayState* play) {
                     this->animIndex = FSN_ANIM_HANDS_ON_COUNTER_LOOP;
                     SubS_ChangeAnimationByInfoS(&this->skelAnime, sAnimationInfo, this->animIndex);
                 } else {
-                    if (Animation_OnFrame(&this->skelAnime, 28.0f)) {
+                    if (!EnFsn_HasPurahModel(this, play) && Animation_OnFrame(&this->skelAnime, 28.0f)) {
                         Actor_PlaySfx(&this->actor, NA_SE_EV_HANKO);
                     }
                     return;
@@ -1549,16 +1550,6 @@ static void EnFsn_UpdatePurahPresentation(EnFsn* this, PlayState* play) {
 }
 
 static bool EnFsn_SamplePurahCounterPose(const EnFsn* this, Vec3s* joints) {
-    switch (this->animIndex) {
-        case FSN_ANIM_IDLE:
-        case FSN_ANIM_SCRATCH_BACK:
-        case FSN_ANIM_HANDS_ON_COUNTER_START:
-        case FSN_ANIM_HANDS_ON_COUNTER_LOOP:
-            break;
-        default:
-            return false;
-    }
-
     if (EnFsn_PurahIdleLength(this->purahModel) == 0) {
         return false;
     }
@@ -1823,7 +1814,7 @@ static void EnFsn_DrawShopkeeper(EnFsn* this, PlayState* play) {
         if (visual->skeleton == NULL) {
             visual = &model->eyes[TRADING_POST_EYE_OPEN];
         }
-        // The fitted pose is for drawing. Native animation frames still drive haggling and shop actions.
+        // Purah uses her own pose through the whole interaction. The stock frame clock still drives haggling.
         Vec3s counterPose[ENFSN_LIMB_MAX];
         Vec3s* joints = EnFsn_SamplePurahCounterPose(this, counterPose) ? counterPose : this->skelAnime.jointTable;
         SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, EnFsn_OverrideLimbDraw,

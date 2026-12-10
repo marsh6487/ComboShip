@@ -221,6 +221,10 @@ static bool EnOssan_IsPurah(EnOssan* this, PlayState* play) {
     return this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN && EnOssan_HasTradingPostModel(this, play);
 }
 
+bool EnOssan_IsPurahVoiceActor(PlayState* play, Actor* actor) {
+    return actor != NULL && actor->id == ACTOR_EN_OSSAN && EnOssan_IsPurah((EnOssan*)actor, play);
+}
+
 static void EnOssan_PlayPurahVoice(EnOssan* this, PlayState* play, MMTradingPostVoiceCue cue) {
     if (EnOssan_IsPurah(this, play)) {
         MMTradingPostVoice_Play(cue);
@@ -246,7 +250,7 @@ static bool EnOssan_UsesTradingPostPose(const EnOssan* this) {
     if (this->actor.params == ENOSSAN_PART_TIME_WORKER) {
         return this->animIndex != ANI_ANIM_APOLOGY_START && this->animIndex != ANI_ANIM_APOLOGY_LOOP;
     }
-    return this->actionFunc == EnOssan_Idle;
+    return true;
 }
 
 static void EnOssan_UpdateTradingPostMotion(EnOssan* this, PlayState* play, bool blinkStarted) {
@@ -771,7 +775,7 @@ void EnOssan_Hello(EnOssan* this, PlayState* play) {
         this->animIndex = ANI_ANIM_APOLOGY_LOOP;
         SubS_ChangeAnimationByInfoS(&this->skelAnime, animationInfo, ANI_ANIM_APOLOGY_LOOP);
     }
-    if ((adapter == NULL) && (this->animIndex == FSN_ANIM_SLAM_COUNTER_LOOP) &&
+    if ((adapter == NULL) && !EnOssan_IsPurah(this, play) && (this->animIndex == FSN_ANIM_SLAM_COUNTER_LOOP) &&
         Animation_OnFrame(&this->skelAnime, 18.0f)) {
         Actor_PlaySfx(&this->actor, NA_SE_EV_HANKO);
     }

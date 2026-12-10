@@ -83,6 +83,12 @@ int main(void) {
 }
 #else
 #include "mm/src/overlays/actors/ovl_En_Fsn/z_en_fsn.h"
+#include "mm/src/overlays/actors/ovl_En_Ossan/z_en_ossan.h"
+#include "black_market_shop_adapter.h"
+
+static const ComboBlackMarketShopAdapter* EnOssan_GetShopAdapter(EnOssan* actor, PlayState* play) {
+    return NULL;
+}
 
 SaveContext gSaveContext;
 static int lastText;
@@ -122,6 +128,8 @@ int main(void) {
     assert(lastCue == MM_TRADING_POST_PURAH_GREETING && cueCount == 1);
     Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
     Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO01);
+    Message_PlayTextboxSfx(&play, NA_SE_EV_HANKO);
+    Message_PlayTextboxSfx(&play, NA_SE_EN_WIZ_LAUGH);
     assert(nativeSfxCount == 0 && cueCount == 1);
     Message_PlayTextboxSfx(&play, NA_SE_SY_CURSOR);
     assert(nativeSfxCount == 1 && lastNativeSfx == NA_SE_SY_CURSOR);
@@ -161,6 +169,20 @@ int main(void) {
     gSaveContext.save.day = 1;
     EnFsn_ShowExitText(&shopkeeper, &play);
     assert(cueCount == 2 && lastText == 0x29D1 && notebookEvents == 2);
-    puts("PASS MM Curiosity Shop custom voice, native textbox SFX, cancel and notebook routing");
+
+    EnOssan trader = { .actor = { .id = ACTOR_EN_OSSAN, .params = ENOSSAN_CURIOSITY_SHOP_MAN },
+                       .tradingPostModel = &fittedModel };
+    play.sceneId = SCENE_8ITEMSHOP;
+    play.msgCtx.talkActor = &trader.actor;
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
+    Message_PlayTextboxSfx(&play, NA_SE_EN_WIZ_LAUGH);
+    Message_PlayTextboxSfx(&play, NA_SE_EV_HANKO);
+    assert(nativeSfxCount == 7);
+    Message_PlayTextboxSfx(&play, NA_SE_SY_CURSOR);
+    assert(nativeSfxCount == 8);
+    trader.actor.params = ENOSSAN_PART_TIME_WORKER;
+    Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
+    assert(nativeSfxCount == 9);
+    puts("PASS both MM Purah shop actors filter stock textbox voices and preserve shop UI sounds");
 }
 #endif

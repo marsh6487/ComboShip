@@ -23,6 +23,7 @@
 #include "assets/interface/message_static/message_static.h"
 #include "assets/interface/message_texture_static/message_texture_static.h"
 #include "overlays/actors/ovl_En_Fsn/z_en_fsn.h"
+#include "overlays/actors/ovl_En_Ossan/z_en_ossan.h"
 #include <string.h>
 
 #include "2s2h_assets.h"
@@ -1430,10 +1431,14 @@ static u8 sButtonColorIndicesJPN[] = { 2, 1, 3, 6, 6, 6, 3, 3, 3, 3, 1, 6 };
 #define MESSAGE_ITEM_NONE 9999
 
 void Message_PlayTextboxSfx(PlayState* play, u16 sfxId) {
-    // Purah cues come from the actor. The stock text can also request the original speaker's voice.
-    if (SFX_BANK(sfxId) != BANK_VOICE || !EnFsn_IsPurahVoiceActor(play, play->msgCtx.talkActor)) {
-        Audio_PlaySfx(sfxId);
+    const u8 bank = SFX_BANK(sfxId);
+    Actor* speaker = play->msgCtx.talkActor;
+    // MM also stores character cues in the environment and enemy banks.
+    if ((bank == BANK_VOICE || bank == BANK_ENV || bank == BANK_ENEMY) &&
+        (EnFsn_IsPurahVoiceActor(play, speaker) || EnOssan_IsPurahVoiceActor(play, speaker))) {
+        return;
     }
+    Audio_PlaySfx(sfxId);
 }
 
 void Message_DrawTextDefault(PlayState* play, Gfx** gfxP) {

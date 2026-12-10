@@ -23,6 +23,13 @@ def run_host(directory, host, overlay, functions, defines):
             raise ValueError(f"Missing {name} in {actor}")
         bodies.append(block_from(source, match.start()))
     if host == "mm":
+        ossan = (ROOT / "mm/src/overlays/actors/ovl_En_Ossan/z_en_ossan.c").read_text()
+        for name in ("EnOssan_UsesTradingPostModel", "EnOssan_HasTradingPostModel", "EnOssan_IsPurah",
+                     "EnOssan_IsPurahVoiceActor"):
+            match = re.search(r"^[^\n]*\b" + name + r"\([^;{]*\)\s*\{", ossan, re.M)
+            if not match:
+                raise ValueError(f"Missing {name} in MM Trading Post actor")
+            bodies.append(block_from(ossan, match.start()))
         message = (ROOT / "mm/src/code/z_message.c").read_text()
         bodies.append(block_from(message, message.index("void Message_PlayTextboxSfx(")))
 
