@@ -565,7 +565,7 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
         return true;
     }
     if (!PrepareRomFromDraw()) {
-        if (BanjoPosePrefersRomFallback(original) &&
+        if (BanjoPoseIsCarry(original) &&
             BanjoHdDrawPlayer(play, player, original, speed, &placement, action, actionPhase, true)) {
             UpdateBanjoBodyParts(player, placement.position, placement.scale);
             return true;

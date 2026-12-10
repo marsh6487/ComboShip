@@ -18,6 +18,7 @@ void EnBom_Move(EnBom* egg, PlayState* play);
 #define EGG_OWNER "mm"
 #define EGG_WATER_DEPTH(actor) ((actor).depthInWater)
 #define MoveEggActor Actor_MoveWithGravity
+#define BANJO_EGG_SPAWN_SPARKLE EffectSsKirakira_SpawnDispersed
 typedef s32 ActorSpawnParams;
 typedef s32 ActorParentResult;
 #else
@@ -29,6 +30,7 @@ typedef s32 ActorParentResult;
 #define EGG_OWNER "oot"
 #define EGG_WATER_DEPTH(actor) ((actor).yDistToWater)
 #define MoveEggActor Actor_MoveXZGravity
+#define BANJO_EGG_SPAWN_SPARKLE EffectSsKiraKira_SpawnDispersed
 typedef s16 ActorSpawnParams;
 typedef u32 ActorParentResult;
 #endif
@@ -46,6 +48,7 @@ static bool sAllowMoreEggs;
 static bool sActorPoolFull;
 static bool sEggModelAvailable;
 static Mtx sDrawMatrix;
+static unsigned sSparkles;
 #ifdef MM_BUILD_DLL
 static CollisionPoly sFlatFloor;
 static RegEditor sRegEditor;
@@ -55,6 +58,13 @@ static unsigned sWaterRipples;
 static unsigned sWaterSplashes;
 static unsigned sWaterSmoke;
 #endif
+
+void BANJO_EGG_SPAWN_SPARKLE(PlayState* play, Vec3f* pos, Vec3f* velocity, Vec3f* accel, Color_RGBA8* core,
+                            Color_RGBA8* glow, s16 scale, s32 life) {
+    assert(pos->y == 24.0f && velocity->y < 0.0f && accel->y < 0.0f);
+    assert(core->b > core->r && glow->b > glow->g && glow->g > glow->r && scale > 0 && life > 0);
+    ++sSparkles;
+}
 
 // Record the shared renderer's real display commands without opening a graphics frame.
 #undef OPEN_DISPS
@@ -429,6 +439,22 @@ static void CheckDraw(PlayState* play) {
     play->state.gfxCtx = NULL;
 }
 
+static void CheckSparkles(PlayState* play) {
+    Actor egg = { 0 };
+    egg.world.pos.y = 20.0f;
+    play->gameplayFrames = 1;
+    BanjoEgg_UpdateSparkles(play, &egg);
+    assert(sSparkles == 0);
+
+    play->gameplayFrames = 2;
+    BanjoEgg_UpdateSparkles(play, &egg);
+    assert(sSparkles == 1);
+
+    egg.bgCheckFlags = BGCHECKFLAG_WATER;
+    BanjoEgg_UpdateSparkles(play, &egg);
+    assert(sSparkles == 1);
+}
+
 int main(void) {
     static PlayState play;
     static Player player;
@@ -465,6 +491,7 @@ int main(void) {
     assert(EGG_SPEED(sEgg.actor) == 7.0f && sEgg.actor.velocity.y == 4.0f);
     CheckRearBounces(&play);
     CheckDraw(&play);
+    CheckSparkles(&play);
 
     for (unsigned i = 0; i < 3; ++i) {
         bombs[i].banjoEggSpawnParam = BOMB_SPAWN_BANJO_FORWARD_EGG;

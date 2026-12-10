@@ -32,6 +32,22 @@ static bool BanjoEgg_Draw(PlayState* play) {
     return true;
 }
 
+static inline void BanjoEgg_UpdateSparkles(PlayState* play, const Actor* egg) {
+    if ((play->gameplayFrames & 1) || (egg->bgCheckFlags & BGCHECKFLAG_WATER)) {
+        return;
+    }
+
+    const s16 angle = (s16)(play->gameplayFrames * 0x278Du);
+    const f32 x = Math_SinS(angle);
+    const f32 z = Math_CosS(angle);
+    Vec3f pos = { egg->world.pos.x + 4.0f * x, egg->world.pos.y + 4.0f, egg->world.pos.z + 4.0f * z };
+    Vec3f velocity = { 0.35f * x, -0.6f, 0.35f * z };
+    Vec3f accel = { 0.0f, -0.14f, 0.0f };
+    Color_RGBA8 core = { 222, 247, 255, 255 };
+    Color_RGBA8 glow = { 45, 134, 255, 255 };
+    BANJO_EGG_SPAWN_SPARKLE(play, &pos, &velocity, &accel, &core, &glow, 540, 12);
+}
+
 static Actor* BanjoEgg_Spawn(PlayState* play, const Player* player, BanjoEggDirection direction) {
     const bool forward = direction == BANJO_EGG_FORWARD;
     Vec3f origin = player->actor.world.pos;
@@ -79,3 +95,4 @@ static s32 BanjoEgg_CountActive(const PlayState* play) {
 }
 
 #undef BANJO_EGG_FIRST
+#undef BANJO_EGG_SPAWN_SPARKLE

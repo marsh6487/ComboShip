@@ -100,8 +100,14 @@ static inline bool BanjoPoseIsNativeAir(BanjoPose pose) {
     return pose >= POSE_FLAP_ENTER && pose <= POSE_FLIP_LAND_TUCKED;
 }
 
-static inline bool BanjoPosePrefersRomFallback(BanjoPose pose) {
-    return pose == POSE_ROLL || BanjoPoseIsCarry(pose) || BanjoPoseIsNativeAir(pose);
+static inline BanjoPose BanjoHdMissingActionClipPose(BanjoPose pose, BanjoActionPose action, bool hasWingLayout) {
+    if (pose == POSE_ROLL) {
+        return POSE_JUMP;
+    }
+    if (BanjoPoseIsNativeAir(pose)) {
+        return hasWingLayout && BanjoActionUsesWings(action) ? POSE_TROT : POSE_JUMP;
+    }
+    return pose;
 }
 
 static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {

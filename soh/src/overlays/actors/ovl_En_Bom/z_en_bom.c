@@ -17,6 +17,7 @@
 #define BANJO_EGG_FIRST(play) ((play)->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head)
 #define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL_25Opa(gfx)
 #define BANJO_EGG_FINALIZE_MATRIX(gfx) MATRIX_NEWMTX(gfx)
+#define BANJO_EGG_SPAWN_SPARKLE EffectSsKiraKira_SpawnDispersed
 #include "combo/gameplay/banjo/BanjoEggDraw.inc"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED)
@@ -435,6 +436,9 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
         CollisionCheck_SetAC(play, &play->colChkCtx, &this->bombCollider.base);
     }
 
+    if (thisx->params == BOMB_BODY && this->banjoEggSpawnParam) {
+        BanjoEgg_UpdateSparkles(play, thisx);
+    }
     if ((thisx->scale.x >= 0.01f) && (thisx->params != BOMB_EXPLOSION)) {
         // Play the egg cue on water contact. Sinking to the extinguish depth is part of the same entry.
         if (this->banjoEggSpawnParam && (thisx->bgCheckFlags & BGCHECKFLAG_WATER_TOUCH)) {

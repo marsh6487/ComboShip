@@ -362,7 +362,7 @@ static void BanjoHdApplyActionPose(Vtx* vertices, uint32_t count, BanjoActionPos
 
 static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose original, float speed,
                               const BanjoPlacement* placement, BanjoActionPose action, float actionPhase,
-                              bool legacyMotion) {
+                              bool carryFallback) {
     static const float stageToGame = 30.0f;
     static const char body[] = BANJO_HD_DL("body");
     static const char legs[] = BANJO_HD_DL("legs");
@@ -373,18 +373,16 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
                          ? BanjoHdSelectPose(original, BanjoMask_IsTalonTrotting(play, player))
                          : original;
     const bool nativeAir = BanjoPoseIsNativeAir(original);
-    const bool carryFallback = legacyMotion && BanjoActionIsCarry(action);
     if (carryFallback) {
         pose = action == BANJO_ACTION_CARRY_WALK ? POSE_WALK : POSE_IDLE;
-    } else if (legacyMotion && nativeAir) {
-        pose = sHdApprovedLayout && BanjoActionUsesWings(action) ? POSE_TROT : POSE_JUMP;
     } else if (!nativeAir && sHdApprovedLayout && BanjoActionUsesWings(action)) {
         // Reuse the deployed wing geometry, holding the run cycle still in the air.
         pose = POSE_TROT;
     }
     const BanjoHdClip* clip = BanjoHdLoadClip(pose);
-    if (clip == NULL && !legacyMotion && BanjoPosePrefersRomFallback(original)) {
-        return false;
+    if (clip == NULL) {
+        pose = BanjoHdMissingActionClipPose(pose, action, sHdApprovedLayout);
+        clip = BanjoHdLoadClip(pose);
     }
     const BanjoHdClip* socket = NULL;
     const BanjoHdClip* carrySource = NULL;
@@ -406,10 +404,6 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
     }
     if (clip == NULL && pose == POSE_TROT) {
         pose = nativeAir ? POSE_JUMP : original;
-        clip = BanjoHdLoadClip(pose);
-    }
-    if (clip == NULL && pose == POSE_ROLL) {
-        pose = POSE_JUMP;
         clip = BanjoHdLoadClip(pose);
     }
     if (clip == NULL && action != BANJO_ACTION_NONE) {
