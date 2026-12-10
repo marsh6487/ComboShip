@@ -47,6 +47,9 @@ void BanjoSfx_Play(BanjoSfxCue cue) {
     (void)cue;
     assert(0 && "Blast Mask explosions and ordinary bombs must use native OoT sounds");
 }
+static void BanjoEgg_UpdateSparkles(PlayState* play, const Actor* egg) {
+    assert(0 && "Blast Mask explosions and ordinary bombs must not emit Banjo egg sparkles");
+}
 void Actor_MoveXZGravity(Actor* actor) {}
 void Actor_UpdateBgCheckInfo(PlayState* play, Actor* actor, f32 wall, f32 floor, f32 ceiling, s32 flags) {}
 void Actor_PlaySfx_SurfaceBomb(PlayState* play, Actor* actor) {}

@@ -49,6 +49,7 @@ extern "C" s32 Flags_GetAllTreasure(PlayState*) { return 0; }
 extern "C" s16 Inventory_GetSkullTokenCount(s16) { return 0; }
 extern "C" void Audio_PlaySfx(u16) {}
 extern "C" bool EnFsn_IsPurahVoiceActor(const PlayState*, const Actor*) { return false; }
+extern "C" bool EnOssan_IsPurahVoiceActor(PlayState*, Actor*) { return false; }
 extern "C" void Interface_SetAButtonDoAction(PlayState*, u16) {}
 extern "C" int32_t CVarGetInteger(const char*, int32_t fallback) { return fallback; }
 
