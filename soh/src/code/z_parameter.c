@@ -6585,18 +6585,18 @@ void Interface_Draw(PlayState* play) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
 
-        const BanjoHudActions banjoHud = fullUi && pauseCtx->state == 0 && pauseCtx->debugState == 0 && player != NULL
+        // Minimal UI still draws contextual A and B action text.
+        const BanjoHudActions banjoHud = pauseCtx->state == 0 && pauseCtx->debugState == 0 && player != NULL
                                              ? BanjoMask_GetHudActions(play, player)
                                              : (BanjoHudActions){ 0 };
         bool bButtonHasAmmo = (player != NULL && PLAYER_ON_REAL_HORSE(player)) || (play->shootingGalleryStatus > 1) ||
                               (play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY && Flags_GetSwitch(play, 0x38));
         // The interface and minigames own B before the player's form or mask.
         const bool banjoOwnsB = banjoHud.active && !interfaceCtx->unk_1FA && !bButtonHasAmmo;
-        const uint8_t* banjoBLabel = banjoOwnsB && interfaceCtx->bAlpha != 0 &&
-                                             gSaveContext.buttonStatus[0] != BTN_DISABLED &&
-                                             CVarGetInteger(CVAR_COSMETIC("HUD.BButton.PosType"), 0) != HIDDEN
-                                         ? BanjoHud_LabelTexture(banjoHud.b)
-                                         : NULL;
+        const uint8_t* banjoBLabel =
+            banjoOwnsB && interfaceCtx->bAlpha != 0 && CVarGetInteger(CVAR_COSMETIC("HUD.BButton.PosType"), 0) != HIDDEN
+                ? BanjoHud_LabelTexture(banjoHud.b)
+                : NULL;
         const char* playerBAction =
             !banjoOwnsB && !interfaceCtx->unk_1FA && !bButtonHasAmmo && interfaceCtx->bAlpha != 0
                 ? Interface_GetPlayerBActionLabel(play, player)

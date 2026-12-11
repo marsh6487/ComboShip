@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import runpy
 import sys
@@ -15,11 +16,14 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
-from bake_flap import CLIPS, FLIP_LANDING_PHASE, FLIP_LAND_SAMPLES, FLIP_LAND_TUCKED, FLIP_LAUNCH_PHASE
+from bake_flap import FLIP_LANDING_PHASE, FLIP_LAND_SAMPLES, FLIP_LAND_TUCKED, FLIP_LAUNCH_PHASE, selected_clips
 from banjo_hd_roll.export_roll import prepare_stage
+from flip_body import flip_body_pose
 
 
 WING_MESHES = ("upper_VIS_O_OBJShape", "upper_VIS_O_OBJShape.001")
+ARM_JOINTS = tuple(f"{joint}{side}" for side in ("L", "R") for joint in ("Shoulder", "Arm", "Hand"))
+LEG_JOINTS = tuple(f"{joint}{side}" for side in ("L", "R") for joint in ("Leg", "Knee", "Foot"))
 BIRD_CHANNELS = {"K_All": 106, "K_Bust": 107, "K_Head": 108,
                  "K_wingL1": 100, "K_wingL2": 101, "K_wingL3": 102,
                  "K_wingR1": 103, "K_wingR2": 104, "K_wingR3": 105}
@@ -49,7 +53,7 @@ def bind_original_tracks(folded, args):
     with folded["pose_at"].__globals__["motion"] as old:
         motion = dict(old)
     frames = {}
-    for clip, (asset, count) in CLIPS.items():
+    for clip, (asset, count) in selected_clips(args.backflip_only).items():
         output = args.work / f"native_{clip}"
         export.__globals__["CLIP_IDS"] = {clip: asset}
         export(SimpleNamespace(rom=args.rom, decoder=args.decoder, samples=count, output=output))
@@ -93,6 +97,53 @@ class AirborneRig:
             self.alignment[f"K_wing{side}3"] = self.alignment[f"K_wing{side}2"]
         self.pose_at("idle", 0.0)
         self.neutral_z = self.rig.matrix_world.translation.z
+        self.sole_mesh = folded["bear_mesh"]
+        self.sole_vertices = sum(folded["run_sole_vertices"].values(), [])
+        self.neutral_floor = self.sole_height()
+        stage_rotation = self.rig.matrix_world.to_quaternion()
+        self.bear_forward = stage_rotation.inverted() @ Vector((0, -1, 0))
+
+    def sole_height(self):
+        foot_mesh = self.sole_mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return min((foot_mesh.matrix_world @ foot_mesh.data.vertices[index].co).z for index in self.sole_vertices)
+
+    def bend_elbows(self, degrees):
+        if degrees <= 0.0:
+            return
+        bpy.context.view_layer.update()
+        waist = self.pose["Waist"]
+        forward = (waist.matrix @ self.rest["Waist"].inverted()).to_quaternion() @ self.bear_forward
+        bend = math.radians(degrees)
+        for side in ("L", "R"):
+            arm = self.pose[f"Arm{side}"]
+            upper = (arm.head - self.pose[f"Shoulder{side}"].head).normalized()
+            forearm = (self.pose[f"Hand{side}"].head - arm.head).normalized()
+            if upper.angle(forearm) >= bend:
+                continue
+            toward_chest = forward + 0.35 * (waist.head - arm.head).normalized()
+            direction = toward_chest - upper * toward_chest.dot(upper)
+            if direction.length_squared < 1e-6:
+                continue
+            target = upper * math.cos(bend) + direction.normalized() * math.sin(bend)
+            turn = forearm.rotation_difference(target)
+            posed = Matrix.LocRotScale(arm.head, turn @ arm.matrix.to_quaternion(), arm.matrix.to_scale())
+            self.set_bone(arm.name, arm.parent.matrix, posed)
+
+    def pose_bear(self, clip, phase):
+        body = flip_body_pose(clip, phase)
+        if body is None:
+            self.pose_at(clip, phase)
+            return
+        arms, legs, elbow = body
+        self.pose_at("jump", arms)
+        joints = {name: self.pose[name].matrix_basis.copy() for name in ARM_JOINTS}
+        self.pose_at("jump", legs)
+        joints.update((name, self.pose[name].matrix_basis.copy()) for name in LEG_JOINTS)
+        self.pose_at(clip, phase)
+        for name, matrix in joints.items():
+            self.pose[name].matrix_basis = matrix
+        self.bend_elbows(elbow)
+        bpy.context.view_layer.update()
 
     def set_bone(self, name, parent, target):
         self.pose[name].matrix_basis = self.local[name].inverted() @ parent.inverted() @ target
@@ -153,7 +204,7 @@ class AirborneRig:
                 bird[name] = target
 
     def apply(self, clip, phase, index, show_bird):
-        self.pose_at(clip, phase)
+        self.pose_bear(clip, phase)
         stage = self.rig.matrix_world.copy()
         if clip == "flip_enter":
             # Keep feet on the launch and landing planes. The host moves the
@@ -165,6 +216,12 @@ class AirborneRig:
             ground = 0.0
         stage[2][3] = self.neutral_z + ground * (stage[2][3] - self.neutral_z)
         self.rig.matrix_world = stage
+        bpy.context.view_layer.update()
+        if ground > 0.0:
+            # Correct the new sole contact after the knee and ankle offsets.
+            stage[2][3] -= ground * (self.sole_height() - self.neutral_floor)
+            self.rig.matrix_world = stage
+            bpy.context.view_layer.update()
         scale = self.target_bird(clip, phase, index) if show_bird else 0.0
         bpy.context.view_layer.update()
         return {
@@ -172,6 +229,9 @@ class AirborneRig:
             "upper_scale": scale,
             "banjo_hip": list(stage @ self.pose["Hip"].head),
             "banjo_head": list(stage @ self.pose["Head"].head),
+            "banjo_joints": {name: list(stage @ self.pose[name].head)
+                             for name in (*ARM_JOINTS, *LEG_JOINTS, "Waist", "Head")},
+            "banjo_sole": self.sole_height(),
             "kazooie_head": list(stage @ self.pose["K_Head"].head),
             "wing_left_tip": list(stage @ self.pose["K_wingL5"].tail),
             "wing_right_tip": list(stage @ self.pose["K_wingR5"].tail),
@@ -220,7 +280,7 @@ def export(args):
             if modifier.type == "ARMATURE":
                 modifier.use_deform_preserve_volume = True
     audit = {}
-    for clip, (asset, count) in CLIPS.items():
+    for clip, (asset, count) in selected_clips(args.backflip_only).items():
         positions, normals, report = sample_action(body, recipe, names, metadata, clip,
                                                    np.linspace(0, 1, count), True, folded)
         arrays[f"positions_{clip}"], arrays[f"normals_{clip}"] = positions, normals
@@ -240,6 +300,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stage", "rig", "rom", "decoder", "work"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--backflip-only", action="store_true")
     marker = sys.argv.index("--")
     args = parser.parse_args(sys.argv[marker + 1:])
     # The approved review scripts parse Blender options when imported.

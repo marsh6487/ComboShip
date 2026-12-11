@@ -70,9 +70,16 @@ def native_adapters(game):
     adapter_start = source.rindex("#define BANJO_PLAYER_HOST ", 0, adapter_end)
     adapter_end = source.index("\n", adapter_end)
     adapters = source[adapter_start:adapter_end]
-    actions = sorted(set(re.findall(r"\bPlayer_Action_\w+\b", bodies + adapters + roll)))
+    interactions = (game_root / ("2s2h" if game == "mm" else "soh") / "Enhancements/Gameplay/BanjoMask.c").read_text()
+    interaction_gate = interactions.split("#define BANJO_CAN_DRAW_INTERACTION", 1)[1].split("#define", 1)[0]
+    interaction = function(interactions, "BanjoHostInteraction")
+    actions = sorted(set(re.findall(r"\bPlayer_Action_\w+\b", bodies + adapters + roll + interaction)))
     stubs = "\n".join(f"HOST_ACTION({action})" for action in actions)
-    return "\n\n".join(["\n".join(definitions), stubs, bodies, adapters, roll]) + "\n"
+    stubs += "\nvoid Player_SetupTalk(PlayState* play, Player* player) {}"
+    dispatch = function(source, "Player_DispatchAction") if game == "soh" else ""
+    return "\n\n".join(["\n".join(definitions), stubs, bodies, adapters, roll, dispatch,
+                          '#include "combo/gameplay/banjo/BanjoHdMotion.h"',
+                          "#define BANJO_CAN_DRAW_INTERACTION" + interaction_gate, interaction]) + "\n"
 
 
 def check_host_controls(cc, work):

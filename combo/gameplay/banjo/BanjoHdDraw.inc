@@ -18,13 +18,18 @@ static const char* const sHdBakedClips[POSE_HD_COUNT] = {
     BANJO_HD_ARCHIVE_ROOT "carry_idle.bin", BANJO_HD_ARCHIVE_ROOT "carry_walk.bin", BANJO_HD_ARCHIVE_ROOT "carry_throw.bin",
     BANJO_HD_ARCHIVE_ROOT "flap_enter.bin", BANJO_HD_ARCHIVE_ROOT "flap.bin", BANJO_HD_ARCHIVE_ROOT "flip_enter.bin",
     BANJO_HD_ARCHIVE_ROOT "flip_hold.bin", BANJO_HD_ARCHIVE_ROOT "flip_exit.bin", BANJO_HD_ARCHIVE_ROOT "flip_land_tucked.bin",
+    BANJO_HD_ARCHIVE_ROOT "door_left.bin", BANJO_HD_ARCHIVE_ROOT "door_right.bin", BANJO_HD_ARCHIVE_ROOT "present_item.bin",
 };
 
-enum { BANJO_HD_CARRY_LIFT_SOCKET = POSE_CARRY_THROW - POSE_CARRY_IDLE + 1 };
+enum {
+    BANJO_HD_CARRY_LIFT_SOCKET = POSE_CARRY_THROW - POSE_CARRY_IDLE + 1,
+    BANJO_HD_ITEM_SOCKET,
+};
 
 static const char* const sHdCarrySocketEntries[] = {
     BANJO_HD_ARCHIVE_ROOT "carry_idle_socket.bin", BANJO_HD_ARCHIVE_ROOT "carry_walk_socket.bin",
     BANJO_HD_ARCHIVE_ROOT "carry_throw_socket.bin", [BANJO_HD_CARRY_LIFT_SOCKET] = BANJO_HD_ARCHIVE_ROOT "carry_lift_socket.bin",
+    [BANJO_HD_ITEM_SOCKET] = BANJO_HD_ARCHIVE_ROOT "present_item_socket.bin",
 };
 
 typedef enum {
@@ -123,7 +128,8 @@ static const BanjoHdClip* BanjoHdLoadClip(BanjoPose pose) {
     if (pose >= POSE_HD_COUNT) {
         return NULL;
     }
-    if ((pose == POSE_ROLL || BanjoPoseIsCarry(pose) || BanjoPoseIsNativeAir(pose)) && !sHdApprovedLayout) {
+    if ((pose == POSE_ROLL || BanjoPoseIsCarry(pose) || BanjoPoseIsNativeAir(pose) || pose >= POSE_DOOR_LEFT) &&
+        !sHdApprovedLayout) {
         return NULL;
     }
     BanjoHdClip* clip = &sHdClips[pose];
@@ -233,9 +239,10 @@ static void BanjoHdUpdatePlayback(const PlayState* play, const Player* player, B
     // interpolate different body poses into each other.
     const float start = pose == POSE_TROT ? BANJO_HD_TROT_CONTACT_PHASE : 0.0f;
     float phase = start;
-    if (action != BANJO_ACTION_NONE) {
+    if (action != BANJO_ACTION_NONE && action != BANJO_ACTION_WAIT) {
         phase = BanjoActionClipPhase(pose, action, actionPhase);
-    } else if (continuous && motion->pose == pose && motion->action == action) {
+    } else if (continuous && motion->pose == pose &&
+               (motion->action == BANJO_ACTION_NONE || motion->action == BANJO_ACTION_WAIT)) {
         phase = BanjoHdAdvance(pose, motion->phase, speed, units);
     }
     const uint32_t blinkTicks = continuous ? motion->blinkTicks + units : 0;
@@ -323,8 +330,15 @@ static void BanjoHdPosePeckVertex(const BanjoPeck* peck, float bindY, float poin
 }
 
 static void BanjoHdApplyActionPose(Vtx* vertices, uint32_t count, BanjoActionPose action, float phase, bool useParts) {
-    const BanjoActionMotion motion = BanjoActionGetMotion(action, phase, 1.60f * BANJO_HD_POSITION_PRECISION);
-    const bool grounded = BanjoActionAnchorsToGround(action);
+    BanjoActionMotion motion = BanjoActionGetMotion(action, phase, 1.60f * BANJO_HD_POSITION_PRECISION);
+    const bool flipping = BanjoActions_IsFlip(action);
+    if (flipping) {
+        // The skinned jump contributes the bend while this transform supplies the rotation.
+        motion.crouch *= 0.5f;
+        motion.tuck *= 0.6f;
+    }
+    const bool grounded = BanjoActionAnchorsToGround(action) ||
+                          (action == BANJO_ACTION_FLIP_ENTER && phase < BANJO_FLIP_LAUNCH_PHASE);
     const bool wings = useParts && BanjoActionUsesWings(action);
     const bool forwardPeck = useParts && action == BANJO_ACTION_EGG_FORWARD;
     const BanjoPeck peck = forwardPeck ? BanjoActionPeck(phase) : (BanjoPeck){ 0 };
@@ -375,6 +389,7 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
     BanjoPose pose = action == BANJO_ACTION_NONE
                          ? BanjoHdSelectPose(original, BanjoMask_IsTalonTrotting(play, player))
                          : original;
+    const bool flipping = BanjoActions_IsFlip(action);
     const bool nativeAir = BanjoPoseIsNativeAir(original);
     if (carryFallback) {
         pose = action == BANJO_ACTION_CARRY_WALK ? POSE_WALK : POSE_IDLE;
@@ -404,6 +419,8 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
                 return false;
             }
         }
+    } else if (pose == POSE_PRESENT_ITEM && clip != NULL) {
+        socket = BanjoHdLoadCarrySocket(BANJO_HD_ITEM_SOCKET, clip->count, NULL);
     }
     if (clip == NULL && pose == POSE_TROT) {
         pose = nativeAir ? POSE_JUMP : original;
@@ -447,7 +464,8 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
     if (vertices == NULL) {
         return false;
     }
-    if (action != BANJO_ACTION_NONE && action != BANJO_ACTION_JUMP && crouchRig == NULL && pose != POSE_ROLL &&
+    if (action != BANJO_ACTION_NONE && action != BANJO_ACTION_WAIT && action != BANJO_ACTION_JUMP &&
+        crouchRig == NULL && pose != POSE_ROLL && pose != POSE_PRESENT_ITEM && !BanjoActionIsDoor(action) &&
         !BanjoActionIsCarry(action) && !BanjoPoseIsNativeAir(pose)) {
         const bool useParts = pose == POSE_TROT || (sHdApprovedLayout && action == BANJO_ACTION_EGG_FORWARD);
         BanjoHdApplyActionPose(vertices, sHdMesh.count, action, actionPhase, useParts);
@@ -482,22 +500,26 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
             const int16_t second = BanjoHdS16(carry.b + axis * 2);
             local[axis] = first + (second - first) * carry.blend;
         }
-        BanjoSyncCarrySocket(play, player, &model, local);
+        BanjoSyncSocket(play, player, &model, local, action);
+    } else if (action == BANJO_ACTION_PRESENT_ITEM) {
+        BanjoSyncDefaultItemSocket(play, player, &model, actionPhase, BANJO_HD_POSITION_PRECISION);
     } else if (carryFallback) {
         // Older packs lack posed carry joints. Keep the host prop in front of
         // Banjo, following the lift/drop and player transform.
         const float lift = BanjoActionIsCarryTransfer(action) ? BanjoActionEase(actionPhase) : 1.0f;
         const float local[] = { 0.0f, (0.32f + 0.61f * lift) * BANJO_HD_POSITION_PRECISION,
                                  (0.12f + 0.45f * lift) * BANJO_HD_POSITION_PRECISION };
-        BanjoSyncCarrySocket(play, player, &model, local);
+        BanjoSyncSocket(play, player, &model, local, action);
     }
 
     // Every packed buffer also contains the hidden eyelid groups, so changing
     // eyelids keeps the interpolation vertex layout stable.
+    const BanjoActionPose interpolationAction = flipping ? BANJO_ACTION_FLIP_ENTER : action;
+    const BanjoPose interpolationPose = flipping && BanjoPoseIsNativeAir(pose) ? POSE_FLIP_ENTER : pose;
     const CrossoverMeshPose record = {
         player, play->state.frames, BANJO_SCENE_ID(play), play->roomCtx.curRoom.num,
         { fitted.position.x, fitted.position.y, fitted.position.z },
-        UINT64_C(0x8000000000000000) | ((uint64_t)action << 8) | pose,
+        UINT64_C(0x8000000000000000) | ((uint64_t)interpolationAction << 8) | interpolationPose,
     };
     FrameInterpolation_RecordCrossoverMesh(CROSSOVER_MESH_BANJO, &record, vertices, sHdMesh.count);
     if (BanjoMask_IsActionTraceEnabled()) {

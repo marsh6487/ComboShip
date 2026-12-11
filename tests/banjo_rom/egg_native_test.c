@@ -114,6 +114,11 @@ void BANJO_EGG_SPAWN_SPARKLE(PlayState* play, Vec3f* pos, Vec3f* velocity, Vec3f
 }
 
 // Record the shared renderer's real display commands without opening a graphics frame.
+static void EggSetupTranslucent(GraphicsContext* gfx) {
+    gDPPipeSync(gfx->polyXlu.p++);
+    gDPSetCycleType(gfx->polyXlu.p++, G_CYC_2CYCLE);
+}
+
 #undef OPEN_DISPS
 #undef CLOSE_DISPS
 #define OPEN_DISPS(gfx) GraphicsContext* __gfxCtx = (gfx)
@@ -121,7 +126,7 @@ void BANJO_EGG_SPAWN_SPARKLE(PlayState* play, Vec3f* pos, Vec3f* velocity, Vec3f
 #define BANJO_EGG_RESOURCE_OWNER EGG_OWNER
 #define BANJO_EGG_FIRST(play) LIST_FIRST(&(play)->actorCtx.actorLists[EGG_CATEGORY])
 #define BANJO_EGG_SETUP_OPA(gfx) gDPPipeSync((gfx)->polyOpa.p++)
-#define BANJO_EGG_SETUP_XLU(gfx) gDPPipeSync((gfx)->polyXlu.p++)
+#define BANJO_EGG_SETUP_XLU(gfx) EggSetupTranslucent(gfx)
 #define BANJO_EGG_FINALIZE_MATRIX(gfx) (&sDrawMatrix)
 #define BANJO_EGG_ALLOC_GFX(gfx, size) EggAllocateGraphics(gfx, size)
 #include "combo/gameplay/banjo/BanjoEggDraw.inc"
@@ -513,6 +518,55 @@ static const void* FirstSpriteTexture(Gfx* begin, Gfx* end) {
     return NULL;
 }
 
+static void CheckCroppedBillboard(PlayState* play) {
+    enum { WIDTH = 13, HEIGHT = 11 };
+    // Cropped sprite rows can be narrower than the tile's aligned stride.
+    static const uint8_t pixels[WIDTH * HEIGHT * 4];
+    const BkSpriteFrame frame = { .width = WIDTH, .height = HEIGHT, .chunkCount = 1,
+                                  .chunks = { { .width = WIDTH, .height = HEIGHT, .pixels = pixels } } };
+    Gfx opaque[96] = { 0 };
+    Gfx translucent[96] = { 0 };
+    Gfx expected[4];
+    gDPSetCycleType(&expected[0], G_CYC_1CYCLE);
+    gDPSetRenderMode(&expected[1], G_RM_AA_ZB_XLU_SURF, G_RM_AA_ZB_XLU_SURF2);
+    gDPSetCombineMode(&expected[2], G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+    gDPLoadTile(&expected[3], G_TX_LOADTILE, 0, 0, (WIDTH - 1) << G_TEXTURE_IMAGE_FRAC,
+                (HEIGHT - 1) << G_TEXTURE_IMAGE_FRAC);
+
+    static GraphicsContext gfx;
+    play->state.gfxCtx = &gfx;
+    for (unsigned bytesPerTexel = 2; bytesPerTexel <= 4; bytesPerTexel += 2) {
+        BkSprite sprite = { .frameCount = 1, .bytesPerTexel = bytesPerTexel };
+        gfx.polyOpa.p = opaque;
+        gfx.polyOpa.d = opaque + ARRAY_COUNT(opaque);
+        gfx.polyXlu.p = translucent;
+        gfx.polyXlu.d = translucent + ARRAY_COUNT(translucent);
+        BanjoEgg_DrawBillboard(play, &sprite, &frame, (Vec3f){ 0 }, 40.0f, 0, 128);
+        assert(FirstSpriteTexture(translucent, gfx.polyXlu.p) == pixels);
+        unsigned mode = 0;
+        bool drew = false;
+        for (const Gfx* command = translucent; command < gfx.polyXlu.p; ++command) {
+            const unsigned opcode = command->words.w0 >> 24;
+            if (opcode == G_SETTIMG) {
+                assert((command->words.w0 & 0xFFF) + 1 == WIDTH);
+                assert(((command->words.w0 >> 19) & 3) == (bytesPerTexel == 2 ? G_IM_SIZ_16b : G_IM_SIZ_32b));
+            }
+            for (unsigned i = 0; i < ARRAY_COUNT(expected); ++i) {
+                if (command->words.w0 == expected[i].words.w0 && command->words.w1 == expected[i].words.w1) {
+                    mode |= 1u << i;
+                }
+            }
+            if (opcode == G_TRI2) {
+                assert(mode == (1u << ARRAY_COUNT(expected)) - 1);
+                drew = true;
+            }
+        }
+        assert(drew);
+    }
+    play->state.gfxCtx = NULL;
+    puts("PASS cropped RGBA16 and RGBA32 egg billboards use one texture with alpha blending");
+}
+
 static void CheckNativeArt(PlayState* play, const char* romPath) {
     assert(BanjoRom_Load(romPath));
     Gfx opaque[96] = { 0 };
@@ -623,5 +677,6 @@ int main(int argc, char** argv) {
     if (argc == 2) {
         CheckNativeArt(&play, argv[1]);
     }
+    CheckCroppedBillboard(&play);
     puts("PASS native Banjo egg travel, bounces, capacity, rendering, and water entry cues and extinguish effects");
 }

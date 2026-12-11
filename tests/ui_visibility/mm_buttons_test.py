@@ -30,6 +30,8 @@ static s16 sAButtonDoActionTexScales[LANGUAGE_MAX] = {100,100,100,100,100};
 static f32 sBButtonDoActionTextureScales[LANGUAGE_MAX] = {100,100,100,100,100};
 static s16 sBButtonDoActionTextureScale;
 static s16 sBButtonDoActionXPositions[LANGUAGE_MAX], sBButtonDoActionYPositions[LANGUAGE_MAX];
+static unsigned char blastLabel;
+static TexturePtr doActionTbl[DO_ACTION_MAX] = { [DO_ACTION_EXPLODE] = &blastLabel };
 u8 MasterCycle_IsRiding(void) { return 0; }
 #define PLAYER_ON_REAL_HORSE(player) (((player)->stateFlags1 & PLAYER_STATE1_800000) && !MasterCycle_IsRiding())
 void Interface_DrawItemIconTexture(PlayState* play, TexturePtr tex, s16 button) { ++itemIcons; }
@@ -70,6 +72,9 @@ fixture+=function(inventory_source,'Inventory_GetEquippedBItem')
 fixture+='#include "mods/items/helpers/sword_equip.h"\n'
 fixture+=function(source,'Interface_RestoreStashedSword')
 fixture+='\n'.join(function(source,name) for name in ['Interface_IsFullUi','Interface_GetBanjoHudActions',
+                                                       'Interface_IsExtraMaskActionSwordItem',
+                                                       'Interface_PlayerBActionReplacesItem',
+                                                       'Interface_SetBButtonPlayerDoAction',
                                                        'Interface_DrawBButtonIcons','Interface_DrawAButton',
                                                        'Interface_UpdateDekuFlightBButton','Interface_UpdateButtonsPart2'])
 fixture+=r'''
@@ -92,12 +97,22 @@ static void CheckBanjoHud(PlayState* play) {
     Interface_DrawAButton(play);
     assert(lastActionLabel == &nativeOpen);
 
-    sBanjoHud.b = BANJO_HUD_TOSS_EGG;
-    sBanjoHud.forwardEgg = true;
+    // The action labels keep their slots in Minimal UI with the button art hidden.
+    const int beforeMinimal = enabled;
+    enabled = 0;
+    sBanjoHud = (BanjoHudActions){ .active = true, .forwardEgg = true, .a = BANJO_HUD_BACKFLIP,
+                                  .b = BANJO_HUD_TOSS_EGG };
+    hud->aButtonDoAction = DO_ACTION_NONE;
+    const int previousShadows = shadowCalls;
+    Interface_DrawAButton(play);
+    assert(lastActionLabel == sBanjoHudBackflip && shadowCalls == previousShadows);
     const int previousIcons = itemIcons;
     Gfx* start = gfx->overlay.p;
+    const u8 bStatus = gSaveContext.buttonStatus[EQUIP_SLOT_B];
+    gSaveContext.buttonStatus[EQUIP_SLOT_B] = BTN_DISABLED;
     Interface_DrawBButtonIcons(play);
     assert(itemIcons == previousIcons);
+    gSaveContext.buttonStatus[EQUIP_SLOT_B] = bStatus;
     const void* expected[] = { sBanjoHudTossEgg, sBanjoHudForwardEgg };
     unsigned count = 0;
     for (Gfx* cmd = start; cmd < gfx->overlay.p; ++cmd) {
@@ -108,12 +123,42 @@ static void CheckBanjoHud(PlayState* play) {
     }
     assert(count == ARRAY_COUNT(expected));
 
-    sBanjoHud.b = BANJO_HUD_NONE;
-    sBanjoHud.forwardEgg = false;
+    sBanjoHud = (BanjoHudActions){ .active = true };
+    const int previousLabels = actionLabels;
+    Interface_DrawAButton(play);
+    assert(actionLabels == previousLabels);
     start = gfx->overlay.p;
     Interface_DrawBButtonIcons(play);
     assert(itemIcons == previousIcons && gfx->overlay.p == start);
+    enabled = beforeMinimal;
     sBanjoHud = (BanjoHudActions){ 0 };
+}
+
+static void CheckGreatFairySwordBlastLabel(PlayState* play, Player* player) {
+    InterfaceContext* hud = &play->interfaceCtx;
+    const ItemId previous = BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B);
+    BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) = ITEM_SWORD_GREAT_FAIRY;
+    player->currentMask = PLAYER_MASK_BLAST;
+    assert(Inventory_GetEquippedBItem() == ITEM_SWORD_GREAT_FAIRY);
+    Interface_SetBButtonPlayerDoAction(play, DO_ACTION_EXPLODE);
+    const int previousIcons = itemIcons;
+    Gfx* start = play->state.gfxCtx->overlay.p;
+    Interface_DrawBButtonIcons(play);
+    unsigned labels = 0;
+    for (Gfx* cmd = start; cmd < play->state.gfxCtx->overlay.p; ++cmd) {
+        if ((cmd->words.w0 >> 24) == G_SETTIMG) {
+            assert((const void*)cmd->words.w1 == &blastLabel);
+            ++labels;
+        }
+    }
+    assert(labels == 1 && itemIcons == previousIcons);
+    assert(BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) == ITEM_SWORD_GREAT_FAIRY);
+    hud->bButtonPlayerDoActionActive = false;
+    hud->bButtonPlayerDoAction = DO_ACTION_NONE;
+    player->currentMask = PLAYER_MASK_NONE;
+    Interface_DrawBButtonIcons(play);
+    assert(itemIcons == previousIcons + 1);
+    BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) = previous;
 }
 
 static void CheckDekuFlower(PlayState* play, Player* player) {
@@ -246,6 +291,7 @@ int main(void) {
  Interface_DrawAButton(&play); assert(shadowCalls==1 && actionLabels==2);
  Interface_DrawBButtonIcons(&play); assert(itemIcons==3);
  CheckBanjoHud(&play);
+ CheckGreatFairySwordBlastLabel(&play, &player);
  const int previousShadows = shadowCalls, previousLabels = actionLabels;
  enabled=0; play.pauseCtx.state=PAUSE_STATE_MAIN;
  Interface_DrawAButton(&play); assert(shadowCalls==previousShadows + 1 && actionLabels==previousLabels + 1);

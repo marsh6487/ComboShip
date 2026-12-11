@@ -54,13 +54,23 @@ static void BanjoMask_PlayStrideSfx(const PlayState* play, const Player* player,
     previous.phase = phase;
 }
 
-static void BanjoSyncCarrySocket(PlayState* play, Player* player, const MtxF* model, const float local[3]) {
+static void BanjoSyncSocket(PlayState* play, Player* player, const MtxF* model, const float local[3],
+                            BanjoActionPose action) {
     float socket[3];
     for (size_t axis = 0; axis < ARRAY_COUNT(socket); ++axis) {
         socket[axis] = local[0] * model->mf[0][axis] + local[1] * model->mf[1][axis] +
                        local[2] * model->mf[2][axis] + model->mf[3][axis];
     }
-    BanjoMask_SyncCarrySocket(play, player, socket);
+    if (action == BANJO_ACTION_PRESENT_ITEM) {
+        BANJO_GET_ITEM_REFERENCE = (Vec3f){ socket[0], socket[1], socket[2] };
+    } else {
+        BanjoMask_SyncCarrySocket(play, player, socket);
+    }
+}
+
+static void BanjoSyncDefaultItemSocket(PlayState* play, Player* player, const MtxF* model, float phase, float units) {
+    const float local[] = { 0.0f, units * (0.92f + 0.58f * BanjoActionEase(phase)), units * 0.30f };
+    BanjoSyncSocket(play, player, model, local, BANJO_ACTION_PRESENT_ITEM);
 }
 
 #include "BanjoHdDraw.inc"
@@ -89,6 +99,7 @@ enum {
     BANJO_CARRY_WALK = 0x73,
     BANJO_FALL = 0xB0,
     BANJO_CARRY_THROW = 0x11B,
+    BANJO_JIGGY = 0x2E,
     BANJO_PLAYER_MODEL = 0x34E,
 };
 
@@ -96,6 +107,7 @@ static const uint16_t sBanjoClipIds[POSE_COUNT] = {
     BANJO_IDLE, BANJO_WALK, BANJO_RUN, BANJO_JUMP, BANJO_FALL, BANJO_SWIM, BANJO_TREAD_WATER, BANJO_TROT, BANJO_ROLL,
     BANJO_CARRY_IDLE, BANJO_CARRY_WALK, BANJO_CARRY_THROW,
     BANJO_FLAP_ENTER, BANJO_FLAP, BANJO_FLIP_ENTER, BANJO_FLIP_HOLD, BANJO_FLIP_EXIT, BANJO_FLIP_ENTER,
+    BANJO_WALK, BANJO_WALK, BANJO_JIGGY,
     BANJO_FLY, BANJO_DART_WINDUP, BANJO_DART, BANJO_TROT_IDLE,
 };
 
@@ -392,13 +404,15 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     const float previousCursor = state->cursor;
     const float cursor = extendsPose ? previousCursor + step : 0.0f;
     state->cursor = span <= 0.0f ? 0.0f : (pose == POSE_JUMP ? fminf(cursor, span) : fmodf(cursor, span));
-    if (action != BANJO_ACTION_NONE) {
+    if (action != BANJO_ACTION_NONE && action != BANJO_ACTION_WAIT) {
         float clipPhase = BanjoActionClipPhase(clipPose, action, actionPhase);
         if (clipPose == POSE_ROM_DART_WINDUP) {
             clipPhase = 0.6905f * actionPhase / dartWindup;
         } else if (clipPose == POSE_ROM_DART) {
             const float dashSeconds = (actionPhase * BANJO_DART_TICKS - BANJO_DART_WINDUP_TICKS) / 60.0f;
             clipPhase = fmodf(dashSeconds / 0.30f, 1.0f);
+        } else if (clipPose == POSE_PRESENT_ITEM) {
+            clipPhase = BanjoItemJigPhase(actionPhase);
         }
         state->cursor = span * clipPhase;
     } else if (pose == POSE_TROT && span > 0.0f) {
@@ -442,7 +456,7 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     }
     BkModel_ComputeBoneMatrices(&sBanjoModel, sBanjoChannels, sBanjoBones);
     state->hasSocket = false;
-    if (BanjoPoseIsCarry(clipPose)) {
+    if (BanjoPoseIsCarry(clipPose) || clipPose == POSE_PRESENT_ITEM) {
         // baModel_getPosition places the carried actor between references 5 and 6.
         BkReferencePoint hands[] = { { .index = 5 }, { .index = 6 } };
         BkMesh_BuildWithReferencePoints(&state->mesh, &sBanjoModel, sBanjoBones, selectors, hands, ARRAY_COUNT(hands));
@@ -454,7 +468,8 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
         BkMesh_Build(&state->mesh, &sBanjoModel, sBanjoBones, selectors);
     }
     if (action != BANJO_ACTION_NONE && action != BANJO_ACTION_JUMP && clipPose != POSE_ROLL &&
-        !BanjoActionIsCarry(action) && !nativeAir) {
+        action != BANJO_ACTION_WAIT && !BanjoActionIsCarry(action) && !nativeAir &&
+        !BanjoActionIsDoor(action) && clipPose != POSE_PRESENT_ITEM) {
         BanjoApplyRomActionPose(&state->mesh, action, actionPhase, deployed);
     }
     return &state->mesh;
@@ -497,10 +512,6 @@ bool BanjoMask_IsActionTraceEnabled(void) {
     return CVarGetInteger(BANJO_ACTION_TRACE_CVAR, 0) != 0 && CVarGetInteger(BANJO_MODE_CVAR, 0) != 0;
 }
 
-static bool BanjoMask_UsesBody(const PlayState* play, const Player* player) {
-    return BanjoMask_IsEquipped(play, player) && BANJO_CAN_DRAW_BODY(play, player);
-}
-
 bool BanjoMask_CanControl(const PlayState* play, const Player* player) {
     if (!BanjoMask_IsEquipped(play, player)) {
         if (player == GET_PLAYER(play)) {
@@ -522,7 +533,7 @@ bool BanjoMask_CanControl(const PlayState* play, const Player* player) {
 }
 
 bool BanjoMask_UsesCarryStrideSfx(const PlayState* play, const Player* player) {
-    if (BanjoRom_Get() == NULL || !BanjoMask_UsesBody(play, player) ||
+    if (BanjoRom_Get() == NULL || !BanjoMask_IsEquipped(play, player) || !BANJO_CAN_DRAW_BODY(play, player) ||
         BanjoMask_GetCarryPose(play, player, NULL) != BANJO_ACTION_CARRY_WALK) {
         return false;
     }
@@ -566,7 +577,12 @@ static float BanjoCarryPlaybackPhase(const PlayState* play, const Player* player
 }
 
 bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
-    if (!BanjoMask_UsesBody(play, player)) {
+    if (!BanjoMask_IsEquipped(play, player)) {
+        return false;
+    }
+    float actionPhase = 0.0f;
+    BanjoActionPose action = BanjoHostInteraction(player, &actionPhase);
+    if (action == BANJO_ACTION_NONE && !BANJO_CAN_DRAW_BODY(play, player)) {
         return false;
     }
 
@@ -574,8 +590,9 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     if (!isfinite(speed)) {
         return false;
     }
-    float actionPhase = 0.0f;
-    BanjoActionPose action = BanjoMask_GetCarryPose(play, player, &actionPhase);
+    if (action == BANJO_ACTION_NONE) {
+        action = BanjoMask_GetCarryPose(play, player, &actionPhase);
+    }
     if (action == BANJO_ACTION_NONE) {
         action = BanjoMask_GetActionPose(play, player, &actionPhase);
     } else if (action == BANJO_ACTION_CARRY_IDLE || action == BANJO_ACTION_CARRY_WALK) {
@@ -622,10 +639,14 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
     if (vertices == NULL) {
         return false;
     }
-    if (sBanjoPlayer.hasSocket) {
+    if (sBanjoPlayer.hasSocket || action == BANJO_ACTION_PRESENT_ITEM) {
         MtxF model;
         MakeModelMatrix(&placement, &model);
-        BanjoSyncCarrySocket(play, player, &model, sBanjoPlayer.socket);
+        if (sBanjoPlayer.hasSocket) {
+            BanjoSyncSocket(play, player, &model, sBanjoPlayer.socket, action);
+        } else {
+            BanjoSyncDefaultItemSocket(play, player, &model, actionPhase, 30.0f * MODEL_PRECISION / placement.scale);
+        }
     }
     const CrossoverMeshPose pose = {
         player, play->state.frames, BANJO_SCENE_ID(play), play->roomCtx.curRoom.num,

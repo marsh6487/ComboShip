@@ -29,7 +29,6 @@ bool sSongMarkerRegistered = false;
 bool CanDrawWorldMarkers(const PlayState* play) {
     return !UiVisibility_IsHidden() && SongMarkerHost::RoomReady(play) && play->pauseCtx.state == 0 &&
            play->csCtx.state == CS_STATE_IDLE &&
-           play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
            play->gameOverCtx.state == GAMEOVER_INACTIVE && play->msgCtx.msgMode == MSGMODE_NONE;
 }
 
@@ -152,9 +151,13 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
         if (!CanDrawWorldMarkers(play) || !player || (player->stateFlags1 & PLAYER_STATE1_DEAD))
             return;
         const bool playerInCutscene = Player_InCsMode(play);
-        const bool drawSongs = songAtlas && !playerInCutscene;
-        const bool drawEntrances = entranceAtlas && (!playerInCutscene || SongMarkerHost::IsEntranceWalk(play, player));
-        if (!drawSongs && !drawEntrances)
+        const bool transitionIdle = play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF;
+        const bool drawSongs = songAtlas && transitionIdle && !playerInCutscene;
+        const bool drawEntrances = entranceAtlas && transitionIdle &&
+                                   (!playerInCutscene || SongMarkerHost::IsEntranceWalk(play, player));
+        const float shopReveal = entranceAtlas && !transitionIdle ? SongMarkerHost::ShopMarkerRevealOpacity(play, player)
+                                                                 : 0.f;
+        if (!drawSongs && !drawEntrances && shopReveal <= 0.f)
             return;
 
         const float scale = viewport.image.height / 720.0f;
@@ -182,17 +185,20 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
                 }
             }
         }
-        if (drawEntrances) {
+        if (drawEntrances || shopReveal > 0.f) {
             std::vector<int32_t> drawn;
             EntranceMarkerHost::VisitAnchors(play, player, [&](int32_t source, Vec3f position) {
                 if (std::find(drawn.begin(), drawn.end(), source) != drawn.end())
+                    return;
+                if (!drawEntrances && !EntranceMarkerHost::IsShopDoorway(source))
                     return;
                 const std::string label = EntranceMarkerHost::DestinationLabel(source);
                 PickupCounter::Point anchor;
                 float alpha;
                 if (label.empty() || !PlaceWorldMarker(play, player, viewport, position, mirrored, 12.f, anchor, alpha))
                     return;
-                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, alpha, cycle);
+                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, alpha * (drawEntrances ? 1.f : shopReveal),
+                                   cycle);
                 drawn.push_back(source);
             });
         }

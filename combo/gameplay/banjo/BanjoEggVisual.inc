@@ -73,6 +73,9 @@ static void BanjoEgg_DrawBillboard(PlayState* play, const BkSprite* sprite, cons
     OPEN_DISPS(gfx);
     Gfx** dl = &POLY_XLU_DISP;
     BANJO_EGG_SETUP_XLU(gfx);
+    // The host setup uses two cycles. These sprites load a single texture tile.
+    gDPSetCycleType((*dl)++, G_CYC_1CYCLE);
+    gDPSetRenderMode((*dl)++, G_RM_AA_ZB_XLU_SURF, G_RM_AA_ZB_XLU_SURF2);
     gSPGrayscale((*dl)++, false);
     gSPMatrix((*dl)++, matrix, G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     gSPClearGeometryMode((*dl)++, G_CULL_BOTH | G_FOG | G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
@@ -95,12 +98,15 @@ static void BanjoEgg_DrawBillboard(PlayState* play, const BkSprite* sprite, cons
                               .tc = { x * 32, y * 32 },
                               .cn = { 255, 255, 255, 255 } } };
         }
+        // The decoded crop stores its rows tightly, even when the tile is padded in TMEM.
         if (sprite->bytesPerTexel == 2) {
-            gDPLoadTextureBlock((*dl)++, chunk->pixels, G_IM_FMT_RGBA, G_IM_SIZ_16b, chunk->width, chunk->height, 0,
-                                G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            gDPLoadTextureTile((*dl)++, chunk->pixels, G_IM_FMT_RGBA, G_IM_SIZ_16b, chunk->width, chunk->height, 0, 0,
+                               chunk->width - 1, chunk->height - 1, 0, G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK,
+                               G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
         } else {
-            gDPLoadTextureBlock((*dl)++, chunk->pixels, G_IM_FMT_RGBA, G_IM_SIZ_32b, chunk->width, chunk->height, 0,
-                                G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            gDPLoadTextureTile((*dl)++, chunk->pixels, G_IM_FMT_RGBA, G_IM_SIZ_32b, chunk->width, chunk->height, 0, 0,
+                               chunk->width - 1, chunk->height - 1, 0, G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK,
+                               G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
         }
         gSPVertex((*dl)++, (uintptr_t)vertices, 4, 0);
         gSP2Triangles((*dl)++, 0, 2, 1, 0, 1, 2, 3, 0);

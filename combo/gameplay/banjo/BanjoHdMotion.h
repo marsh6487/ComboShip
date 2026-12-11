@@ -7,8 +7,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "BanjoActions.h"
 #include "BanjoHdArchive.h"
-#include "BanjoMask.h"
 
 typedef enum {
     POSE_IDLE,
@@ -29,6 +29,9 @@ typedef enum {
     POSE_FLIP_HOLD,
     POSE_FLIP_EXIT,
     POSE_FLIP_LAND_TUCKED,
+    POSE_DOOR_LEFT,
+    POSE_DOOR_RIGHT,
+    POSE_PRESENT_ITEM,
     POSE_HD_COUNT,
     POSE_ROM_FLIGHT = POSE_HD_COUNT,
     POSE_ROM_DART_WINDUP,
@@ -102,7 +105,21 @@ static inline bool BanjoPoseIsCarry(BanjoPose pose) {
 }
 
 static inline bool BanjoPoseIsNativeAir(BanjoPose pose) {
-    return pose >= POSE_FLAP_ENTER && pose <= POSE_ROM_DART;
+    return (pose >= POSE_FLAP_ENTER && pose <= POSE_FLIP_LAND_TUCKED) ||
+           (pose >= POSE_ROM_FLIGHT && pose <= POSE_ROM_DART);
+}
+
+static inline float BanjoInteractionPhase(float frame, float end) {
+    return fminf(fmaxf(frame / fmaxf(end, 1.0f), 0.0f), 1.0f);
+}
+
+static inline bool BanjoActionIsDoor(BanjoActionPose action) {
+    return action == BANJO_ACTION_DOOR_LEFT || action == BANJO_ACTION_DOOR_RIGHT;
+}
+
+// The native Jiggy performance lifts the reward before the swallow.
+static inline float BanjoItemJigPhase(float phase) {
+    return 0.08f + 0.56f * BanjoActionEase(phase);
 }
 
 static inline BanjoPose BanjoHdMissingActionClipPose(BanjoPose pose, BanjoActionPose action, bool hasWingLayout) {
@@ -112,13 +129,20 @@ static inline BanjoPose BanjoHdMissingActionClipPose(BanjoPose pose, BanjoAction
     if (BanjoPoseIsNativeAir(pose)) {
         return hasWingLayout && BanjoActionUsesWings(action) ? POSE_TROT : POSE_JUMP;
     }
+    if (pose == POSE_PRESENT_ITEM) {
+        return POSE_JUMP;
+    }
+    if (BanjoActionIsDoor(action)) {
+        return POSE_WALK;
+    }
     return pose;
 }
 
 static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {
     return action == BANJO_ACTION_ROLL || action == BANJO_ACTION_CROUCH || action == BANJO_ACTION_EGG ||
            action == BANJO_ACTION_EGG_FORWARD || action == BANJO_ACTION_POUND_IMPACT ||
-           action == BANJO_ACTION_POUND_LAND;
+           action == BANJO_ACTION_POUND_LAND || BanjoActions_IsFlipLanding(action) ||
+           action == BANJO_ACTION_PRESENT_ITEM;
 }
 
 static inline BanjoPose BanjoActionBasePose(BanjoActionPose action) {
@@ -155,6 +179,12 @@ static inline BanjoPose BanjoActionBasePose(BanjoActionPose action) {
             return POSE_FLIP_EXIT;
         case BANJO_ACTION_FLIP_LAND_TUCKED:
             return POSE_FLIP_LAND_TUCKED;
+        case BANJO_ACTION_DOOR_LEFT:
+            return POSE_DOOR_LEFT;
+        case BANJO_ACTION_DOOR_RIGHT:
+            return POSE_DOOR_RIGHT;
+        case BANJO_ACTION_PRESENT_ITEM:
+            return POSE_PRESENT_ITEM;
         default:
             return POSE_IDLE;
     }
@@ -181,7 +211,45 @@ static inline BanjoPeck BanjoActionPeck(float phase) {
                         BanjoActionEase((amount - 0.27f) / 0.73f) };
 }
 
+static inline float BanjoFlipBodyPhase(BanjoActionPose action, float phase) {
+    const float reach = 0.67f;
+    switch (action) {
+        case BANJO_ACTION_FLIP_ENTER: {
+            // The jump clip already has skinned coils, reaches and knee bends.
+            const float keys[][2] = {
+                { 0.0f, 0.14f },  { BANJO_FLIP_LAUNCH_PHASE, 0.39f }, { 0.31f, reach }, { 0.48f, 0.24f },
+                { 0.63f, 0.51f }, { BANJO_FLIP_HOLD_PHASE, reach },
+            };
+            for (size_t i = 1; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+                if (phase <= keys[i][0]) {
+                    const float t = BanjoActionEase((phase - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
+                    return keys[i - 1][1] + (keys[i][1] - keys[i - 1][1]) * t;
+                }
+            }
+            return reach;
+        }
+        case BANJO_ACTION_FLIP_HOLD:
+            return reach + 0.02f * BanjoActionPulse(phase);
+        case BANJO_ACTION_FLIP_EXIT:
+            return reach + (0.80f - reach) * BanjoActionEase(phase / 0.45f);
+        case BANJO_ACTION_FLIP_LAND:
+        case BANJO_ACTION_FLIP_LAND_TUCKED: {
+            const float contact = (phase - BANJO_FLIP_LAND_START_PHASE) / (1.0f - BANJO_FLIP_LAND_START_PHASE);
+            return 0.79f + 0.21f * BanjoActionEase(contact);
+        }
+        default:
+            return 0.0f;
+    }
+}
+
 static inline float BanjoActionClipPhase(BanjoPose pose, BanjoActionPose action, float phase) {
+    if (action == BANJO_ACTION_PRESENT_ITEM) {
+        // Older HD archives still have the skinned reach from the jump.
+        return pose == POSE_JUMP ? 0.46f + 0.21f * BanjoActionEase(phase) : phase;
+    }
+    if (BanjoActionIsDoor(action)) {
+        return phase;
+    }
     if (BanjoPoseIsCarry(pose)) {
         return BanjoActionIsCarryTransfer(action) ? 0.0f : fminf(fmaxf(phase, 0.0f), 1.0f);
     }
@@ -198,6 +266,9 @@ static inline float BanjoActionClipPhase(BanjoPose pose, BanjoActionPose action,
     }
     if (pose == POSE_TROT) {
         return BANJO_HD_TROT_CONTACT_PHASE;
+    }
+    if (pose == POSE_JUMP && BanjoActions_IsFlip(action)) {
+        return BanjoFlipBodyPhase(action, phase);
     }
     switch (action) {
         case BANJO_ACTION_ROLL:
@@ -268,11 +339,20 @@ static inline BanjoActionMotion BanjoActionGetMotion(BanjoActionPose action, flo
             pitch = 0.19f - 0.18f * BanjoActionWingFlap(action, phase);
             crouch = 0.22f;
             break;
-        case BANJO_ACTION_FLIP_ENTER:
-            // Older HD base packs have no backward-flip body clip.
-            pitch = -6.28318531f * BanjoActionEase((phase - 0.25f) / 0.50f);
-            tuck = 0.6f * BanjoActionPulse((phase - 0.25f) / 0.50f);
-            crouch = tuck;
+        case BANJO_ACTION_FLIP_ENTER: {
+            const float turn = (phase - BANJO_FLIP_LAUNCH_PHASE) / (BANJO_FLIP_HOLD_PHASE - BANJO_FLIP_LAUNCH_PHASE);
+            const float coil = 1.0f - BanjoActionEase(phase / BANJO_FLIP_LAUNCH_PHASE);
+            pitch = -6.28318531f * BanjoActionEase(turn);
+            tuck = 0.68f * BanjoActionPulse(turn);
+            crouch = tuck + 0.78f * coil;
+            lean = 0.52f * coil;
+            break;
+        }
+        case BANJO_ACTION_FLIP_LAND:
+        case BANJO_ACTION_FLIP_LAND_TUCKED:
+            crouch =
+                0.45f * BanjoActionPulse((phase - BANJO_FLIP_LAND_START_PHASE) / (1.0f - BANJO_FLIP_LAND_START_PHASE));
+            lean = 0.48f * crouch;
             break;
         case BANJO_ACTION_FLIGHT:
             // The deployed carry pose already points Kazooie's beak down slightly.

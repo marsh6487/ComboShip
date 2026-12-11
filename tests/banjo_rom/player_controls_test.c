@@ -716,7 +716,7 @@ int main(void) {
     assert(phase > 0.0f && phase < 1.0f);
     assert(sSoundEvents == soundsBeforeCrouch);
     assert(!BanjoMask_UsesStrideSfx(&play, &player));
-    CheckHud(&play, BANJO_HUD_JUMP, BANJO_HUD_TOSS_EGG, true);
+    CheckHud(&play, BANJO_HUD_BACKFLIP, BANJO_HUD_TOSS_EGG, true);
     Update(&play, BTN_R | BTN_B, BTN_B);
     assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_EGG && phase == 0.0f);
     CheckHud(&play, BANJO_HUD_NONE, BANJO_HUD_NONE, false);
@@ -728,7 +728,7 @@ int main(void) {
     }
     assert(sSoundEvents == soundsBeforeCrouch + 1);
     assert(BanjoMask_GetActionPose(&play, &player, &phase) == BANJO_ACTION_CROUCH && phase == 1.0f);
-    CheckHud(&play, BANJO_HUD_JUMP, BANJO_HUD_TOSS_EGG, true);
+    CheckHud(&play, BANJO_HUD_BACKFLIP, BANJO_HUD_TOSS_EGG, true);
 
     Update(&play, BTN_R | BTN_B, BTN_B);
     Update(&play, BTN_R, 0);

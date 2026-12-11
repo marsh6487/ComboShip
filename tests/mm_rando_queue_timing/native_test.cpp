@@ -7,6 +7,8 @@
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h"
 #include "2s2h/Rando/ItemReceiptText.h"
+#include "hud/WorldCardRange.h"
+#include "rando/CrossEntranceMmCatalogue.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "sword_element_message.h"
 #include <cassert>
@@ -18,6 +20,9 @@
 
 SaveContext gSaveContext{};
 PlayState* gPlayState;
+s32 gTransitionTileState;
+static RegEditor fadeRegEditor{};
+RegEditor* gRegEditor = &fadeRegEditor;
 GameInteractor* GameInteractor::Instance;
 static PlayState play;
 static Player player;
@@ -206,6 +211,12 @@ extern "C" s32 WaterBox_GetSurface1(PlayState*,CollisionContext*,f32,f32,f32*,Wa
 static const PlayerAgeProperties* Player_GetWaterAgeProperties(const Player*) { std::abort(); }
 extern "C" f32 BgCheck_EntityRaycastFloor5(CollisionContext*, CollisionPoly**, s32*, Actor*, Vec3f*) { std::abort(); }
 #include "objects/gameplay_keep/gameplay_keep.h"
+
+namespace SongMarkerHost {
+using MmSceneEntry::RoomReady;
+}
+static bool UiVisibility_IsHidden() { return false; }
+
 #include "production.inc"
 
 static void require(bool condition,const char* label) {
@@ -233,6 +244,80 @@ static void reset() {
     RANDO_SAVE_CHECKS[firstCheck].eligible=true;
 }
 static void queueAndProcess() {Rando::MiscBehavior::CheckQueue();ProcessEvents(&player.actor);}
+
+static void TestWorldMarkerRanges() {
+    using namespace WorldHud;
+    require(kShuffledCardRange.Contains(400.f * 400.f) && kShuffledCardRange.Opacity(400.f * 400.f) > 0.f &&
+                !kShuffledCardRange.Contains(450.f * 450.f) && kShuffledCardRange.Opacity(277.5f * 277.5f) == 1.f,
+            "entrance and song card detection reaches 450 units, including its outer fade");
+    require(kGibdoRequestCardRange.Contains(320.f * 320.f) && kGibdoRequestCardRange.Opacity(320.f * 320.f) > 0.f &&
+                !kGibdoRequestCardRange.Contains(360.f * 360.f) && kGibdoRequestCardRange.Opacity(225.f * 225.f) == 1.f,
+            "Gibdo card detection reaches 360 units, including its outer fade");
+    std::puts("PASS: extended world-card ranges");
+}
+
+static void TestShopMarkerReturnFade() {
+    reset();
+    play.sceneId = SCENE_ICHIBA;
+    play.roomCtx.curRoom.num = 0;
+    play.roomCtx.curRoom.segment = &play;
+    Player_StartMode_D(&play, &player);
+
+    // The trading post exit lands at West Clock Town 5. Use the shipped
+    // entrance flags and the real fade state machine at its native divisor.
+    const s16 type = (sWestClockTownEntrance5[0].flags >> 7) & 0x7f;
+    require(type == TRANS_TYPE_FADE_BLACK, "West Clock Town shop returns select a black fade");
+    gSaveContext.transFadeDuration = NativeFadeDuration(type);
+    play.transitionTrigger = TRANS_TRIGGER_END;
+    play.transitionMode = TRANS_MODE_INSTANCE_RUNNING;
+    play.transitionCtx.fbdemoType = FBDEMO_FADE;
+    auto& fade = play.transitionCtx.instanceData.fade;
+    TransitionFade_SetType(&fade, TRANS_INSTANCE_TYPE_FILL_OUT);
+    TransitionFade_Start(&fade);
+
+    const auto opacity = [](int32_t source = ENTRANCE(TRADING_POST, 0)) {
+        return CanDrawWorldMarkers(&play) && EntranceMarkerHost::IsShopDoorway(source)
+                   ? MmSceneEntry::ShopMarkerRevealOpacity(&play, &player)
+                   : 0.f;
+    };
+    require(EntranceMarkerHost::IsShopDoorway(ENTRANCE(BOMB_SHOP, 0)) &&
+                !EntranceMarkerHost::IsShopDoorway(ENTRANCE(WEST_CLOCK_TOWN, 5)) &&
+                !EntranceMarkerHost::IsShopDoorway(ENTRANCE(WOODFALL_TEMPLE, 0)),
+            "only shop entry anchors qualify during the incoming fade");
+    require(opacity() == 0.f, "the entrance card stays hidden on the fully covered arrival frame");
+    int firstDraw = 0;
+    int halfOpacity = 0;
+    for (frame = 1; !TransitionFade_IsDone(&fade); ++frame) {
+        TransitionFade_Update(&fade, 3);
+        const float visible = opacity();
+        require(visible == (255 - fade.color.a) / 255.f, "returning entrance marker fades in with the street");
+        if (!firstDraw && visible > 0.f)
+            firstDraw = frame;
+        if (!halfOpacity && visible >= 0.5f)
+            halfOpacity = frame;
+    }
+    // Play_UpdateTransition observes isDone on the following update.
+    const int previousFirstDraw = frame;
+    // At the midpoint the native 8-bit conversion truncates 127.5 to 127.
+    require(firstDraw == 1 && halfOpacity == 11 && previousFirstDraw == 21,
+            "the shop return used to suppress the card for the full 20-update fade");
+    require(Player_InCsMode(&play) && opacity() == 1.f, "the card can reach full opacity during the entry walk");
+
+    play.roomCtx.status = 1;
+    require(opacity() == 0.f, "the shop marker waits for the return room to load");
+    play.roomCtx.status = 0;
+    player.csAction = PLAYER_CSACTION_1;
+    require(opacity() == 0.f, "scripted actions still suppress the card");
+    player.csAction = PLAYER_CSACTION_NONE;
+    play.transitionTrigger = TRANS_TRIGGER_START;
+    require(opacity() == 0.f, "outgoing fades still suppress the card");
+    play.transitionTrigger = TRANS_TRIGGER_END;
+    play.transitionCtx.fbdemoType = FBDEMO_WIPE1;
+    require(opacity() == 0.f, "non-fade transition data is never read as a fade opacity");
+    std::printf("PASS: shop glyph and title reveal on update %d, reach half opacity on %d, and previously waited until %d\n",
+                firstDraw, halfOpacity, previousFirstDraw);
+}
+
 static void tickItem(EnItem00* item) {
     ++frame; item->actor.xzDistToPlayer=0;item->actor.playerHeightRel=0;
     const bool frozenDuringWalk = (player.stateFlags1 & PLAYER_STATE1_20000000) &&
@@ -283,6 +368,8 @@ static void TestPickupSound(RandoItemId placed, RandoItemId resolved, ItemId nat
 
 int main() {
     GameInteractor interactor;GameInteractor::Instance=&interactor;
+    TestWorldMarkerRanges();
+    TestShopMarkerReturnFade();
     reset();
     Rando::PrepareNewRandomizedSave(); NativeStartingChecksEligible();
     require(gSaveContext.save.entrance==ENTRANCE(SOUTH_CLOCK_TOWN,0) &&

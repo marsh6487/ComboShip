@@ -1,5 +1,6 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
+#include "hud/HudLayoutNative.h"
 
 extern "C" {
 #include "functions.h"
@@ -15,6 +16,10 @@ bool Combo_MmIsForeground(void);
 namespace {
 namespace CurrentSeasonHudHost {
 constexpr char kWindowName[] = "MM Current Season Graphic";
+
+bool IsEditing() {
+    return MmHudLayout_IsEditing();
+}
 
 bool IsForeground() {
 #ifdef COMBO_BUILD

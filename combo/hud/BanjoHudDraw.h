@@ -9,9 +9,11 @@
 
 static inline const uint8_t* BanjoHud_LabelTexture(BanjoHudLabel label) {
     static const uint8_t* const textures[BANJO_HUD_LABEL_COUNT] = {
-        [BANJO_HUD_JUMP] = sBanjoHudJump, [BANJO_HUD_FLAP] = sBanjoHudFlap,        [BANJO_HUD_GLIDE] = sBanjoHudGlide,
-        [BANJO_HUD_FLY] = sBanjoHudFly,   [BANJO_HUD_CLIMB] = sBanjoHudClimb,      [BANJO_HUD_ROLL] = sBanjoHudRoll,
-        [BANJO_HUD_DART] = sBanjoHudDart, [BANJO_HUD_TOSS_EGG] = sBanjoHudTossEgg,
+        [BANJO_HUD_JUMP] = sBanjoHudJump,         [BANJO_HUD_FLAP] = sBanjoHudFlap,
+        [BANJO_HUD_GLIDE] = sBanjoHudGlide,       [BANJO_HUD_FLY] = sBanjoHudFly,
+        [BANJO_HUD_CLIMB] = sBanjoHudClimb,       [BANJO_HUD_ROLL] = sBanjoHudRoll,
+        [BANJO_HUD_DART] = sBanjoHudDart,         [BANJO_HUD_TOSS_EGG] = sBanjoHudTossEgg,
+        [BANJO_HUD_BACKFLIP] = sBanjoHudBackflip,
     };
     return textures[label];
 }

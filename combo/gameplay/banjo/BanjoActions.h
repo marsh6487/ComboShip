@@ -13,6 +13,7 @@
 #define BANJO_FLAP_LAUNCH_SPEED (280.0f * BANJO_WORLD_SCALE / 30.0f)
 #define BANJO_FLIP_LAUNCH_SPEED (920.0f * BANJO_WORLD_SCALE / 30.0f)
 #define BANJO_FLIP_LAUNCH_PHASE 0.1837f
+#define BANJO_FLIP_HOLD_PHASE 0.7866f
 #define BANJO_FLIP_LAUNCH_TICKS (BANJO_FLIP_LAUNCH_PHASE * 2.3f * 60.0f)
 #define BANJO_ROLL_SPEED (600.0f * BANJO_WORLD_SCALE / 30.0f)
 #define BANJO_ROLL_RELEASE_PHASE 0.8011f
@@ -365,7 +366,7 @@ static inline void BanjoActions_StepFlap(BanjoActionState* action, const BanjoAc
 static inline void BanjoActions_StepFlipAir(BanjoActionState* action, bool holdA, unsigned ticks) {
     if (action->pose == BANJO_ACTION_FLIP_ENTER) {
         action->ticks += ticks;
-        if (BanjoActions_FlipEntryPhase(action->ticks) >= 0.7866f) {
+        if (BanjoActions_FlipEntryPhase(action->ticks) >= BANJO_FLIP_HOLD_PHASE) {
             BanjoActions_SetPose(action, BANJO_ACTION_FLIP_HOLD);
             action->wingPhase = 0.0f;
         }

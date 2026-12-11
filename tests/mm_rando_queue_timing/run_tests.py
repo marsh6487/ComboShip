@@ -2,6 +2,7 @@
 """Read-only production timing simulation; no engine pacing is modified."""
 from pathlib import Path
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -28,6 +29,12 @@ initial = (ROOT/'mm/2s2h/Rando/Logic/SeedGeneration.cpp').read_text()
 producer = (ROOT/'mm/2s2h/Rando/MiscBehavior/OnFileCreate.cpp').read_text()
 player = (ROOT/'mm/src/overlays/actors/ovl_player_actor/z_player.c').read_text()
 pickup = (ROOT/'mm/src/code/z_parameter.c').read_text()
+markers = (ROOT/'combo/hud/SongEventMarkerWindow.inc').read_text()
+anchors = (ROOT/'mm/2s2h/Rando/EntranceMarkerAnchors.inc').read_text()
+fade = (ROOT/'mm/src/code/z_fbdemo_fade.c').read_text()
+play = (ROOT/'mm/src/code/z_play.c').read_text().split('case TRANS_MODE_INSTANCE_INIT:', 1)[1]
+entrance_table = (ROOT/'mm/src/code/z_scene_table.c').read_text()
+math = (ROOT/'mm/src/code/z_lib.c').read_text()
 production = 'static bool queued=false; static RandoCheckId queuedCheck=RC_UNKNOWN; static ActorFunc sCheckQueueGive=nullptr;\n'
 production += '\n'.join(function(queue, name) for name in ('void Rando::MiscBehavior::CheckQueue()',
                                                           'void Rando::MiscBehavior::CheckQueueReset()'))
@@ -37,6 +44,7 @@ production += '\nvoid NativeStartingChecksEligible() {\n' + '\n'.join(line for l
 production += '\n' + function(player, 's32 func_8083A878(').replace('this', 'self')
 production += '\n' + function(player, 'void Player_StartMode_D(').replace('this', 'self')
 production += '\n' + function(native, 'bool Player_InBlockingCsMode(')
+production += '\n' + function(native, 'bool Player_InCsMode(')
 production += '\n' + function(events, 'void ProcessEvents(')
 start = items.index('static ColliderCylinderInit')
 production += '\n' + items[start:items.index('// #endregion', start)]
@@ -51,6 +59,15 @@ production += '\n' + function(items, 'extern "C" bool PickupSfx_UsingHeldReceipt
 production += function(player, 'typedef struct GetItemEntry {') + ' GetItemEntry;\n'
 production += 'static GetItemEntry sGetItemTable[GI_MAX - 1];\n'
 production += function(player, 's32 func_808482E0(').replace('this', 'self') + '\n'
+production += function(markers, 'bool CanDrawWorldMarkers(') + '\n'
+production += '\nnamespace EntranceMarkerHost {\n' + function(anchors, 'static bool IsShopDoorway(') + '\n}\n'
+production += fade[fade.index('typedef enum TransitionFadeDirection'):fade.index('static Gfx sTransFadeSetupDL')]
+production += '\n'.join(function(fade, name).replace('this', 'self') for name in (
+    'void TransitionFade_Start(', 'void TransitionFade_Update(', 's32 TransitionFade_IsDone(', 'void TransitionFade_SetType('))
+production += '\n' + function(math, 's32 Math_StepToS(')
+production += '\n' + re.search(r'static EntranceTableEntry sWestClockTownEntrance5\[\] = \{[^}]+\},\s*\};', entrance_table)[0]
+duration = function(play, 'switch (this->transitionCtx.transitionType)').replace('this->transitionCtx.transitionType', 'type')
+production += '\ns32 NativeFadeDuration(s16 type) { s32 transFadeDuration;\n' + duration + '\nreturn transFadeDuration;\n}\n'
 
 with tempfile.TemporaryDirectory(prefix='mm-rando-timing-') as directory:
     output = Path(directory)

@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <libultraship/log/luslog.h>
@@ -40,6 +41,11 @@ static f32 sControlStickMagnitude;
 static s8 sStickY;
 static s8 sStickX;
 SaveContext gSaveContext;
+#ifndef MM_BUILD_DLL
+static s16 sControlStickWorldYaw;
+static bool sAssignableEquipment;
+static unsigned sAssignableEquipmentUpdates;
+#endif
 
 #undef R_UPDATE_RATE
 #define R_UPDATE_RATE sUpdateRate
@@ -120,7 +126,18 @@ s32 FrameAdvance_IsEnabled(PlayState* play) {
 }
 
 bool GameInteractor_Should(GIVanillaBehavior behavior, uint32_t result, ...) {
-    (void)behavior;
+#ifndef MM_BUILD_DLL
+    if (behavior == VB_EXECUTE_PLAYER_ACTION_FUNC && result && sAssignableEquipment) {
+        // The OoT hook calls the original action itself and returns false to prevent a second call.
+        va_list args;
+        va_start(args, result);
+        Player* player = va_arg(args, Player*);
+        va_end(args);
+        sAssignableEquipmentUpdates++;
+        player->actionFunc(player, &sPlay);
+        return false;
+    }
+#endif
     return result;
 }
 
@@ -442,11 +459,16 @@ static Input StepWithGravity(u32 held, bool integrateGravity) {
     Player_BanjoFilterTargetInput(&sPlay, &sPlayer, &input);
     Player_BanjoFilterMovementInput(&sPlay, &sPlayer, &input, context);
     sControlStickMagnitude = hypotf(input.rel.stick_x, input.rel.stick_y);
+#ifdef MM_BUILD_DLL
     const BanjoCommand command = Player_BanjoUpdateControls(&sPlay, &sPlayer, &input, context);
     if (!Player_BanjoRunCommand(&sPlay, &sPlayer, command)) {
         sPlayer.actionFunc(&sPlayer, &sPlay);
     }
     Player_BanjoDriveMotion(&sPlay, &sPlayer, sControlStickAngle, sControlStickMagnitude);
+#else
+    sControlStickWorldYaw = sControlStickAngle;
+    Player_DispatchAction(&sPlay, &sPlayer, &input, context);
+#endif
     Player_BanjoEndInput(&sPlay, &sPlayer);
     assert(pad->cur.button == held && pad->press.button == press && pad->rel.button == (previous & ~held));
     return input;
@@ -521,15 +543,20 @@ static void CheckRollAttack(void) {
 
 static void CheckGroundActions(void) {
     IdleOnGround();
+    Step(0);
+    CheckHud(BANJO_HUD_JUMP, BANJO_HUD_ROLL, false);
     Actor talker = { .update = FixtureActorUpdate };
     sPlayer.talkActor = &talker;
     assert((Step(BTN_A).press.button & BTN_A) && sPlayer.actionFunc == Player_Action_Idle);
     assert(sPlayer.actor.velocity.y == 0.0f && sCues[BANJO_SFX_JUMP] == 0);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_ROLL, false);
     sPlayer.talkActor = NULL;
 
     Step(0);
     sPlayer.doorType = PLAYER_DOORTYPE_HANDLE;
-    assert((Step(BTN_A).press.button & BTN_A) && sPlayer.actionFunc == Player_Action_Idle);
+    Step(BTN_R);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_TOSS_EGG, true);
+    assert((Step(BTN_R | BTN_A).press.button & BTN_A) && sPlayer.actionFunc == Player_Action_Idle);
     sPlayer.doorType = PLAYER_DOORTYPE_NONE;
 
     Step(0);
@@ -546,6 +573,11 @@ static void CheckGroundActions(void) {
     assert(sPlayer.actionFunc == Player_Action_Idle && sCues[BANJO_SFX_JUMP] == 0);
     sMirrorPrompt = false;
 #endif
+
+    sPlayer.textboxBtnCooldownTimer = 1;
+    Step(BTN_R);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
+    sPlayer.textboxBtnCooldownTimer = 0;
 
     Step(0);
     assert(!(Step(BTN_A).press.button & BTN_A) && sPlayer.actionFunc == HOST_AIRBORNE);
@@ -695,6 +727,11 @@ static void CheckRollClock(void) {
 static void CheckRollExit(void) {
     StartCommandRoll();
     const unsigned jumps = sCues[BANJO_SFX_JUMP];
+    Step(BTN_R);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
+    Step(BTN_R | BTN_A);
+    assert(CurrentPose() == BANJO_ACTION_ROLL && sCues[BANJO_SFX_JUMP] == jumps);
+    Step(0);
     assert(!(Step(BTN_B | BTN_A).press.button & BTN_A));
     assert(CurrentPose() == BANJO_ACTION_JUMP && sPlayer.actionFunc == HOST_AIRBORNE);
     assert(sPlay.colChkCtx.colATCount == 0 && sCues[BANJO_SFX_JUMP] == jumps + 1);
@@ -818,7 +855,11 @@ static void CheckFlapAndGlide(void) {
     Step(BTN_A);
     assert(CurrentPose() == BANJO_ACTION_FLAP_ENTER && sCues[BANJO_SFX_KAZOOIE_OUT] == 2);
     assert(sPlayer.actor.velocity.y == 0.0f);
-    Step(0);
+    for (unsigned elapsed = 0; elapsed < 48; elapsed += R_UPDATE_RATE) {
+        Step(0);
+    }
+    assert(CurrentPose() == BANJO_ACTION_FLAP);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
 }
 
 static void CheckWingMoveHeights(void) {
@@ -854,11 +895,12 @@ static void CheckWingMoveHeights(void) {
         sPlayer.actor.world.pos.y = 0.0f;
         Step(0);
         Step(BTN_R);
-        CheckHud(BANJO_HUD_JUMP, BANJO_HUD_TOSS_EGG, true);
+        CheckHud(BANJO_HUD_BACKFLIP, BANJO_HUD_TOSS_EGG, true);
         const unsigned launchCues = sCues[BANJO_SFX_FLIP_LAUNCH];
         const unsigned swipeCues = sCues[BANJO_SFX_FLIP_SWIPE];
         StepWithGravity(BTN_R | BTN_A, true);
         assert(CurrentPose() == BANJO_ACTION_FLIP_ENTER && sPlayer.actionFunc == Player_Action_Idle);
+        CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
         unsigned elapsed = 0;
         while (sPlayer.actor.bgCheckFlags & BGCHECKFLAG_GROUND) {
             StepWithGravity(BTN_A, true);
@@ -1106,18 +1148,21 @@ static void CheckCrouchAndEggs(void) {
     sPlayer.actor.shape.rot.y = 0;
     assert(Step(BTN_R).rel.stick_y == 0);
     assert(CurrentPose() == BANJO_ACTION_CROUCH && HOST_SPEED(sPlayer) == 0.0f);
-    CheckHud(BANJO_HUD_JUMP, BANJO_HUD_TOSS_EGG, true);
+    CheckHud(BANJO_HUD_BACKFLIP, BANJO_HUD_TOSS_EGG, true);
 
     Step(BTN_R | BTN_CUP);
     assert(CurrentPose() == BANJO_ACTION_EGG_FORWARD && sEggCount == 0);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
     FinishEggWindup();
     assert(sEggCount == 1 && sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG);
     assert(sEgg.actor.world.rot.y == 0 && HOST_EGG_SPEED(sEgg.actor) == 15.0f && sEgg.actor.velocity.y == 0.6f);
     assert(sCues[BANJO_SFX_FORWARD_WINDUP] == 1 && sCues[BANJO_SFX_FORWARD_EGG] == 1);
     RecoverFromEgg();
+    CheckHud(BANJO_HUD_BACKFLIP, BANJO_HUD_TOSS_EGG, true);
 
     Step(BTN_R | BTN_B);
     assert(CurrentPose() == BANJO_ACTION_EGG && sEggCount == 1);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
     FinishEggWindup();
     assert(sEggCount == 2 && sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG);
     assert(sEgg.actor.world.rot.y == -0x8000 && HOST_EGG_SPEED(sEgg.actor) == 7.0f && sEgg.actor.velocity.y == 4.0f);
@@ -1133,6 +1178,57 @@ static void CheckCrouchAndEggs(void) {
     assert(Step(0).rel.stick_y == sStickY && CurrentPose() == BANJO_ACTION_NONE);
     sStickY = 0;
 }
+
+#ifndef MM_BUILD_DLL
+static void CheckAssignableEquipment(void) {
+    sAssignableEquipment = true;
+    IdleOnGround();
+    Step(0);
+    assert(sAssignableEquipmentUpdates == 1);
+    CheckHud(BANJO_HUD_JUMP, BANJO_HUD_ROLL, false);
+    const unsigned jumps = sCues[BANJO_SFX_JUMP];
+    Step(BTN_A);
+    assert(CurrentPose() == BANJO_ACTION_JUMP && sCues[BANJO_SFX_JUMP] == jumps + 1);
+    assert(sAssignableEquipmentUpdates == 1);
+
+    IdleOnGround();
+    Step(0);
+    const unsigned rolls = sCues[BANJO_SFX_ROLL];
+    Step(BTN_B);
+    assert(CurrentPose() == BANJO_ACTION_ROLL && sCues[BANJO_SFX_ROLL] == rolls + 1);
+    const unsigned updates = sAssignableEquipmentUpdates;
+    Step(0);
+    assert(CurrentPose() == BANJO_ACTION_ROLL && sAssignableEquipmentUpdates == updates + 1);
+    assert(HOST_SPEED(sPlayer) > 0.0f);
+
+    IdleOnGround();
+    const unsigned eggs = sEggCount;
+    Step(BTN_R);
+    CheckHud(BANJO_HUD_BACKFLIP, BANJO_HUD_TOSS_EGG, true);
+    Step(BTN_R | BTN_CUP);
+    assert(CurrentPose() == BANJO_ACTION_EGG_FORWARD);
+    FinishEggWindup();
+    assert(sEggCount == eggs + 1 && sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG);
+
+    RecoverFromEgg();
+    Step(BTN_R | BTN_B);
+    assert(CurrentPose() == BANJO_ACTION_EGG);
+    FinishEggWindup();
+    assert(sEggCount == eggs + 2 && sEgg.banjoEggSpawnParam == BOMB_SPAWN_BANJO_EGG);
+
+    RecoverFromEgg();
+    IdleOnGround();
+    Step(0);
+    Step(BTN_R);
+    assert(!(Step(BTN_R | BTN_A).press.button & BTN_A));
+    float phase;
+    assert(BanjoMask_GetActionPose(&sPlay, &sPlayer, &phase) == BANJO_ACTION_FLIP_ENTER && phase == 0.0f);
+    Step(BTN_A);
+    assert(BanjoMask_GetActionPose(&sPlay, &sPlayer, &phase) == BANJO_ACTION_FLIP_ENTER && phase > 0.0f);
+    sAssignableEquipment = false;
+    puts("PASS OoT A/B prompts, jump, roll, backflip, and both Blue Eggs with Assignable Tunics and Boots enabled");
+}
+#endif
 
 static void CheckInterruptedActions(void) {
     IdleOnGround();
@@ -1259,7 +1355,51 @@ static void CheckNativeCarry(void) {
     Step(0);
 }
 
+static void CheckInteractionPoses(void) {
+    Player player = { 0 };
+    float phase = 0.0f;
+#ifdef MM_BUILD_DLL
+    const PlayerActionFunc door = Player_Action_36;
+    const PlayerActionFunc item = Player_Action_65;
+    player.stateFlags1 = PLAYER_STATE1_TALKING;
+#else
+    const PlayerActionFunc door = Player_Action_80845EF8;
+    const PlayerActionFunc item = Player_Action_8084E6D4;
+    player.stateFlags1 = PLAYER_STATE1_TALKING | PLAYER_STATE1_IN_CUTSCENE;
+#endif
+    player.actionFunc = Player_Action_Talk;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_WAIT);
+    player.actionFunc = Player_Action_WaitForPutAway;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_NONE);
+    player.afterPutAwayFunc = Player_SetupTalk;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_WAIT);
+
+    player.actionFunc = door;
+    player.doorDirection = -1;
+    player.skelAnime.animLength = 51.0f;
+    player.skelAnime.curFrame = 15.0f;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_DOOR_LEFT && fabsf(phase - 0.3f) < 0.0001f);
+    player.doorDirection = 1;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_DOOR_RIGHT);
+
+    player.actionFunc = item;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_WAIT);
+    player.av2.actionVar2 = 2;
+    player.skelAnime.curFrame = 10.5f;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_PRESENT_ITEM && phase == 0.5f);
+    player.skelAnime.curFrame = 30.0f;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_PRESENT_ITEM && phase == 1.0f);
+
+    player.csAction = 1;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_NONE);
+    player.csAction = 0;
+    player.stateFlags1 |= PLAYER_STATE1_DEAD;
+    assert(BanjoHostInteraction(&player, &phase) == BANJO_ACTION_NONE);
+    puts("PASS Banjo dialogue, both knob-door directions and held receipt poses with cutscene guards");
+}
+
 int main(void) {
+    CheckInteractionPoses();
     HOST_LIST_FIRST(sPlay.actorCtx.actorLists[ACTORCAT_PLAYER]) = &sPlayer.actor;
     sPlayer.actor.update = FixtureActorUpdate;
     sPlayer.actor.gravity = -1.2f;
@@ -1295,6 +1435,9 @@ int main(void) {
     CheckNativeCarry();
     CheckJumpArcs();
     CheckWingMoveHeights();
+#ifndef MM_BUILD_DLL
+    CheckAssignableEquipment();
+#endif
     CollisionCheck_DestroyContext(&sPlay, &sPlay.colChkCtx);
 #ifdef COMBO_BUILD
     const char* build = "Combo";

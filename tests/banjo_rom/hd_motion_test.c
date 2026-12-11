@@ -96,8 +96,11 @@ static void CheckActionPoses(void) {
     assert(BanjoHdMissingActionClipPose(POSE_ROLL, BANJO_ACTION_ROLL, true) == POSE_JUMP);
     assert(BanjoHdMissingActionClipPose(POSE_FLAP_ENTER, BANJO_ACTION_FLAP_ENTER, true) == POSE_TROT);
     assert(BanjoHdMissingActionClipPose(POSE_FLAP, BANJO_ACTION_FLAP, false) == POSE_JUMP);
-    assert(BanjoHdMissingActionClipPose(POSE_FLIP_ENTER, BANJO_ACTION_FLIP_ENTER, true) == POSE_JUMP);
-    assert(BanjoHdMissingActionClipPose(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, true) == POSE_JUMP);
+    for (BanjoActionPose flip = BANJO_ACTION_FLIP_ENTER; flip <= BANJO_ACTION_FLIP_LAND_TUCKED; ++flip) {
+        const BanjoPose pose = BanjoActionBasePose(flip);
+        assert(BanjoHdMissingActionClipPose(pose, flip, true) == POSE_JUMP);
+        assert(BanjoHdMissingActionClipPose(pose, flip, false) == POSE_JUMP);
+    }
     assert(BanjoHdMissingActionClipPose(POSE_CARRY_IDLE, BANJO_ACTION_CARRY_IDLE, true) == POSE_CARRY_IDLE);
     assert(BanjoHdMissingActionClipPose(POSE_JUMP, BANJO_ACTION_JUMP, true) == POSE_JUMP);
     assert(BanjoActionClipPhase(POSE_ROLL, BANJO_ACTION_ROLL, -0.1f) == 0.0f);
@@ -185,6 +188,21 @@ static void CheckAerialAndForwardPoses(void) {
     assert(BanjoActionClipPhase(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, .8566f) == 0.0f);
     assert(fabsf(BanjoActionClipPhase(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, .9283f) - .5f) < 1e-6f);
     assert(BanjoActionClipPhase(POSE_FLIP_LAND_TUCKED, BANJO_ACTION_FLIP_LAND_TUCKED, 1.0f) == 1.0f);
+    const float inverted = (BANJO_FLIP_LAUNCH_PHASE + BANJO_FLIP_HOLD_PHASE) * 0.5f;
+    assert(BanjoActionGetMotion(BANJO_ACTION_FLIP_ENTER, inverted, height).pitchCos < -0.99f);
+    assert(BanjoActionAnchorsToGround(BANJO_ACTION_FLIP_LAND));
+    const float flipReach = BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_FLIP_ENTER, 0.31f);
+    const float flipTuck = BanjoActionClipPhase(POSE_JUMP, BANJO_ACTION_FLIP_ENTER, 0.48f);
+    assert(flipReach > 0.60f && flipTuck < 0.30f);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_ENTER, 0.0f) < flipTuck);
+    const float flipHold = BanjoFlipBodyPhase(BANJO_ACTION_FLIP_HOLD, 0.0f);
+    assert(fabsf(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_ENTER, BANJO_FLIP_HOLD_PHASE) - flipHold) < 1e-6f);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_HOLD, 1.0f) == flipHold);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_HOLD, 0.5f) > flipHold);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_EXIT, 0.0f) == flipHold);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_EXIT, 0.5f) > flipHold);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_LAND, BANJO_FLIP_LAND_START_PHASE) < 0.85f);
+    assert(BanjoFlipBodyPhase(BANJO_ACTION_FLIP_LAND_TUCKED, 1.0f) == 1.0f);
     assert(BanjoActionUsesWings(BANJO_ACTION_DART) && !BanjoActionUsesWings(BANJO_ACTION_POUND));
     const float up = BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 0.0f);
     const float down = BanjoActionWingFlap(BANJO_ACTION_FLIGHT, 0.5f);

@@ -27,6 +27,7 @@ typedef struct {
     bool poundDescent;
     bool rolling;
     bool takeoffOffered;
+    bool actionButtonsEnabled;
     s16 airYaw;
     float flightPitch;
     float flightRoll;
@@ -291,6 +292,9 @@ BanjoHudActions BanjoMask_GetHudActions(const PlayState* play, const Player* pla
     }
 
     BanjoHudActions hud = { .active = true };
+    if (!sBanjoControls.actionButtonsEnabled) {
+        return hud;
+    }
     const BanjoActionState* action = &sBanjoControls.action;
     if (Player_BanjoOnLand(player)) {
         const bool rolling = Player_BanjoIsCommandRoll(player) && Player_BanjoRollActive(play, player);
@@ -300,7 +304,7 @@ BanjoHudActions BanjoMask_GetHudActions(const PlayState* play, const Player* pla
         }
         if (action->pose == BANJO_ACTION_CROUCH) {
             if (sBanjoControls.takeoffOffered) {
-                hud.a = BANJO_HUD_JUMP;
+                hud.a = BANJO_HUD_BACKFLIP;
             }
             hud.b = BANJO_HUD_TOSS_EGG;
             hud.forwardEgg = true;
@@ -330,7 +334,7 @@ BanjoHudActions BanjoMask_GetHudActions(const PlayState* play, const Player* pla
                 if (sBanjoControls.holdL) {
                     hud.a = BANJO_HUD_FLY;
                 } else if (BanjoActions_IsFlap(action->pose)) {
-                    hud.a = BANJO_HUD_GLIDE;
+                    hud.a = action->wingsReleased ? BANJO_HUD_NONE : BANJO_HUD_GLIDE;
                 } else if (!action->flapUsed) {
                     hud.a = BANJO_HUD_FLAP;
                 }
@@ -489,7 +493,8 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     const bool interaction = (canWalk || (ground && commandRoll)) && contextAction;
     const bool freeToJump =
         (canWalk || (ground && commandRoll)) && !interaction && Player_BanjoCanTakeOff(play, player);
-    const bool takeoffOffered = freeToJump && !eggInProgress && (!crouch || canWalk);
+    const bool takeoffAllowed = freeToJump && (!crouch || canWalk);
+    const bool takeoffOffered = takeoffAllowed && !eggInProgress;
     const bool takeoff = takeoffOffered && pressA;
     // A real interaction can interrupt a shot. Pressing A on open ground
     // during the windup must not discard the egg before the release frame.
@@ -596,7 +601,9 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     sBanjoControls.flightStickY = CLAMP(input->rel.stick_y / 60.0f, -1.0f, 1.0f);
     sBanjoControls.flightSharpTurn = (sBanjoPad.held & (BTN_Z | BTN_L)) == BTN_Z;
     sBanjoControls.jumpHeld = holdA && ((takeoff && !crouch) || (!ground && jumpHeld && canAir));
-    sBanjoControls.takeoffOffered = freeToJump && !BanjoActions_IsEgg(action.pose);
+    sBanjoControls.takeoffOffered = takeoffAllowed;
+    // The textbox cooldown masks A, B and C-Up together.
+    sBanjoControls.actionButtonsEnabled = (sBanjoPad.actionMask & BTN_A) != 0;
     sBanjoControls.flightStarted = !wasFlying && action.pose == BANJO_ACTION_FLIGHT;
     if (sBanjoControls.flightStarted) {
         action.flightLaunching = ground;

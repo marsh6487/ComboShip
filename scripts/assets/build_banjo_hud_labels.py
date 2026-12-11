@@ -20,6 +20,7 @@ LABELS = {
     "Roll": ("Roll", 11),
     "Dart": ("Dart", 11),
     "TossEgg": ("Toss Egg", 10),
+    "Backflip": ("Backflip", 10),
 }
 
 

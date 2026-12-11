@@ -42,6 +42,10 @@ bool IsEntranceWalk(const PlayState*, const Player*) {
     return false;
 }
 
+float ShopMarkerRevealOpacity(const PlayState*, const Player*) {
+    return 0.f;
+}
+
 bool IsMirrored() {
     return CVarGetInteger("gEnhancements.MirroredWorld", 0) != 0;
 }
@@ -72,6 +76,10 @@ static bool IsEnabled() {
 
 static std::string DestinationLabel(int32_t source) {
     return EntranceTracker::DiscoveredShuffledEntranceDestination(source);
+}
+
+static bool IsShopDoorway(int32_t) {
+    return false;
 }
 } // namespace EntranceMarkerHost
 

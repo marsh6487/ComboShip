@@ -14140,6 +14140,21 @@ static void Player_BanjoRoll(Player* player, PlayState* play) {
     }
 }
 
+static void Player_DispatchAction(PlayState* play, Player* player, Input* input, bool banjoContext) {
+    const bool actionEnabled = !(player->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC);
+    // Assignable Tunics and Boots can execute the native action inside the hook.
+    // Read Banjo's reserved input before offering that hook the native action.
+    const bool banjoHandled =
+        actionEnabled &&
+        Player_BanjoRunCommand(play, player, Player_BanjoUpdateControls(play, player, input, banjoContext));
+    if (!banjoHandled && GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, actionEnabled, player, input)) {
+        player->actionFunc(player, play);
+    }
+    if (actionEnabled) {
+        Player_BanjoDriveMotion(play, player, sControlStickWorldYaw, sControlStickMagnitude);
+    }
+}
+
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     s32 pad;
 
@@ -14504,14 +14519,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             }
         }
 
-        if (GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, !(this->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC),
-                                  this, input)) {
-            const BanjoCommand banjoCommand = Player_BanjoUpdateControls(play, this, input, banjoContext);
-            if (!Player_BanjoRunCommand(play, this, banjoCommand)) {
-                this->actionFunc(this, play);
-            }
-            Player_BanjoDriveMotion(play, this, sControlStickWorldYaw, sControlStickMagnitude);
-        }
+        Player_DispatchAction(play, this, input, banjoContext);
 
         Player_UpdateCamAndSeqModes(play, this, targetCameraCuePlayed);
 
@@ -15270,6 +15278,9 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
     }
 
     if (BanjoMask_DrawPlayer(play, this)) {
+        if (this->unk_862 > 0) {
+            Player_DrawGetItem(play, this);
+        }
         CustomItems_OverrideDraw(this, play);
         ExtEquip_DrawBehavior(this, play);
         return;

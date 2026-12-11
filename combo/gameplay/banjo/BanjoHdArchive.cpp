@@ -44,6 +44,10 @@ constexpr std::array kEntries = {
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_hold.bin", true },
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_exit.bin", true },
     ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_land_tucked.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "door_left.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "door_right.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "present_item.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "present_item_socket.bin", true },
 };
 constexpr std::array<const char*, 10> kDraws = {
     BANJO_HD_ARCHIVE_ROOT "body",         BANJO_HD_ARCHIVE_ROOT "legs",         BANJO_HD_ARCHIVE_ROOT "banjo_eye0",

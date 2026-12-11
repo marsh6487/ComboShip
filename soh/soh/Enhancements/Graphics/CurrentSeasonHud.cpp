@@ -1,5 +1,6 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "hud/HudLayoutNative.h"
 
 extern "C" {
 #include "functions.h"
@@ -16,6 +17,10 @@ bool Combo_OotIsForeground(void);
 namespace {
 namespace CurrentSeasonHudHost {
 constexpr char kWindowName[] = "OoT Current Season Graphic";
+
+bool IsEditing() {
+    return OotHudLayout_IsEditing();
+}
 
 bool IsForeground() {
 #ifdef COMBO_BUILD

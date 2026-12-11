@@ -1,5 +1,7 @@
 #pragma once
 
+#include "CurrentSeasonHudDraw.h"
+#include "CurrentSeasonHudTexture.h"
 #include "HudLayoutGeometry.h"
 #include "HudLayoutNative.h"
 #include "HudLayoutPreview.h"
@@ -33,8 +35,10 @@ class Editor {
   public:
     using DescribeElement = std::optional<Element> (*)(HudLayoutId, const Rect*);
     using CanEdit = bool (*)();
+    using GetSeason = int (*)();
 
-    Editor(DescribeElement describe, CanEdit canEdit) : mDescribe(describe), mCanEdit(canEdit) {
+    Editor(DescribeElement describe, CanEdit canEdit, GetSeason getSeason)
+        : mDescribe(describe), mCanEdit(canEdit), mGetSeason(getSeason) {
     }
 
     bool IsEditing() const {
@@ -223,7 +227,25 @@ class Editor {
 
         Elements entries;
         for (int i = 0; i < HUD_LAYOUT_COUNT; ++i) {
-            entries[i] = mDescribe(static_cast<HudLayoutId>(i), mLive[i] ? &*mLive[i] : nullptr);
+            if (i != HUD_LAYOUT_CURRENT_SEASON) {
+                entries[i] = mDescribe(static_cast<HudLayoutId>(i), mLive[i] ? &*mLive[i] : nullptr);
+            }
+        }
+        namespace Season = CurrentSeasonHud;
+        const bool showSeasonName = CVarGetInteger(Season::kShowNameCvar, 0);
+        // Keep a draggable sample available with both HUD settings disabled.
+        const Season::DisplayOptions seasonDisplay{ CVarGetInteger(Season::kEnabledCvar, 0) || !showSeasonName,
+                                                    showSeasonName };
+        const auto seasonPlacement = Season::Place(imageRect.height, clip, CVarGetInteger(Season::kOffsetXCvar, 0),
+                                                   CVarGetInteger(Season::kOffsetYCvar, 0), seasonDisplay);
+        if (seasonPlacement) {
+            const auto bounds = transform->ToNative(seasonPlacement->bounds);
+            entries[HUD_LAYOUT_CURRENT_SEASON] =
+                Element{ Season::kLabel,
+                         bounds,
+                         { Season::kOffsetXCvar, Season::kOffsetYCvar, nullptr, seasonPlacement->offsetX,
+                           seasonPlacement->offsetY, 0, Season::kBoundsWidth / bounds.width,
+                           seasonDisplay.Height() / bounds.height } };
         }
         if (mFocus != HUD_LAYOUT_COUNT && !entries[mFocus]) {
             mFocus = HUD_LAYOUT_COUNT;
@@ -280,7 +302,16 @@ class Editor {
             }
             const auto box = transform->ToScreen(bounds);
             const bool sample = !mLive[i];
-            if (sample) {
+            if (i == HUD_LAYOUT_CURRENT_SEASON) {
+                int season = mGetSeason();
+                if (!Season::HasGraphic(season)) {
+                    season = 0;
+                }
+                const auto texture = seasonDisplay.showGraphic ? Season::LoadWeatherTexture(mGui.lock(), season)
+                                                               : static_cast<ImTextureID>(0);
+                Season::DrawInBounds(draw, box, season, ImGui::GetTime() + Season::kEntranceSeconds, seasonDisplay,
+                                     texture);
+            } else if (sample) {
                 DrawPreview(*draw, static_cast<HudLayoutId>(i), box);
             }
             const bool highlighted = active || hovered == i || mFocus == i;
@@ -295,6 +326,7 @@ class Editor {
 
     DescribeElement mDescribe;
     CanEdit mCanEdit;
+    GetSeason mGetSeason;
     std::weak_ptr<Fast::Fast3dGui> mGui;
     std::weak_ptr<Ship::Window> mWindow;
     std::weak_ptr<Ship::ControlDeck> mDeck;

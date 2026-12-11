@@ -9,6 +9,10 @@
 #include <cmath>
 #include <iterator>
 
+extern "C" {
+#include "mods/extended_inventory.h"
+}
+
 extern "C" int16_t OTRGetRectDimensionFromLeftEdge(float v);
 extern "C" int16_t OTRGetRectDimensionFromRightEdge(float v);
 extern PlayState* gPlayState;
@@ -306,7 +310,9 @@ bool CanEditLayout() {
 } // namespace
 
 Combo::HudLayout::Editor& MmHudLayout_GetEditor() {
-    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout };
+    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout, [] {
+                                               return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1;
+                                           } };
     return editor;
 }
 

@@ -25,6 +25,15 @@ extern "C" {
 }
 
 namespace EntranceMarkerHost {
+static bool IsShopDoorway(int32_t source) {
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    return std::any_of(interiors.begin(), interiors.end(), [source](const auto& interior) {
+        using ComboCrossMmCatalogue::InteriorKind;
+        return interior.entrance == source &&
+               (interior.kind == InteriorKind::ShopDoor || interior.kind == InteriorKind::ShopPassage);
+    });
+}
+
 namespace {
 constexpr float kMarkerHeight = 42.0f;
 constexpr size_t kFloorExitCount = 31; // SurfaceType_GetSceneExitIndex is a one-based, five-bit field.

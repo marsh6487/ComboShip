@@ -30,6 +30,10 @@ Kazooie uses the unfolded donor wing mesh and the original joint rotations,
 deployment scale, and motion relative to the backpack.
 During the inverted tuck, the donor's longer outer feathers sweep rearward
 around the second wing joint to fit around Banjo's body.
+Banjo uses skinned shoulder, elbow, thigh, knee, and ankle poses from his fitted
+jump rig. The arm and leg tracks sample that rig independently through the arm
+drive, knee tuck, and landing. The bake measures his soles after posing the
+legs to retain ground contact.
 
 The sidecar uses the approved archive’s body and eyelid display lists. The
 packer verifies its vertex order against the approved mesh and neutral idle
@@ -38,6 +42,10 @@ hip, the wing tips, and Kazooie’s visible scale throughout each clip.
 
 Load the sidecar alongside the approved playable HD O2R in the target host’s
 private test setup.
+Use `--backflip-only` to write the four flip packets as an overlay. Add
+`--actions-pack /path/to/current/zzzzz_Banjo_HD_Actions_and_Egg.o2r` to write a
+replacement actions archive with the four updated backflip packets and the
+existing assets. Pass an output path in a separate directory from the input.
 
 ```sh
 python3 -B -m unittest discover -s tools/banjo_hd_flap

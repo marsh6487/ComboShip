@@ -5301,6 +5301,13 @@ static bool Interface_IsExtraMaskActionSwordItem(ItemId item) {
            (item == ExtEquip_GetItemId(EQUIP_TYPE_SWORD, 3));
 }
 
+static bool Interface_PlayerBActionReplacesItem(const Player* player, ItemId item, s16 action) {
+    return ((item >= ITEM_SWORD_KOKIRI) && (item <= ITEM_SWORD_GILDED)) || item == ITEM_NONE || item == ITEM_DEKU_NUT ||
+           (player != NULL && player->transformation == PLAYER_FORM_HUMAN &&
+            (action == DO_ACTION_EXPLODE || action == DO_ACTION_MARCH || action == DO_ACTION_DANCE) &&
+            Interface_IsExtraMaskActionSwordItem(item));
+}
+
 /**
  * Updates the current B button player do action.
  */
@@ -5311,12 +5318,7 @@ void Interface_SetBButtonPlayerDoAction(PlayState* play, s16 bButtonDoAction) {
 
     // Human masks also replace imported/extended swords carried on B as their own IDs.
     // Keep the native form and temporary B-item rules for all other requests.
-    if (((bItem >= ITEM_SWORD_KOKIRI) && (bItem <= ITEM_SWORD_GILDED)) || (bItem == ITEM_NONE) ||
-        (bItem == ITEM_DEKU_NUT) ||
-        ((player != NULL) && (player->transformation == PLAYER_FORM_HUMAN) &&
-         ((bButtonDoAction == DO_ACTION_EXPLODE) || (bButtonDoAction == DO_ACTION_MARCH) ||
-          (bButtonDoAction == DO_ACTION_DANCE)) &&
-         Interface_IsExtraMaskActionSwordItem(bItem))) {
+    if (Interface_PlayerBActionReplacesItem(player, bItem, bButtonDoAction)) {
         if ((CUR_FORM == PLAYER_FORM_DEKU) && !gSaveContext.save.saveInfo.playerData.isMagicAcquired) {
             interfaceCtx->bButtonPlayerDoAction = 0xFD;
         } else {
@@ -7230,7 +7232,8 @@ void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) {
 }
 
 static BanjoHudActions Interface_GetBanjoHudActions(PlayState* play, Player* player) {
-    if (player == NULL || IS_PAUSED(&play->pauseCtx) || !Interface_IsFullUi(play)) {
+    // Minimal UI leaves action text available beside the other contextual labels.
+    if (player == NULL || IS_PAUSED(&play->pauseCtx)) {
         return (BanjoHudActions){ 0 };
     }
     return BanjoMask_GetHudActions(play, player);
@@ -7247,8 +7250,7 @@ void Interface_DrawBButtonIcons(PlayState* play) {
                             play->bButtonAmmoPlusOne == 0 && !PLAYER_ON_REAL_HORSE(player) &&
                             !CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01);
     const uint8_t* banjoBLabel = banjoOwnsB ? BanjoHud_LabelTexture(banjoHud.b) : NULL;
-    if (banjoOwnsB &&
-        (banjoBLabel == NULL || interfaceCtx->bAlpha == 0 || gSaveContext.buttonStatus[EQUIP_SLOT_B] == BTN_DISABLED)) {
+    if (banjoOwnsB && (banjoBLabel == NULL || interfaceCtx->bAlpha == 0)) {
         return;
     }
 
@@ -7267,11 +7269,9 @@ void Interface_DrawBButtonIcons(PlayState* play) {
 
             Interface_DrawAmmoCount(play, EQUIP_SLOT_B, interfaceCtx->bAlpha);
         }
-    } else if (!banjoOwnsB &&
-               ((!interfaceCtx->bButtonPlayerDoActionActive && !interfaceCtx->bButtonInterfaceDoActionActive) ||
-                ((interfaceCtx->bButtonPlayerDoActionActive &&
-                  ((bItem < ITEM_SWORD_KOKIRI) || (bItem > ITEM_SWORD_GILDED)) && bItem != ITEM_NONE) &&
-                 (bItem != ITEM_DEKU_NUT)))) {
+    } else if (!banjoOwnsB && !interfaceCtx->bButtonInterfaceDoActionActive &&
+               (!interfaceCtx->bButtonPlayerDoActionActive ||
+                !Interface_PlayerBActionReplacesItem(player, bItem, interfaceCtx->bButtonPlayerDoAction))) {
         if ((player->transformation == PLAYER_FORM_FIERCE_DEITY) || (player->transformation == PLAYER_FORM_HUMAN)) {
             if (bItem != ITEM_NONE) {
                 if (fullUi || PLAYER_ON_REAL_HORSE(player) || CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01) ||
