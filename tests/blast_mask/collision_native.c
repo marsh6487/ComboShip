@@ -47,7 +47,15 @@ void BanjoSfx_Play(BanjoSfxCue cue) {
     (void)cue;
     assert(0 && "Blast Mask explosions and ordinary bombs must use native OoT sounds");
 }
-static void BanjoEgg_UpdateSparkles(PlayState* play, const Actor* egg) {
+static bool BanjoEgg_HasNativeSprite(void) {
+    assert(0 && "Blast Mask explosions and ordinary bombs must not request Banjo egg art");
+    return false;
+}
+static bool BanjoEgg_Shatter(PlayState* play, const Actor* egg) {
+    assert(0 && "Blast Mask explosions and ordinary bombs must not shatter into eggshell");
+    return false;
+}
+static void BanjoEgg_UpdateSparkles(PlayState* play, EnBom* egg) {
     assert(0 && "Blast Mask explosions and ordinary bombs must not emit Banjo egg sparkles");
 }
 void Actor_MoveXZGravity(Actor* actor) {}

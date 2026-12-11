@@ -10,8 +10,9 @@ typedef struct {
     s32 room;
     u32 frame;
     bool controls;
-    bool holdA;
     bool holdL;
+    bool trotChord;
+    bool talonTrot;
     bool jumpHeld;
     bool flightStarted;
     bool forwardWindup;
@@ -27,6 +28,11 @@ typedef struct {
     bool rolling;
     bool takeoffOffered;
     s16 airYaw;
+    float flightPitch;
+    float flightRoll;
+    float flightStickX;
+    float flightStickY;
+    bool flightSharpTurn;
     float rollSpeed;
     BanjoActionState action;
 } BanjoPlayerControls;
@@ -36,7 +42,7 @@ static BanjoPlayerControls sBanjoControls;
 enum {
     BANJO_EQUIPMENT_BUTTONS = BTN_B | BTN_L | BTN_R | BTN_CUP | BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT | BTN_DUP |
                               BTN_DLEFT | BTN_DDOWN | BTN_DRIGHT,
-    BANJO_ACTION_BUTTONS = BTN_A | BTN_B | BTN_L | BTN_R | BTN_CUP,
+    BANJO_ACTION_BUTTONS = BTN_A | BTN_B | BTN_L | BTN_R | BTN_CUP | BTN_CLEFT,
 };
 
 static struct {
@@ -114,13 +120,6 @@ static bool Player_BanjoHasPad(const PlayState* play, const Player* player) {
     return sBanjoPad.play == play && sBanjoPad.player == player;
 }
 
-static void Player_BanjoFilterTargetInput(const PlayState* play, const Player* player, Input* input) {
-    if (Player_BanjoHasPad(play, player) && (sBanjoPad.held & BTN_L)) {
-        // If L and Z share a physical binding, use that shoulder for Banjo's move.
-        Player_BanjoClearButtons(input, BTN_L | BTN_Z);
-    }
-}
-
 static bool Player_BanjoSameRoom(const PlayState* play, const Player* player) {
     return sBanjoControls.play == play && sBanjoControls.player == player &&
            sBanjoControls.scene == BANJO_PLAYER_SCENE(play) && sBanjoControls.room == play->roomCtx.curRoom.num;
@@ -135,6 +134,33 @@ static bool Player_BanjoControlsThisFrame(const PlayState* play, const Player* p
            sBanjoControls.frame == play->gameplayFrames;
 }
 
+static bool Player_BanjoControlsLastFrame(const PlayState* play, const Player* player) {
+    return sBanjoControls.controls && Player_BanjoSameRoom(play, player) &&
+           play->gameplayFrames - sBanjoControls.frame == 1;
+}
+
+static bool Player_BanjoTrotChord(const PlayState* play, const Player* player) {
+    if (!(sBanjoPad.held & BTN_R)) {
+        return false;
+    }
+    if (Player_BanjoControlsLastFrame(play, player) && sBanjoControls.trotChord) {
+        return true;
+    }
+    return (sBanjoPad.actionPress & BTN_CLEFT) && Player_BanjoOnLand(player) && Player_BanjoIsLocomotion(player) &&
+           !(Player_BanjoControlsLastFrame(play, player) && BanjoActions_IsEgg(sBanjoControls.action.pose));
+}
+
+static bool Player_BanjoTrotHeld(bool chord, u32 held) {
+    return chord || (held & (BTN_L | BTN_R)) == BTN_L;
+}
+
+static void Player_BanjoFilterTargetInput(const PlayState* play, const Player* player, Input* input) {
+    if (Player_BanjoHasPad(play, player) && BanjoMask_OwnsCameraShoulder(play, player)) {
+        // Flight uses Z for a sharper bank. A shared L/Z binding belongs to Banjo while L is held.
+        Player_BanjoClearButtons(input, BTN_L | BTN_Z);
+    }
+}
+
 static unsigned Player_BanjoTickUnits(void) {
     return R_UPDATE_RATE > 0 ? R_UPDATE_RATE : 1;
 }
@@ -143,8 +169,7 @@ static void Player_BanjoMoveWithGravity(PlayState* play, Player* player, void (*
     const float hostGravity = player->actor.gravity;
     BanjoActionState* action = &sBanjoControls.action;
     // Both engines integrate velocity before dispatching this frame's player action.
-    if (Player_BanjoHasPad(play, player) && Player_BanjoSameRoom(play, player) &&
-        play->gameplayFrames - sBanjoControls.frame == 1 && Player_BanjoIsAerial(player) &&
+    if (Player_BanjoHasPad(play, player) && Player_BanjoControlsLastFrame(play, player) && Player_BanjoIsAerial(player) &&
         !Player_BanjoOnLand(player) && !(player->stateFlags1 & BANJO_PLAYER_IN_WATER)) {
         float gravity = 0.0f;
         float terminal = 0.0f;
@@ -159,12 +184,21 @@ static void Player_BanjoMoveWithGravity(PlayState* play, Player* player, void (*
         } else if (BanjoActions_IsFlip(action->pose)) {
             gravity = -1200.0f;
             terminal = action->pose != BANJO_ACTION_FLIP_EXIT ? -533.3f : 0.0f;
+        } else if (action->pose == BANJO_ACTION_POUND_REBOUND) {
+            gravity = BANJO_POUND_REBOUND_GRAVITY;
+        } else if (action->pose == BANJO_ACTION_FLIGHT) {
+            const float dive = fmaxf(0.0f, sBanjoControls.flightPitch) / BANJO_FLIGHT_DIVE_ANGLE;
+            const float pitchUp = fmaxf(0.0f, -sBanjoControls.flightPitch) / BANJO_FLIGHT_CLIMB_ANGLE;
+            gravity = action->flightLaunching ? -1200.0f : -300.0f - 400.0f * dive;
+            if (!action->flightLaunching) {
+                terminal = -99.9f - 900.0f * dive * dive - 260.0f * pitchUp * pitchUp;
+            }
         }
-        if (gravity != 0.0f) {
-            player->actor.gravity = gravity * BANJO_WORLD_SCALE / (30.0f * 60.0f) * Player_BanjoTickUnits();
+        if (gravity != 0.0f || action->pose == BANJO_ACTION_DART) {
+            player->actor.gravity = gravity * BANJO_ACTOR_SPEED / 60.0f * Player_BanjoTickUnits();
             if (terminal < 0.0f) {
                 player->actor.velocity.y =
-                    fmaxf(player->actor.velocity.y, terminal * BANJO_WORLD_SCALE / 30.0f - player->actor.gravity);
+                    fmaxf(player->actor.velocity.y, terminal * BANJO_ACTOR_SPEED - player->actor.gravity);
             }
         }
     }
@@ -213,21 +247,34 @@ static void Player_BanjoEndInput(PlayState* play, const Player* player) {
 }
 
 bool BanjoMask_OwnsCameraShoulder(const PlayState* play, const Player* player) {
-    return player != NULL && Player_BanjoControlsThisFrame(play, player) && sBanjoControls.holdL;
+    if (player == NULL) {
+        return false;
+    }
+    if (Player_BanjoControlsThisFrame(play, player)) {
+        return sBanjoControls.holdL || BanjoActions_IsFlying(sBanjoControls.action.pose);
+    }
+    return Player_BanjoHasPad(play, player) &&
+           ((sBanjoPad.held & BTN_L) ||
+            (Player_BanjoControlsLastFrame(play, player) && BanjoActions_IsFlying(sBanjoControls.action.pose)));
 }
 
 bool BanjoMask_IsTalonTrotting(const PlayState* play, const Player* player) {
-    return BanjoMask_OwnsCameraShoulder(play, player) && Player_BanjoOnLand(player) &&
-           Player_BanjoIsLocomotion(player) && sBanjoControls.action.pose == BANJO_ACTION_NONE;
+    if (player == NULL || !Player_BanjoOnLand(player) || !Player_BanjoIsLocomotion(player)) {
+        return false;
+    }
+    if (Player_BanjoControlsThisFrame(play, player)) {
+        return sBanjoControls.talonTrot && sBanjoControls.action.pose == BANJO_ACTION_NONE;
+    }
+    // Some native locomotion paths ask for speed before the action dispatch commits the frame.
+    return Player_BanjoHasPad(play, player) && Player_BanjoTrotHeld(Player_BanjoTrotChord(play, player), sBanjoPad.held);
 }
 
 static void Player_BanjoFilterMovementInput(const PlayState* play, const Player* player, Input* input,
                                             bool contextAction) {
     if (Player_BanjoHasPad(play, player) && Player_BanjoOnLand(player) && Player_BanjoIsLocomotion(player) &&
         !(contextAction && (sBanjoPad.actionPress & BTN_A)) &&
-        ((sBanjoPad.held & BTN_R) ||
-         (Player_BanjoSameRoom(play, player) && play->gameplayFrames - sBanjoControls.frame == 1 &&
-          BanjoActions_IsEgg(sBanjoControls.action.pose)))) {
+        (((sBanjoPad.held & BTN_R) && !Player_BanjoTrotChord(play, player)) ||
+         (Player_BanjoControlsLastFrame(play, player) && BanjoActions_IsEgg(sBanjoControls.action.pose)))) {
         input->rel.stick_x = 0;
         input->rel.stick_y = 0;
     }
@@ -248,7 +295,7 @@ BanjoHudActions BanjoMask_GetHudActions(const PlayState* play, const Player* pla
     if (Player_BanjoOnLand(player)) {
         const bool rolling = Player_BanjoIsCommandRoll(player) && Player_BanjoRollActive(play, player);
         if ((!rolling && !Player_BanjoIsLocomotion(player)) || BanjoActions_IsEgg(action->pose) ||
-            action->pose == BANJO_ACTION_POUND_LAND || BanjoActions_IsFlip(action->pose)) {
+            BanjoActions_IsPoundGrounded(action->pose) || BanjoActions_IsFlip(action->pose)) {
             return hud;
         }
         if (action->pose == BANJO_ACTION_CROUCH) {
@@ -268,13 +315,12 @@ BanjoHudActions BanjoMask_GetHudActions(const PlayState* play, const Player* pla
     } else if (!(player->stateFlags1 & BANJO_PLAYER_IN_WATER) && Player_BanjoIsAerial(player)) {
         switch (action->pose) {
             case BANJO_ACTION_FLIGHT:
-                if (sBanjoControls.holdL) {
-                    if (!(player->actor.bgCheckFlags & BGCHECKFLAG_CEILING)) {
-                        hud.a = BANJO_HUD_CLIMB;
-                    }
-                    if (!(player->actor.bgCheckFlags & BGCHECKFLAG_WALL)) {
-                        hud.b = BANJO_HUD_DART;
-                    }
+                if (BanjoActions_FlightBoostReady(action) && !(player->actor.bgCheckFlags & BGCHECKFLAG_CEILING)) {
+                    hud.a = BANJO_HUD_CLIMB;
+                }
+                if (!action->flightLaunching && action->flightDartCooldown == 0 &&
+                    !(player->actor.bgCheckFlags & (BGCHECKFLAG_WALL | BGCHECKFLAG_CEILING))) {
+                    hud.b = BANJO_HUD_DART;
                 }
                 break;
             case BANJO_ACTION_FLAP_ENTER:
@@ -345,7 +391,7 @@ BanjoActionPose BanjoMask_GetActionPose(const PlayState* play, const Player* pla
         if (ground || !Player_BanjoIsAerial(player)) {
             return BANJO_ACTION_NONE;
         }
-    } else if (!ground || (action->pose != BANJO_ACTION_POUND_LAND && !Player_BanjoIsLocomotion(player))) {
+    } else if (!ground || (!BanjoActions_IsPoundGrounded(action->pose) && !Player_BanjoIsLocomotion(player))) {
         return BANJO_ACTION_NONE;
     }
     if (phase != NULL) {
@@ -353,6 +399,17 @@ BanjoActionPose BanjoMask_GetActionPose(const PlayState* play, const Player* pla
     }
     return action->pose;
 }
+
+bool BanjoMask_GetFlightAttitude(const PlayState* play, const Player* player, float* pitch, float* roll) {
+    if (player == NULL || !BanjoActions_IsFlying(BanjoMask_GetActionPose(play, player, NULL))) {
+        return false;
+    }
+    *pitch = sBanjoControls.flightPitch;
+    *roll = sBanjoControls.flightRoll;
+    return true;
+}
+
+static void Player_BanjoResetFall(Player* player);
 
 static const char* Player_BanjoCommandName(BanjoCommand command) {
     switch (command) {
@@ -370,6 +427,8 @@ static const char* Player_BanjoCommandName(BanjoCommand command) {
             return "forward-egg";
         case BANJO_COMMAND_POUND_IMPACT:
             return "pound-impact";
+        case BANJO_COMMAND_POUND_REBOUND:
+            return "pound-rebound";
     }
     return "unknown";
 }
@@ -381,7 +440,7 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     const u32 frame = play->gameplayFrames;
     const bool ground = Player_BanjoOnLand(player);
     const bool sameRoom = Player_BanjoSameRoom(play, player);
-    const bool continuous = sameRoom && frame - sBanjoControls.frame == 1;
+    const bool continuous = Player_BanjoControlsLastFrame(play, player);
     const bool rolling = sameRoom && sBanjoControls.rolling && player->actionFunc == BANJO_PLAYER_ROLL;
     const bool commandRoll =
         continuous && Player_BanjoIsCommandRoll(player) && sBanjoControls.action.pose == BANJO_ACTION_ROLL;
@@ -389,9 +448,8 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     const bool jumpHeld = continuous && sBanjoControls.jumpHeld;
     const BanjoActionState previous = continuous ? sBanjoControls.action : (BanjoActionState){ 0 };
     BanjoActionState action = previous;
-    const bool wasDarting = action.pose == BANJO_ACTION_DART;
     const bool wasFlying = BanjoActions_IsFlying(action.pose);
-    const s16 airYaw = wasFlying ? sBanjoControls.airYaw : player->actor.shape.rot.y;
+    const bool trotChord = Player_BanjoHasPad(play, player) && Player_BanjoTrotChord(play, player);
 
     sBanjoControls = (BanjoPlayerControls){
         .play = play,
@@ -399,7 +457,9 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         .scene = BANJO_PLAYER_SCENE(play),
         .room = play->roomCtx.curRoom.num,
         .frame = frame,
-        .airYaw = airYaw,
+        .airYaw = wasFlying ? sBanjoControls.airYaw : player->actor.shape.rot.y,
+        .flightPitch = wasFlying ? sBanjoControls.flightPitch : 0.0f,
+        .flightRoll = wasFlying ? sBanjoControls.flightRoll : 0.0f,
         .action.flapUsed = action.flapUsed && !ground,
         .rolling = rolling,
     };
@@ -421,7 +481,7 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     const bool pressA = CHECK_BTN_ALL(press, BTN_A);
     const bool holdA = CHECK_BTN_ALL(held, BTN_A);
     const bool holdL = CHECK_BTN_ALL(held, BTN_L);
-    const bool crouch = CHECK_BTN_ALL(held, BTN_R);
+    const bool crouch = CHECK_BTN_ALL(held, BTN_R) && !trotChord;
     const bool canWalk = ground && Player_BanjoIsLocomotion(player);
     const bool canAir = !(player->stateFlags1 & BANJO_PLAYER_IN_WATER) && Player_BanjoIsAerial(player);
     const bool forwardEgg = canWalk && crouch && !pressA && CHECK_BTN_ALL(press, BTN_CUP);
@@ -441,8 +501,9 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         .canLand = canAir,
         .contextPressed = contextPressed,
         .crouchHeld = crouch,
-        .flightHeld = holdL,
+        .flightModifier = holdL,
         .flightPressed = holdL && (pressA || (holdA && CHECK_BTN_ALL(press, BTN_L))),
+        .flapPressed = pressA,
         .jumpPressed = ground ? takeoff : (pressA || hoverFromJump),
         .jumpHeld = holdA,
         .flipAllowed = freeToJump && canWalk,
@@ -450,10 +511,14 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         .poundPressed = CHECK_BTN_ALL(press, BTN_R),
         .forwardEggPressed = forwardEgg,
         .hitWall = (player->actor.bgCheckFlags & BGCHECKFLAG_WALL) != 0,
+        .hitCeiling = (player->actor.bgCheckFlags & BGCHECKFLAG_CEILING) != 0,
     };
     const unsigned ticks = Player_BanjoTickUnits();
     BanjoCommand command = BANJO_COMMAND_NONE;
-    if (commandRoll && contextPressed) {
+    if (ground && wasFlying) {
+        Player_BanjoResetFall(player);
+        BanjoActions_SetPose(&action, BANJO_ACTION_NONE);
+    } else if (commandRoll && contextPressed) {
         Player_BanjoEndRoll(play, player);
         BanjoActions_SetPose(&action, BANJO_ACTION_NONE);
     } else if (commandRoll && ground) {
@@ -485,7 +550,14 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         BanjoActions_StepJumpClip(&action, ticks, 0.0f, true, true);
     } else if (ground) {
         command = BanjoActions_StepGround(&action, &buttons, ticks);
+        if (previous.pose == BANJO_ACTION_POUND_REBOUND && action.pose == BANJO_ACTION_POUND_LAND) {
+            Player_BanjoResetFall(player);
+        }
     } else {
+        if (action.pose == BANJO_ACTION_FLIGHT && action.flightLaunching &&
+            (player->actor.velocity.y <= 0.0f || buttons.hitCeiling)) {
+            action.flightLaunching = false;
+        }
         BanjoActions_StepAir(&action, &buttons, ticks);
         if (action.pose == BANJO_ACTION_JUMP) {
             BanjoActions_StepJumpClip(&action, ticks, player->actor.world.pos.y - player->actor.floorHeight,
@@ -500,7 +572,7 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     }
     if (sBanjoPad.tracePress != 0) {
         LUSLOG_INFO("[BanjoAction] %s scene=%d room=%d frame=%u A=%d B=%d actionA=%d actionB=%d ground=%d walk=%d "
-                    "air=%d contextA=%d jumpAllowed=%d rollFloor=%d crouch=%d flightHeld=%d command=%s pose=%d "
+                    "air=%d contextA=%d jumpAllowed=%d rollFloor=%d crouch=%d shoulderL=%d command=%s pose=%d "
                     "pressed=0x%X actionPress=0x%X",
                     BANJO_PLAYER_HOST, BANJO_PLAYER_SCENE(play), play->roomCtx.curRoom.num, frame,
                     (sBanjoPad.tracePress & BTN_A) != 0, (sBanjoPad.tracePress & BTN_B) != 0, pressA,
@@ -517,11 +589,21 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
         Player_BanjoClearButtons(input, BTN_A);
     }
     sBanjoControls.controls = true;
-    sBanjoControls.holdA = holdA;
     sBanjoControls.holdL = holdL;
+    sBanjoControls.trotChord = trotChord;
+    sBanjoControls.talonTrot = Player_BanjoTrotHeld(trotChord, held);
+    sBanjoControls.flightStickX = CLAMP(input->rel.stick_x / 60.0f, -1.0f, 1.0f);
+    sBanjoControls.flightStickY = CLAMP(input->rel.stick_y / 60.0f, -1.0f, 1.0f);
+    sBanjoControls.flightSharpTurn = (sBanjoPad.held & (BTN_Z | BTN_L)) == BTN_Z;
     sBanjoControls.jumpHeld = holdA && ((takeoff && !crouch) || (!ground && jumpHeld && canAir));
     sBanjoControls.takeoffOffered = freeToJump && !BanjoActions_IsEgg(action.pose);
     sBanjoControls.flightStarted = !wasFlying && action.pose == BANJO_ACTION_FLIGHT;
+    if (sBanjoControls.flightStarted) {
+        action.flightLaunching = ground;
+        action.flightBoostTicks = 0;
+        action.flightDartCooldown = BANJO_FLIGHT_DART_COOLDOWN_TICKS;
+        action.wingPhase = 0.0f;
+    }
     // Detect cue boundaries here so a variable update rate can't skip a sound.
     // Play them after the native action has confirmed that Banjo can still move.
     sBanjoControls.forwardWindup = action.pose == BANJO_ACTION_EGG_FORWARD &&
@@ -531,8 +613,9 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
     sBanjoControls.poundDescent = action.pose == BANJO_ACTION_POUND && previous.ticks < BANJO_POUND_WINDUP_TICKS &&
                                   action.ticks >= BANJO_POUND_WINDUP_TICKS;
     if (action.pose == BANJO_ACTION_FLIGHT) {
-        sBanjoControls.wingBeat =
-            previous.pose != BANJO_ACTION_FLIGHT || ticks >= BANJO_FLIGHT_CYCLE_TICKS - previous.ticks;
+        sBanjoControls.wingBeat = sBanjoControls.flightStarted || action.flightBoostTicks > previous.flightBoostTicks ||
+                                  (previous.pose == BANJO_ACTION_FLIGHT &&
+                                   BanjoActions_Crossed(previous.wingPhase, action.wingPhase, 0.1358f));
     } else if (BanjoActions_IsFlap(action.pose)) {
         sBanjoControls.flapStarted = !BanjoActions_IsFlap(previous.pose);
         sBanjoControls.flapLift = previous.pose == BANJO_ACTION_FLAP_ENTER && action.pose == BANJO_ACTION_FLAP;
@@ -546,12 +629,9 @@ static BanjoCommand Player_BanjoUpdateControls(PlayState* play, Player* player, 
                                BanjoActions_FlipEntryPhase(action.ticks) >= 0.2394f;
     sBanjoControls.action = action;
 
-    if (action.pose == BANJO_ACTION_CROUCH || action.pose == BANJO_ACTION_POUND_LAND ||
+    if (action.pose == BANJO_ACTION_CROUCH || BanjoActions_IsPoundGrounded(action.pose) ||
         BanjoActions_IsEgg(action.pose) || (ground && BanjoActions_IsFlip(action.pose))) {
         BANJO_PLAYER_STOP(player);
-    } else if (wasDarting && action.pose == BANJO_ACTION_NONE && canAir && !ground) {
-        // Releasing flight during a dart returns to the usual airborne speed.
-        BANJO_PLAYER_SET_SPEED(player, buttons.hitWall ? 0.0f : 6.0f);
     }
     return command;
 }
@@ -575,11 +655,22 @@ static bool Player_BanjoRunCommand(PlayState* play, Player* player, BanjoCommand
     }
     if (Player_BanjoOnLand(player)) {
         if (command == BANJO_COMMAND_POUND_IMPACT && Player_BanjoIsAerial(player)) {
+            player->actor.velocity.y = 0.0f;
             Player_BanjoResetFall(player);
             Player_BanjoAirHit(play, player, true);
             Player_BanjoTraceStart(play, player, command, true);
             BanjoSfx_Play(BANJO_SFX_POUND_IMPACT);
             return false;
+        }
+        if (command == BANJO_COMMAND_POUND_REBOUND) {
+            const bool started = Player_BanjoCanTakeOff(play, player) && Player_BanjoTakeOff(play, player, false);
+            if (started) {
+                player->actor.velocity.y = BANJO_POUND_REBOUND_SPEED;
+            } else {
+                BanjoActions_SetPose(&sBanjoControls.action, BANJO_ACTION_POUND_LAND);
+            }
+            Player_BanjoTraceStart(play, player, command, started);
+            return started;
         }
         if (Player_BanjoIsLocomotion(player) || (command == BANJO_COMMAND_JUMP && Player_BanjoIsCommandRoll(player))) {
             switch (command) {
@@ -634,6 +725,69 @@ static bool Player_BanjoRunCommand(PlayState* play, Player* player, BanjoCommand
     return false;
 }
 
+static void Player_BanjoDriveFlight(PlayState* play, Player* player, bool ceiling) {
+    BanjoPlayerControls* controls = &sBanjoControls;
+    BanjoActionState* action = &controls->action;
+    const bool wall = (player->actor.bgCheckFlags & BGCHECKFLAG_WALL) != 0;
+    const float ticks = Player_BanjoTickUnits();
+    if (controls->flightStarted) {
+        BanjoSfx_Play(BANJO_SFX_KAZOOIE_OUT);
+        BanjoSfx_Play(BANJO_SFX_FLIGHT_LIFTOFF);
+        player->actor.velocity.y = fmaxf(player->actor.velocity.y, 0.0f);
+    }
+    if (controls->wingBeat) {
+        BanjoSfx_Play(BANJO_SFX_FLIGHT_WING);
+    }
+
+    if (action->pose == BANJO_ACTION_DART) {
+        controls->flightRoll = 0.0f;
+        const bool launched = action->ticks >= BANJO_DART_WINDUP_TICKS;
+        const float speed = launched ? BANJO_FLIGHT_DART_SPEED : 0.0f;
+        BANJO_PLAYER_SET_SPEED(player, speed * cosf(controls->flightPitch));
+        player->actor.velocity.y = -speed * sinf(controls->flightPitch);
+        if (launched) {
+            Player_BanjoAirHit(play, player, false);
+        }
+        if (controls->dartStarted) {
+            BanjoSfx_Play(BANJO_SFX_DART);
+        }
+    } else {
+        if (ceiling) {
+            action->flightBoostTicks = 0;
+            player->actor.velocity.y = fminf(player->actor.velocity.y, 0.0f);
+        }
+        const float turn = fabsf(controls->flightStickX) > 0.10f ? controls->flightStickX : 0.0f;
+        const float stickPitch = fabsf(controls->flightStickY) > 0.10f ? controls->flightStickY : 0.0f;
+        const bool boosting = action->flightBoostTicks > 0;
+        // The stick steers relative to the current heading. Neutral keeps moving forward.
+        // A wing beat pitches up and provides a finite burst of lift.
+        const float turnRate = controls->flightSharpTurn ? 364.0f : 182.0f;
+        controls->airYaw = (s16)(controls->airYaw + (s32)lroundf(turn * ticks * turnRate));
+        const float bankTarget = -turn * (controls->flightSharpTurn ? 1.30f : 1.10f);
+        const float bankStep = 0.09f * ticks;
+        controls->flightRoll += CLAMP(bankTarget - controls->flightRoll, -bankStep, bankStep);
+        const float stickAngle = stickPitch * (stickPitch > 0.0f ? BANJO_FLIGHT_DIVE_ANGLE : BANJO_FLIGHT_CLIMB_ANGLE);
+        const float pitchTarget = CLAMP(stickAngle - (boosting ? 0.52f : 0.0f),
+                                        -BANJO_FLIGHT_CLIMB_ANGLE, BANJO_FLIGHT_DIVE_ANGLE);
+        const float pitchStep = (boosting ? 0.08f : 0.05f) * ticks;
+        controls->flightPitch += CLAMP(pitchTarget - controls->flightPitch, -pitchStep, pitchStep);
+
+        const float dive = fmaxf(0.0f, controls->flightPitch) / BANJO_FLIGHT_DIVE_ANGLE;
+        const float pull = fmaxf(0.0f, -controls->flightPitch) / BANJO_FLIGHT_CLIMB_ANGLE;
+        const float targetSpeed = BANJO_FLIGHT_CRUISE_SPEED + (2.6f - 8.0f * dive) * dive - 5.4f * pull;
+        const float speedStep = 0.45f * ticks;
+        const float speed = BANJO_PLAYER_SPEED(player);
+        BANJO_PLAYER_SET_SPEED(player, wall ? 0.0f : speed + CLAMP(targetSpeed - speed, -speedStep, speedStep));
+        if (boosting) {
+            player->actor.velocity.y = fmaxf(player->actor.velocity.y, 400.0f * BANJO_ACTOR_SPEED);
+        }
+    }
+    player->yaw = controls->airYaw;
+    player->actor.shape.rot.y = controls->airYaw;
+    BANJO_PLAYER_LOCK_AIR_YAW(player);
+    Player_BanjoResetFall(player);
+}
+
 static void Player_BanjoDriveMotion(PlayState* play, Player* player, s16 stickYaw, float stickMagnitude) {
     BanjoActionState* action = &sBanjoControls.action;
     if (!Player_BanjoControlsThisFrame(play, player)) {
@@ -672,7 +826,7 @@ static void Player_BanjoDriveMotion(PlayState* play, Player* player, s16 stickYa
     }
     if (!BanjoActions_IsAerial(action->pose)) {
         if (Player_BanjoOnLand(player) && Player_BanjoIsLocomotion(player) &&
-            (action->pose == BANJO_ACTION_CROUCH || action->pose == BANJO_ACTION_POUND_LAND ||
+            (action->pose == BANJO_ACTION_CROUCH || BanjoActions_IsPoundGrounded(action->pose) ||
              BanjoActions_IsEgg(action->pose))) {
             BANJO_PLAYER_STOP(player);
         }
@@ -727,44 +881,16 @@ static void Player_BanjoDriveMotion(PlayState* play, Player* player, s16 stickYa
         Player_BanjoResetFall(player);
         return;
     }
-
-    const bool dart = action->pose == BANJO_ACTION_DART;
-    if (sBanjoControls.flightStarted) {
-        BanjoSfx_Play(BANJO_SFX_KAZOOIE_OUT);
-        BanjoSfx_Play(BANJO_SFX_FLIGHT_LIFTOFF);
-    }
-    if (sBanjoControls.wingBeat) {
-        BanjoSfx_Play(BANJO_SFX_FLIGHT_WING);
-    }
-    if (dart && sBanjoControls.dartStarted) {
-        BanjoSfx_Play(BANJO_SFX_DART);
-    }
-    if (!dart && stickMagnitude > 8.0f) {
-        Math_ScaledStepToS(&sBanjoControls.airYaw, stickYaw, 0x600);
-    }
-    player->yaw = sBanjoControls.airYaw;
-    player->actor.shape.rot.y = sBanjoControls.airYaw;
-    BANJO_PLAYER_LOCK_AIR_YAW(player);
-    BANJO_PLAYER_SET_SPEED(player, dart ? 16.0f : 4.0f + CLAMP(stickMagnitude / 60.0f, 0.0f, 1.0f) * 4.0f);
-
-    float speedY = 0.0f;
-    if (!dart) {
-        speedY = player->actor.velocity.y;
+    if (action->pose == BANJO_ACTION_POUND_REBOUND) {
+        BANJO_PLAYER_STOP(player);
         if (ceiling) {
-            speedY = fminf(speedY, 0.0f);
-        } else if (sBanjoControls.flightStarted) {
-            speedY = fmaxf(speedY, 0.0f);
+            player->actor.velocity.y = fminf(player->actor.velocity.y, 0.0f);
         }
-        const float targetY = sBanjoControls.holdA && !ceiling ? 3.8f : -1.8f;
-        const float step = Player_BanjoTickUnits() * 0.28f;
-        speedY += CLAMP(targetY - speedY, -step, step);
+        Player_BanjoResetFall(player);
+        return;
     }
-    // The native mover applies its normal gravity and handles wall, ceiling, water and floor collision.
-    player->actor.velocity.y = speedY - player->actor.gravity;
-    Player_BanjoResetFall(player);
-    if (dart) {
-        Player_BanjoAirHit(play, player, false);
-    }
+
+    Player_BanjoDriveFlight(play, player, ceiling);
 }
 
 #undef BANJO_PLAYER_HOST

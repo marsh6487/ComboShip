@@ -21,6 +21,7 @@ void EnBom_Move(EnBom* egg, PlayState* play);
 #define BANJO_EGG_SPAWN_SPARKLE EffectSsKirakira_SpawnDispersed
 typedef s32 ActorSpawnParams;
 typedef s32 ActorParentResult;
+typedef MatrixMode FixtureMatrixMode;
 #else
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "overlays/effects/ovl_Effect_Ss_Dead_Sound/z_eff_ss_dead_sound.h"
@@ -33,6 +34,7 @@ typedef s32 ActorParentResult;
 #define BANJO_EGG_SPAWN_SPARKLE EffectSsKiraKira_SpawnDispersed
 typedef s16 ActorSpawnParams;
 typedef u32 ActorParentResult;
+typedef u8 FixtureMatrixMode;
 #endif
 
 static EnBom sEgg;
@@ -49,6 +51,10 @@ static bool sActorPoolFull;
 static bool sEggModelAvailable;
 static Mtx sDrawMatrix;
 static unsigned sSparkles;
+static unsigned sBillboardRotations;
+static float sBillboardScale;
+static EffectSs sInsertedEffects[24];
+static unsigned sEffectCount;
 #ifdef MM_BUILD_DLL
 static CollisionPoly sFlatFloor;
 static RegEditor sRegEditor;
@@ -57,7 +63,48 @@ static const f32 enBomScales[] = { 0.01f, 0.03f };
 static unsigned sWaterRipples;
 static unsigned sWaterSplashes;
 static unsigned sWaterSmoke;
+#else
+static GameInfo sGameInfo;
+GameInfo* gGameInfo = &sGameInfo;
 #endif
+
+FILE* Nei_OpenCrossoverFile(const char* path) {
+    return fopen(path, "rb");
+}
+
+static void* EggAllocateGraphics(GraphicsContext* gfx, size_t bytes) {
+    gfx->polyOpa.d = (Gfx*)((uint8_t*)gfx->polyOpa.d - ALIGN16(bytes));
+    return gfx->polyOpa.d;
+}
+
+void gSPVertex(Gfx* packet, uintptr_t vertices, int count, int start) {
+    __gSPVertex(packet, vertices, count, start);
+}
+
+void EffectSs_Insert(PlayState* play, EffectSs* effect) {
+    (void)play;
+    assert(sEffectCount < ARRAY_COUNT(sInsertedEffects));
+    sInsertedEffects[sEffectCount++] = *effect;
+}
+
+void Matrix_Push(void) {}
+void Matrix_Pop(void) {}
+void Matrix_Put(MtxF* matrix) { (void)matrix; }
+void Matrix_Translate(f32 x, f32 y, f32 z, FixtureMatrixMode mode) {
+    assert(isfinite(x) && isfinite(y) && isfinite(z) && mode == MTXMODE_NEW);
+}
+void Matrix_ReplaceRotation(MtxF* matrix) {
+    assert(matrix != NULL);
+    sBillboardRotations++;
+}
+void Matrix_RotateZYX(s16 x, s16 y, s16 z, FixtureMatrixMode mode) {
+    (void)z;
+    assert(x == 0 && y == 0 && mode == MTXMODE_APPLY);
+}
+void Matrix_Scale(f32 x, f32 y, f32 z, FixtureMatrixMode mode) {
+    assert(isfinite(x) && isfinite(y) && isfinite(z) && mode == MTXMODE_APPLY);
+    sBillboardScale = x;
+}
 
 void BANJO_EGG_SPAWN_SPARKLE(PlayState* play, Vec3f* pos, Vec3f* velocity, Vec3f* accel, Color_RGBA8* core,
                             Color_RGBA8* glow, s16 scale, s32 life) {
@@ -74,7 +121,9 @@ void BANJO_EGG_SPAWN_SPARKLE(PlayState* play, Vec3f* pos, Vec3f* velocity, Vec3f
 #define BANJO_EGG_RESOURCE_OWNER EGG_OWNER
 #define BANJO_EGG_FIRST(play) LIST_FIRST(&(play)->actorCtx.actorLists[EGG_CATEGORY])
 #define BANJO_EGG_SETUP_OPA(gfx) gDPPipeSync((gfx)->polyOpa.p++)
+#define BANJO_EGG_SETUP_XLU(gfx) gDPPipeSync((gfx)->polyXlu.p++)
 #define BANJO_EGG_FINALIZE_MATRIX(gfx) (&sDrawMatrix)
+#define BANJO_EGG_ALLOC_GFX(gfx, size) EggAllocateGraphics(gfx, size)
 #include "combo/gameplay/banjo/BanjoEggDraw.inc"
 
 int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path) {
@@ -419,10 +468,10 @@ static void CheckDraw(PlayState* play) {
     play->state.gfxCtx = &gfx;
 
     sEggModelAvailable = false;
-    assert(!BanjoEgg_Draw(play) && gfx.polyOpa.p == commands);
+    assert(!BanjoEgg_Draw(play, &sEgg) && gfx.polyOpa.p == commands);
 
     sEggModelAvailable = true;
-    assert(BanjoEgg_Draw(play));
+    assert(BanjoEgg_Draw(play, &sEgg));
     const char* path = NULL;
     for (Gfx* cmd = commands; cmd < gfx.polyOpa.p; ++cmd) {
         if ((cmd->words.w0 >> 24) == G_DL_OTR_FILEPATH) {
@@ -440,8 +489,8 @@ static void CheckDraw(PlayState* play) {
 }
 
 static void CheckSparkles(PlayState* play) {
-    Actor egg = { 0 };
-    egg.world.pos.y = 20.0f;
+    EnBom egg = { 0 };
+    egg.actor.world.pos.y = 20.0f;
     play->gameplayFrames = 1;
     BanjoEgg_UpdateSparkles(play, &egg);
     assert(sSparkles == 0);
@@ -450,14 +499,83 @@ static void CheckSparkles(PlayState* play) {
     BanjoEgg_UpdateSparkles(play, &egg);
     assert(sSparkles == 1);
 
-    egg.bgCheckFlags = BGCHECKFLAG_WATER;
+    egg.actor.bgCheckFlags = BGCHECKFLAG_WATER;
     BanjoEgg_UpdateSparkles(play, &egg);
     assert(sSparkles == 1);
 }
 
-int main(void) {
+static const void* FirstSpriteTexture(Gfx* begin, Gfx* end) {
+    for (Gfx* cmd = begin; cmd < end; cmd++) {
+        if ((cmd->words.w0 >> 24) == G_SETTIMG) {
+            return (const void*)cmd->words.w1;
+        }
+    }
+    return NULL;
+}
+
+static void CheckNativeArt(PlayState* play, const char* romPath) {
+    assert(BanjoRom_Load(romPath));
+    Gfx opaque[96] = { 0 };
+    Gfx translucent[96] = { 0 };
+    static GraphicsContext gfx;
+    gfx.polyOpa.p = opaque;
+    gfx.polyOpa.d = opaque + ARRAY_COUNT(opaque);
+    gfx.polyXlu.d = translucent + ARRAY_COUNT(translucent);
+    play->state.gfxCtx = &gfx;
+    EnBom egg = { .banjoEggSpawnParam = BOMB_SPAWN_BANJO_FORWARD_EGG };
+
+    const unsigned ages[] = { 0, 2, 20 };
+    const unsigned frames[] = { 9, 8, 9 };
+    float sizes[ARRAY_COUNT(ages)];
+    for (unsigned i = 0; i < ARRAY_COUNT(ages); i++) {
+        gfx.polyXlu.p = translucent;
+        egg.banjoEggVisualTicks = ages[i];
+        assert(BanjoEgg_Draw(play, &egg));
+        assert(FirstSpriteTexture(translucent, gfx.polyXlu.p) == sBanjoEggSprite.frames[frames[i]].chunks[0].pixels);
+        assert(gfx.polyOpa.p == opaque && sBillboardRotations == i + 1);
+        sizes[i] = sBillboardScale;
+    }
+    assert(sizes[0] < sizes[1] && sizes[1] < sizes[2]);
+    egg.banjoEggSpawnParam = BOMB_SPAWN_BANJO_EGG;
+    egg.banjoEggVisualTicks = ages[1];
+    gfx.polyXlu.p = translucent;
+    assert(BanjoEgg_Draw(play, &egg) && sBillboardScale > sizes[1]);
+    assert(FirstSpriteTexture(translucent, gfx.polyXlu.p) == sBanjoEggSprite.frames[8].chunks[0].pixels);
+
+    R_UPDATE_RATE = 2;
+    egg.banjoEggVisualTicks = 0;
+    for (unsigned i = 0; i < 8; i++) {
+        BanjoEgg_UpdateSparkles(play, &egg);
+    }
+    assert(sEffectCount > 3 && sEffectCount <= 8);
+    unsigned colors = 0;
+    for (unsigned i = 0; i < sEffectCount; i++) {
+        EffectSs* effect = &sInsertedEffects[i];
+        colors |= effect->gfx == &sBanjoEggSparkles[0] ? 1 : 2;
+        assert(effect->life == BANJO_SPARKLE_TICKS && effect->actor == NULL);
+        const float oldVelocity = effect->vec.y;
+        effect->update(play, i, effect);
+        assert(effect->vec.y < oldVelocity);
+    }
+    assert(colors == 3);
+    egg.actor.bgCheckFlags = BGCHECKFLAG_WATER;
+    unsigned before = sEffectCount;
+    BanjoEgg_UpdateSparkles(play, &egg);
+    assert(sEffectCount == before);
+
+    assert(BanjoEgg_Shatter(play, &egg.actor) && sEffectCount == before + 5);
+    assert(sBanjoEggshellMesh.triangleCount == 2);
+    for (unsigned i = before; i < sEffectCount; i++) {
+        const EffectSs* effect = &sInsertedEffects[i];
+        assert(effect->life == BANJO_SHELL_TICKS && effect->vec.y >= 80.0f && effect->actor == NULL);
+    }
+    puts("PASS ROM-backed Blue Egg frame loop and sizes, billboard texture commands, both falling sparkles, and five shards");
+}
+
+int main(int argc, char** argv) {
     static PlayState play;
     static Player player;
+    R_UPDATE_RATE = 3;
     EnBom bombs[3] = { 0 };
     ActorListEntry* list = &play.actorCtx.actorLists[EGG_CATEGORY];
     LIST_FIRST(list) = &bombs[0].actor;
@@ -502,5 +620,8 @@ int main(void) {
     sActorPoolFull = true;
     assert(!BanjoMask_LaunchEgg(&play, &player, BANJO_EGG_FORWARD) && sSpawns == 4 && sErrors == 2);
     CheckWaterContacts(&play);
+    if (argc == 2) {
+        CheckNativeArt(&play, argv[1]);
+    }
     puts("PASS native Banjo egg travel, bounces, capacity, rendering, and water entry cues and extinguish effects");
 }

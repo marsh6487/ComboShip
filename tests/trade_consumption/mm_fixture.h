@@ -69,7 +69,7 @@ typedef int GIVanillaBehavior;
 
 enum { VB_GIVE_ITEM_FROM_ROMANI = 1, VB_DOOR_HEALTH_CHECK_FAIL,
        VB_GIVE_PENDANT_OF_MEMORIES_FROM_KAFEI, VB_MSG_SCRIPT_DEL_ITEM,
-       VB_GIVE_NEW_WAVE_BOSSA_NOVA, VB_TOILET_HAND_TAKE_ITEM };
+       VB_GIVE_NEW_WAVE_BOSSA_NOVA, VB_TOILET_HAND_TAKE_ITEM, VB_CHECK_FOR_ROOM_KEY };
 enum { TEXT_STATE_EVENT = 1, TEXT_STATE_CHOICE, TEXT_STATE_PAUSE_MENU,
        TEXT_STATE_DONE, MSGMODE_TEXT_CLOSING = 9, PLAYER_CSACTION_19 = 19 };
 enum { ENSELLNUTS_ANIM_5 = 5, ENSELLNUTS_ANIM_6 = 6,
@@ -81,7 +81,7 @@ typedef int RandoInf;
 enum { RANDO_INF_MAX = 0, RANDO_INF_PURCHASED_BEANS_FROM_SOUTHERN_SWAMP_SCRUB,
        RANDO_INF_PURCHASED_BOMB_BAG_FROM_GORON_VILLAGE_SCRUB,
        RANDO_INF_PURCHASED_POTION_FROM_ZORA_HALL_SCRUB,
-       RANDO_INF_PURCHASED_POTION_FROM_IKANA_CANYON_SCRUB };
+       RANDO_INF_PURCHASED_POTION_FROM_IKANA_CANYON_SCRUB, RANDO_INF_OBTAINED_ROOM_KEY };
 
 #define ENAKINDONUTS_GET_3(actor) ((actor)->params & 3)
 #define GET_PLAYER(play) (&(play)->player)
@@ -98,6 +98,7 @@ extern ExtendedEquipmentState gExtEquipState;
 extern PlayState* gPlayState;
 extern u8 gItemSlots[];
 extern bool fixtureRando, fixtureKeepExpress, fixtureVeto, fixtureAdvance, fixtureApproveGive;
+extern bool fixtureRoomKeyFlag;
 extern bool fixtureRandoOptions[2];
 extern int gFcCombo_SuppressRecord;
 extern unsigned fixtureOffers, fixtureCsActions, fixtureCallbacks;

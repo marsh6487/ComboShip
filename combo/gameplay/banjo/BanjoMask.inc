@@ -3,8 +3,9 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/log/luslog.h>
 
-#include "banjo_rom.h"
+#include "BanjoActions.h"
 #include "BanjoSfx.h"
+#include "banjo_rom.h"
 #include "combo/gameplay/CrossoverAssetPath.h"
 #include "combo/gameplay/CrossoverMeshInterpolation.h"
 
@@ -73,7 +74,11 @@ enum {
     BANJO_TROT = 0x15,
     BANJO_FLAP = 0x17,
     BANJO_FLAP_ENTER = 0x18,
+    BANJO_TROT_IDLE = 0x26,
+    BANJO_FLY = 0x38,
     BANJO_SWIM = 0x39,
+    BANJO_DART_WINDUP = 0x43,
+    BANJO_DART = 0x47,
     BANJO_FLIP_ENTER = 0x4B,
     BANJO_FLIP_HOLD = 0x4C,
     BANJO_ROLL = 0x4F,
@@ -91,6 +96,7 @@ static const uint16_t sBanjoClipIds[POSE_COUNT] = {
     BANJO_IDLE, BANJO_WALK, BANJO_RUN, BANJO_JUMP, BANJO_FALL, BANJO_SWIM, BANJO_TREAD_WATER, BANJO_TROT, BANJO_ROLL,
     BANJO_CARRY_IDLE, BANJO_CARRY_WALK, BANJO_CARRY_THROW,
     BANJO_FLAP_ENTER, BANJO_FLAP, BANJO_FLIP_ENTER, BANJO_FLIP_HOLD, BANJO_FLIP_EXIT, BANJO_FLIP_ENTER,
+    BANJO_FLY, BANJO_DART_WINDUP, BANJO_DART, BANJO_TROT_IDLE,
 };
 
 typedef struct {
@@ -329,7 +335,7 @@ static BanjoPose BanjoRomClipPose(BanjoPose pose) {
         if (BanjoPoseIsCarry(pose)) {
             return POSE_IDLE;
         }
-        pose = pose == POSE_FLAP_ENTER || pose == POSE_FLAP ? POSE_TROT : POSE_JUMP;
+        pose = pose == POSE_FLAP_ENTER || pose == POSE_FLAP || pose >= POSE_ROM_FLIGHT ? POSE_TROT : POSE_JUMP;
     }
     BkAnimation* clip = &sBanjoClips[pose];
     return clip->data != NULL || BkAnimation_Load(clip, sBanjoClipIds[pose]) ? pose : POSE_IDLE;
@@ -358,10 +364,13 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
         return &state->mesh;
     }
 
-    const BanjoPose clipPose = BanjoRomClipPose(pose);
+    const float dartWindup = (float)BANJO_DART_WINDUP_TICKS / BANJO_DART_TICKS;
+    const BanjoPose requested = pose == POSE_ROM_DART && actionPhase < dartWindup ? POSE_ROM_DART_WINDUP : pose;
+    const BanjoPose clipPose = BanjoRomClipPose(requested);
     const BkAnimation* clip = &sBanjoClips[clipPose];
-    const bool deployed = clipPose == POSE_TROT;
+    const bool deployed = clipPose == POSE_TROT || clipPose == POSE_ROM_TROT_IDLE;
     const bool nativeAir = BanjoPoseIsNativeAir(clipPose);
+    const bool showLegs = deployed && action == BANJO_ACTION_NONE;
 
     const bool continuous = state->scene == play && (uint32_t)(frame - state->lastFrame) == 1;
     const bool extendsPose = continuous && state->pose == pose && state->action == action;
@@ -370,6 +379,8 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     float step = ticksPerFrame;
     if (pose == POSE_WALK || pose == POSE_RUN) {
         step = speed * (pose == POSE_WALK ? 3.0f : 1.5f);
+    } else if (pose == POSE_ROM_TROT_IDLE) {
+        step = span * ticksPerFrame / 36.0f;
     }
 
     state->scene = play;
@@ -378,10 +389,22 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     state->clipPose = clipPose;
     state->action = action;
     state->ticks = continuous ? state->ticks + 1 : 0;
-    const float cursor = extendsPose ? state->cursor + step : 0.0f;
+    const float previousCursor = state->cursor;
+    const float cursor = extendsPose ? previousCursor + step : 0.0f;
     state->cursor = span <= 0.0f ? 0.0f : (pose == POSE_JUMP ? fminf(cursor, span) : fmodf(cursor, span));
     if (action != BANJO_ACTION_NONE) {
-        state->cursor = span * BanjoActionClipPhase(clipPose, action, actionPhase);
+        float clipPhase = BanjoActionClipPhase(clipPose, action, actionPhase);
+        if (clipPose == POSE_ROM_DART_WINDUP) {
+            clipPhase = 0.6905f * actionPhase / dartWindup;
+        } else if (clipPose == POSE_ROM_DART) {
+            const float dashSeconds = (actionPhase * BANJO_DART_TICKS - BANJO_DART_WINDUP_TICKS) / 60.0f;
+            clipPhase = fmodf(dashSeconds / 0.30f, 1.0f);
+        }
+        state->cursor = span * clipPhase;
+    } else if (pose == POSE_TROT && span > 0.0f) {
+        const float phase = extendsPose ? BanjoHdAdvance(POSE_TROT, previousCursor / span, speed, ticksPerFrame * 2.0f)
+                                        : BANJO_HD_TROT_CONTACT_PHASE;
+        state->cursor = span * phase;
     }
 
     int16_t selectors[BK_SELECTOR_COUNT] = { 0 };
@@ -389,10 +412,12 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
     const bool showKazooie = pose == POSE_IDLE || deployed || (nativeAir && pose != POSE_FLIP_LAND_TUCKED);
     const int16_t eyes = eyesClosed ? 8 : 1;
     // ROM geometry selectors may swap triangles while preserving vertex count.
-    state->geometryKey = ((uint64_t)action << 8) | (showKazooie << 1) | eyesClosed;
+    state->geometryKey = ((uint64_t)action << 8) | (showLegs << 2) | (showKazooie << 1) | eyesClosed;
     const uint8_t upperKazooie[] = { 0x01, 0x09, 0x0C, 0x0F };
+    const uint8_t lowerKazooie[] = { 0x02, 0x0A, 0x0D, 0x10 };
     for (size_t i = 0; i < ARRAY_COUNT(upperKazooie); ++i) {
         selectors[upperKazooie[i]] = showKazooie;
+        selectors[lowerKazooie[i]] = showLegs;
     }
     for (size_t i = 0x12; i <= 0x19; ++i) {
         selectors[i] = 1;
@@ -412,7 +437,7 @@ static const BkMesh* BuildBanjoPose(PlayState* play, BanjoAnimationState* state,
         if (action == BANJO_ACTION_EGG_FORWARD) {
             BanjoRomPosePeck(sBanjoChannels, actionPhase);
         }
-    } else if (deployed) {
+    } else if (deployed && action != BANJO_ACTION_NONE) {
         BanjoRomPoseWings(sBanjoChannels, action, actionPhase);
     }
     BkModel_ComputeBoneMatrices(&sBanjoModel, sBanjoChannels, sBanjoBones);
@@ -557,9 +582,15 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
         actionPhase = BanjoCarryPlaybackPhase(play, player, action, speed);
     }
     const BanjoPose original = action == BANJO_ACTION_NONE ? SelectBanjoPose(player) : BanjoActionBasePose(action);
-    const BanjoPlacement placement = {
+    BanjoPlacement placement = {
         player->actor.world.pos, { 0.0f, player->actor.shape.rot.y * (180.0f / 32768.0f), 0.0f }, 0.4f,
     };
+    float pitch;
+    float roll;
+    if (BanjoMask_GetFlightAttitude(play, player, &pitch, &roll)) {
+        placement.pitchYawRoll[0] = pitch / DEGREES_TO_RADIANS;
+        placement.pitchYawRoll[2] = roll / DEGREES_TO_RADIANS;
+    }
     if (BanjoHdDrawPlayer(play, player, original, speed, &placement, action, actionPhase, false)) {
         UpdateBanjoBodyParts(player, placement.position, placement.scale);
         return true;
@@ -572,12 +603,20 @@ bool BanjoMask_DrawPlayer(PlayState* play, Player* player) {
         }
         return false;
     }
-    const BanjoPose romPose = BanjoActionUsesWings(action) && !BanjoPoseIsNativeAir(original)
-                                  ? POSE_TROT
-                                  : BanjoHdSelectPose(original, BanjoMask_IsTalonTrotting(play, player));
+    BanjoPose romPose = BanjoHdSelectPose(original, BanjoMask_IsTalonTrotting(play, player));
+    if (action == BANJO_ACTION_FLIGHT) {
+        romPose = POSE_ROM_FLIGHT;
+    } else if (action == BANJO_ACTION_DART) {
+        romPose = POSE_ROM_DART;
+    } else if (romPose == POSE_TROT && original == POSE_IDLE) {
+        romPose = POSE_ROM_TROT_IDLE;
+    }
     const BkMesh* mesh = BuildBanjoPose(play, &sBanjoPlayer, romPose, speed, action, actionPhase);
     if (!mesh->triangleCount) {
         return false;
+    }
+    if (action == BANJO_ACTION_NONE && (sBanjoPlayer.clipPose == POSE_TROT || sBanjoPlayer.clipPose == POSE_ROM_TROT_IDLE)) {
+        placement.pitchYawRoll[1] += 180.0f;
     }
     const Vtx* vertices = BanjoRender_DrawMesh(play, mesh, &sBanjoModel, &placement);
     if (vertices == NULL) {

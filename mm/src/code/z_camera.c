@@ -4795,6 +4795,24 @@ s32 Camera_KeepOn4(Camera* camera) {
     func_800CBFA4(camera, at, eye, 3);
 
     camera->fov = Camera_ScaledStepToCeilF(roData->unk_18, camera->fov, camera->fovUpdateRate, 0.1f);
+    if (camera->setting == CAM_SET_ITEM0 && camera->focalActor == &GET_PLAYER(camera->play)->actor &&
+        (((Player*)camera->focalActor)->stateFlags1 & PLAYER_STATE1_400)) {
+        f32 visibleDistance = OLib_Vec3fDist(at, eye);
+        const Viewport* viewport = &camera->play->view.viewport;
+        const s32 viewportHeight = viewport->bottomY - viewport->topY;
+        if (viewportHeight > 0 && !GameInteractor_Should(VB_DISABLE_LETTERBOX, false)) {
+            const f32 visibleHeight = viewportHeight - 2.0f * ShrinkWindow_Letterbox_GetSize();
+            visibleDistance *= CLAMP(visibleHeight / viewportHeight, 0.0f, 1.0f);
+        }
+
+        // Keep the authored pickup framing when collision shortens the camera
+        // or a previous cutscene leaves letterbox bars in the viewport.
+        if (visibleDistance > 0.0f && visibleDistance + 0.01f < camera->dist) {
+            const f32 halfFov = Math_FTanF(DEG_TO_RAD(roData->unk_18 * 0.5f));
+            const f32 fitFov = RAD_TO_DEG(2.0f * Math_FAtanF(halfFov * camera->dist / visibleDistance));
+            camera->fov = MAX(camera->fov, MIN(fitFov, 110.0f));
+        }
+    }
     camera->roll = Camera_ScaledStepToCeilS(0, camera->roll, 0.5f, 5);
 
     return 1;

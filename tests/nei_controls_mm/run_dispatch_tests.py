@@ -13,6 +13,7 @@ from run_tests import PREFIX,flags,function,claim_definition
 EXTRA=r'''
 static u8 current[4];static bool ageAllowed=true,pikachu,enabled;
 static u16 seenPress;
+static u16 toggledNative;
 static const u16 sPlayerItemButtons[]={BTN_B,BTN_CLEFT,BTN_CDOWN,BTN_CRIGHT};
 static const u16 sDpadItemButtons[]={BTN_DRIGHT,BTN_DLEFT,BTN_DDOWN,BTN_DUP};
 #define MM_PLAYER_FORM_PIKACHU 9
@@ -31,6 +32,9 @@ s32 Inventory_GetBtnBItem(PlayState*){return BUTTON_ITEM_EQUIP(CUR_FORM,EQUIP_SL
 Vec3f gSfxDefaultPos{};f32 gSfxDefaultFreqAndVolScale=1;s8 gSfxDefaultReverb;
 void Audio_PlaySoundGeneral(u16,Vec3f*,u8,f32*,f32*,s8*){}
 void CustomItems_Update(Player*,PlayState* play){seenPress=play->state.input[0].press.button;}
+void KaleidoEquip_ToggleNativeShortcut(PlayState*,u16 item){toggledNative=item;}
+PlayerBButtonSword Player_GetHeldBButtonSword(Player*){return PLAYER_B_SWORD_NONE;}
+void Player_UseItem(PlayState*,Player*,ItemId){}
 '''
 CHECKS=r'''
 int main(){
@@ -64,6 +68,32 @@ int main(){
   current[row]=col;ExtEquip_ToggleFromCButton(item);assert(current[row]==0);
   ageAllowed=true;nei.extEquipOwnedBits=0;ExtEquip_ToggleFromCButton(item);assert(current[row]==0);
  }
+ // The native cloth/sword/shield grid has a separate ID band. Native input
+ // dispatch reads those saved IDs and protects the press from held tool stow.
+ for(int b=0;b<7;++b){
+  Reset();play={};player={};player.transformation=PLAYER_FORM_HUMAN;
+  const u16 item=NATIVE_EQUIP_BUTTON_ITEM_BASE+b;
+  if(b<3) ExtButton_SetItem(0,b+1,item);
+  else ExtButton_SetDpadItem(0,b-3,item);
+  play.state.input[0].press.button=masks[b];
+  Player_UpdateCustomItems(&player,&play);
+  assert(!(seenPress&masks[b]) && play.state.input[0].press.button==masks[b]);
+  const ItemId marker=b<3?Player_GetItemOnButton(&play,&player,(EquipSlot)(b+1)):
+                            Player_Dpad_GetItemOnButton(&play,&player,(DpadEquipSlot)(b-3));
+  assert(marker==ITEM_EXT_BUTTON);
+  toggledNative=0;
+  NativeToggle(&play,&player,b<3?b+1:DPAD_TO_HELD_ITEM(b-3),marker);
+  assert(toggledNative==item);
+  player.transformation=PLAYER_FORM_DEKU;
+  toggledNative=0;
+  NativeToggle(&play,&player,b<3?b+1:DPAD_TO_HELD_ITEM(b-3),marker);
+  assert(toggledNative==0);
+  if(b>=3){
+   pacci=true;
+   Player_UpdateCustomItems(&player,&play);
+   assert(seenPress&masks[b] && "claimed Ultrahand controls retain priority");
+  }
+ }
  // Dedicated full-ID tools remain markers for native code, never equipment.
  for(int d=0;d<4;++d){
   Reset();play={};pacci=riding=false;ExtButton_SetDpadItem(0,d,EXT_ITEM_ROD_OF_SEASONS);
@@ -75,7 +105,7 @@ int main(){
   pacci=true;assert(Seasons_EquippedButtonMask()==0);pacci=false;
   riding=true;assert(Player_Dpad_GetItemOnButton(&play,&player,(DpadEquipSlot)d)==ITEM_NONE);riding=false;
  }
- puts("PASS MM 12 equipment pieces x seven C/D inputs: full-ID/legacy, toggles, held-item preservation, ownership/age; Rod all D directions/status/mode guards");
+ puts("PASS MM native and extended equipment C/D dispatch, held-item preservation, ownership/age, and Rod mode guards");
 }
 '''
 def main():
@@ -88,10 +118,12 @@ def main():
  code+='\n'+re.sub(r'\bthis\b','player',function(player,'Player_UpdateCustomItems'))
  # Execute the actual native branch, with readers exercised above. The remainder
  # of Player_UpdateItems contains unrelated native combat and mask use.
- start=player.index('} else if (i != EQUIP_SLOT_B && item >= ITEM_EXT_SWORD_1')
- end=player.index('} else if (item == ITEM_F0)',start)
- branch=player[start:end]
- code+='\nvoid NativeToggle(PlayState* play,Player* player,s32 i,ItemId item){ if(false){'+branch+'}}\n'
+ start=player.index('        if (item == ITEM_EXT_BUTTON) {\n            u16 shortcut')
+ marker_end=player.index('        if (item >= ITEM_FD)',start)
+ start_extended=player.index('} else if (i != EQUIP_SLOT_B && item >= ITEM_EXT_SWORD_1')
+ end=player.index('} else if (item == ITEM_F0)',start_extended)
+ marker_branch=re.sub(r'\bthis\b','player',player[start:marker_end])
+ code+='\nvoid NativeToggle(PlayState* play,Player* player,s32 i,ItemId item){'+marker_branch+'if(false){'+player[start_extended:end]+'}}\n'
  code+='\n'+function(read('mm/mods/items/logic/item_rod_of_seasons.c'),'Seasons_EquippedButtonMask')+CHECKS
  # Preserve C's implicit enum conversions in the C++ test harness.
  code=re.sub(r'(item\s*=\s*)(C_BTN_ITEM|DPAD_BTN_ITEM)(\([^;]+\))',r'\1(ItemId)\2\3',code)

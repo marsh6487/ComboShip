@@ -651,10 +651,7 @@ extern "C" void OOT_SampleCollectibleShimmerColor(int32_t profile, uint8_t color
 #endif
 }
 
-extern "C" int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
-    if (!CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0))
-        return CW_ITEM_SHIMMER_NONE;
-
+extern "C" int OOT_SampleDoubleDefenseGiColor(uint8_t color[4], bool foreign) {
     static const auto& option = cosmeticOptions.at("Consumable.DDHearts");
     const auto& fallback = option.defaultColor;
     const bool changed = CVarGetInteger(option.changedCvar, 0) != 0;
@@ -669,7 +666,7 @@ extern "C" int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
 #else
     (void)foreign;
 #endif
-    return CW_ITEM_SHIMMER_TINTED;
+    return CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0) ? CW_ITEM_SHIMMER_TINTED : CW_ITEM_SHIMMER_NONE;
 }
 
 // Runs every frame to update rainbow hue, a potential future optimization is to only run this once or twice a second

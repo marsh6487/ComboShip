@@ -4358,9 +4358,19 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
         }
         // #endregion
 
-        // Unresolved extended buttons are handled by their own item ticks.
-        // The marker's neutral action must never enter native put-away.
+        // Full-width shortcuts toggle the native equipment slot without
+        // treating its button marker as a held inventory item.
         if (item == ITEM_EXT_BUTTON) {
+            u16 shortcut = IS_HELD_DPAD(i) ? ExtButton_GetDpadItem(0, HELD_ITEM_TO_DPAD(i)) : ExtButton_GetItem(0, i);
+            if (IS_NATIVE_EQUIP_BUTTON_ITEM(shortcut) && this->transformation == PLAYER_FORM_HUMAN &&
+                !TransformMasks_IsTransformedAny()) {
+                u8 oldB = BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B);
+                KaleidoEquip_ToggleNativeShortcut(play, shortcut);
+                if (oldB != BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B) && this->heldItemButton == EQUIP_SLOT_B &&
+                    Player_GetHeldBButtonSword(this) != PLAYER_B_SWORD_NONE) {
+                    Player_UseItem(play, this, ITEM_NONE);
+                }
+            }
             return;
         }
 
@@ -13966,7 +13976,8 @@ static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) 
 }
 
 static bool Player_BanjoTakeOff(PlayState* play, Player* player, bool forFlight) {
-    func_80834D50(play, player, &gPlayerAnim_link_normal_jump, forFlight ? 7.0f : BANJO_JUMP_LAUNCH_SPEED, NA_SE_NONE);
+    func_80834D50(play, player, &gPlayerAnim_link_normal_jump,
+                  forFlight ? BANJO_FLIGHT_LAUNCH_SPEED : BANJO_JUMP_LAUNCH_SPEED, NA_SE_NONE);
     player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
     player->fallDistance = 0;
     return Player_BanjoIsAerial(player);
@@ -14743,6 +14754,7 @@ static void Player_UpdateCouplesMask(Player* this, PlayState* play) {
 static void Player_UpdateCustomItems(Player* this, PlayState* play) {
     u16 toggleButton = 0;
     ItemId item = ITEM_NONE;
+    bool nativeShortcut = false;
     s32 button;
 
     // Match native B/C priority before considering D-pad equipment. Custom tools run first
@@ -14752,10 +14764,12 @@ static void Player_UpdateCustomItems(Player* this, PlayState* play) {
             if (button != EQUIP_SLOT_B) {
                 item = C_BTN_ITEM(button);
                 if (item == ITEM_EXT_BUTTON) {
-                    item = (ItemId)ExtEquip_GetLegacyButtonItem(ExtButton_GetItem(0, button));
+                    u16 assigned = ExtButton_GetItem(0, button);
+                    item = (ItemId)ExtEquip_GetLegacyButtonItem(assigned);
+                    nativeShortcut = IS_NATIVE_EQUIP_BUTTON_ITEM(assigned);
                 }
-                if (item >= ITEM_EXT_SWORD_1 && item <= ITEM_EXT_BOOTS_3) {
-                    item = Player_GetItemOnButton(play, this, button);
+                if (nativeShortcut || (item >= ITEM_EXT_SWORD_1 && item <= ITEM_EXT_BOOTS_3)) {
+                    item = Player_GetItemOnButton(play, this, (EquipSlot)button);
                     toggleButton = sPlayerItemButtons[button];
                 }
             }
@@ -14767,10 +14781,12 @@ static void Player_UpdateCustomItems(Player* this, PlayState* play) {
             if (play->state.input[0].press.button & sDpadItemButtons[button]) {
                 item = DPAD_BTN_ITEM(button);
                 if (item == ITEM_EXT_BUTTON) {
-                    item = (ItemId)ExtEquip_GetLegacyButtonItem(ExtButton_GetDpadItem(0, button));
+                    u16 assigned = ExtButton_GetDpadItem(0, button);
+                    item = (ItemId)ExtEquip_GetLegacyButtonItem(assigned);
+                    nativeShortcut = IS_NATIVE_EQUIP_BUTTON_ITEM(assigned);
                 }
-                if (item >= ITEM_EXT_SWORD_1 && item <= ITEM_EXT_BOOTS_3) {
-                    item = Player_Dpad_GetItemOnButton(play, this, button);
+                if (nativeShortcut || (item >= ITEM_EXT_SWORD_1 && item <= ITEM_EXT_BOOTS_3)) {
+                    item = Player_Dpad_GetItemOnButton(play, this, (DpadEquipSlot)button);
                     toggleButton = sDpadItemButtons[button];
                 }
                 break;
@@ -14789,7 +14805,8 @@ static void Player_UpdateCustomItems(Player* this, PlayState* play) {
                !ExtEquip_TridentAllowsShield(index, 0))))) {
             toggleButton = 0;
         }
-    } else {
+    } else if (!nativeShortcut || item != ITEM_EXT_BUTTON || this->transformation != PLAYER_FORM_HUMAN ||
+               TransformMasks_IsTransformedAny()) {
         toggleButton = 0;
     }
 

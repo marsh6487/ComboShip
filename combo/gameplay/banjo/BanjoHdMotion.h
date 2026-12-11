@@ -29,6 +29,11 @@ typedef enum {
     POSE_FLIP_HOLD,
     POSE_FLIP_EXIT,
     POSE_FLIP_LAND_TUCKED,
+    POSE_HD_COUNT,
+    POSE_ROM_FLIGHT = POSE_HD_COUNT,
+    POSE_ROM_DART_WINDUP,
+    POSE_ROM_DART,
+    POSE_ROM_TROT_IDLE,
     POSE_COUNT,
 } BanjoPose;
 
@@ -97,7 +102,7 @@ static inline bool BanjoPoseIsCarry(BanjoPose pose) {
 }
 
 static inline bool BanjoPoseIsNativeAir(BanjoPose pose) {
-    return pose >= POSE_FLAP_ENTER && pose <= POSE_FLIP_LAND_TUCKED;
+    return pose >= POSE_FLAP_ENTER && pose <= POSE_ROM_DART;
 }
 
 static inline BanjoPose BanjoHdMissingActionClipPose(BanjoPose pose, BanjoActionPose action, bool hasWingLayout) {
@@ -112,7 +117,8 @@ static inline BanjoPose BanjoHdMissingActionClipPose(BanjoPose pose, BanjoAction
 
 static inline bool BanjoActionAnchorsToGround(BanjoActionPose action) {
     return action == BANJO_ACTION_ROLL || action == BANJO_ACTION_CROUCH || action == BANJO_ACTION_EGG ||
-           action == BANJO_ACTION_EGG_FORWARD || action == BANJO_ACTION_POUND_LAND;
+           action == BANJO_ACTION_EGG_FORWARD || action == BANJO_ACTION_POUND_IMPACT ||
+           action == BANJO_ACTION_POUND_LAND;
 }
 
 static inline BanjoPose BanjoActionBasePose(BanjoActionPose action) {
@@ -121,6 +127,8 @@ static inline BanjoPose BanjoActionBasePose(BanjoActionPose action) {
             return POSE_ROLL;
         case BANJO_ACTION_JUMP:
         case BANJO_ACTION_POUND:
+        case BANJO_ACTION_POUND_IMPACT:
+        case BANJO_ACTION_POUND_REBOUND:
         case BANJO_ACTION_POUND_LAND:
             return POSE_JUMP;
         case BANJO_ACTION_FLIGHT:
@@ -204,8 +212,11 @@ static inline float BanjoActionClipPhase(BanjoPose pose, BanjoActionPose action,
             return 0.27f;
         case BANJO_ACTION_POUND:
             return 0.14f + 0.10f * BanjoActionEase(phase * 2.0f);
+        case BANJO_ACTION_POUND_IMPACT:
+        case BANJO_ACTION_POUND_REBOUND:
+            return 0.09f + 0.15f * (1.0f - BanjoActionEase(phase));
         case BANJO_ACTION_POUND_LAND:
-            return 0.24f * (1.0f - BanjoActionEase(phase));
+            return 0.09f * (1.0f - BanjoActionEase(phase));
         default:
             return 0.0f;
     }
@@ -278,11 +289,15 @@ static inline BanjoActionMotion BanjoActionGetMotion(BanjoActionPose action, flo
             crouch = tuck;
             pitch = 2.75f * tuck;
             break;
-        case BANJO_ACTION_POUND_LAND:
-            crouch = 0.94f * (1.0f - BanjoActionEase(phase));
+        case BANJO_ACTION_POUND_IMPACT:
+        case BANJO_ACTION_POUND_REBOUND:
+        case BANJO_ACTION_POUND_LAND: {
+            const float release = 1.0f - BanjoActionEase(phase);
+            crouch = action == BANJO_ACTION_POUND_LAND ? 0.35f * release : 0.35f + 0.59f * release;
             lean = 0.55f * crouch;
             pitch = 0.36f * crouch;
             break;
+        }
         default:
             break;
     }
@@ -384,7 +399,7 @@ static inline BanjoHdSample BanjoHdSampleClip(const BanjoHdClip* clip, uint32_t 
 }
 
 static inline BanjoPose BanjoHdSelectPose(BanjoPose original, bool holdTalon) {
-    return original == POSE_RUN && holdTalon ? POSE_TROT : original;
+    return original <= POSE_RUN && holdTalon ? POSE_TROT : original;
 }
 
 static inline bool BanjoGaitCrossedContact(BanjoPose pose, bool hd, float previous, float current) {
@@ -417,6 +432,9 @@ static inline float BanjoHdAdvance(BanjoPose pose, float phase, float speed, flo
     static const float span[] = { 110.0f, 120.0f, 120.0f, 45.0f, 14.0f, 40.0f, 92.0f, 60.0f };
     float step = tickUnits * 0.5f;
     if (pose == POSE_TROT) {
+        if (speed <= 0.15f) {
+            return BANJO_HD_TROT_CONTACT_PHASE;
+        }
         // The original trot varies from .56 to .34 seconds. A speed of six
         // keeps the half-second cadence shown in the approved review.
         const float seconds = fminf(.56f, fmaxf(.34f, 3.0f / fmaxf(speed, .01f)));

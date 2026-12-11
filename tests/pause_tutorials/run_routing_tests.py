@@ -41,14 +41,15 @@ int main() {
     buttons[EQUIP_SLOT_C_DOWN] = ITEM_ARROW_LIGHT;
     play.state.input.press.button = BTN_CDOWN;
     KaleidoScope_UpdateEquipmentCursor(&play);
-    check(swordChooserCalls == 0 && equipWrites == 0 && iconLoads == 0,
-          "C-Down leaves the native sword and imbue chooser alone");
-    check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == ITEM_ARROW_LIGHT, "native sword browsing preserves C-Down assignment");
+    check(swordChooserCalls == 0 && equipWrites == 0 && iconLoads == 1,
+          "C-Down loads a shortcut icon while leaving the B sword and imbue chooser alone");
+    check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == NATIVE_EQUIP_BUTTON_ITEM_BASE,
+          "C-Down binds the native sword in its dedicated button ID range");
 
     swordChooserAvailable = true;
     play.state.input.press.button = BTN_A;
     KaleidoScope_UpdateEquipmentCursor(&play);
-    check(swordChooserCalls == 1 && equipWrites == 0 && iconLoads == 0,
+    check(swordChooserCalls == 1 && equipWrites == 0 && iconLoads == 1,
           "A offers the chooser first on a native sword cell");
 
     swordChooserAvailable = false;

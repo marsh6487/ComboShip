@@ -7,7 +7,7 @@
 #include "frame_interpolation.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "soh/OTRGlobals.h"
-#include "../../combo/gameplay/CrossoverMeshInterpolation.hpp"
+#include "../../combo/gameplay/MarioSkinFrameInterpolation.hpp"
 #include "../../combo/actors/PlayerSkinFrameInterpolation.hpp"
 
 /*
@@ -457,6 +457,8 @@ struct InterpolateCtx {
 
 } // anonymous namespace
 
+static Combo::MarioSkinFrameInterpolation sMarioSkin;
+
 unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     InterpolateCtx ctx;
     ctx.collect = FrameTiming_IsActive() != 0;
@@ -471,6 +473,7 @@ unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
         FrameTiming_Count("interpolation.matrix_writes", ctx.matrices);
         FrameTiming_Count("interpolation.camera_epoch_changes", camera_epoch != previous_camera_epoch ? 1 : 0);
     }
+    sMarioSkin.AppendMatrices(step, ctx.mtx_replacements);
     return ctx.mtx_replacements;
 }
 
@@ -480,6 +483,13 @@ void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind, const Crosso
                                             size_t count) {
     if (is_recording && CVarGetInteger(Combo::kTransformationInterpolationCvar, 0) != 0) {
         sCrossoverMeshes.Record(kind, *pose, vertices, count);
+    }
+}
+
+void FrameInterpolation_RecordMarioSkin(const CrossoverMeshPose* pose, Mtx* destination, float matrices[][4][4],
+                                        float headingX, float headingZ, unsigned heldCap) {
+    if (is_recording && CVarGetInteger(Combo::kTransformationInterpolationCvar, 0) != 0) {
+        sMarioSkin.Record(*pose, destination, matrices, headingX, headingZ, heldCap);
     }
 }
 
@@ -493,6 +503,7 @@ std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateVe
 
 void FrameInterpolation_StartRecord(void) {
     sCrossoverMeshes.StartFrame();
+    sMarioSkin.StartFrame();
     previous_recording = std::move(current_recording);
     current_recording = {};
     current_path.clear();

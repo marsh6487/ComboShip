@@ -1,4 +1,5 @@
 #include "2s2h/CustomItem/CustomItem.h"
+#include "2s2h/GameInteractor/GameInteractor_VanillaBehavior.h"
 #include "audio/PickupSfx.h"
 #include "global.h"
 #include "mods/forms/custom_forms.h"
@@ -33,6 +34,9 @@ static int rewards, kills, offers, nativeDraws, adultDraws, collisions;
 static int chargeDraws, chargeAdultDraws, chargeItemDraws;
 static float chargePhase;
 static f32 callbackScale;
+static f32 cameraClearance = 1.0f;
+static s32 letterboxSize;
+static bool disableLetterbox;
 Vec3f D_801EDDD0{}, D_801EDDE0{}, D_801EDDF0{};
 extern "C" {
 s32 CVarGetInteger(const char *, s32) { return 0; }
@@ -95,11 +99,22 @@ void FrameInterpolation_RecordMatrixRotate1Coord(u32, f32, u8) {}
 void FrameInterpolation_RecordMatrixSetTranslateRotateYXZ(f32, f32, f32,
                                                           Vec3s *) {}
 f32 Math_FAtan2F(f32 y, f32 x) { return atan2f(y, x); }
+f32 Math_FAtanF(f32 x) { return atanf(x); }
 f32 Math_FTanF(f32 x) { return tanf(x); }
 s16 Math_Atan2S(f32 y, f32 x) {
   return static_cast<s16>(atan2f(y, x) * 32768.f / M_PI);
 }
-void func_800CBFA4(Camera *, Vec3f *, Vec3f *, s32) { ++collisions; }
+void func_800CBFA4(Camera *, Vec3f *at, Vec3f *eye, s32) {
+  ++collisions;
+  eye->x = at->x + (eye->x - at->x) * cameraClearance;
+  eye->y = at->y + (eye->y - at->y) * cameraClearance;
+  eye->z = at->z + (eye->z - at->z) * cameraClearance;
+}
+s32 ShrinkWindow_Letterbox_GetSize() { return letterboxSize; }
+bool GameInteractor_Should(GIVanillaBehavior behavior, u32, ...) {
+  assert(behavior == VB_DISABLE_LETTERBOX);
+  return disableLetterbox;
+}
 s16 func_800CC260(Camera *, Vec3f *, Vec3f *, VecGeo *, Actor **, s16) {
   ++collisions;
   return 0;
@@ -159,6 +174,9 @@ static void Reset() {
   modelScale = .01f;
   modelYOffset = 0;
   mario = wolf = false;
+  cameraClearance = 1.0f;
+  letterboxSize = 0;
+  disableLetterbox = false;
   sBanjoOwnsCameraShoulder = false;
   rewards = kills = offers = nativeDraws = adultDraws = collisions = 0;
   chargeDraws = chargeAdultDraws = chargeItemDraws = 0;
@@ -241,6 +259,57 @@ static void Item0(bool adult) {
   for (int i = 0; i < 6; ++i)
     Camera_KeepOn4(&c);
   assert(rw.timer == 0 && (c.stateFlags & CAM_STATE_4));
+}
+static void TightItemCamera() {
+  const float nativeFov[PLAYER_FORM_MAX] = {80.0f, 55.0f, 42.0f, 60.0f, 45.0f};
+  for (int variant = 0; variant <= PLAYER_FORM_MAX; ++variant) {
+    const bool adult = variant == PLAYER_FORM_MAX;
+    const int transformation = adult ? PLAYER_FORM_HUMAN : variant;
+    for (float clearance : {1.0f, 0.75f}) {
+      for (int bars : {0, 24}) {
+        Reset();
+        mode = adult;
+        player.transformation = transformation;
+        gSaveContext.save.playerForm = transformation;
+        cameraClearance = clearance;
+        letterboxSize = bars;
+        play.view.viewport.bottomY = 240;
+        auto c = CameraFixture(CAM_SET_ITEM0);
+        c.fov = adult ? 60.0f : nativeFov[variant];
+        Camera_KeepOn4(&c);
+        const float baseFov = c.paramData.keep4.roData.unk_18;
+        const float referenceHalfHeight = c.dist * tanf(DEG_TO_RAD(baseFov * 0.5f));
+        const float barFraction = (240.0f - 2.0f * bars) / 240.0f;
+        const float actualHalfHeight = OLib_Vec3fDist(&c.at, &c.eye) * barFraction * tanf(DEG_TO_RAD(c.fov * 0.5f));
+        Expect(actualHalfHeight, referenceHalfHeight, "held item fits original framing in the visible viewport");
+      }
+    }
+  }
+  Reset();
+  letterboxSize = 24;
+  disableLetterbox = true;
+  play.view.viewport.bottomY = 240;
+  auto c = CameraFixture(CAM_SET_ITEM0);
+  c.fov = 60.0f;
+  Camera_KeepOn4(&c);
+  Expect(c.fov, 60.0f, "disabled letterbox leaves the adult framing intact");
+
+  player.stateFlags1 = 0;
+  auto unheld = CameraFixture(CAM_SET_ITEM0);
+  Camera_KeepOn4(&unheld);
+  cameraClearance = 0.75f;
+  c = CameraFixture(CAM_SET_ITEM0);
+  Camera_KeepOn4(&c);
+  Expect(c.fov, unheld.fov, "camera compensation ends with the held item pose");
+
+  player.stateFlags1 = PLAYER_STATE1_400;
+  cameraClearance = 1.0f;
+  auto instrument = CameraFixture(CAM_SET_ITEM1);
+  Camera_KeepOn4(&instrument);
+  cameraClearance = 0.75f;
+  c = CameraFixture(CAM_SET_ITEM1);
+  Camera_KeepOn4(&c);
+  Expect(c.fov, instrument.fov, "ocarina camera retains its own framing");
 }
 static void Chest(bool adult) {
   if (!adult)
@@ -505,6 +574,8 @@ int main(int argc, char **argv) {
     Held(true);
   if (test == "item0")
     Item0(true);
+  if (test == "tight")
+    TightItemCamera();
   if (test == "chest")
     Chest(true);
   if (test == "native") {

@@ -8,6 +8,7 @@
 // BK velocities are world units per second. Both host movers displace
 // by actor velocity * (60 Hz tick count / 2), and draw Banjo at scale 0.4.
 #define BANJO_WORLD_SCALE 0.4f
+#define BANJO_ACTOR_SPEED (BANJO_WORLD_SCALE / 30.0f)
 #define BANJO_JUMP_LAUNCH_SPEED (710.0f * BANJO_WORLD_SCALE / 30.0f)
 #define BANJO_FLAP_LAUNCH_SPEED (280.0f * BANJO_WORLD_SCALE / 30.0f)
 #define BANJO_FLIP_LAUNCH_SPEED (920.0f * BANJO_WORLD_SCALE / 30.0f)
@@ -17,6 +18,13 @@
 #define BANJO_ROLL_RELEASE_PHASE 0.8011f
 #define BANJO_ROLL_ACTIVE_TICKS (BANJO_ROLL_RELEASE_PHASE * 54.0f)
 #define BANJO_ROLL_MAX_TICKS ((unsigned)(BANJO_ROLL_ACTIVE_TICKS + (1.0f - BANJO_ROLL_RELEASE_PHASE) * 150.0f) + 1u)
+#define BANJO_FLIGHT_LAUNCH_SPEED (1200.0f * BANJO_ACTOR_SPEED)
+#define BANJO_FLIGHT_CRUISE_SPEED (600.0f * BANJO_ACTOR_SPEED)
+#define BANJO_FLIGHT_DART_SPEED 24.0f
+#define BANJO_FLIGHT_DIVE_ANGLE 1.20f
+#define BANJO_FLIGHT_CLIMB_ANGLE 0.70f
+#define BANJO_POUND_REBOUND_SPEED (730.0f * BANJO_ACTOR_SPEED)
+#define BANJO_POUND_REBOUND_GRAVITY -2110.0f
 
 // Times are in 60 Hz units. The render clock never advances gameplay.
 enum {
@@ -26,10 +34,15 @@ enum {
     BANJO_FLAP_TICKS = 150,
     BANJO_FLAP_DEPLOY_TICKS = 17, // 90 percent of clip 0x18 at 0.3 s
     BANJO_FLIP_LAND_TICKS = 19,
-    BANJO_FLIGHT_CYCLE_TICKS = 32,
-    BANJO_DART_TICKS = 18,
+    BANJO_FLIGHT_BOOST_TICKS = 45,
+    BANJO_FLIGHT_FLAP_INTERVAL_TICKS = 15,
+    BANJO_FLIGHT_DART_COOLDOWN_TICKS = 24,
+    BANJO_DART_WINDUP_TICKS = 15,
+    BANJO_DART_TICKS = 51,
     BANJO_POUND_WINDUP_TICKS = 6,
     BANJO_POUND_POSE_TICKS = 18,
+    BANJO_POUND_IMPACT_TICKS = 6, // BS_F_BBUSTER pauses for 0.09 seconds.
+    BANJO_POUND_REBOUND_TICKS = 42,
     BANJO_POUND_LAND_TICKS = 15,
 };
 
@@ -51,6 +64,9 @@ typedef struct {
     float wingPhase;
     unsigned wingCycles;
     bool wingsReleased;
+    bool flightLaunching;
+    unsigned flightBoostTicks;
+    unsigned flightDartCooldown;
 } BanjoActionState;
 
 typedef struct {
@@ -58,8 +74,9 @@ typedef struct {
     bool canLand;
     bool contextPressed;
     bool crouchHeld;
-    bool flightHeld;
+    bool flightModifier;
     bool flightPressed;
+    bool flapPressed;
     bool jumpPressed;
     bool jumpHeld;
     bool flipAllowed;
@@ -67,6 +84,7 @@ typedef struct {
     bool poundPressed;
     bool forwardEggPressed;
     bool hitWall;
+    bool hitCeiling;
 } BanjoActionInput;
 
 typedef enum {
@@ -77,6 +95,7 @@ typedef enum {
     BANJO_COMMAND_FORWARD_EGG,
     BANJO_COMMAND_POUND_IMPACT,
     BANJO_COMMAND_FLIP,
+    BANJO_COMMAND_POUND_REBOUND,
 } BanjoCommand;
 
 static inline bool BanjoActions_IsEgg(BanjoActionPose pose) {
@@ -85,6 +104,11 @@ static inline bool BanjoActions_IsEgg(BanjoActionPose pose) {
 
 static inline bool BanjoActions_IsFlying(BanjoActionPose pose) {
     return pose == BANJO_ACTION_FLIGHT || pose == BANJO_ACTION_DART;
+}
+
+static inline bool BanjoActions_FlightBoostReady(const BanjoActionState* action) {
+    return !action->flightLaunching &&
+           action->flightBoostTicks <= BANJO_FLIGHT_BOOST_TICKS - BANJO_FLIGHT_FLAP_INTERVAL_TICKS;
 }
 
 static inline bool BanjoActions_IsFlap(BanjoActionPose pose) {
@@ -100,8 +124,13 @@ static inline bool BanjoActions_IsFlip(BanjoActionPose pose) {
            BanjoActions_IsFlipLanding(pose);
 }
 
+static inline bool BanjoActions_IsPoundGrounded(BanjoActionPose pose) {
+    return pose == BANJO_ACTION_POUND_IMPACT || pose == BANJO_ACTION_POUND_LAND;
+}
+
 static inline bool BanjoActions_IsAerial(BanjoActionPose pose) {
-    return BanjoActions_IsFlying(pose) || BanjoActions_IsFlap(pose) || pose == BANJO_ACTION_POUND;
+    return BanjoActions_IsFlying(pose) || BanjoActions_IsFlap(pose) || pose == BANJO_ACTION_POUND ||
+           pose == BANJO_ACTION_POUND_REBOUND;
 }
 
 static inline unsigned BanjoActions_Advance(unsigned elapsed, unsigned step, unsigned limit) {
@@ -216,11 +245,13 @@ static inline float BanjoActions_Phase(const BanjoActionState* action) {
             return phase < 1.0f ? phase : 1.0f;
         }
         case BANJO_ACTION_FLIGHT:
-            return (float)action->ticks / BANJO_FLIGHT_CYCLE_TICKS;
+            return action->wingPhase;
         case BANJO_ACTION_DART:
             return (float)action->ticks / BANJO_DART_TICKS;
         case BANJO_ACTION_POUND:
             return (float)action->ticks / BANJO_POUND_POSE_TICKS;
+        case BANJO_ACTION_POUND_REBOUND:
+            return (float)action->ticks / BANJO_POUND_REBOUND_TICKS;
         case BANJO_ACTION_POUND_LAND:
             return (float)action->ticks / BANJO_POUND_LAND_TICKS;
         default:
@@ -232,8 +263,24 @@ static inline BanjoCommand BanjoActions_StepGround(BanjoActionState* action, con
                                                    unsigned tickUnits) {
     action->flapUsed = false;
     if (action->pose == BANJO_ACTION_POUND && input->canLand) {
-        BanjoActions_SetPose(action, BANJO_ACTION_POUND_LAND);
+        BanjoActions_SetPose(action, BANJO_ACTION_POUND_IMPACT);
         return BANJO_COMMAND_POUND_IMPACT;
+    }
+    if (action->pose == BANJO_ACTION_POUND_IMPACT) {
+        if (input->contextPressed || !(input->canAct || input->canLand)) {
+            BanjoActions_SetPose(action, BANJO_ACTION_NONE);
+        } else {
+            action->ticks = BanjoActions_Advance(action->ticks, tickUnits, BANJO_POUND_IMPACT_TICKS);
+            if (action->ticks == BANJO_POUND_IMPACT_TICKS) {
+                BanjoActions_SetPose(action, input->hitCeiling ? BANJO_ACTION_POUND_LAND : BANJO_ACTION_POUND_REBOUND);
+                return input->hitCeiling ? BANJO_COMMAND_NONE : BANJO_COMMAND_POUND_REBOUND;
+            }
+        }
+        return BANJO_COMMAND_NONE;
+    }
+    if (action->pose == BANJO_ACTION_POUND_REBOUND && (input->canAct || input->canLand)) {
+        BanjoActions_SetPose(action, BANJO_ACTION_POUND_LAND);
+        return BANJO_COMMAND_NONE;
     }
     if (action->pose == BANJO_ACTION_POUND_LAND && !input->contextPressed && !input->jumpPressed) {
         action->ticks = BanjoActions_Advance(action->ticks, tickUnits, BANJO_POUND_LAND_TICKS);
@@ -282,7 +329,7 @@ static inline BanjoCommand BanjoActions_StepGround(BanjoActionState* action, con
         return BANJO_COMMAND_NONE;
     }
     if (input->jumpPressed) {
-        BanjoActions_SetPose(action, input->flightHeld ? BANJO_ACTION_FLIGHT : BANJO_ACTION_JUMP);
+        BanjoActions_SetPose(action, input->flightModifier ? BANJO_ACTION_FLIGHT : BANJO_ACTION_JUMP);
         return BANJO_COMMAND_JUMP;
     }
     BanjoActions_SetPose(action, input->attackPressed ? BANJO_ACTION_ROLL : BANJO_ACTION_NONE);
@@ -342,6 +389,14 @@ static inline void BanjoActions_StepAir(BanjoActionState* action, const BanjoAct
         action->ticks = BanjoActions_Advance(action->ticks, tickUnits, BANJO_POUND_POSE_TICKS);
         return;
     }
+    if (action->pose == BANJO_ACTION_POUND_REBOUND) {
+        action->ticks = BanjoActions_Advance(action->ticks, tickUnits, BANJO_POUND_REBOUND_TICKS);
+        return;
+    }
+    if (action->pose == BANJO_ACTION_POUND_IMPACT) {
+        BanjoActions_SetPose(action, BANJO_ACTION_NONE);
+        return;
+    }
     if (input->poundPressed) {
         BanjoActions_SetPose(action, BANJO_ACTION_POUND);
         return;
@@ -356,17 +411,30 @@ static inline void BanjoActions_StepAir(BanjoActionState* action, const BanjoAct
         return;
     }
     if (BanjoActions_IsFlying(action->pose)) {
-        if (!input->flightHeld) {
-            BanjoActions_SetPose(action, BANJO_ACTION_NONE);
-        } else if (action->pose == BANJO_ACTION_DART) {
+        if (action->pose == BANJO_ACTION_DART) {
             action->ticks = BanjoActions_Advance(action->ticks, tickUnits, BANJO_DART_TICKS);
-            if (input->hitWall || action->ticks == BANJO_DART_TICKS) {
+            if (input->hitWall || input->hitCeiling || action->ticks == BANJO_DART_TICKS) {
                 BanjoActions_SetPose(action, BANJO_ACTION_FLIGHT);
+                action->wingPhase = 0.0f;
+                action->flightDartCooldown = BANJO_FLIGHT_DART_COOLDOWN_TICKS;
             }
-        } else if (input->attackPressed && !input->hitWall) {
-            BanjoActions_SetPose(action, BANJO_ACTION_DART);
         } else {
-            action->ticks = (action->ticks + tickUnits % BANJO_FLIGHT_CYCLE_TICKS) % BANJO_FLIGHT_CYCLE_TICKS;
+            const unsigned cooldown = action->flightDartCooldown;
+            action->flightDartCooldown = cooldown - BanjoActions_Advance(0, tickUnits, cooldown);
+            const unsigned boost = action->flightBoostTicks;
+            action->flightBoostTicks = boost - BanjoActions_Advance(0, tickUnits, boost);
+            if (input->flapPressed && !input->hitCeiling && BanjoActions_FlightBoostReady(action)) {
+                action->flightBoostTicks = BANJO_FLIGHT_BOOST_TICKS;
+                action->wingPhase = 0.0f;
+            }
+            if (input->attackPressed && !input->hitWall && !input->hitCeiling && action->flightDartCooldown == 0 &&
+                !action->flightLaunching) {
+                BanjoActions_SetPose(action, BANJO_ACTION_DART);
+                action->flightBoostTicks = 0;
+            } else {
+                const float period = action->flightBoostTicks > 0 ? 0.30f : 0.62f;
+                action->wingPhase = fmodf(action->wingPhase + tickUnits / (60.0f * period), 1.0f);
+            }
         }
         return;
     }

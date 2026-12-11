@@ -1,3 +1,5 @@
+#include "BanjoEggVisual.inc"
+
 #define BANJO_EGG_MODEL "objects/object_banjo_grenade_egg/gBanjoGrenadeEggDL"
 static const char sBanjoEggModel[] = "__OTR__" BANJO_EGG_MODEL;
 #ifdef COMBO_BUILD
@@ -9,7 +11,10 @@ static const char sBanjoEggDrawPath[] = "__OTR__" BANJO_EGG_MODEL;
 
 int ResourceMgr_IsGiModelAvailableForGame(const char* game, const char* path);
 
-static bool BanjoEgg_Draw(PlayState* play) {
+static bool BanjoEgg_Draw(PlayState* play, const EnBom* egg) {
+    if (BanjoEgg_DrawNative(play, egg)) {
+        return true;
+    }
     // The host resource manager resolves extensionless egg archives and their alternate entries.
     if (!ResourceMgr_IsGiModelAvailableForGame(BANJO_EGG_RESOURCE_OWNER, sBanjoEggModel)) {
         return false;
@@ -32,15 +37,33 @@ static bool BanjoEgg_Draw(PlayState* play) {
     return true;
 }
 
-static inline void BanjoEgg_UpdateSparkles(PlayState* play, const Actor* egg) {
-    if ((play->gameplayFrames & 1) || (egg->bgCheckFlags & BGCHECKFLAG_WATER)) {
+static void BanjoEgg_UpdateSparkles(PlayState* play, EnBom* egg) {
+    const unsigned ticks = BanjoEgg_UpdateRate();
+    egg->banjoEggVisualTicks += ticks;
+    if (egg->actor.bgCheckFlags & BGCHECKFLAG_WATER) {
+        return;
+    }
+
+    if (BanjoEgg_HasNativeSprite()) {
+        const bool forward = egg->banjoEggSpawnParam == BOMB_SPAWN_BANJO_FORWARD_EGG;
+        const float duration = forward ? 120.0f : 180.0f;
+        const float spacing = 2.0f + 4.0f * fminf(egg->banjoEggVisualTicks / duration, 1.0f);
+        float until = egg->banjoEggSparkleTicks - ticks;
+        while (until <= 0.0f) {
+            BanjoEgg_SpawnNativeSparkle(play, &egg->actor);
+            until += spacing;
+        }
+        egg->banjoEggSparkleTicks = until;
+        return;
+    }
+    if (play->gameplayFrames & 1) {
         return;
     }
 
     const s16 angle = (s16)(play->gameplayFrames * 0x278Du);
     const f32 x = Math_SinS(angle);
     const f32 z = Math_CosS(angle);
-    Vec3f pos = { egg->world.pos.x + 4.0f * x, egg->world.pos.y + 4.0f, egg->world.pos.z + 4.0f * z };
+    Vec3f pos = { egg->actor.world.pos.x + 4.0f * x, egg->actor.world.pos.y + 4.0f, egg->actor.world.pos.z + 4.0f * z };
     Vec3f velocity = { 0.35f * x, -0.6f, 0.35f * z };
     Vec3f accel = { 0.0f, -0.14f, 0.0f };
     Color_RGBA8 core = { 222, 247, 255, 255 };
@@ -96,3 +119,5 @@ static s32 BanjoEgg_CountActive(const PlayState* play) {
 
 #undef BANJO_EGG_FIRST
 #undef BANJO_EGG_SPAWN_SPARKLE
+#undef BANJO_EGG_ALLOC_GFX
+#undef BANJO_EGG_SETUP_XLU

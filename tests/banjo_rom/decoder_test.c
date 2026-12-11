@@ -1,6 +1,7 @@
 #include "banjo_rom.h"
 #include "bk_assets.h"
 #include "bk_mesh.h"
+#include "bk_sprite.h"
 #include "BanjoMaskGiMesh.inc"
 
 #include <assert.h>
@@ -39,6 +40,36 @@ static void Put32(uint8_t* out, uint32_t value) {
 static void PutCommand(uint8_t* out, uint32_t op, uint32_t payload) {
     Put32(out, op);
     Put32(out + 4, payload);
+}
+
+static void TestSprite(void) {
+    uint8_t spriteBytes[64] = { 0 };
+    Put16(spriteBytes, 1);
+    Put16(spriteBytes + 2, 0x400);
+    // A single cropped RGBA16 chunk. The header ends at offset 48.
+    Put16(spriteBytes + 20, 16);
+    Put16(spriteBytes + 22, 16);
+    Put16(spriteBytes + 24, 32);
+    Put16(spriteBytes + 26, 32);
+    Put16(spriteBytes + 28, 1);
+    Put16(spriteBytes + 40, 4);
+    Put16(spriteBytes + 42, 6);
+    Put16(spriteBytes + 44, 4);
+    Put16(spriteBytes + 46, 2);
+    Put16(spriteBytes + 48, 0xD30E);
+
+    BkSprite sprite;
+    assert(BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes)));
+    assert(sprite.frameCount == 1 && sprite.bytesPerTexel == 2);
+    const BkSpriteFrame* frame = &sprite.frames[0];
+    assert(frame->width == 32 && frame->height == 32 && frame->originX == 16 && frame->originY == 16);
+    assert(frame->chunkCount == 1 && frame->chunks[0].x == 4 && frame->chunks[0].y == 6);
+    assert(frame->chunks[0].pixels == spriteBytes + 48);
+    assert(!BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes) - 1));
+    Put16(spriteBytes + 46, 0xFFFF);
+    assert(!BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes)));
+    Put32(spriteBytes + 16, UINT32_MAX);
+    assert(!BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes)));
 }
 
 static void BuildModel(uint8_t* out) {
@@ -218,6 +249,7 @@ static void TestUserRom(const char* path) {
 
     static const uint16_t ids[] = {
         0x6F, 0x03, 0x0C, 0x08, 0x39, 0x57, 0xB0, 0x4F, 0x72, 0x73, 0x11B, 0x18, 0x17, 0x4B, 0x4C, 0x61,
+        0x26, 0x38, 0x43, 0x47,
     };
     BkMesh mesh = { 0 };
     BkBoneChannels channels[BK_BONE_MAX];
@@ -269,6 +301,22 @@ static void TestUserRom(const char* path) {
     }
     BkMesh_Free(&mesh);
     BkModel_Free(&model);
+
+    BkSprite sprite = { 0 };
+    assert(BkSprite_Load(&sprite, 0x708) && sprite.frameCount == 10 && sprite.bytesPerTexel == 2);
+    for (unsigned i = 0; i < sprite.frameCount; i++) {
+        const BkSpriteFrame* frame = &sprite.frames[i];
+        assert(frame->width == 32 && frame->height == 32 && frame->chunkCount == 1 && frame->chunks[0].pixels);
+    }
+    assert(memcmp(sprite.frames[8].chunks[0].pixels, sprite.frames[9].chunks[0].pixels, 64) != 0);
+    BkSprite_Free(&sprite);
+    const uint16_t sparkles[] = { 0x711, 0x716 };
+    for (unsigned i = 0; i < 2; i++) {
+        assert(BkSprite_Load(&sprite, sparkles[i]) && sprite.frameCount == 1 && sprite.bytesPerTexel == 4);
+        assert(sprite.frames[0].chunkCount == 2);
+        BkSprite_Free(&sprite);
+    }
+    puts("  Blue Egg and both sparkle sprites decoded from the player ROM");
 }
 
 int main(int argc, char** argv) {
@@ -287,6 +335,7 @@ int main(int argc, char** argv) {
     }
     TestAssets();
     TestModelReferencePoints();
+    TestSprite();
     if (userRom != NULL) {
         TestUserRom(userRom);
     }

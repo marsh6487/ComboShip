@@ -1,6 +1,6 @@
 #include <libultraship/libultra.h>
 
-#include "combo/gameplay/CrossoverMeshInterpolation.hpp"
+#include "combo/gameplay/MarioSkinFrameInterpolation.hpp"
 #include "tests/test_require.h"
 
 using Combo::CrossoverMeshInterpolation;
@@ -173,11 +173,86 @@ static void TestBanjoColoredVerticesAndGeometryChanges() {
   REQUIRE(interpolation.Interpolate(0.5f).empty());
 }
 
+static void TestRender96JointInterpolation() {
+  Combo::MarioSkinFrameInterpolation interpolation;
+  constexpr size_t jointCount = MARIO_SKIN_JOINT_COUNT;
+  Mtx first[jointCount + 1]{}, second[jointCount + 1]{};
+  float matrices[jointCount + 1][4][4]{};
+  int player;
+  CrossoverMeshPose pose = {&player, 1, 2, 3, {10.f, 0.f, 0.f}, 0};
+  std::unordered_map<Mtx *, MtxF> replacements;
+
+  const auto setFacing = [&matrices](float cosine, float originX) {
+    for (auto &matrix : matrices) {
+      matrix[0][0] = cosine;
+      matrix[1][1] = 1.f;
+      matrix[2][2] = cosine;
+      matrix[3][0] = originX + 16.f * cosine;
+      matrix[3][3] = 1.f;
+    }
+  };
+  setFacing(1.f, 10.f);
+  interpolation.StartFrame();
+  interpolation.Record(pose, first, matrices, 0.f, 1.f, 9);
+  interpolation.AppendMatrices(0.5f, replacements);
+  REQUIRE(replacements.empty());
+
+  interpolation.StartFrame();
+  ++pose.tick;
+  pose.origin[0] = 20.f;
+  setFacing(-1.f, 20.f);
+  interpolation.Record(pose, second, matrices, 0.f, -1.f, 9);
+  // Another draw must not replace the in-world player's reserved addresses.
+  interpolation.Record(pose, first, matrices, 0.f, -1.f, 9);
+  interpolation.AppendMatrices(0.5f, replacements);
+  REQUIRE(replacements.size() == jointCount + 1);
+  REQUIRE(!replacements.contains(first));
+  for (size_t joint = 0; joint <= jointCount; ++joint) {
+    const auto &matrix = replacements.at(second + joint).mf;
+    REQUIRE(std::abs(matrix[0][0]) < 0.0001f);
+    REQUIRE(std::abs(matrix[0][2] + 1.f) < 0.0001f);
+    REQUIRE(std::abs(matrix[3][0] - 15.f) < 0.0001f);
+    REQUIRE(std::abs(matrix[3][2] + 16.f) < 0.0001f);
+  }
+  replacements.clear();
+  interpolation.AppendMatrices(1.f, replacements);
+  REQUIRE(replacements.empty());
+
+  interpolation.StartFrame();
+  ++pose.tick;
+  interpolation.Record(pose, first, matrices, 0.f, -1.f, 12);
+  interpolation.AppendMatrices(0.5f, replacements);
+  REQUIRE(replacements.size() == jointCount && !replacements.contains(first + jointCount));
+  replacements.clear();
+
+  interpolation.StartFrame();
+  ++pose.tick;
+  ++pose.room;
+  interpolation.Record(pose, second, matrices, 0.f, -1.f, 0);
+  interpolation.AppendMatrices(0.5f, replacements);
+  REQUIRE(replacements.empty());
+
+  interpolation.StartFrame();
+  interpolation.StartFrame();
+  pose.tick += 2;
+  interpolation.Record(pose, first, matrices, 0.f, -1.f, 0);
+  interpolation.AppendMatrices(0.5f, replacements);
+  REQUIRE(replacements.empty());
+
+  interpolation.StartFrame();
+  ++pose.tick;
+  pose.origin[0] += 100.f;
+  interpolation.Record(pose, second, matrices, 0.f, -1.f, 0);
+  interpolation.AppendMatrices(0.5f, replacements);
+  REQUIRE(replacements.empty());
+}
+
 int main() {
   TestPikachuBetweenTicks();
   TestMarioTopologyChanges();
   TestWolfLinkFormSwitch();
   TestBanjoColoredVerticesAndGeometryChanges();
-  std::puts("PASS Pikachu, Mario, Wolf Link and Banjo interpolation, native endpoint "
-            "and pose discontinuities");
+  TestRender96JointInterpolation();
+  std::puts("PASS Pikachu, stock Mario, Render96, Wolf Link and Banjo interpolation, "
+            "native endpoints and pose discontinuities");
 }

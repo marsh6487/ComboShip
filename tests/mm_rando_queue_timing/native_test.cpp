@@ -2,6 +2,7 @@
 #include "global.h"
 #include "audio/PickupSfx.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h"
@@ -26,6 +27,7 @@ static std::vector<std::unique_ptr<EnItem00>> actors;
 static std::vector<RandoCheckId> granted;
 static unsigned sStockPickupCalls, sStockHealCalls, sFanfareCalls, sPlayingCues;
 static GetItemId sOfferedItem;
+static bool sDenySpawn;
 static u16 sLastFanfare;
 static RandoItemId sLastGrantedItem;
 #ifdef COMBO_BUILD
@@ -93,6 +95,9 @@ s32 Actor_OfferGetItem(Actor*,PlayState*,GetItemId id,f32,f32) {++offers;sOffere
 PlayerExplosive Player_GetExplosiveHeld(Player*) {return PLAYER_EXPLOSIVE_NONE;}
 void Matrix_Scale(f32,f32,f32,MatrixMode) {}
 Actor* Actor_Spawn(ActorContext*,PlayState* p,s16 id,f32 x,f32 y,f32 z,s16 rx,s16 ry,s16 rz,s32 params) {
+    if (sDenySpawn) {
+        return nullptr;
+    }
     auto item=std::make_unique<EnItem00>(); auto* actor=&item->actor;
     actor->id=id; actor->world.pos={x,y,z}; actor->home.rot={rx,ry,rz}; actor->params=params;
     actor->update=CustomItem00_Update;
@@ -188,7 +193,10 @@ void BroadcastCheckObtainedIfFirst(RandoCheckId,RandoItemId,bool) {}
 
 // Arrival pose/movement setup is an engine boundary here. The real start-mode
 // helper still chooses counter and PLAYER_STATE1_20000000 readiness state.
-static void func_80835324(PlayState*,Player*,f32,s16) {}
+extern "C" void Player_Action_35(Player*, PlayState*) {}
+static void func_80835324(PlayState*, Player* player, f32, s16) {
+    player->actionFunc = Player_Action_35;
+}
 static void Player_Anim_PlayLoopSlowMorph(PlayState*,Player*,const void*) {}
 extern "C" void func_80123140(PlayState*,Player*) {}
 static void Player_Action_55(Player*,PlayState*) {}
@@ -208,6 +216,7 @@ static void reset() {
     frame=offers=grantCount=receiptMessages=notifications=0;grantFrame=firstVisible=-1;skipLevel=0;
     sStockPickupCalls = sStockHealCalls = sFanfareCalls = sPlayingCues = 0;
     sOfferedItem = GI_NONE;
+    sDenySpawn = false;
 #ifdef COMBO_BUILD
     sCueAvailable = false;
     sCustomHeartPickup = nullptr;
@@ -226,7 +235,10 @@ static void reset() {
 static void queueAndProcess() {Rando::MiscBehavior::CheckQueue();ProcessEvents(&player.actor);}
 static void tickItem(EnItem00* item) {
     ++frame; item->actor.xzDistToPlayer=0;item->actor.playerHeightRel=0;
-    if(item->actor.update) item->actor.update(&item->actor,&play);
+    const bool frozenDuringWalk = (player.stateFlags1 & PLAYER_STATE1_20000000) &&
+                                  !(item->actor.flags & ACTOR_FLAG_FREEZE_EXCEPTION) &&
+                                  item->actor.parent != &player.actor;
+    if (item->actor.update && !frozenDuringWalk) item->actor.update(&item->actor, &play);
     if(firstVisible<0 && item->actor.scale.x>0) firstVisible=frame;
 }
 #ifdef COMBO_BUILD
@@ -298,14 +310,36 @@ int main() {
             "authentic incoming-transition/arrival state blocks already-eligible starting check");
     require(!std::get<GIEventGiveItem>(interactor.events.front()).showGetItemCutscene,
             "a major starter uses overhead even when full item cutscenes are enabled");
-    play.transitionTrigger=TRANS_TRIGGER_OFF;play.transitionMode=TRANS_MODE_OFF;queueAndProcess();
-    require(actors.empty(),"arrival player flag independently blocks after fade ends");
-    player.stateFlags1 &= ~PLAYER_STATE1_20000000;
+    play.transitionTrigger = TRANS_TRIGGER_OFF;
+    play.transitionMode = TRANS_MODE_OFF;
+    play.sceneId = SCENE_CLOCKTOWER;
+    play.roomCtx.curRoom.num = 0;
+    play.roomCtx.status = 1;
+    queueAndProcess();
+    require(actors.empty(), "the actual arrival action cannot deliver until the room is loaded");
+    play.roomCtx.status = 0;
+    play.roomCtx.curRoom.segment = &play;
+    play.msgCtx.msgMode = MSGMODE_TEXT_DISPLAYING;
+    queueAndProcess();
+    require(actors.empty(), "an active message still blocks the early starter");
+    play.msgCtx.msgMode = MSGMODE_NONE;
+    player.csAction = PLAYER_CSACTION_1;
+    queueAndProcess();
+    require(actors.empty(), "a separate scripted player action still blocks the early starter");
+    player.csAction = PLAYER_CSACTION_NONE;
+    sDenySpawn = true;
+    queueAndProcess();
+    require(actors.empty() && interactor.events.size() == 1 &&
+                std::holds_alternative<GIEventNone>(interactor.currentEvent),
+            "the early starter stays queued if native actor allocation fails");
+    sDenySpawn = false;
     gSaveContext.screenScaleFlag = true;
     gSaveContext.screenScale = 800.0f;
     player.speedXZ = 4.0f;
     queueAndProcess();
-    require(actors.size()==1 && grantCount==0,"starting check spawns on the first safe queue-processing pass");
+    require(actors.size() == 1 && grantCount == 0 &&
+                (actors.back()->actor.flags & ACTOR_FLAG_FREEZE_EXCEPTION),
+            "starting check spawns during the safe walk-in and can update before the walk ends");
     tickItem(actors.back().get());
     require(grantCount==1 && grantFrame==1 && granted[0]==dekuCheck && firstVisible==1,
             "first startup check grants and appears on its first item update");
@@ -322,7 +356,15 @@ int main() {
     queueAndProcess();
     require(actors.size()==2 && interactor.events.empty() && grantCount==2,
             "neither startup check queues again");
-    std::puts("PASS: starter checks wait for safe gameplay, then grant overhead on their first updates without interruption");
+    std::puts("PASS: starter checks grant during Clock Town's walk-in while messages and actual cutscenes block");
+
+    reset();
+    play.sceneId = SCENE_CLOCKTOWER;
+    play.roomCtx.curRoom.num = 0;
+    play.roomCtx.curRoom.segment = &play;
+    Player_StartMode_D(&play, &player);
+    queueAndProcess();
+    require(actors.empty() && interactor.events.size() == 1, "normal checks still wait for the arrival walk to finish");
 
     reset();play.msgCtx.msgMode=MSGMODE_TEXT_DISPLAYING;
     for(frame=1;frame<=9;++frame) queueAndProcess();

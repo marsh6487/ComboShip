@@ -14,6 +14,22 @@
 
 namespace Combo {
 
+inline bool AreCrossoverPosesConsecutive(const CrossoverMeshPose& previous, const CrossoverMeshPose& current) {
+    if (previous.player != current.player || previous.scene != current.scene || previous.room != current.room ||
+        previous.tick + 1 != current.tick) {
+        return false;
+    }
+
+    // Quick Attack, warps and respawns can move the player discontinuously.
+    constexpr float maxTravelPerTick = 100.0f;
+    float distanceSquared = 0.0f;
+    for (size_t axis = 0; axis < 3; ++axis) {
+        const float distance = current.origin[axis] - previous.origin[axis];
+        distanceSquared += distance * distance;
+    }
+    return distanceSquared < maxTravelPerTick * maxTravelPerTick;
+}
+
 class CrossoverMeshInterpolation {
   public:
     void StartFrame() {
@@ -34,7 +50,7 @@ class CrossoverMeshInterpolation {
 
     std::span<const Fast::VertexInterpolationRange> Interpolate(float step) {
         if (step >= 1.0f || !mPrevious.source || !mCurrent.source || mPrevious.kind != mCurrent.kind ||
-            !IsConsecutive(mPrevious.pose, mCurrent.pose)) {
+            !AreCrossoverPosesConsecutive(mPrevious.pose, mCurrent.pose)) {
             return {};
         }
 
@@ -78,22 +94,6 @@ class CrossoverMeshInterpolation {
         const Vtx* source = nullptr;
         std::vector<Vtx> vertices;
     };
-
-    static bool IsConsecutive(const CrossoverMeshPose& previous, const CrossoverMeshPose& current) {
-        if (previous.player != current.player || previous.scene != current.scene || previous.room != current.room ||
-            previous.tick + 1 != current.tick) {
-            return false;
-        }
-
-        // Quick Attack, warps and respawns can move the player discontinuously.
-        constexpr float maxTravelPerTick = 100.0f;
-        float distanceSquared = 0.0f;
-        for (size_t axis = 0; axis < 3; ++axis) {
-            const float distance = current.origin[axis] - previous.origin[axis];
-            distanceSquared += distance * distance;
-        }
-        return distanceSquared < maxTravelPerTick * maxTravelPerTick;
-    }
 
     static bool HasMatchingVertices(const Snapshot& previous, const Snapshot& current, bool compareUv) {
         if (previous.pose.geometryKey != current.pose.geometryKey ||

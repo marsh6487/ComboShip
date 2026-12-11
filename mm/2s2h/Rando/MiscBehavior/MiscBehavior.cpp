@@ -4,6 +4,21 @@
 extern "C" {
 #include "variables.h"
 #include "functions.h"
+#ifdef COMBO_BUILD
+u8 TradeAdult_IsOwnedItem(u8 item);
+#endif
+}
+
+bool Rando::MiscBehavior::HasRoomKey() {
+    if (Flags_GetRandoInf(RANDO_INF_OBTAINED_ROOM_KEY)) {
+        return true;
+    }
+#ifdef COMBO_BUILD
+    // The cross-game trade wheel can receive the key before the native grant runs.
+    return Combo_IsCombinedGame() && TradeAdult_IsOwnedItem(ITEM_ROOM_KEY);
+#else
+    return false;
+#endif
 }
 
 // Entry point for the module, run once on game boot
@@ -51,10 +66,8 @@ void Rando::MiscBehavior::OnFileLoad() {
     // Override faster first-cycle time speed if you don't have the Ocarina
     COND_VB_SHOULD(VB_FASTER_FIRST_CYCLE, IS_RANDO, { *should = false; });
 
-    // The game normally only checks the trade slot for the room key directly, which would mean the player could be
-    // denied entry to the Stock Pot Inn if they have the room key but it isn't assigned as the active item for the
-    // slot. In rando, use this flag instead.
-    COND_VB_SHOULD(VB_CHECK_FOR_ROOM_KEY, IS_RANDO, { *should = Flags_GetRandoInf(RANDO_INF_OBTAINED_ROOM_KEY); });
+    // The room key grants access even if another trade item is selected.
+    COND_VB_SHOULD(VB_CHECK_FOR_ROOM_KEY, IS_RANDO, { *should = HasRoomKey(); });
 
     // In the case of receiving a sword, we only want to equip it to the Human's B button. Vanilla avoids this issue by
     // never letting you be other forms when you get a sword from the smithy or curiosity shop.

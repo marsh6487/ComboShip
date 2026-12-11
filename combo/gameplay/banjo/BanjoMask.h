@@ -41,6 +41,8 @@ typedef enum {
     BANJO_ACTION_FLIP_EXIT,
     BANJO_ACTION_FLIP_LAND,
     BANJO_ACTION_FLIP_LAND_TUCKED,
+    BANJO_ACTION_POUND_IMPACT,
+    BANJO_ACTION_POUND_REBOUND,
 } BanjoActionPose;
 
 typedef enum {
@@ -77,6 +79,8 @@ bool BanjoMask_IsTalonTrotting(const struct PlayState* play, const struct Player
 bool BanjoMask_UsesStrideSfx(const struct PlayState* play, const struct Player* player);
 bool BanjoMask_UsesCarryStrideSfx(const struct PlayState* play, const struct Player* player);
 BanjoActionPose BanjoMask_GetActionPose(const struct PlayState* play, const struct Player* player, float* phase);
+// Pitch is positive nose-down. Both angles are in radians.
+bool BanjoMask_GetFlightAttitude(const struct PlayState* play, const struct Player* player, float* pitch, float* roll);
 BanjoActionPose BanjoMask_GetCarryPose(const struct PlayState* play, const struct Player* player, float* phase);
 void BanjoMask_SyncCarrySocket(struct PlayState* play, struct Player* player, const float socket[3]);
 BanjoHudActions BanjoMask_GetHudActions(const struct PlayState* play, const struct Player* player);

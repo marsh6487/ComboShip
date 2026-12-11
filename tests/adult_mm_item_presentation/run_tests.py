@@ -97,7 +97,7 @@ def main():
         binary=temp/'test'
         subprocess.run([os.environ.get('CXX','g++-14'),'-std=c++20',*flags,'-Wno-narrowing','-Wno-write-strings',str(temp/'test.cpp'),str(obj),'-Wl,--gc-sections','-no-pie','-lm','-o',str(binary)],check=True)
         failed=[]
-        for case in ('controls','held','item0','chest','native','eligibility','overhead','scale','scope','charge'):
+        for case in ('controls','held','item0','tight','chest','native','eligibility','overhead','scale','scope','charge'):
             print('CASE '+case,flush=True)
             result=subprocess.run([str(binary),case],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
             if result.returncode: failed.append(case)

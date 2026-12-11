@@ -16,6 +16,8 @@
 #define BANJO_EGG_RESOURCE_OWNER "oot"
 #define BANJO_EGG_FIRST(play) ((play)->actorCtx.actorLists[ACTORCAT_EXPLOSIVE].head)
 #define BANJO_EGG_SETUP_OPA(gfx) Gfx_SetupDL_25Opa(gfx)
+#define BANJO_EGG_SETUP_XLU(gfx) Gfx_SetupDL_25Xlu(gfx)
+#define BANJO_EGG_ALLOC_GFX(gfx, size) Graph_Alloc(gfx, size)
 #define BANJO_EGG_FINALIZE_MATRIX(gfx) MATRIX_NEWMTX(gfx)
 #define BANJO_EGG_SPAWN_SPARKLE EffectSsKiraKira_SpawnDispersed
 #include "combo/gameplay/banjo/BanjoEggDraw.inc"
@@ -123,6 +125,8 @@ void EnBom_Init(Actor* thisx, PlayState* play) {
     Actor_ProcessInitChain(thisx, sInitChain);
     const bool forwardEgg = thisx->params == BOMB_SPAWN_BANJO_FORWARD_EGG;
     this->banjoEggSpawnParam = forwardEgg || thisx->params == BOMB_SPAWN_BANJO_EGG ? thisx->params : 0;
+    this->banjoEggVisualTicks = 0;
+    this->banjoEggSparkleTicks = 0.0f;
     if (this->banjoEggSpawnParam) {
         thisx->params = BOMB_BODY;
         Actor_SetScale(thisx, 0.01f);
@@ -335,8 +339,9 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
     Actor_UpdateBgCheckInfo(play, thisx, forwardEgg ? 7.0f : 5.0f, 10.0f, 15.0f, 0x1F);
 
     if (thisx->params == BOMB_BODY) {
+        const bool nativeEgg = this->banjoEggSpawnParam && BanjoEgg_HasNativeSprite();
         float timerMultiplier = CVarGetFloat(CVAR_CHEAT("BombTimerMultiplier"), 1.0f);
-        if (this->timer < (timerMultiplier == 1.0f ? 63 : (s32)(70 * timerMultiplier - 7))) {
+        if (!nativeEgg && this->timer < (timerMultiplier == 1.0f ? 63 : (s32)(70 * timerMultiplier - 7))) {
             dustAccel.y = 0.2f;
 
             // spawn spark effect on even frames
@@ -391,31 +396,37 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
         }
 
         if (this->timer == 0) {
-            effPos = thisx->world.pos;
+            const bool eggShattered = nativeEgg && BanjoEgg_Shatter(play, thisx);
+            if (!eggShattered) {
+                effPos = thisx->world.pos;
 
-            effPos.y += 10.0f;
-            if (Actor_HasParent(thisx, play)) {
-                effPos.y += 30.0f;
+                effPos.y += 10.0f;
+                if (Actor_HasParent(thisx, play)) {
+                    effPos.y += 30.0f;
+                }
+
+                EffectSsBomb2_SpawnLayered(play, &effPos, &effVelocity, &bomb2Accel, 100,
+                                           (thisx->shape.rot.z * 6) + 19);
+
+                effPos.y = thisx->floorHeight;
+                if (thisx->floorHeight > BGCHECK_Y_MIN) {
+                    EffectSsBlast_SpawnWhiteShockwave(play, &effPos, &effVelocity, &effAccel);
+                }
             }
-
-            EffectSsBomb2_SpawnLayered(play, &effPos, &effVelocity, &bomb2Accel, 100, (thisx->shape.rot.z * 6) + 19);
-
-            effPos.y = thisx->floorHeight;
-            if (thisx->floorHeight > BGCHECK_Y_MIN) {
-                EffectSsBlast_SpawnWhiteShockwave(play, &effPos, &effVelocity, &effAccel);
-            }
-
             if (this->banjoEggSpawnParam) {
-                BanjoSfx_Play(forwardEgg ? BANJO_SFX_EGG_BREAK : BANJO_SFX_EGG_BLAST);
+                BanjoSfx_Play(eggShattered || forwardEgg ? BANJO_SFX_EGG_BREAK : BANJO_SFX_EGG_BLAST);
             } else {
                 Audio_PlayActorSound2(thisx, NA_SE_IT_BOMB_EXPLOSION);
             }
 
-            play->envCtx.adjLight1Color[0] = play->envCtx.adjLight1Color[1] = play->envCtx.adjLight1Color[2] = 250;
+            if (!eggShattered) {
+                play->envCtx.adjLight1Color[0] = play->envCtx.adjLight1Color[1] = play->envCtx.adjLight1Color[2] = 250;
 
-            play->envCtx.adjAmbientColor[0] = play->envCtx.adjAmbientColor[1] = play->envCtx.adjAmbientColor[2] = 250;
+                play->envCtx.adjAmbientColor[0] = play->envCtx.adjAmbientColor[1] = play->envCtx.adjAmbientColor[2] =
+                    250;
 
-            Camera_AddQuake(&play->mainCamera, 2, 0xB, 8);
+                Camera_AddQuake(&play->mainCamera, 2, 0xB, 8);
+            }
             thisx->params = BOMB_EXPLOSION;
             this->timer = 10;
             thisx->flags |= ACTOR_FLAG_DRAW_CULLING_DISABLED;
@@ -437,7 +448,7 @@ void EnBom_Update(Actor* thisx, PlayState* play2) {
     }
 
     if (thisx->params == BOMB_BODY && this->banjoEggSpawnParam) {
-        BanjoEgg_UpdateSparkles(play, thisx);
+        BanjoEgg_UpdateSparkles(play, this);
     }
     if ((thisx->scale.x >= 0.01f) && (thisx->params != BOMB_EXPLOSION)) {
         // Play the egg cue on water contact. Sinking to the extinguish depth is part of the same entry.
@@ -464,7 +475,7 @@ void EnBom_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     EnBom* this = (EnBom*)thisx;
 
-    if (thisx->params == BOMB_BODY && this->banjoEggSpawnParam && BanjoEgg_Draw(play)) {
+    if (thisx->params == BOMB_BODY && this->banjoEggSpawnParam && BanjoEgg_Draw(play, this)) {
         Collider_UpdateSpheres(0, &this->explosionCollider);
         return;
     }

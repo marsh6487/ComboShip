@@ -10,7 +10,7 @@ enum { BANJO_HD_SEGMENT = 0x0E };
 #define BANJO_HD_DL(name) "__OTR__" BANJO_HD_ARCHIVE_ROOT name
 #endif
 
-static const char* const sHdBakedClips[POSE_COUNT] = {
+static const char* const sHdBakedClips[POSE_HD_COUNT] = {
     BANJO_HD_ARCHIVE_ROOT "idle.bin", BANJO_HD_ARCHIVE_ROOT "walk.bin", BANJO_HD_ARCHIVE_ROOT "run.bin",
     BANJO_HD_ARCHIVE_ROOT "jump.bin", BANJO_HD_ARCHIVE_ROOT "fall.bin", BANJO_HD_ARCHIVE_ROOT "swim.bin",
     BANJO_HD_ARCHIVE_ROOT "tread.bin", BANJO_HD_ARCHIVE_ROOT "trot.bin",
@@ -68,8 +68,8 @@ typedef struct {
 static uint64_t sHdGeneration;
 static BanjoHdMesh sHdMesh;
 static bool sHdApprovedLayout;
-static BanjoHdClip sHdClips[POSE_COUNT];
-static bool sHdClipChecked[POSE_COUNT];
+static BanjoHdClip sHdClips[POSE_HD_COUNT];
+static bool sHdClipChecked[POSE_HD_COUNT];
 static BanjoHdClip sHdCarrySockets[ARRAY_COUNT(sHdCarrySocketEntries)];
 static bool sHdCarrySocketChecked[ARRAY_COUNT(sHdCarrySocketEntries)];
 static BanjoHdClip sHdCrouchHands;
@@ -120,6 +120,9 @@ static bool BanjoHdReady(void) {
 }
 
 static const BanjoHdClip* BanjoHdLoadClip(BanjoPose pose) {
+    if (pose >= POSE_HD_COUNT) {
+        return NULL;
+    }
     if ((pose == POSE_ROLL || BanjoPoseIsCarry(pose) || BanjoPoseIsNativeAir(pose)) && !sHdApprovedLayout) {
         return NULL;
     }
@@ -507,7 +510,8 @@ static bool BanjoHdDrawPlayer(PlayState* play, Player* player, BanjoPose origina
         LUSLOG_INFO("[BanjoAction] %s frame=%u draw=hd pose=%d action=%d clip=%s phase=%.3f", BANJO_RESOURCE_OWNER,
                     play->gameplayFrames, pose, action, clipName, phase);
     }
-    if (action == BANJO_ACTION_NONE || (action == BANJO_ACTION_CARRY_WALK && !carryFallback)) {
+    if ((action == BANJO_ACTION_NONE && (pose != POSE_TROT || speed > 0.15f)) ||
+        (action == BANJO_ACTION_CARRY_WALK && !carryFallback)) {
         BanjoMask_PlayStrideSfx(play, player, pose, true, phase);
     }
     return true;

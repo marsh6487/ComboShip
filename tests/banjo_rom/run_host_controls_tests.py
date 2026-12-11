@@ -31,7 +31,6 @@ def block_end(source, end):
 def native_adapters(game):
     game_root = ROOT / game
     source = (game_root / "src/overlays/actors/ovl_player_actor/z_player.c").read_text()
-    math_source = (game_root / "src/code/z_lib.c").read_text()
     names = (["func_8082DA90", "Player_StopHorizontalMovement", "func_80834CD0", "func_80834D50"]
              if game == "mm" else ["Player_SetupGroundJump"])
     names += ["Player_SetupGroundRoll", "Player_CalcSpeedAndYawFromControlStick", "Player_GetMovementSpeedAndYaw"]
@@ -73,8 +72,7 @@ def native_adapters(game):
     adapters = source[adapter_start:adapter_end]
     actions = sorted(set(re.findall(r"\bPlayer_Action_\w+\b", bodies + adapters + roll)))
     stubs = "\n".join(f"HOST_ACTION({action})" for action in actions)
-    return "\n\n".join(["\n".join(definitions), stubs, function(math_source, "Math_ScaledStepToS"),
-                        bodies, adapters, roll]) + "\n"
+    return "\n\n".join(["\n".join(definitions), stubs, bodies, adapters, roll]) + "\n"
 
 
 def check_host_controls(cc, work):

@@ -16,7 +16,7 @@ from run_host_controls_tests import block_end, check_host_controls, function
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DECODER = ROOT / "combo/gameplay/banjo"
-SOURCE_NAMES = ("banjo_rom", "bk_assets", "bk_inflate", "bk_model", "bk_mesh", "bk_animation")
+SOURCE_NAMES = ("banjo_rom", "bk_assets", "bk_inflate", "bk_model", "bk_mesh", "bk_animation", "bk_sprite")
 
 
 def check_hd_archive_entries():
@@ -35,7 +35,7 @@ def check_hd_archive_entries():
     print("PASS HD renderer packets registered with their base or optional archive")
 
 
-def check_native_eggs(cc, work):
+def check_native_eggs(cc, work, rom=None):
     drop_unused = "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections"
     for game, standard, host in (("soh", "gnu2x", "soh"), ("mm", "gnu17", "2s2h")):
         game_root = ROOT / game
@@ -49,19 +49,21 @@ def check_native_eggs(cc, work):
         (directory / "native_bomb_water.inc").write_text(update[start:end] + "\n")
         includes = (directory, ROOT, ROOT / "libultraship/include", game_root, actor, *(game_root / path for path in
                     ("include", "include/PR", "src", "assets", host, "mods")))
-        exe = work / f"egg_{game}{'.exe' if os.name == 'nt' else ''}"
         # Link the native launch and motion code. Feed controlled contacts into the actual water-handling block.
-        subprocess.run(
-            [*cc, f"-std={standard}", "-ffunction-sections", "-fdata-sections", drop_unused,
-             "-Wno-int-conversion", "-Wno-incompatible-pointer-types",
-             "-DF3DEX_GBI_2", "-DGBI_FLOAT_MTX", "-DGBI_S32_VTX", "-DCONTROLLERBUTTONS_T=uint32_t",
-             f"-D{game.upper()}_BUILD_DLL", "-DCOMBO_BUILD",
-             '-DCVAR_PREFIX_ENHANCEMENT="gEnhancements"', '-DCVAR_PREFIX_CHEAT="gCheats"',
-             '-DCVAR_PREFIX_COSMETIC="gCosmetics"', *(f"-I{path}" for path in includes),
-             str(actor / "z_en_bom.c"), str(HERE / "egg_native_test.c"), "-lm", "-o", str(exe)],
-            check=True,
-        )
-        subprocess.run([str(exe)], check=True)
+        for build, defines in (("combo", ["-DCOMBO_BUILD"]), ("solo", [])):
+            exe = work / f"egg_{game}_{build}{'.exe' if os.name == 'nt' else ''}"
+            subprocess.run(
+                [*cc, f"-std={standard}", "-ffunction-sections", "-fdata-sections", drop_unused,
+                 "-Wno-int-conversion", "-Wno-incompatible-pointer-types",
+                 "-DF3DEX_GBI_2", "-DGBI_FLOAT_MTX", "-DGBI_S32_VTX", "-DCONTROLLERBUTTONS_T=uint32_t",
+                 f"-D{game.upper()}_BUILD_DLL", *defines,
+                 '-DCVAR_PREFIX_ENHANCEMENT="gEnhancements"', '-DCVAR_PREFIX_CHEAT="gCheats"',
+                 '-DCVAR_PREFIX_COSMETIC="gCosmetics"', *(f"-I{path}" for path in includes),
+                 str(actor / "z_en_bom.c"), str(HERE / "egg_native_test.c"),
+                 *(str(DECODER / f"{source}.c") for source in SOURCE_NAMES), "-lm", "-o", str(exe)],
+                check=True,
+            )
+            subprocess.run([str(exe), *([str(rom.resolve(strict=True))] if rom else [])], check=True)
 
 
 def main():
@@ -123,7 +125,7 @@ def main():
             )
             subprocess.run([str(binary)], check=True)
 
-        check_native_eggs(cc, work)
+        check_native_eggs(cc, work, options.rom)
         check_host_controls(cc, work)
 
         objects = []

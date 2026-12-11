@@ -3,6 +3,7 @@
 // Release-specific presentation only. Keep the actual widget labels, IDs, CVars,
 // callbacks and gameplay defaults intact. Replace this inventory for the next release.
 #include "../gameplay/CrossoverMeshInterpolation.h"
+#include "../hud/CurrentSeasonHud.h"
 #include "../render/RecoveryPickupEffectSettings.h"
 
 #include <cstring>
@@ -39,6 +40,7 @@ inline constexpr Entry kControls[]{
       "The 2Ship tracker displays the actual destinations of visited shuffled entrances." },
     { "gEnhancements.Cutscenes.SkipGetItemCutscenes", Kind::Updated,
       "2Ship randomizer starting checks arrive overhead on the first safe gameplay updates without stopping Link." },
+    { CurrentSeasonHud::kEnabledCvar, Kind::New, CurrentSeasonHud::kTooltip },
     { "gEnhancements.Graphics.GibdoRequestIcons", Kind::New,
       "Show the item and quantity each nearby Gibdo requests in Beneath the Well." },
     { "gEnhancements.Saving.RememberSaveLocation", Kind::New,

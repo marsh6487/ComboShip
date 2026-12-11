@@ -19,7 +19,9 @@ typedef struct EnBom {
     /* 0x0200 */ u8 bumpOn;
     /* 0x0202 */ s16 banjoEggSpawnParam;
     /* 0x0204 */ EnBomActionFunc actionFunc;
-} EnBom; // size = 0x0208
+    u16 banjoEggVisualTicks;
+    f32 banjoEggSparkleTicks;
+} EnBom;
 
 typedef enum {
     /* 0x00 */ BOMB_BODY,

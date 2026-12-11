@@ -14043,7 +14043,8 @@ static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) 
 }
 
 static bool Player_BanjoTakeOff(PlayState* play, Player* player, bool forFlight) {
-    Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump, forFlight ? 7.5f : BANJO_JUMP_LAUNCH_SPEED, play);
+    Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump,
+                           forFlight ? BANJO_FLIGHT_LAUNCH_SPEED : BANJO_JUMP_LAUNCH_SPEED, play);
     player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
     player->fallStartHeight = (s16)player->actor.world.pos.y;
     player->fallDistance = 0;

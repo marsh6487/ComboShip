@@ -615,10 +615,7 @@ extern "C" void MM_SampleCollectibleShimmerColor(int32_t profile, uint8_t color[
 #endif
 }
 
-extern "C" int MM_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
-    if (!CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0))
-        return CW_ITEM_SHIMMER_NONE;
-
+extern "C" int MM_SampleDoubleDefenseGiColor(uint8_t color[4], bool foreign) {
     static const auto& option = cosmeticOptions.at("HUD.DDHearts");
     const auto& fallback = option.defaultColor;
     const bool changed = !CosmeticEditorIsSuppressed(option) && CVarGetInteger(option.changedCvar, 0) != 0;
@@ -633,7 +630,7 @@ extern "C" int MM_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
 #else
     (void)foreign;
 #endif
-    return CW_ITEM_SHIMMER_TINTED;
+    return CVarGetInteger("gEnhancements.SkijerNEI.ItemEffects", 0) ? CW_ITEM_SHIMMER_TINTED : CW_ITEM_SHIMMER_NONE;
 }
 
 void CosmeticEditorSetRainbowEnabled(const CosmeticOption& option, bool enabled, bool save = true) {

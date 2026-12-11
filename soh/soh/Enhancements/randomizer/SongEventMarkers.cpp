@@ -34,6 +34,14 @@ bool IsEnabled() {
     return IS_RANDO && Randomizer_GetSettingValue(RSK_SHUFFLE_SONG_EVENTS);
 }
 
+bool RoomReady(const PlayState* play) {
+    return play->roomCtx.curRoom.num >= 0;
+}
+
+bool IsEntranceWalk(const PlayState*, const Player*) {
+    return false;
+}
+
 bool IsMirrored() {
     return CVarGetInteger("gEnhancements.MirroredWorld", 0) != 0;
 }

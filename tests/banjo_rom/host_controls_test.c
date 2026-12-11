@@ -38,6 +38,7 @@ static f32 sWaterSpeedFactor = 1.0f;
 static s16 sControlStickAngle;
 static f32 sControlStickMagnitude;
 static s8 sStickY;
+static s8 sStickX;
 SaveContext gSaveContext;
 
 #undef R_UPDATE_RATE
@@ -429,6 +430,7 @@ static Input StepWithGravity(u32 held, bool integrateGravity) {
     *pad = (Input){ .cur.button = held, .prev.button = previous, .press.button = press,
                     .rel.button = previous & ~held };
     pad->rel.stick_y = sStickY;
+    pad->rel.stick_x = sStickX;
     sPlay.gameplayFrames++;
     CollisionCheck_ClearContext(&sPlay, &sPlay.colChkCtx);
     Player_BanjoBeginInput(&sPlay, &sPlayer);
@@ -439,7 +441,7 @@ static Input StepWithGravity(u32 held, bool integrateGravity) {
     const bool context = Player_BanjoHasPad(&sPlay, &sPlayer) && Player_BanjoHasContextAction(&sPlay, &sPlayer);
     Player_BanjoFilterTargetInput(&sPlay, &sPlayer, &input);
     Player_BanjoFilterMovementInput(&sPlay, &sPlayer, &input, context);
-    sControlStickMagnitude = fabsf(input.rel.stick_y);
+    sControlStickMagnitude = hypotf(input.rel.stick_x, input.rel.stick_y);
     const BanjoCommand command = Player_BanjoUpdateControls(&sPlay, &sPlayer, &input, context);
     if (!Player_BanjoRunCommand(&sPlay, &sPlayer, command)) {
         sPlayer.actionFunc(&sPlayer, &sPlay);
@@ -473,7 +475,11 @@ static void CheckHud(BanjoHudLabel a, BanjoHudLabel b, bool forwardEgg) {
 static void CheckAttackCylinder(const ColliderCylinder* attack, s16 radius, s16 height, u8 damage) {
     assert(attack->base.actor == &sPlayer.actor && (attack->base.atFlags & AT_TYPE_PLAYER));
     assert(attack->base.shape == COLSHAPE_CYLINDER && attack->dim.radius == radius && attack->dim.height == height);
+#ifdef MM_BUILD_DLL
     assert(attack->dim.pos.y == (s16)sPlayer.actor.world.pos.y);
+#else
+    assert(attack->dim.pos.y == sPlayer.actor.world.pos.y);
+#endif
     assert(HOST_ATTACK_DAMAGE(attack) == damage && HOST_ATTACK_FLAGS(attack) == DMG_DEKU_STICK);
 }
 
@@ -755,6 +761,14 @@ static void CheckTalonTrot(void) {
     Step(0);
     const f32 run = MovementTarget();
     assert(run > walk && BanjoMask_UsesStrideSfx(&sPlay, &sPlayer));
+    const Input saved = sPlay.state.input[0];
+    sPlay.gameplayFrames++;
+    sPlay.state.input[0].cur.button = BTN_L | BTN_Z;
+    Player_BanjoBeginInput(&sPlay, &sPlayer);
+    assert(BanjoMask_IsTalonTrotting(&sPlay, &sPlayer) && BanjoMask_OwnsCameraShoulder(&sPlay, &sPlayer));
+    assert(fabsf(MovementTarget() - run * BANJO_TALON_SPEED_MULTIPLIER) < 0.001f);
+    Player_BanjoEndInput(&sPlay, &sPlayer);
+    sPlay.state.input[0] = saved;
     assert(!(Step(BTN_L | BTN_Z).cur.button & (BTN_L | BTN_Z)));
     assert(BanjoMask_IsTalonTrotting(&sPlay, &sPlayer) && BanjoMask_OwnsCameraShoulder(&sPlay, &sPlayer));
     assert(fabsf(MovementTarget() - run * BANJO_TALON_SPEED_MULTIPLIER) < 0.001f);
@@ -762,6 +776,15 @@ static void CheckTalonTrot(void) {
     Step(0);
     assert(!BanjoMask_IsTalonTrotting(&sPlay, &sPlayer) && !BanjoMask_OwnsCameraShoulder(&sPlay, &sPlayer));
     assert(fabsf(MovementTarget() - run) < 0.001f);
+
+    assert(Step(BTN_R).rel.stick_y == 0 && CurrentPose() == BANJO_ACTION_CROUCH);
+    assert(Step(BTN_R | BTN_CLEFT).rel.stick_y == sStickY);
+    assert(BanjoMask_IsTalonTrotting(&sPlay, &sPlayer) && CurrentPose() == BANJO_ACTION_NONE);
+    assert(fabsf(MovementTarget() - run * BANJO_TALON_SPEED_MULTIPLIER) < 0.001f);
+    assert(Step(BTN_R).rel.stick_y == sStickY && BanjoMask_IsTalonTrotting(&sPlay, &sPlayer));
+    CheckHud(BANJO_HUD_JUMP, BANJO_HUD_ROLL, false);
+    Step(0);
+    assert(!BanjoMask_IsTalonTrotting(&sPlay, &sPlayer));
     sStickY = 0;
 }
 
@@ -909,30 +932,65 @@ static void CheckAirAttack(s16 radius, s16 height, u8 damage) {
 static void CheckFlightAndDart(void) {
     IdleOnGround();
     sPlayer.actor.world.pos = (Vec3f){ 10.0f, 30.0f, 50.0f };
-    sStickY = 60;
-    sControlStickAngle = 0x4000;
+    sPlayer.actor.floorHeight = 0.0f;
     Step(BTN_L | BTN_A);
     assert(sPlayer.actionFunc == HOST_AIRBORNE && CurrentPose() == BANJO_ACTION_FLIGHT);
-    assert(sPlayer.yaw > 0 && sPlayer.yaw < sControlStickAngle && HOST_SPEED(sPlayer) == 8.0f);
+    assert(sPlayer.actor.velocity.y == BANJO_FLIGHT_LAUNCH_SPEED);
     assert(BanjoMask_OwnsCameraShoulder(&sPlay, &sPlayer) && !BanjoMask_IsTalonTrotting(&sPlay, &sPlayer));
     assert(sCues[BANJO_SFX_FLIGHT_LIFTOFF] == 1 && sCues[BANJO_SFX_FLIGHT_WING] == 1);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
+    for (unsigned frame = 0; sBanjoControls.action.flightLaunching; frame++) {
+        assert(frame < 35);
+        StepWithGravity(0, true);
+        assert(CurrentPose() == BANJO_ACTION_FLIGHT);
+    }
+    assert(sPlayer.actor.world.pos.y > 200.0f && HOST_SPEED(sPlayer) == BANJO_FLIGHT_CRUISE_SPEED);
     CheckHud(BANJO_HUD_CLIMB, BANJO_HUD_DART, false);
 
-    Step(BTN_L);
-    sPlayer.actor.velocity.y = 0.0f;
-    Step(BTN_L | BTN_A);
-    assert(sPlayer.actor.velocity.y + sPlayer.actor.gravity > 0.0f);
+    const s16 yaw = sPlayer.yaw;
+    sStickX = 60;
+    StepWithGravity(0, true);
+    const s16 turn = (s16)(sPlayer.yaw - yaw);
+    assert(turn > 0);
+    const s16 yawBeforeSharpTurn = sPlayer.yaw;
+    assert((StepWithGravity(BTN_Z, true).cur.button & BTN_Z) == 0);
+    assert((s16)(sPlayer.yaw - yawBeforeSharpTurn) == 2 * turn);
+
+    sStickX = 0;
+    sStickY = 60;
+    for (unsigned i = 0; i < 7; i++) {
+        StepWithGravity(0, true);
+    }
+    float pitch;
+    float roll;
+    assert(BanjoMask_GetFlightAttitude(&sPlay, &sPlayer, &pitch, &roll));
+    assert(pitch > 1.0f && fabsf(roll) < 0.01f && sPlayer.actor.velocity.y < -2.0f);
+
+    sStickY = 0;
+    StepWithGravity(BTN_A, true);
+    assert(sPlayer.actor.velocity.y >= 400.0f * BANJO_ACTOR_SPEED);
     sPlayer.actor.bgCheckFlags = BGCHECKFLAG_CEILING;
-    Step(BTN_L | BTN_A);
-    assert(sPlayer.actor.velocity.y + sPlayer.actor.gravity <= 0.0f);
-    CheckHud(BANJO_HUD_NONE, BANJO_HUD_DART, false);
+    StepWithGravity(BTN_A, true);
+    assert(sPlayer.actor.velocity.y <= 0.0f && sBanjoControls.action.flightBoostTicks == 0);
+    CheckHud(BANJO_HUD_NONE, BANJO_HUD_NONE, false);
     sPlayer.actor.bgCheckFlags = 0;
 
+    sStickY = -60;
+    for (unsigned i = 0; i < 12; i++) {
+        StepWithGravity(0, true);
+    }
+    assert(BanjoMask_GetFlightAttitude(&sPlay, &sPlayer, &pitch, &roll) && pitch < -0.40f);
     const s16 heading = sPlayer.yaw;
-    sControlStickAngle = -0x4000;
-    Step(BTN_L | BTN_B);
-    assert(CurrentPose() == BANJO_ACTION_DART && HOST_SPEED(sPlayer) == 16.0f && sPlayer.yaw == heading);
+    sStickX = -60;
+    StepWithGravity(BTN_B, true);
+    assert(CurrentPose() == BANJO_ACTION_DART && sPlayer.yaw == heading && sPlay.colChkCtx.colATCount == 0);
+    assert(HOST_SPEED(sPlayer) == 0.0f);
     assert(sCues[BANJO_SFX_DART] == 1);
+    for (unsigned ticks = 0; ticks < BANJO_DART_WINDUP_TICKS; ticks += R_UPDATE_RATE) {
+        StepWithGravity(0, true);
+    }
+    assert(sPlayer.yaw == heading && sPlayer.actor.velocity.y > 0.0f);
+    assert(fabsf(hypotf(HOST_SPEED(sPlayer), sPlayer.actor.velocity.y) - BANJO_FLIGHT_DART_SPEED) < 0.001f);
 #ifdef MM_BUILD_DLL
     CheckStickDamageTable();
     CheckAirAttack(18, 36, 2);
@@ -940,42 +998,91 @@ static void CheckFlightAndDart(void) {
     CheckAirAttack(18, 36, 1);
 #endif
     sPlayer.actor.bgCheckFlags = BGCHECKFLAG_WALL;
-    Step(BTN_L | BTN_B);
+    StepWithGravity(0, true);
     assert(CurrentPose() == BANJO_ACTION_FLIGHT && sPlay.colChkCtx.colATCount == 0);
     assert(sCues[BANJO_SFX_DART] == 1);
     CheckHud(BANJO_HUD_CLIMB, BANJO_HUD_NONE, false);
 
-    sPlayer.actor.bgCheckFlags = 0;
-    Step(BTN_L);
-    Step(BTN_L | BTN_B);
-    assert(CurrentPose() == BANJO_ACTION_DART && sCues[BANJO_SFX_DART] == 2);
-    Step(0);
-    assert(CurrentPose() == BANJO_ACTION_NONE && HOST_SPEED(sPlayer) == 6.0f && sPlay.colChkCtx.colATCount == 0);
+    sStickX = 0;
     sStickY = 0;
-    sControlStickAngle = 0;
+    sPlayer.actor.bgCheckFlags = 0;
+    Step(BTN_B);
+    assert(CurrentPose() == BANJO_ACTION_FLIGHT && sCues[BANJO_SFX_DART] == 1);
+    for (unsigned ticks = 0; ticks < BANJO_FLIGHT_DART_COOLDOWN_TICKS; ticks += R_UPDATE_RATE) {
+        Step(0);
+    }
+    Step(BTN_B);
+    assert(CurrentPose() == BANJO_ACTION_DART && sCues[BANJO_SFX_DART] == 2);
+    for (unsigned ticks = 0; ticks < BANJO_DART_TICKS; ticks += R_UPDATE_RATE) {
+        Step(0);
+    }
+    assert(CurrentPose() == BANJO_ACTION_FLIGHT);
+
+    IdleOnGround();
+    Step(BTN_A);
+    assert(CurrentPose() == BANJO_ACTION_NONE && !BanjoMask_OwnsCameraShoulder(&sPlay, &sPlayer));
+    assert(!BanjoMask_GetFlightAttitude(&sPlay, &sPlayer, &pitch, &roll));
 }
 
 static void CheckGroundPound(void) {
-    Step(BTN_R);
-    assert(CurrentPose() == BANJO_ACTION_POUND && HOST_SPEED(sPlayer) == 0.0f);
-    assert(sPlayer.actor.velocity.y + sPlayer.actor.gravity == 0.0f);
-    assert(sCues[BANJO_SFX_POUND_FALL] == 0 && sPlay.colChkCtx.colATCount == 0);
-    for (unsigned ticks = 0; ticks < BANJO_POUND_WINDUP_TICKS; ticks += R_UPDATE_RATE) {
+    for (unsigned rate = 1; rate <= 3; ++rate) {
+        sUpdateRate = rate;
+        IdleOnGround();
+        sPlayer.actor.world.pos.y = sPlayer.actor.floorHeight = 0.0f;
+        const unsigned fallCues = sCues[BANJO_SFX_POUND_FALL];
+        const unsigned impactCues = sCues[BANJO_SFX_POUND_IMPACT];
+        const unsigned quakes = sQuakes;
         Step(0);
+        Step(BTN_A);
+        sPlayer.actor.world.pos.y = 48.0f;
+        Step(BTN_R);
+        assert(CurrentPose() == BANJO_ACTION_POUND && HOST_SPEED(sPlayer) == 0.0f);
+        assert(sPlayer.actor.velocity.y + sPlayer.actor.gravity == 0.0f);
+        assert(sCues[BANJO_SFX_POUND_FALL] == fallCues && sPlay.colChkCtx.colATCount == 0);
+        for (unsigned ticks = 0; ticks < BANJO_POUND_WINDUP_TICKS; ticks += rate) {
+            StepWithGravity(0, true);
+        }
+        assert(sPlayer.actor.velocity.y + sPlayer.actor.gravity == -17.0f);
+        assert(sCues[BANJO_SFX_POUND_FALL] == fallCues + 1 && sCues[BANJO_SFX_POUND_IMPACT] == impactCues);
+        for (unsigned frame = 0; CurrentPose() == BANJO_ACTION_POUND; ++frame) {
+            assert(frame < 30 && sPlay.colChkCtx.colATCount == 0);
+            StepWithGravity(0, true);
+        }
+        assert(CurrentPose() == BANJO_ACTION_POUND_IMPACT && sPlayer.fallDistance == 0);
+        assert(sPlayer.actor.world.pos.y == 0.0f && sPlayer.actor.velocity.y == 0.0f);
+        assert(sCues[BANJO_SFX_POUND_IMPACT] == impactCues + 1 && sQuakes == quakes + 1);
+        CheckAirAttack(42, 20, 2);
+
+        // The native landing action may return control to grounded locomotion before the rebound.
+        IdleOnGround();
+        for (unsigned ticks = rate; ticks < BANJO_POUND_IMPACT_TICKS; ticks += rate) {
+            StepWithGravity(0, true);
+            assert(CurrentPose() == BANJO_ACTION_POUND_IMPACT && sPlayer.actor.world.pos.y == 0.0f);
+            assert(sPlay.colChkCtx.colATCount == 0);
+        }
+        StepWithGravity(0, true);
+        assert(CurrentPose() == BANJO_ACTION_POUND_REBOUND && sPlayer.actor.velocity.y == BANJO_POUND_REBOUND_SPEED);
+        assert(!(sPlayer.actor.bgCheckFlags & BGCHECKFLAG_GROUND));
+        StepWithGravity(BTN_R, true);
+        assert(CurrentPose() == BANJO_ACTION_POUND_REBOUND);
+        float apex = 0.0f;
+        for (unsigned frame = 0; CurrentPose() == BANJO_ACTION_POUND_REBOUND; ++frame) {
+            assert(frame < 55 && sPlay.colChkCtx.colATCount == 0);
+            apex = fmaxf(apex, sPlayer.actor.world.pos.y);
+            StepWithGravity(0, true);
+        }
+        assert(apex > 42.0f && apex < 51.0f);
+        assert(CurrentPose() == BANJO_ACTION_POUND_LAND && sPlayer.fallDistance == 0);
+        assert(sPlayer.actor.world.pos.y == 0.0f && sPlay.colChkCtx.colATCount == 0);
+        IdleOnGround();
+        for (unsigned ticks = 0; ticks < BANJO_POUND_LAND_TICKS; ticks += rate) {
+            StepWithGravity(0, true);
+        }
+        assert(CurrentPose() == BANJO_ACTION_NONE && sCues[BANJO_SFX_POUND_IMPACT] == impactCues + 1);
+        assert(sQuakes == quakes + 1 && sPlay.colChkCtx.colATCount == 0);
+        printf("PASS %s at update rate %u: Beak Buster rebounded %.2f with one impact\n", HOST_NAME, rate, apex);
     }
-    assert(sPlayer.actor.velocity.y + sPlayer.actor.gravity == -17.0f && sCues[BANJO_SFX_POUND_FALL] == 1);
-    assert(sCues[BANJO_SFX_POUND_IMPACT] == 0 && sPlay.colChkCtx.colATCount == 0);
-    sPlayer.actor.bgCheckFlags = BGCHECKFLAG_GROUND | BGCHECKFLAG_GROUND_TOUCH;
-    sPlayer.fallDistance = 900;
-    Step(0);
-    assert(CurrentPose() == BANJO_ACTION_POUND_LAND && sPlayer.fallDistance == 0);
-    assert(sCues[BANJO_SFX_POUND_IMPACT] == 1 && sQuakes == 1);
-    CheckAirAttack(42, 20, 2);
-    IdleOnGround();
-    for (unsigned ticks = 0; ticks < BANJO_POUND_LAND_TICKS; ticks += R_UPDATE_RATE) {
-        Step(0);
-    }
-    assert(CurrentPose() == BANJO_ACTION_NONE && sCues[BANJO_SFX_POUND_IMPACT] == 1 && sPlay.colChkCtx.colATCount == 0);
+    sUpdateRate = 3;
 }
 
 static void FinishEggWindup(void) {

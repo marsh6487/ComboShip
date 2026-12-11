@@ -1,6 +1,7 @@
 #include "SongEvents.h"
 #include "EntranceTracker.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
 #include "2s2h/ShipInit.hpp"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <string>
@@ -30,6 +31,14 @@ bool IsForeground() {
 
 bool IsEnabled() {
     return IS_RANDO && RANDO_SAVE_OPTIONS[RO_SHUFFLE_SONG_EVENTS];
+}
+
+bool RoomReady(const PlayState* play) {
+    return MmSceneEntry::RoomReady(play);
+}
+
+bool IsEntranceWalk(const PlayState* play, const Player* player) {
+    return MmSceneEntry::IsWalkingIn(play, player);
 }
 
 bool IsMirrored() {
@@ -74,5 +83,5 @@ template <typename Emit> void VisitAnchors(PlayState*, Player*, Emit&&) {
 #include "hud/SongEventMarkerWindow.inc"
 
 static RegisterShipInitFunc songEventMarkerInit([]() {
-    COND_HOOK(OnInterfaceDrawStart, true, EnsureSongEventMarkerWindow);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawWorldEnd>(EnsureSongEventMarkerWindow);
 });

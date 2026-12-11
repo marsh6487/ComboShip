@@ -213,12 +213,16 @@ static void CheckAerialAndForwardPoses(void) {
 
     assert(!BanjoActionAnchorsToGround(BANJO_ACTION_FLAP) && !BanjoActionAnchorsToGround(BANJO_ACTION_FLIGHT));
     assert(!BanjoActionAnchorsToGround(BANJO_ACTION_DART) && !BanjoActionAnchorsToGround(BANJO_ACTION_POUND));
+    assert(BanjoActionAnchorsToGround(BANJO_ACTION_POUND_IMPACT) &&
+           !BanjoActionAnchorsToGround(BANJO_ACTION_POUND_REBOUND));
     assert(BanjoActionAnchorsToGround(BANJO_ACTION_POUND_LAND));
     const BanjoActionMotion dive = BanjoActionGetMotion(BANJO_ACTION_POUND, 1.0f, height);
-    const BanjoActionMotion impact = BanjoActionGetMotion(BANJO_ACTION_POUND_LAND, 0.0f, height);
+    const BanjoActionMotion impact = BanjoActionGetMotion(BANJO_ACTION_POUND_IMPACT, 0.0f, height);
+    const BanjoActionMotion rebound = BanjoActionGetMotion(BANJO_ACTION_POUND_REBOUND, 1.0f, height);
+    const BanjoActionMotion land = BanjoActionGetMotion(BANJO_ACTION_POUND_LAND, 0.0f, height);
     const BanjoActionMotion recover = BanjoActionGetMotion(BANJO_ACTION_POUND_LAND, 1.0f, height);
     assert(dive.pitchCos < 0.0f && dive.tuck > 0.5f);
-    assert(impact.crouch > 0.9f && recover.crouch == 0.0f);
+    assert(impact.crouch > 0.9f && rebound.crouch == land.crouch && recover.crouch == 0.0f);
 }
 
 int main(void) {
@@ -237,11 +241,14 @@ int main(void) {
     assert(!BanjoGaitCrossedContact(POSE_TROT, true, .98f, .05f));
     assert(!BanjoGaitCrossedContact(POSE_SWIM, true, .40f, .50f));
     assert(BanjoHdSelectPose(POSE_RUN, true) == POSE_TROT);
+    assert(BanjoHdSelectPose(POSE_WALK, true) == POSE_TROT);
+    assert(BanjoHdSelectPose(POSE_IDLE, true) == POSE_TROT);
     assert(BanjoHdSelectPose(POSE_RUN, false) == POSE_RUN);
     assert(BanjoHdSelectPose(POSE_JUMP, true) == POSE_JUMP);
     assert(BanjoHdSelectPose(POSE_SWIM, true) == POSE_SWIM);
     assert(fabsf(BanjoHdAdvance(POSE_RUN, 0.0f, 6.0f, 3.0f) - .075f) < 1e-6f);
     assert(fabsf(BanjoHdAdvance(POSE_TROT, 0.0f, 6.0f, 3.0f) - .1f) < 1e-6f);
+    assert(BanjoHdAdvance(POSE_TROT, .65f, 0.0f, 3.0f) == BANJO_HD_TROT_CONTACT_PHASE);
     assert(BanjoHdAdvance(POSE_TROT, .95f, 6.0f, 3.0f) < .06f);
     assert(BanjoHdAdvance(POSE_JUMP, .999f, 6.0f, 3.0f) == 1.0f);
     CheckBlink(POSE_IDLE, 20, false);

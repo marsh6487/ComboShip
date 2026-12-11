@@ -535,6 +535,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     ../combo/gameplay/banjo/banjo_rom.c
     ../combo/gameplay/banjo/bk_animation.c
     ../combo/gameplay/banjo/bk_assets.c
+    ../combo/gameplay/banjo/bk_sprite.c
     ../combo/gameplay/banjo/bk_inflate.c
     ../combo/gameplay/banjo/bk_mesh.c
     ../combo/gameplay/banjo/bk_model.c
