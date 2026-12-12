@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@ typedef int32_t s32;
 typedef int8_t s8;
 typedef float f32;
 typedef struct { f32 x, y, z; } Vec3f;
+typedef struct PlayState PlayState;
 
 /* PRODUCTION_FORM_ENUM */
 /* PRODUCTION_STEP_DECLARATIONS */
@@ -33,7 +35,7 @@ typedef struct {
     f32 linearVelocity, unk_868;
 } Player;
 static struct { struct { struct { s32 gameComplete, count[1]; } stats; } ship; } gSaveContext;
-static void* gPlayState;
+static PlayState* gPlayState;
 static AgeProperties age;
 static Player player;
 static s32 currentForm = MM_PLAYER_FORM_DEKU, rolling, mmAvailable = 1, acceptMm = 1, winter;
@@ -91,6 +93,11 @@ f32 ExtEquip_LegCycleRateMul(void) { return 1.0f; }
 s32 Player_IsHovering(Player* self) { return 0; }
 s32 Player_IsFloatedWithoutBoots(Player* self) { return 0; }
 void Actor_PlaySfx_Flagged2(Actor* actor, u16 id) { ++hoverCalls; }
+// Banjo has a separate controls fixture. Deku and the other forms here leave the native step active.
+static inline bool BanjoMask_UsesStrideSfx(const PlayState* play, const Player* self) { return false; }
+static inline bool BanjoMask_UsesCarryStrideSfx(const PlayState* play, const Player* self) { return false; }
+// Older production bodies selected by --source-ref used this name.
+#define Player_BanjoPlayStep BanjoMask_UsesStrideSfx
 
 /* PRODUCTION_BODIES */
 

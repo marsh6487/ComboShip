@@ -13,7 +13,9 @@ typedef void (*EnBomActionFunc)(struct EnBom*, PlayState*);
 
 typedef enum BombType {
     /* 0 */ BOMB_TYPE_BODY,
-    /* 1 */ BOMB_TYPE_EXPLOSION
+    /* 1 */ BOMB_TYPE_EXPLOSION,
+    /* 0x424A */ BOMB_SPAWN_BANJO_EGG = 0x424A, // Normalized to BOMB_TYPE_BODY in EnBom_Init.
+    /* 0x424B */ BOMB_SPAWN_BANJO_FORWARD_EGG = 0x424B,
 } BombType;
 
 // Passed via x rotation
@@ -34,7 +36,10 @@ typedef struct EnBom {
     /* 0x1F9 */ u8 isPowderKeg;
     /* 0x1FA */ s16 unk_1FA;
     /* 0x1FC */ u8 unk_1FC;
+    /* 0x1FE */ s16 banjoEggSpawnParam;
     /* 0x200 */ EnBomActionFunc actionFunc;
-} EnBom; // size = 0x204
+    u16 banjoEggVisualTicks;
+    f32 banjoEggSparkleTicks;
+} EnBom;
 
 #endif // Z_EN_BOM_H

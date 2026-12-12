@@ -88,6 +88,12 @@ static const ItemDescEntry sCustomItemDescs[] = {
     { ITEM_CHATEAU_ROMANI, "Drink for infinite magic.\nOne-time consumable." },
     { ITEM_POKEBALL, "Transform into Pikachu.\nPress again to revert." },
 
+    { ITEM_MOONS_TEAR, "Show it to the South Clock Town\nBusiness Scrub. Human, Deku, Goron\nor Zora form." },
+    { ITEM_DEED_LAND, "Trade to the Southern Swamp\nBusiness Scrub as Human, Goron\nor Zora." },
+    { ITEM_DEED_SWAMP, "Trade to the Goron Village\nBusiness Scrub as Deku." },
+    { ITEM_DEED_MOUNTAIN, "Trade to the Zora Hall\nBusiness Scrub as Goron." },
+    { ITEM_DEED_OCEAN, "Trade to the Ikana Canyon\nBusiness Scrub as Zora." },
+
     // Elemental bow and slingshot shots use sSw97ElemDescs below.
 
     // Bottle-side custom items

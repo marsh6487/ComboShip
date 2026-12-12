@@ -5,6 +5,7 @@
 #include "2s2h/BenPort.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
 #ifdef COMBO_BUILD
 #include "rando/SoloEntranceMmRuntime.h"
 #endif
@@ -500,11 +501,6 @@ void ProcessEvents(Actor* actor) {
         return;
     }
 
-    // If the player is in a blocking cutscene, stop
-    if (Player_InBlockingCsMode(gPlayState, player)) {
-        return;
-    }
-
     // If player is dead, stop
     if (player->stateFlags1 & PLAYER_STATE1_DEAD) {
         return;
@@ -520,6 +516,17 @@ void ProcessEvents(Actor* actor) {
 
     // If there are no events that need to happen, stop
     if (GameInteractor::Instance->events.empty()) {
+        return;
+    }
+
+    const auto* pendingItem = std::get_if<GIEventGiveItem>(&GameInteractor::Instance->events.front());
+    const bool deliverDuringWalk =
+        pendingItem && pendingItem->allowEntranceWalk && !pendingItem->showGetItemCutscene &&
+        gPlayState->sceneId == SCENE_CLOCKTOWER && MmSceneEntry::RoomReady(gPlayState) &&
+        gPlayState->transitionTrigger == TRANS_TRIGGER_OFF && gPlayState->transitionMode == TRANS_MODE_OFF &&
+        gPlayState->csCtx.state == CS_STATE_IDLE && gPlayState->pauseCtx.state == 0 &&
+        !gPlayState->soaringCsOrSoTCsPlaying && MmSceneEntry::IsWalkingIn(gPlayState, player);
+    if (Player_InBlockingCsMode(gPlayState, player) && !deliverDuringWalk) {
         return;
     }
 
@@ -557,6 +564,16 @@ void ProcessEvents(Actor* actor) {
                 }
             },
             e->drawItem);
+        if (!enItem00) {
+            // Keep the pending check queued if the actor pool is temporarily full.
+            GameInteractor::Instance->currentEvent = GIEventNone{};
+            return;
+        }
+        if (deliverDuringWalk) {
+            // Misc actors normally freeze under the walk-in state even
+            // though the player hook is already running.
+            enItem00->actor.flags |= ACTOR_FLAG_FREEZE_EXCEPTION;
+        }
         enItem00->actor.destroy = [](Actor* actor, PlayState* play) {
             if (!(CUSTOM_ITEM_FLAGS & CustomItem::CALLED_ACTION)) {
                 // Event was not handled, requeue it

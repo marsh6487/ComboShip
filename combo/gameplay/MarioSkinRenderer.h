@@ -12,6 +12,7 @@
 
 #include "CrossoverAssetPath.h"
 #include "MarioSkinAnimation.h"
+#include "MarioSkinFrameInterpolation.h"
 #include "MarioSkinPack.h"
 #include "MarioSkinRoot.h"
 
@@ -636,10 +637,10 @@ static bool MarioSkin_CanUseTranslation(float value) {
     return isfinite(value) && value >= -32768.f && value < 32768.f;
 }
 
-static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, float transforms[][4][4],
+static Mtx* MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, float transforms[][4][4],
                              uint32_t jointCount, bool vanish, const Gfx* heldCap, const uint8_t* eyes) {
     if (!MarioSkin_CanSubmit(context, jointCount, vanish, heldCap != NULL, eyes != NULL)) {
-        return false;
+        return NULL;
     }
     const uint32_t matrixCount = jointCount + (heldCap != NULL);
     const size_t matricesSize = matrixCount * sizeof(Mtx);
@@ -651,7 +652,7 @@ static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, f
 #endif
     if (matrices == NULL) {
         context->polyOpa.d = tail;
-        return false;
+        return NULL;
     }
     for (uint32_t i = 0; i < matrixCount; ++i) {
         guMtxF2L(transforms[i], &matrices[i]);
@@ -695,7 +696,7 @@ static bool MarioSkin_Submit(GraphicsContext* context, const Gfx* displayList, f
         gDPSetPrimColor(gfx++, 0, 0, 255, 255, 255, 255);
     }
     *head = gfx;
-    return true;
+    return matrices;
 }
 
 static bool MarioSkin_ReverseYaw(const struct SM64MarioState* state) {
@@ -787,7 +788,7 @@ static MarioSkinTransform MarioSkin_HeldCapPose(const MarioSkinTransform* hand, 
 
 static bool MarioSkin_TryDraw(PlayState* play, const uint8_t* rom, const struct SM64MarioState* state,
                               const Vec3f* origin, const MarioSkinAppearance* appearance,
-                              const struct SM64MarioGeometryBuffers* stock) {
+                              const struct SM64MarioGeometryBuffers* stock, const CrossoverMeshPose* renderPose) {
     MarioSkinPoseMode mode = MarioSkin_GetPoseMode(state->action, state->animID, appearance);
     if (rom == NULL || mode == MARIO_SKIN_UNSUPPORTED || !isfinite(state->faceAngle)) {
         return false;
@@ -842,8 +843,16 @@ static bool MarioSkin_TryDraw(PlayState* play, const uint8_t* rom, const struct 
         const uint32_t frame = (uint32_t)appearance->eyes;
         eyes = sMarioSkinEyes.frames[frame < MARIO_SKIN_EYE_FRAME_COUNT ? frame : MARIO_SKIN_EYES_OPEN];
     }
-    return MarioSkin_Submit(context, displayList, transforms, MARIO_SKIN_JOINT_COUNT, appearance->vanish, heldCap,
-                            eyes);
+    Mtx* matrices =
+        MarioSkin_Submit(context, displayList, transforms, MARIO_SKIN_JOINT_COUNT, appearance->vanish, heldCap, eyes);
+    if (matrices != NULL && renderPose != NULL) {
+        // Both horizontal axes contribute so ordinary banking does not change the extracted heading.
+        const float headingX = root.m[0][2] - root.m[2][0];
+        const float headingZ = root.m[0][0] + root.m[2][2];
+        FrameInterpolation_RecordMarioSkin(renderPose, matrices, transforms, headingX, headingZ,
+                                           heldCap != NULL ? cap + 1 : 0);
+    }
+    return matrices != NULL;
 }
 
 static bool MarioSkin_TryDrawLooseCap(PlayState* play, const Vec3f* origin, float yaw,
@@ -873,7 +882,7 @@ static bool MarioSkin_TryDrawLooseCap(PlayState* play, const Vec3f* origin, floa
         { s, 0.f, c, 0.f },
         { origin->x, origin->y, origin->z, 1.f },
     } };
-    return MarioSkin_Submit(context, displayList, transforms, 1, appearance->vanish, NULL, NULL);
+    return MarioSkin_Submit(context, displayList, transforms, 1, appearance->vanish, NULL, NULL) != NULL;
 }
 
 #endif

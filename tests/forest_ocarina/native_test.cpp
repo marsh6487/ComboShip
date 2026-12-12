@@ -201,6 +201,7 @@ extern "C" Actor *Actor_SpawnAsChildAndCutscene(ActorContext *, PlayState *,
   return actor;
 }
 extern "C" void ShrinkWindow_Letterbox_SetSize(s32 value) { letterbox = value; }
+extern "C" s32 ShrinkWindow_Letterbox_GetSize() { return letterbox; }
 extern "C" void ShrinkWindow_Letterbox_SetSizeTarget(s32 value) {
   letterbox = value;
 }
@@ -215,6 +216,8 @@ extern "C" u16 BgCheck_GetBgCamSettingImpl(CollisionContext *, u32, s32) {
   return 0;
 }
 extern "C" f32 Math_FAtan2F(f32 y, f32 x) { return std::atan2(y, x); }
+extern "C" f32 Math_FAtanF(f32 x) { return std::atan(x); }
+extern "C" f32 Math_FTanF(f32 x) { return std::tan(x); }
 extern "C" f32 BgCheck_CameraRaycastFloor2(CollisionContext *, CollisionPoly **,
                                            s32 *, Vec3f *) {
   return BGCHECK_Y_MIN;

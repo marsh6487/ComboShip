@@ -1,6 +1,7 @@
 #include "EntranceMarkerAtlas.h"
 #include "PickupCounterDraw.h"
 #include "SongEventGlyphAtlas.h"
+#include "WorldCardRange.h"
 #include "WorldHudViewport.h"
 #include "gui/UiVisibility.h"
 #include "rando/SongEventDisplay.h"
@@ -19,8 +20,6 @@ namespace {
 namespace Songs = ComboRando::SongEvents;
 namespace Atlas = ComboRando::SongEvents::Atlas;
 namespace EntranceAtlas = ComboRando::EntranceMarkers::Atlas;
-constexpr float kMarkerDistance = 300.0f;
-constexpr float kMarkerFullOpacity = 185.0f;
 constexpr double kBobSeconds = 4.0;
 static_assert(std::size(Atlas::kIconRegions) == std::size(Songs::SongLabels));
 static_assert(std::size(Atlas::kLabelRegions) == std::size(Songs::SongLabels));
@@ -28,9 +27,8 @@ static_assert(std::size(Atlas::kGlintRegions) == std::size(Songs::SongLabels));
 bool sSongMarkerRegistered = false;
 
 bool CanDrawWorldMarkers(const PlayState* play) {
-    return play && play->state.running && !UiVisibility_IsHidden() && gSaveContext.gameMode == GAMEMODE_NORMAL &&
-           play->roomCtx.curRoom.num >= 0 && play->pauseCtx.state == 0 && play->csCtx.state == CS_STATE_IDLE &&
-           play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
+    return !UiVisibility_IsHidden() && SongMarkerHost::RoomReady(play) && play->pauseCtx.state == 0 &&
+           play->csCtx.state == CS_STATE_IDLE &&
            play->gameOverCtx.state == GAMEOVER_INACTIVE && play->msgCtx.msgMode == MSGMODE_NONE;
 }
 
@@ -39,7 +37,7 @@ bool PlaceWorldMarker(PlayState* play, const Player* player, const WorldHud::Vie
     const Vec3f& from = player->actor.world.pos;
     const float dx = position.x - from.x, dy = position.y - from.y, dz = position.z - from.z;
     const float distanceSq = dx * dx + dy * dy + dz * dz;
-    if (distanceSq >= kMarkerDistance * kMarkerDistance ||
+    if (!WorldHud::kShuffledCardRange.Contains(distanceSq) ||
         !viewport.Project(play->viewProjectionMtxF, position, mirrored, anchor)) {
         return false;
     }
@@ -54,7 +52,7 @@ bool PlaceWorldMarker(PlayState* play, const Player* player, const WorldHud::Vie
             return false;
         }
     }
-    alpha = std::min(1.f, (kMarkerDistance - std::sqrt(distanceSq)) / (kMarkerDistance - kMarkerFullOpacity));
+    alpha = WorldHud::kShuffledCardRange.Opacity(distanceSq);
     return true;
 }
 
@@ -129,7 +127,8 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
 
     void Draw() override {
         PlayState* play = gPlayState;
-        if (!CanDrawWorldMarkers(play) || !SongMarkerHost::IsForeground())
+        if (!play || !play->state.running || gSaveContext.gameMode != GAMEMODE_NORMAL ||
+            !SongMarkerHost::IsForeground())
             return;
         const bool showSongs = SongMarkerHost::IsEnabled();
         const bool showEntrances = EntranceMarkerHost::IsEnabled();
@@ -138,10 +137,28 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
 #ifdef COMBO_BUILD
         ComboMenuContext::UseSharedImGuiContext();
 #endif
-        Player* player = GET_PLAYER(play);
         WorldHud::Viewport viewport;
-        if (!player || (player->stateFlags1 & PLAYER_STATE1_DEAD) || Player_InCsMode(play) ||
-            !WorldHud::GetViewport(viewport) || viewport.clip.width < 1 || viewport.clip.height < 1)
+        if (!WorldHud::GetViewport(viewport) || viewport.clip.width < 1 || viewport.clip.height < 1)
+            return;
+
+        // Upload while the room is coming into view, so entering range of an
+        // anchor is only a lookup and draw on the first visible card frame.
+        const auto songAtlas =
+            showSongs ? Atlas::GetTexture(*viewport.gui, *viewport.interpreter) : static_cast<ImTextureID>(0);
+        const auto entranceAtlas =
+            showEntrances ? EntranceAtlas::GetTexture(*viewport.gui, *viewport.interpreter) : static_cast<ImTextureID>(0);
+        Player* player = GET_PLAYER(play);
+        if (!CanDrawWorldMarkers(play) || !player || (player->stateFlags1 & PLAYER_STATE1_DEAD))
+            return;
+        const bool playerInCutscene = Player_InCsMode(play);
+        const bool transitionIdle = play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF;
+        const bool drawSongs = songAtlas && transitionIdle && !playerInCutscene;
+        const bool drawEntrances = entranceAtlas && transitionIdle &&
+                                   (!playerInCutscene || SongMarkerHost::IsEntranceWalk(play, player));
+        const bool drawRevealingShops = entranceAtlas && EntranceMarkerHost::IsShopSceneRevealing(play, player);
+        const int32_t arrivingShop = entranceAtlas ? EntranceMarkerHost::ArrivalShopDoorway(play, player) : -1;
+        const auto arrivalLabel = arrivingShop >= 0 ? EntranceMarkerHost::DestinationLabel(arrivingShop) : std::string{};
+        if (!drawSongs && !drawEntrances && !drawRevealingShops && arrivalLabel.empty())
             return;
 
         const float scale = viewport.image.height / 720.0f;
@@ -151,9 +168,8 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
         const float cycle = static_cast<float>(std::fmod(ImGui::GetTime(), kBobSeconds) / kBobSeconds);
         auto* draw = ImGui::GetForegroundDrawList(viewport.imguiViewport);
         draw->PushClipRect(ImVec2(clip.x, clip.y), ImVec2(clip.x + clip.width, clip.y + clip.height), true);
-        if (showSongs) {
+        if (drawSongs) {
             const bool showName = Songs::ShowSongEventName();
-            ImTextureID atlas{};
             for (int category : SongMarkerHost::kActorCategories) {
                 for (Actor* actor = SongMarkerHost::FirstActor(play, category); actor; actor = actor->next) {
                     if (actor->room >= 0 && actor->room != play->roomCtx.curRoom.num)
@@ -166,38 +182,41 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
                     float alpha;
                     if (!PlaceWorldMarker(play, player, viewport, position, mirrored, 0.f, anchor, alpha))
                         continue;
-                    if (!atlas)
-                        atlas = Atlas::GetTexture(*viewport.gui, *viewport.interpreter);
-                    if (atlas)
-                        DrawSongMarker(draw, atlas, anchor, song, scale, alpha, cycle, showName);
+                    DrawSongMarker(draw, songAtlas, anchor, song, scale, alpha, cycle, showName);
                 }
             }
         }
-        if (showEntrances) {
-            ImTextureID atlas{};
+        if (drawEntrances || drawRevealingShops || !arrivalLabel.empty()) {
             std::vector<int32_t> drawn;
             EntranceMarkerHost::VisitAnchors(play, player, [&](int32_t source, Vec3f position) {
                 if (std::find(drawn.begin(), drawn.end(), source) != drawn.end())
                     return;
-                const std::string label = EntranceMarkerHost::DestinationLabel(source);
+                const bool isShop = EntranceMarkerHost::IsShopDoorway(source);
+                if (!drawEntrances && source != arrivingShop && !(drawRevealingShops && isShop))
+                    return;
+                const std::string label =
+                    source == arrivingShop ? arrivalLabel : EntranceMarkerHost::DestinationLabel(source);
                 PickupCounter::Point anchor;
                 float alpha;
                 if (label.empty() || !PlaceWorldMarker(play, player, viewport, position, mirrored, 12.f, anchor, alpha))
                     return;
-                if (!atlas)
-                    atlas = EntranceAtlas::GetTexture(*viewport.gui, *viewport.interpreter);
-                if (atlas) {
-                    DrawEntranceMarker(draw, atlas, anchor, label, scale, alpha, cycle);
-                    drawn.push_back(source);
-                }
+                // A nearby shop label is readable as soon as its doorway can be seen.
+                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, isShop ? 1.f : alpha, cycle);
+                drawn.push_back(source);
             });
+            if (!arrivalLabel.empty() && drawn.empty()) {
+                // The entry camera can start with the doorway offscreen. Keep the card visible during the arrival.
+                const PickupCounter::Point anchor{ clip.x + clip.width * 0.5f, clip.y + 92.f * scale };
+                DrawEntranceMarker(draw, entranceAtlas, anchor, arrivalLabel, scale, 1.f, cycle);
+            }
         }
         draw->PopClipRect();
     }
 };
 
 void EnsureSongEventMarkerWindow() {
-    if (sSongMarkerRegistered || !CanDrawWorldMarkers(gPlayState) || !SongMarkerHost::IsForeground() ||
+    if (sSongMarkerRegistered || !gPlayState || !gPlayState->state.running ||
+        gSaveContext.gameMode != GAMEMODE_NORMAL || !SongMarkerHost::IsForeground() ||
         (!SongMarkerHost::IsEnabled() && !EntranceMarkerHost::IsEnabled()))
         return;
     auto* context = Ship::Context::GetRawInstance();

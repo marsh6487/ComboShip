@@ -358,16 +358,38 @@ static u8 KaleidoEquip_ElementUsable(PauseContext* pauseCtx, u8 extPage) {
 
 const char* KaleidoEquip_GetSwordPrompt(PlayState* play) {
     static const char* const removePrompt[] = { "A: Unequip", "A: Ablegen", "A: Retirer", "A: Unequip" };
+    PauseContext* pauseCtx = &play->pauseCtx;
     if (ExtEquip_GetPage() == 1 || sBrokenTransformPage || sSwordElementMenu.phase) {
         return NULL;
     }
-    return KaleidoEquip_SwordRemovalTarget(&play->pauseCtx) >= 0 ? removePrompt[gSaveContext.language] : NULL;
+    if (KaleidoEquip_SwordRemovalTarget(pauseCtx) < 0 ||
+        SwordElementKaleido_CanOpen(KaleidoEquip_ElementItem(pauseCtx->cursorItem[PAUSE_EQUIP]),
+                                    KaleidoEquip_ElementUsable(pauseCtx, false))) {
+        return NULL;
+    }
+    return removePrompt[gSaveContext.language];
 }
 
-static u8 KaleidoEquip_TryRemoveSword(PlayState* play, u16 cursorItem, u8 extPage, u16 pressed) {
+static u8 KaleidoEquip_TrySwordAction(PlayState* play, u16 cursorItem, u8 extPage, u16 pressed) {
+    if (extPage || !CHECK_BTN_ALL(pressed, BTN_A)) {
+        return false;
+    }
+    PauseContext* pauseCtx = &play->pauseCtx;
+    const Vtx* swordVtx = &pauseCtx->equipVtx[pauseCtx->cursorSlot[PAUSE_EQUIP] * 4];
+    if (SwordElementKaleido_Open(&sSwordElementMenu, KaleidoEquip_ElementItem(cursorItem),
+                                 KaleidoEquip_ElementUsable(pauseCtx, extPage), swordVtx->v.ob[0] * 10,
+                                 swordVtx->v.ob[1] * 10)) {
+        sSwordElementPage = extPage;
+        sSwordElementCursorItem = cursorItem;
+        sSwordElementRow = pauseCtx->cursorY[PAUSE_EQUIP];
+        sSwordElementCol = pauseCtx->cursorX[PAUSE_EQUIP];
+        Audio_PlaySfxGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        return true;
+    }
+
     // An equipped sword carried over from another age can still be removed.
-    return !extPage && CHECK_BTN_ALL(pressed, BTN_A) && KaleidoEquip_SwordRemovalTarget(&play->pauseCtx) >= 0 &&
-           KaleidoEquip_EquipNative(play, cursorItem, true);
+    return KaleidoEquip_SwordRemovalTarget(pauseCtx) >= 0 && KaleidoEquip_EquipNative(play, cursorItem, true);
 }
 
 void KaleidoEquip_UpdateSwordElement(PlayState* play) {
@@ -911,8 +933,8 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
             (pauseCtx->unk_1E4 == 0) && CHECK_BTN_ANY(input->press.button, buttonsToCheck) &&
             (pauseCtx->cursorX[PAUSE_EQUIP] != 0)) {
 
-            const u8 removedSword = KaleidoEquip_TryRemoveSword(play, cursorItem, extEquipPage, input->press.button);
-            if (!removedSword && extEquipPage) {
+            const u8 handledSword = KaleidoEquip_TrySwordAction(play, cursorItem, extEquipPage, input->press.button);
+            if (!handledSword && extEquipPage) {
                 u8 extAgeOk = ExtEquip_CheckAgeReq(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP]);
                 if (!extAgeOk || !ExtEquip_HasItem(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP])) {
                     Audio_PlaySoundGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
@@ -949,7 +971,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                     pauseCtx->unk_1E4 = 7;
                     sEquipTimer = 10;
                 }
-            } else if (!removedSword &&
+            } else if (!handledSword &&
                        CHECK_AGE_REQ_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP])) {
                 if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
                     if (!KaleidoEquip_EquipNative(play, cursorItem, true)) {
@@ -1002,7 +1024,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                         }
                     }
                 }
-            } else if (!removedSword) {
+            } else if (!handledSword) {
             EQUIP_FAIL:
                 if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
                     Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,

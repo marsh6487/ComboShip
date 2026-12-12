@@ -7,8 +7,10 @@ extern "C" {
 #include "variables.h"
 }
 #include "soh/cvar_prefixes.h"
+#include "soh/Enhancements/randomizer/randomizer_entrance.h"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <initializer_list>
@@ -16,6 +18,7 @@ extern "C" {
 #include <new>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <array>
@@ -50,7 +53,70 @@ extern "C" { PlayState* gPlayState=nullptr; }
 extern "C" int32_t CVarGetInteger(const char*,int32_t){return enabled;}
 extern "C" SurfaceType SurfaceType_Unpack(u32 a,u32 b){SurfaceType s{};s.camera=a&255;s.exit=(a>>8)&31;s.material=b&15;return s;}
 /* PRODUCTION */
+
+SaveContext gSaveContext{};
+constexpr int ENTRANCE_GROUP_MM = -2;
+struct TestDestination {
+    int dstGroup;
+    std::string_view destination;
+};
+static unsigned sDestinationLookups;
+static constexpr s16 kShuffledDestination = ENTR_KOKIRI_FOREST_0;
+extern "C" s16 Entrance_GetOverride(s16) {
+    ++sDestinationLookups;
+    return kShuffledDestination;
+}
+static s16 Grotto_GetLogicalOverride(s16) {
+    std::abort(); // These four graves use regular native entrance IDs.
+}
+const TestDestination* GetDestinationData(EntranceOverride route, bool* changed) {
+    static const TestDestination result{ 0, "Kokiri Forest" };
+    *changed = route.index != route.override && route.override == kShuffledDestination;
+    return &result;
+}
+/* GRAVE_MARKERS */
+
 static PlayState play;
+
+static void TestClosedGraveMarkers() {
+    play.sceneNum = SCENE_GRAVEYARD;
+    play.roomCtx.curRoom.num = 0;
+    Actor plainGrave{};
+    plainGrave.id = ACTOR_BG_HAKA;
+    plainGrave.update = [](Actor*, PlayState*) {};
+    plainGrave.home.pos = { 350.f, 2.f, 8.f };
+    Actor tomb{};
+    tomb.id = ACTOR_BG_SPOT02_OBJECTS;
+    tomb.params = 2; // Closed Royal Family tomb cover.
+    tomb.update = plainGrave.update;
+    tomb.home.pos = { 750.f, 8.f, 8.f };
+    plainGrave.next = &tomb;
+    play.actorCtx.actorLists[ACTORCAT_BG].head = &plainGrave;
+
+    for (const s16 source : { ENTR_GRAVE_WITH_FAIRYS_FOUNTAIN_0, ENTR_REDEAD_GRAVE_0,
+                              ENTR_WINDMILL_AND_DAMPES_GRAVE_GRAVE, ENTR_ROYAL_FAMILYS_TOMB_0 }) {
+        const bool royal = source == ENTR_ROYAL_FAMILYS_TOMB_0;
+        const ExitFloor floor{ source, { royal ? 800.f : 400.f, -120.f, 10.f } };
+        const Vec3f anchor = GraveApproachAnchor(&play, floor);
+        assert(anchor.x == floor.center.x && anchor.z == floor.center.z);
+        assert(anchor.y == (royal ? 63.f : 16.f));
+
+        // Save discovery is checked before the marker reads a shuffled route.
+        assert(DiscoveredShuffledEntranceDestination(source).empty());
+        assert(sDestinationLookups == 0);
+        gSaveContext.ship.stats.entrancesDiscovered[source / 32] |= 1u << (source % 32);
+        assert(DiscoveredShuffledEntranceDestination(source) == "Kokiri Forest");
+        assert(sDestinationLookups == 1);
+        sDestinationLookups = 0;
+    }
+
+    const ExitFloor otherExit{ ENTR_GRAVEKEEPERS_HUT_0, { 400.f, -120.f, 10.f } };
+    assert(GraveApproachAnchor(&play, otherExit).y == otherExit.center.y);
+    plainGrave.room = 1;
+    const ExitFloor closedInOtherRoom{ ENTR_REDEAD_GRAVE_0, { 400.f, -120.f, 10.f } };
+    assert(GraveApproachAnchor(&play, closedInOtherRoom).y == closedInOtherRoom.center.y);
+}
+
 static std::vector<SurfaceType> surfaces;
 static std::vector<CollisionPoly> polys;
 static void Attach(unsigned count, bool canonical=true){
@@ -78,6 +144,7 @@ int main(int argc,char** argv){
   assert(TestHooks::OnPlayDestroy::callback);TestHooks::OnPlayDestroy::callback();assert(old->collisionHeaderData.surfaceTypeList==surfaces.data());assert(polys[487].type==20);
   old.reset();Attach(39);assert(play.colCtx.colHeader->surfaceTypeList==surfaces.data());TestHooks::OnPlayDestroy::callback();
  }
+ else if(test=="closed-grave-markers"){TestClosedGraveMarkers();}
  else return 2;
  if(TestHooks::OnPlayDestroy::callback)TestHooks::OnPlayDestroy::callback();
  puts("PASS graveyard collision preservation/lifetime");

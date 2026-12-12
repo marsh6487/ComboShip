@@ -38,12 +38,10 @@ Color_RGB8 liveMagic{12,210,250};
 Color_RGB8 CwLiveCosmeticColor(const char*,Color_RGB8) {return liveMagic;}
 bool doubleDefenseShimmer = false;
 const uint8_t doubleDefenseColor[4] = { 18, 52, 86, 255 };
-extern "C" int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+extern "C" int OOT_SampleDoubleDefenseGiColor(uint8_t color[4], bool foreign) {
     assert(foreign);
-    if (!doubleDefenseShimmer)
-        return CW_ITEM_SHIMMER_NONE;
     std::memcpy(color, doubleDefenseColor, sizeof(doubleDefenseColor));
-    return CW_ITEM_SHIMMER_TINTED;
+    return doubleDefenseShimmer ? CW_ITEM_SHIMMER_TINTED : CW_ITEM_SHIMMER_NONE;
 }
 #define PATH(name) const char* name="__OTR__" #name;
 PATH(object_toki_objects_DL_001BD0) PATH(gGiHeartBorderDL) PATH(gGiHeartContainerDL)
@@ -319,6 +317,7 @@ int main() {
  assert(ComboFillForeignDrawInfoOOT(1, defense) == ComboForeignResolveOOT::Ok);
  assert(defense.drawKind == CW_DRAW_KIND_DOUBLE_DEFENSE && defense.count == 2);
  assert(defense.appearanceDependent && defense.itemShimmer == CW_ITEM_SHIMMER_NONE);
+ assert(std::memcmp(defense.itemShimmerColor, doubleDefenseColor, sizeof(doubleDefenseColor)) == 0);
  doubleDefenseShimmer = true;
  defense = {};
  assert(ComboFillForeignDrawInfoOOT(1, defense) == ComboForeignResolveOOT::Ok);

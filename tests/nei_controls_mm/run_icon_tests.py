@@ -48,6 +48,11 @@ const char* MmMasks_GetIconPath(u16){return nullptr;}
 const NeiItem* Nei_FindByItem(int32_t){return nullptr;}
 u8 Lantern_GetFireType(){return 0;}
 const char* MmAssets_GetChateauIconPath(){return nullptr;}
+static char nativeShortcutIcons[12];
+void* KaleidoEquip_GetNativeShortcutIcon(u16 item) {
+ assert(IS_NATIVE_EQUIP_BUTTON_ITEM(item));
+ return &nativeShortcutIcons[item - NATIVE_EQUIP_BUTTON_ITEM_BASE];
+}
 '''
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--source-ref');ap.add_argument('--sanitize',action='store_true');ap.add_argument('--solo',action='store_true');a=ap.parse_args()
@@ -71,11 +76,17 @@ int main(){
  const char* expected=(const char*)ExtEquip_GetIcon(row,col);
  assert(actual&&expected&&!strcmp(actual,expected)&&"equipment button icon must match its grid icon path");
  }
+ NATIVE_SHORTCUT_CHECKS
  assert(!strcmp((const char*)ExtInv_GetItemIcon(ITEM_EXT_BOOTS_2),
   "__OTR__icon_item_static_yar/gItemIconPendantOfMemoriesTex")&&"legacy inventory Pendant keeps its own icon");
  puts("PASS MM all equipment binding icon paths match grid; inventory Pendant stays distinct");
 }
 '''.replace('BUTTON_ID','ExtEquip_GetButtonItemId(row,col)' if 'ExtEquip_GetButtonItemId(' in eq else 'ITEM_EXT_SWORD_1+row*3+col-1')
+ code=code.replace('NATIVE_SHORTCUT_CHECKS', r'''
+ for(u16 item=NATIVE_EQUIP_BUTTON_ITEM_BASE;item<=NATIVE_EQUIP_BUTTON_ITEM_LAST;++item){
+  assert(ExtInv_GetItemIcon(item)==&nativeShortcutIcons[item-NATIVE_EQUIP_BUTTON_ITEM_BASE]);
+ }
+''' if 'KaleidoEquip_GetNativeShortcutIcon' in inv else '')
  with tempfile.TemporaryDirectory(prefix='nei-controls-mm-icons-') as td:
   p=Path(td);s=p/'test.cpp';b=p/'test';s.write_text(code)
   san=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie'] if a.sanitize else []

@@ -100,11 +100,11 @@ void CVarSetInteger(const char* name, int value) {
         enabled = value;
 }
 ''')
-    code = code.replace("s32 CVarGetInteger(const char*,s32 fallback){return fallback;}", r'''
-s32 CVarGetInteger(const char* name, s32 fallback) {
-    return std::strcmp(name, CVAR_OOT_QUEST_PAGE) == 0 ? ootQuestPage : fallback;
-}
-''')
+    cvar_getter = "s32 CVarGetInteger(const char* name,s32 fallback){"
+    code = code.replace(cvar_getter, cvar_getter + r'''
+    if (std::strcmp(name, CVAR_OOT_QUEST_PAGE) == 0) {
+        return ootQuestPage;
+    }''', 1)
     code = code.replace("#include <cstdio>", "#include <cstdio>\n#include <cmath>\n#include <array>\n#include <vector>")
     code = code.replace("struct Gfx {};\nstruct Vtx {};", r'''
 using f32 = float;

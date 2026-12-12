@@ -2,8 +2,10 @@
 #include "2s2h/resource/type/scenecommand/SetAlternateHeaders.h"
 #include "2s2h/resource/type/scenecommand/SetExitList.h"
 #include "Rando/Logic/Logic.h"
+#include "hud/WorldCardRange.h"
 #include "rando/CrossEntranceBoss.h"
 #include "rando/CrossEntranceMmGrottos.inc.h"
+#include "rando/SoloEntranceMmOverworld.h"
 #include <algorithm>
 #include <array>
 #include <span>
@@ -24,8 +26,31 @@ extern "C" {
 }
 
 namespace EntranceMarkerHost {
+static bool IsShop(ComboCrossMmCatalogue::InteriorKind kind) {
+    using ComboCrossMmCatalogue::InteriorKind;
+    return kind == InteriorKind::ShopDoor || kind == InteriorKind::ShopPassage;
+}
+
+static bool IsShopDoorway(int32_t source) {
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    return std::any_of(interiors.begin(), interiors.end(), [source](const auto& interior) {
+        return interior.entrance == source && IsShop(interior.kind);
+    });
+}
+
+static int32_t ArrivalShopDoorway(const PlayState* play, const Player* player) {
+    if (!MmSceneEntry::CanShowShopArrival(play, player)) {
+        return -1;
+    }
+    const int32_t arrival = ComboSoloMmOverworld::Canonicalize(gSaveContext.save.entrance);
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    const auto shop = std::find_if(interiors.begin(), interiors.end(), [arrival](const auto& interior) {
+        return interior.exit == arrival && IsShop(interior.kind);
+    });
+    return shop != interiors.end() ? shop->entrance : -1;
+}
+
 namespace {
-constexpr float kApproachRadius = 300.0f;
 constexpr float kMarkerHeight = 42.0f;
 constexpr size_t kFloorExitCount = 31; // SurfaceType_GetSceneExitIndex is a one-based, five-bit field.
 
@@ -286,7 +311,7 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
             if (actor->id == ACTOR_DM_CHAR08)
                 marker.y = std::max(marker.y, 0.0f); // The boarding trigger is above the waterline.
             marker.y += kMarkerHeight;
-            if (DistanceSq(from, marker) >= kApproachRadius * kApproachRadius)
+            if (!WorldHud::kShuffledCardRange.Contains(DistanceSq(from, marker)))
                 continue;
             const int32_t source = ActorSource(play, player, actor, exits);
             if (source >= 0) {
@@ -304,7 +329,7 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
             continue;
         auto& best = closest[anchor.exitIndex];
         const float distance = DistanceSq(from, anchor.position);
-        if (distance < kApproachRadius * kApproachRadius && (!best || distance < DistanceSq(from, best->position)))
+        if (WorldHud::kShuffledCardRange.Contains(distance) && (!best || distance < DistanceSq(from, best->position)))
             best = &anchor;
     }
     for (const auto* anchor : closest) {

@@ -34,14 +34,19 @@ int main(void) {
         { STATIC_STORY_TEXT_LULU, "Pleased to meet you. I'm Lulu." },
         { STATIC_STORY_TEXT_ANJU, "...Kafei... I promised I'd wait for you." },
         { STATIC_STORY_TEXT_MONKEY, "Ook! Ook! The Woods of Mystery are just ahead!" },
+        { STATIC_STORY_TEXT_KAKARIKO_PURAH, "See these marks? I'm comparing the graveyard carvings to old Sheikah "
+                                            "tools. I think this one's a maker's stamp!" },
         { 0x8F2B, "Do you hear it? The stones are humming... as if they remember your footsteps." },
         { 0x8F2C, "Every path leaves an echo in this chamber. Some wake to a song... others to a promise fulfilled." },
         { 0x8F2D, "A fairy boy... I thought the forest kept its secrets. Did your fairy guide you here?" },
+        { STATIC_STORY_TEXT_WATERFALL_IRENE,
+          "Hi! The passage behind me leads to the graveyard. Mind the slippery stones." },
     };
 
-    for (size_t entry = 0; entry < sizeof(expected) / sizeof(expected[0]); ++entry) {
+    const size_t dialogueCount = sizeof(expected) / sizeof(expected[0]);
+    for (size_t entry = 0; entry < dialogueCount; ++entry) {
         bool catalogued = false;
-        for (size_t index = 0; index < sizeof(expected) / sizeof(expected[0]); ++index) {
+        for (size_t index = 0; index < dialogueCount; ++index) {
             if (StaticStoryDialogue_GetTextIdAt(index) == expected[entry].id) {
                 catalogued = true;
             }
@@ -54,7 +59,7 @@ int main(void) {
             REQUIRE(strcmp(text, expected[entry].text) == 0);
         }
     }
-    REQUIRE(StaticStoryDialogue_GetTextIdAt(sizeof(expected) / sizeof(expected[0])) == 0);
+    REQUIRE(StaticStoryDialogue_GetTextIdAt(dialogueCount) == 0);
     REQUIRE(StaticStoryDialogue_GetText(0, 0) == NULL);
     REQUIRE(StaticStoryDialogue_GetText(0xFFFF, 3) == NULL);
 

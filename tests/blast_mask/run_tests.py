@@ -130,10 +130,17 @@ def action(folder):
     hud_source = (ROOT / "tests/blast_mask/hud_native.c").read_text()
     hud_defines = "\n".join(re.search(r"^#define " + re.escape(name) + r"[^\n]*", interface, re.M)[0]
                             for name in ("PLAYER_ON_REAL_HORSE", "DO_ACTION_TEX_WIDTH", "DO_ACTION_TEX_HEIGHT"))
-    hud_end = interface.index("        // C-Left Button Icon & Ammo Count", interface.index("void Interface_Draw("))
-    hud_start = interface.index("        bool bButtonHasAmmo =", interface.index("void Interface_Draw("))
+    interface_draw = interface.index("void Interface_Draw(")
+    hud_start = interface.index("        const BanjoHudActions banjoHud =", interface_draw)
+    hud_end = interface.index("        // C-Left Button Icon & Ammo Count", hud_start)
+    actions_end = interface.index(";", hud_start) + 1
+    a_start = interface.index("        if (BanjoHud_UsesCustomA(", hud_end)
+    a_end = interface.index("        gDPPipeSync(", a_start)
     hud_source = hud_source.replace("/* NATIVE_HUD_DEFINES */", hud_defines)
     hud_source = hud_source.replace("/* NATIVE_B_HUD */", interface[hud_start:hud_end])
+    hud_source = hud_source.replace("/* NATIVE_BANJO_HUD_ACTIONS */", interface[hud_start:actions_end])
+    hud_source = hud_source.replace("/* NATIVE_A_HUD */", interface[a_start:a_end])
+    hud_source = hud_source.replace("/* NATIVE_DRAW_ACTION_LABEL */", function(interface, "void Interface_DrawActionLabel("))
     player_code = "\n".join(definition(player, signature) for signature in (
         "s32 Player_FriendlyLockOnOrParallel(", "int Player_IsZTargeting(",
         "void Player_UpdateInterface(", "void Player_SetupTalk("))

@@ -157,12 +157,10 @@ void MM_SampleCollectibleShimmerColor(int32_t profile, uint8_t color[4]) {
     color[2] = sHeartsColor.b;
     color[3] = 255;
 }
-int MM_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+int MM_SampleDoubleDefenseGiColor(uint8_t color[4], bool foreign) {
     sFailures += foreign;
-    if (!sDoubleDefenseShimmer)
-        return CW_ITEM_SHIMMER_NONE;
     memcpy(color, sDoubleDefenseColor, sizeof(sDoubleDefenseColor));
-    return CW_ITEM_SHIMMER_TINTED;
+    return sDoubleDefenseShimmer ? CW_ITEM_SHIMMER_TINTED : CW_ITEM_SHIMMER_NONE;
 }
 void NeiGi_DrawTintedShimmerOverlay(PlayState* play, const uint8_t color[4], const char* owner) {
     ++sShimmerDraws;
@@ -193,7 +191,6 @@ static void Reset(void) {
 }
 static void CheckStreamWithBorder(const char* label, Gfx* begin, Gfx* end, const char* body, int tint, Color_RGB8 color,
                                   int whiteBorder) {
-    int tintHeartsOverride = sCustom && sHeartsChanged;
     int gray = 0, bodySeen = 0, borderSeen = 0, error = 0;
     uint32_t rgba = 0;
     for (Gfx* g = begin; g < end; ++g) {
@@ -208,8 +205,7 @@ static void CheckStreamWithBorder(const char* label, Gfx* begin, Gfx* end, const
                 ++bodySeen;
                 error |= gray != tint;
                 if (tint)
-                    error |= rgba != ((uint32_t)color.r << 24 | (uint32_t)color.g << 16 | (uint32_t)color.b << 8 |
-                                      ((whiteBorder && !tintHeartsOverride) ? 100 : 255));
+                    error |= rgba != ((uint32_t)color.r << 24 | (uint32_t)color.g << 16 | (uint32_t)color.b << 8 | 255);
             } else if (whiteBorder && !strcmp(path, gGiHeartBorderDL)) {
                 ++borderSeen;
                 error |= gray != 1 || rgba != 0xFFFFFFFFu;
@@ -265,13 +261,16 @@ static void DrawCases(int tintHearts, int tintMagic) {
     ItemBHeart_Draw(&sBossHeart.actor, &sPlay);
     CheckStream("boss container translucent", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, tintHearts, sHeartsColor);
     Reset();
+    const Color_RGB8 defenseColor = { sDoubleDefenseColor[0], sDoubleDefenseColor[1], sDoubleDefenseColor[2] };
     DrawDoubleDefense();
     CheckStreamWithBorder("Double Defense white border and body", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, 1,
-                          tintHearts ? sHeartsColor : (Color_RGB8){ 255, 0, 0 }, 1);
+                          defenseColor, 1);
     sFailures += sShimmerDraws != 1 || sSampledProfile != -1 || sShimmerScale != 1.0f;
     sDoubleDefenseShimmer = 0;
     Reset();
     DrawDoubleDefense();
+    CheckStreamWithBorder("Double Defense without item effects", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, 1,
+                          defenseColor, 1);
     sFailures += sShimmerDraws != 0;
 
     Reset();

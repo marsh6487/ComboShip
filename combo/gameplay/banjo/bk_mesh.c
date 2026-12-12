@@ -23,6 +23,7 @@ enum GeoCommand {
     GEO_CALL = 0x06,
     GEO_LOAD_DL_2 = 0x07,
     GEO_LOD = 0x08,
+    GEO_REFPOINT = 0x0A,
     GEO_SELECTOR = 0x0C,
     GEO_DRAW_DISTANCE = 0x0D,
     GEO_UNK_E = 0x0E,
@@ -62,6 +63,8 @@ typedef struct Skinner {
     const BkModel* model;
     const BkMatrix* bones;
     const int16_t* selectors;
+    BkReferencePoint* referencePoints;
+    size_t referencePointCount;
     MatrixStack walk;
     MatrixStack rsp;
     CachedVertex cache[VERTEX_CACHE_SIZE];
@@ -140,6 +143,13 @@ static void AddTriangle(Skinner* skinner, int32_t a, int32_t b, int32_t c) {
 }
 
 // The RSP transforms a vertex when it is loaded, so skinned joints keep vertices loaded under the previous bone.
+static void TransformPoint(const BkMatrix* matrix, const float local[3], float position[3]) {
+    for (int32_t axis = 0; axis < 3; axis++) {
+        position[axis] = local[0] * (*matrix)[0][axis] + local[1] * (*matrix)[1][axis] + local[2] * (*matrix)[2][axis] +
+                         (*matrix)[3][axis];
+    }
+}
+
 static void LoadVertices(Skinner* skinner, uint32_t word0, uint32_t word1) {
     const int32_t first = ((word0 >> 16) & 0xFF) / 2;
     const int32_t count = (word0 >> 10) & 0x3F;
@@ -155,10 +165,7 @@ static void LoadVertices(Skinner* skinner, uint32_t word0, uint32_t word1) {
         const float local[3] = { BkBytes_S16(raw), BkBytes_S16(raw + 2), BkBytes_S16(raw + 4) };
         CachedVertex* cached = &skinner->cache[first + i];
 
-        for (int32_t axis = 0; axis < 3; axis++) {
-            cached->vertex.position[axis] = local[0] * (*matrix)[0][axis] + local[1] * (*matrix)[1][axis] +
-                                            local[2] * (*matrix)[2][axis] + (*matrix)[3][axis];
-        }
+        TransformPoint(matrix, local, cached->vertex.position);
         cached->vertex.uv[0] = BkBytes_S16(raw + 8) * skinner->scaleS / TEXEL_FRACTION - skinner->tileS;
         cached->vertex.uv[1] = BkBytes_S16(raw + 10) * skinner->scaleT / TEXEL_FRACTION - skinner->tileT;
         memcpy(cached->vertex.color, raw + 12, 4);
@@ -305,6 +312,29 @@ static void RunLod(Skinner* skinner, uint32_t offset) {
     }
 }
 
+static void RunReferencePoint(Skinner* skinner, uint32_t offset) {
+    if (skinner->referencePointCount == 0 || skinner->model->size - offset < 24) {
+        return;
+    }
+    const uint8_t* command = At(skinner, offset);
+    const int16_t index = BkBytes_S16(command + 8);
+    const int16_t matrixId = BkBytes_S16(command + 10);
+    if (matrixId < -1 || matrixId >= skinner->model->boneCount) {
+        return;
+    }
+    // The original REFPOINT uses the model transform and the explicitly named
+    // animation matrix, independently of the current geometry stack.
+    const BkMatrix* matrix = matrixId >= 0 ? &skinner->bones[matrixId] : &kIdentity;
+    const float point[3] = { BkBytes_F32(command + 12), BkBytes_F32(command + 16), BkBytes_F32(command + 20) };
+    for (size_t i = 0; i < skinner->referencePointCount; ++i) {
+        BkReferencePoint* reference = &skinner->referencePoints[i];
+        if (reference->index == index) {
+            TransformPoint(matrix, point, reference->position);
+            reference->valid = true;
+        }
+    }
+}
+
 static void RunCommand(Skinner* skinner, uint32_t offset) {
     switch (BkBytes_U32(At(skinner, offset))) {
         case GEO_BILLBOARD:
@@ -332,6 +362,9 @@ static void RunCommand(Skinner* skinner, uint32_t offset) {
             break;
         case GEO_LOD:
             RunLod(skinner, offset);
+            break;
+        case GEO_REFPOINT:
+            RunReferencePoint(skinner, offset);
             break;
         case GEO_SELECTOR:
             RunSelector(skinner, offset);
@@ -361,6 +394,12 @@ static void RunGeo(Skinner* skinner, uint32_t offset) {
 
 void BkMesh_Build(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
                   const int16_t selectors[BK_SELECTOR_COUNT]) {
+    BkMesh_BuildWithReferencePoints(mesh, model, bones, selectors, NULL, 0);
+}
+
+void BkMesh_BuildWithReferencePoints(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
+                                     const int16_t selectors[BK_SELECTOR_COUNT], BkReferencePoint* points,
+                                     size_t pointCount) {
     Skinner skinner = { 0 };
 
     mesh->triangleCount = 0;
@@ -369,6 +408,11 @@ void BkMesh_Build(BkMesh* mesh, const BkModel* model, const BkMatrix* bones,
     skinner.model = model;
     skinner.bones = bones;
     skinner.selectors = selectors;
+    skinner.referencePoints = points;
+    skinner.referencePointCount = pointCount;
+    for (size_t i = 0; i < pointCount; ++i) {
+        points[i].valid = false;
+    }
     skinner.walk.matrices[0] = &kIdentity;
     skinner.rsp.matrices[0] = &kIdentity;
     skinner.texture = BK_NO_TEXTURE;

@@ -72,7 +72,10 @@ typedef struct EnFsn {
     /* 0x44C */ s16 animIndex;
     /* 0x44E */ u16 flags;
     const struct TradingPostShopkeeperModel* purahModel;
+    u32 purahIdleTicks;
     bool purahModelChecked;
 } EnFsn;
+
+bool EnFsn_IsPurahVoiceActor(const PlayState* play, const Actor* actor);
 
 #endif // Z_EN_FSN_H

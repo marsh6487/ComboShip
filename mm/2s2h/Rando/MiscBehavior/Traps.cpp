@@ -293,8 +293,7 @@ void Rando::MiscBehavior::OfferTrapItem() {
                         // If we were here before the kickout time, and now it's after, then get out of my house
                         if (previous_time <= kickoutTime && new_time >= kickoutTime) {
                             // Unless this is the Stock Pot Inn, and the room key is obtained
-                            if (!(gPlayState->sceneId == SCENE_YADOYA &&
-                                  Flags_GetRandoInf(RANDO_INF_OBTAINED_ROOM_KEY))) {
+                            if (!(gPlayState->sceneId == SCENE_YADOYA && Rando::MiscBehavior::HasRoomKey())) {
                                 // This comes from EnTimeTag_KickOut_WaitForTime
                                 Player_SetCsActionWithHaltedActors(gPlayState, &enTimeTag->actor, PLAYER_CSACTION_WAIT);
                                 Message_StartTextbox(gPlayState, 0x1883 + TIMETAG_KICKOUT_GET_TEXT(&enTimeTag->actor),

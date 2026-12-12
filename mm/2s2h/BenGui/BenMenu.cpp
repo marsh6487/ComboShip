@@ -1,5 +1,6 @@
 #include "mods/pak_loader/pak_loader.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/hud/CurrentSeasonHud.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
@@ -1612,6 +1613,12 @@ void BenMenu::AddEnhancements() {
         .CVar("gEnhancements.PickupCounterScale")
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger("gEnhancements.PickupCounter", 0); })
         .Options(FloatSliderOptions().Min(0.65f).Max(1.5f).DefaultValue(1.0f).Format("%.2fx"));
+    AddWidget(path, CurrentSeasonHud::kLabel, WIDGET_CVAR_CHECKBOX)
+        .CVar(CurrentSeasonHud::kEnabledCvar)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(CurrentSeasonHud::kTooltip));
+    AddWidget(path, CurrentSeasonHud::kShowNameLabel, WIDGET_CVAR_CHECKBOX)
+        .CVar(CurrentSeasonHud::kShowNameCvar)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(CurrentSeasonHud::kShowNameTooltip));
     AddWidget(path, "Match HUD Key to Dungeon Color", WIDGET_CVAR_CHECKBOX)
         .CVar(DUNGEON_KEY_HUD_COLOR_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

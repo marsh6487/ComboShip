@@ -377,6 +377,7 @@ caller_prefix=r'''
 #include "mods/items/helpers/equip_helper.h"
 #include "mods/extended_player.h"
 #include "mods/extended_equipment.h"
+#include "mods/transformation_masks/transformation_masks.h"
 #include "mods/items/logic/item_spinner.h"
 #include "variables.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
@@ -397,6 +398,7 @@ static int transitions,initializations;static u8 animationDestination;
 static int stows;
 static int equipmentToggles;static u16 toggledEquipment;
 void ExtEquip_ToggleFromCButton(u16 item){++equipmentToggles;toggledEquipment=item;}
+void KaleidoEquip_ToggleNativeShortcut(PlayState*,u16 item){++equipmentToggles;toggledEquipment=item;}
 static int dpadEnabled;
 f32 gSfxDefaultFreqAndVolScale=1;s8 gSfxDefaultReverb=0;
 u8 gItemSlots[77];
@@ -408,6 +410,7 @@ void ItemInput_Update(ItemInputState* out,u8 item,Player* p,PlayState* play){*ou
 u8 ItemInput_CheckDamage(Player* p,s8* previous){return 0;}
 u16 ItemInput_GetEquippedButton(u8 item,PlayState* play){return BTN_CLEFT;}
 u8 Sm64Mario_IsReady(void){return 0;}
+u8 TransformMasks_IsTransformedAny(void){return 0;}
 s32 CVarGetInteger(const char* name,s32 fallback){return dpadEnabled;}
 bool GameInteractor_Should(GIVanillaBehavior flag,uint32_t result,...){return result;}
 bool func_801240DC(Player* p){return 0;}
@@ -650,6 +653,7 @@ gust_path='mm/mods/items/logic/item_gustjar.c'
 gust_prefix=equipment_prefix.replace('const NeiItem* Nei_FindByItem(int32_t item){return NULL;}',
     'const NeiItem* Nei_FindByItem(int32_t item){static NeiItem gust={.ia=PLAYER_IA_GUST_JAR};return item==ITEM_GUST_JAR?&gust:NULL;}')
 gust_prefix=gust_prefix.replace('static int dpadEnabled;', 'static int buttonQueries;static int dpadEnabled;')
+gust_prefix=gust_prefix.replace('u8 TransformMasks_IsTransformedAny(void){return 0;}','')
 gust_prefix=gust_prefix.replace('ItemId Player_GetItemOnButton(PlayState* play,Player* p,EquipSlot slot){',
     'ItemId Player_GetItemOnButton(PlayState* play,Player* p,EquipSlot slot){++buttonQueries;')
 gust_prefix=gust_prefix.replace('ItemId Player_Dpad_GetItemOnButton(PlayState* play,Player* p,DpadEquipSlot slot){',

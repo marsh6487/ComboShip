@@ -69,6 +69,10 @@ s32 CVarGetInteger(const char* name, s32 fallback) {
 NeiSaveData* Nei_Save() { return &gSaveContext.save.shipSaveInfo.nei; }
 u8 ExtEquip_CapeOwned() { return capeOwned; }
 void ExtEquip_ToggleFromCButton(u16) { assert(false && "Wand frame dispatched unrelated equipment"); }
+u8 TransformMasks_IsTransformedAny(void) { return 0; }
+void KaleidoEquip_ToggleNativeShortcut(PlayState*, u16) {
+    assert(false && "Wand frame dispatched native equipment");
+}
 u8 Pacci_UltrahandModeActive() { return 0; }
 u8 Cryonis_ModeActive() { return 0; }
 u8 Sm64Mario_IsReady(void) { return 0; }

@@ -12,6 +12,11 @@ void SOHTradingPostVoice_Init() {
     for (size_t i = 0; i < clips.size(); ++i) {
         clips[i] = TradingPostVoice::ReadTradingPostClip(archives, TradingPostVoice::kTradingPostClips[i]);
     }
+    auto& ireneGreeting = clips[MM_TRADING_POST_IRENE_GREETING];
+    if (ireneGreeting.empty()) {
+        ireneGreeting = TradingPostVoice::ReadTradingPostClip(
+            archives, "custom/cor/kokiri_graveyard_passage/Irene/Voice/Greeting.wav");
+    }
     sVoices.SetBank(std::move(clips));
 }
 

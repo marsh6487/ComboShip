@@ -83,4 +83,9 @@ typedef enum {
     /* 1 */ ENOSSAN_PART_TIME_WORKER
 } EnOssanWorker;
 
+#ifdef __cplusplus
+extern "C"
+#endif
+bool EnOssan_IsPurahVoiceActor(PlayState* play, Actor* actor);
+
 #endif // Z_EN_OSSAN_H

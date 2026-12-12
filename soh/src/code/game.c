@@ -8,6 +8,7 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "mods/pak_loader/pak_loader.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/gameplay/banjo/BanjoMask.h"
 
 #include "message_data_static.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -282,7 +283,8 @@ static void GameState_UpdateUiVisibility(GameState* gameState) {
         play->gameOverCtx.state != GAMEOVER_INACTIVE || play->transitionTrigger != TRANS_TRIGGER_OFF ||
         play->transitionMode != TRANS_MODE_OFF || play->actorCtx.freezeFlashTimer != 0 ||
         player->actor.freezeTimer != 0 || gSaveContext.health <= 0 ||
-        (player->stateFlags1 & PLAYER_STATE1_INPUT_DISABLED) || Play_InCsMode(play)) {
+        (player->stateFlags1 & PLAYER_STATE1_INPUT_DISABLED) || Play_InCsMode(play) ||
+        BanjoMask_IsEquipped(play, player)) {
         return;
     }
 

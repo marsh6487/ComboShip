@@ -21,6 +21,13 @@ inline bool IsFreeCycle(std::string_view path, bool run) {
                                        : "objects/gameplay_keep/gPlayerAnim_link_normal_walk_free");
 }
 
+inline bool IsArmedRun(std::string_view path) {
+    path = CanonicalPath(path);
+    return path == "objects/gameplay_keep/gPlayerAnim_link_fighter_run" ||
+           path == "objects/gameplay_keep/gPlayerAnim_link_fighter_run_long" ||
+           path == "objects/object_link_boy/AdultDinV6/SwordContact/run_long";
+}
+
 inline std::string ClipPath(bool adult, bool run, const char* outfit) {
     const char* clip = run ? "FreeRun" : "FreeWalk";
     if (outfit != nullptr) {

@@ -20,8 +20,9 @@ def fixture():
     source = ownership.fixture()
     source = source[:source.index("int main() {")]
     source = source.replace("static u8 KaleidoEquip_OpenSwordElement(PlayState*) {",
-                            "static int swordChooserCalls;\n"
-                            "static u8 KaleidoEquip_OpenSwordElement(PlayState*) { ++swordChooserCalls;")
+                            "static int swordChooserCalls;\nstatic bool swordChooserAvailable;\n"
+                            "static u8 KaleidoEquip_OpenSwordElement(PlayState*) {\n"
+                            "    ++swordChooserCalls;\n    if (swordChooserAvailable) return true;")
     source = source.replace("int BrokenItems_FormCount() { return 0; }", "int BrokenItems_FormCount() { return 4; }")
     source = source.replace("u8 BrokenItems_FormUnlocked(int) { return 0; }", "u8 BrokenItems_FormUnlocked(int) { return 1; }")
     source = source.replace("void BrokenItems_EquipForm(PlayState*, int) {}", "void BrokenItems_EquipForm(PlayState*, int) { ++equipWrites; }")
@@ -40,13 +41,21 @@ int main() {
     buttons[EQUIP_SLOT_C_DOWN] = ITEM_ARROW_LIGHT;
     play.state.input.press.button = BTN_CDOWN;
     KaleidoScope_UpdateEquipmentCursor(&play);
-    check(swordChooserCalls == 0 && equipWrites == 0 && iconLoads == 0,
-          "C-Down leaves the native sword and imbue chooser alone");
-    check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == ITEM_ARROW_LIGHT, "native sword browsing preserves C-Down assignment");
+    check(swordChooserCalls == 0 && equipWrites == 0 && iconLoads == 1,
+          "C-Down loads a shortcut icon while leaving the B sword and imbue chooser alone");
+    check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == NATIVE_EQUIP_BUTTON_ITEM_BASE,
+          "C-Down binds the native sword in its dedicated button ID range");
 
+    swordChooserAvailable = true;
     play.state.input.press.button = BTN_A;
     KaleidoScope_UpdateEquipmentCursor(&play);
-    check(swordChooserCalls == 0 && buttons[EQUIP_SLOT_B] == ITEM_SWORD_KOKIRI, "A directly equips the native sword");
+    check(swordChooserCalls == 1 && equipWrites == 0 && iconLoads == 1,
+          "A offers the chooser first on a native sword cell");
+
+    swordChooserAvailable = false;
+    KaleidoScope_UpdateEquipmentCursor(&play);
+    check(swordChooserCalls == 2 && buttons[EQUIP_SLOT_B] == ITEM_SWORD_KOKIRI,
+          "A equips the native sword when the chooser is unavailable");
 
     sEquipSubPage = EQUIP_SUBPAGE_EXT;
     ExtEquip_GiveItem(EQUIP_TYPE_SWORD, 1);
@@ -54,7 +63,7 @@ int main() {
     KaleidoScope_UpdateEquipmentCursor(&play);
     check(ExtButton_GetItem(0, EQUIP_SLOT_C_DOWN) == ExtEquip_GetButtonItemId(EQUIP_TYPE_SWORD, 1),
           "C-Down binds extended equipment");
-    check(swordChooserCalls == 0, "extended binding leaves the sword chooser closed");
+    check(swordChooserCalls == 2, "extended binding leaves the sword chooser closed");
 
     for(int row=0;row<4;++row) for(int col=1;col<=3;++col) ExtEquip_GiveItem(row,col);
     for(int row=0;row<4;++row) for(int col=1;col<=3;++col) {

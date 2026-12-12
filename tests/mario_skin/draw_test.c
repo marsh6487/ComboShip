@@ -67,6 +67,24 @@ FILE *Nei_OpenCrossoverFile(const char *path) {
 
 #include "../../combo/gameplay/MarioSkinRenderer.h"
 
+static const CrossoverMeshPose *sRecordedPose;
+static Mtx *sRecordedMatrices;
+static float sRecordedHeadingX;
+static float sRecordedHeadingZ;
+static unsigned sRecordedCap;
+
+void FrameInterpolation_RecordMarioSkin(const CrossoverMeshPose *pose, Mtx *destination, float matrices[][4][4],
+                                        float headingX, float headingZ, unsigned heldCap) {
+    const unsigned count = MARIO_SKIN_JOINT_COUNT + (heldCap != 0);
+    assert(memcmp(matrices, destination, count * sizeof(Mtx)) == 0);
+    sRecordedPose = pose;
+    sRecordedMatrices = destination;
+    sRecordedHeadingX = headingX;
+    sRecordedHeadingZ = headingZ;
+    sRecordedCap = heldCap;
+}
+
+
 enum {
     FIXTURE_CLIP_COUNT = 0xD1, // Covers the native animation bank through Wing takeoff.
     FIXTURE_CLIP_OFFSET = MARIO_SKIN_BANK_HEADER_SIZE + FIXTURE_CLIP_COUNT * MARIO_SKIN_BANK_ENTRY_SIZE,
@@ -275,7 +293,7 @@ static void CheckBlink(PlayState *play, GraphicsContext empty, const Vec3f *orig
         assert(appearance.eyes == frames[i]);
         GraphicsContext *context = play->state.gfxCtx;
         *context = empty;
-        assert(MarioSkin_TryDraw(play, sRom, &state, origin, &appearance, NULL));
+        assert(MarioSkin_TryDraw(play, sRom, &state, origin, &appearance, NULL, NULL));
         const Gfx *start = vanish ? empty.polyXlu.p : empty.polyOpa.p;
         const Gfx *end = vanish ? context->polyXlu.p : context->polyOpa.p;
         bool drawn = false;
@@ -378,7 +396,7 @@ static void CheckYawOnlyPoses(PlayState *play, GraphicsContext empty, const Vec3
         if (state.action == 0x0400044A || state.action == 0x04008448) {
             state.animFrame = -2;
         }
-        const bool drawn = MarioSkin_TryDraw(play, sRom, &state, origin, &appearance, NULL);
+        const bool drawn = MarioSkin_TryDraw(play, sRom, &state, origin, &appearance, NULL, NULL);
         if (!drawn) {
             fprintf(stderr, "Render96 did not draw action 0x%08X with animation 0x%02X\n",
                     (unsigned)state.action, (unsigned)state.animID);
@@ -423,7 +441,7 @@ static void CheckCapAndWaterPoses(PlayState *play, GraphicsContext empty, const 
         *context = empty;
         state.action = frames[i].action;
         state.animID = frames[i].animation;
-        assert(MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, NULL));
+        assert(MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, NULL, NULL));
         CheckFrameCommands(empty.polyOpa.p, context->polyOpa.p, frames[i].variant, false);
         assert(context->polyXlu.p == empty.polyXlu.p);
     }
@@ -495,15 +513,15 @@ static void CheckStockRootPoses(PlayState *play, GraphicsContext empty, const Ve
         state.animID = frames[i].animation;
         if (frames[i].needsStock) {
             const unsigned allocations = sArenaAllocations;
-            assert(!MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, NULL));
+            assert(!MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, NULL, NULL));
             const float lastCoordinate = positions[17];
             positions[17] += 16.f;
-            assert(!MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, &stock));
+            assert(!MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, &stock, NULL));
             positions[17] = lastCoordinate;
             assert(sArenaAllocations == allocations && context->polyOpa.p == empty.polyOpa.p &&
                    context->polyOpa.d == empty.polyOpa.d && context->polyXlu.p == empty.polyXlu.p);
         }
-        assert(MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, &stock));
+        assert(MarioSkin_TryDraw(play, sRom, &state, origin, frames[i].appearance, &stock, NULL));
         CheckFrameCommands(empty.polyOpa.p, context->polyOpa.p, frames[i].variant, false);
         float submitted[2][4][4];
         memcpy(submitted, context->polyOpa.d, sizeof(submitted));
@@ -530,23 +548,23 @@ static void CheckHeldCap(PlayState *play, GraphicsContext empty, const Vec3f *or
 
     ResetCache(poc1);
     *context = empty;
-    assert(!MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL));
+    assert(!MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL, NULL));
     assert(sArenaAllocations == 0 && context->polyOpa.p == empty.polyOpa.p && context->polyXlu.p == empty.polyXlu.p &&
            context->polyOpa.d == empty.polyOpa.d);
     // Putting the cap back on may finish in ACT_IDLE with the cap-on clip still active.
-    assert(MarioSkin_TryDraw(play, sRom, &state, origin, &regular, NULL));
+    assert(MarioSkin_TryDraw(play, sRom, &state, origin, &regular, NULL, NULL));
     CheckFrameCommands(empty.polyOpa.p, context->polyOpa.p, MARIO_SKIN_REGULAR, false);
 
     ResetCache(poc2);
     *context = empty;
-    assert(MarioSkin_TryDraw(play, sRom, &state, origin, &capless, NULL));
+    assert(MarioSkin_TryDraw(play, sRom, &state, origin, &capless, NULL, NULL));
     CheckFrameCommands(empty.polyOpa.p, context->polyOpa.p, MARIO_SKIN_CAPLESS, false);
 
     // The capless body is already cached. A missing held prop cannot leave a partial draw.
     const unsigned allocations = sArenaAllocations;
     *context = empty;
     sMarioSkinGeometry[MARIO_SKIN_LOOSE_CAP].checked = true;
-    assert(!MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL));
+    assert(!MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL, NULL));
     assert(sArenaAllocations == allocations && context->polyOpa.p == empty.polyOpa.p &&
            context->polyXlu.p == empty.polyXlu.p && context->polyOpa.d == empty.polyOpa.d);
     sMarioSkinGeometry[MARIO_SKIN_LOOSE_CAP].checked = false;
@@ -555,7 +573,7 @@ static void CheckHeldCap(PlayState *play, GraphicsContext empty, const Vec3f *or
     const size_t bodySlots = MARIO_SKIN_DRAW_COMMANDS + (MARIO_SKIN_JOINT_COUNT * sizeof(Mtx) + 16) / sizeof(Gfx);
     Gfx *bodyOnlyTail = empty.polyOpa.p + bodySlots;
     context->polyOpa.d = bodyOnlyTail;
-    assert(!MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL));
+    assert(!MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL, NULL));
     assert(context->polyOpa.p == empty.polyOpa.p && context->polyXlu.p == empty.polyXlu.p &&
            context->polyOpa.d == bodyOnlyTail);
 
@@ -564,11 +582,14 @@ static void CheckHeldCap(PlayState *play, GraphicsContext empty, const Vec3f *or
     uint8_t *handZ = sRom + MARIO_SKIN_ANIMATION_BANK + FIXTURE_CLIP_OFFSET + MARIO_SKIN_CLIP_HEADER_SIZE +
                      (3 + 3 * rightHand + 2) * 4;
     float firstCap[4][4];
+    const CrossoverMeshPose pose = { play, 10, 2, 3, { origin->x, origin->y, origin->z }, 0 };
     for (int pass = 0; pass < 2; ++pass) {
         held.vanish = pass != 0;
         handZ[3] = pass != 0 ? 2 : 0;
         *context = empty;
-        assert(MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL));
+        assert(MarioSkin_TryDraw(play, sRom, &state, origin, &held, NULL, &pose));
+        assert(sRecordedPose == &pose && sRecordedMatrices == (Mtx *)context->polyOpa.d);
+        assert(sRecordedCap == MARIO_SKIN_LOOSE_CAP + 1);
         assert(held.vanish ? context->polyOpa.p == empty.polyOpa.p : context->polyXlu.p == empty.polyXlu.p);
         const Gfx *start = held.vanish ? empty.polyXlu.p : empty.polyOpa.p;
         const Gfx *end = held.vanish ? context->polyXlu.p : context->polyOpa.p;
@@ -635,50 +656,50 @@ int main(int argc, char *argv[]) {
 
     // Ineligible poses and full arenas leave the optional archive untouched.
     ResetCache(argv[2]);
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     state.action = 0x0C400201;
     context.polyOpa.d = opa + 1;
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     context = empty;
     context.polyXlu.d = xlu + 1;
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &vanish, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &vanish, NULL, NULL));
     assert(!MarioSkin_TryDrawLooseCap(&play, &origin, 0.f, &vanish));
     context = empty;
     state.animID = -1;
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     state.animID = 0xFF;
     state.action = 0x0400044A;
     state.animFrame = -2;
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     state = (struct SM64MarioState){.action = 0x03000894}; // Wing takeoff has a specific clip.
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &wing, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &wing, NULL, NULL));
     state = (struct SM64MarioState){.action = 0x000042F6, .animID = 0xFF}; // The clip is outside the bank.
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &metal, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &metal, NULL, NULL));
     state = (struct SM64MarioState){.action = 0x000044F2, .animID = 0x48}; // Underwater walk requires Metal.
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     state = (struct SM64MarioState){.action = 0x0C400201};
     assert(sArchiveLookups == 0 && sArenaAllocations == 0 && context.polyOpa.p == opa && context.polyXlu.p == xlu);
 
     ResetCache(NULL);
     for (int i = 0; i < 50; ++i) {
-        assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
-        assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &metal, NULL));
+        assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
+        assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &metal, NULL, NULL));
     }
     assert(sArchiveLookups == 1 && sArchiveOpens == 0 && sArenaAllocations == 0);
 
     ResetCache("corrupt fixture");
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     assert(sArchiveLookups == 1 && sArchiveOpens == 1 && sArenaAllocations == 0);
 
     // A first-release pack still draws the normal body. A missing mesh slot
     // falls back once without poisoning other slots or allocating matrices.
     ResetCache(argv[1]);
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &wing, NULL));
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &wing, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &wing, NULL, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &wing, NULL, NULL));
     assert(!MarioSkin_TryDrawLooseCap(&play, &origin, 0.f, &regular));
     assert(sArchiveOpens == 2 && sArenaAllocations == 0);
-    assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     assert(sArchiveOpens == 3 && sArenaAllocations == 1);
     CheckDisplayList(MARIO_SKIN_REGULAR, synthetic ? 1 : 19307, MARIO_SKIN_JOINT_COUNT);
     float root[4][4];
@@ -686,10 +707,20 @@ int main(int argc, char *argv[]) {
     assert(root[3][0] == 10.f && root[3][1] == 20.f && root[3][2] == 30.f);
     assert(root[0][0] == 1.f / 256.f && root[1][1] == 1.f / 256.f && root[2][2] == 1.f / 256.f);
     origin.x = 40000.f;
-    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL));
+    assert(!MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, NULL));
     assert(sArenaAllocations == 1);
     origin.x = 10.f;
     CheckYawOnlyPoses(&play, empty, &origin);
+
+    // The live draw publishes the matrices addressed by the graphics arena, with the actual graphics heading.
+    const CrossoverMeshPose pose = { &play, 10, 2, 3, { origin.x, origin.y, origin.z }, 0 };
+    state.action = MARIO_SKIN_ACT_FINISH_TURNING_AROUND;
+    state.animID = MARIO_SKIN_ANIM_TURNING_PART2;
+    context = empty;
+    assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &regular, NULL, &pose));
+    assert(sRecordedPose == &pose && sRecordedMatrices == (Mtx *)context.polyOpa.d && sRecordedCap == 0);
+    assert(sRecordedHeadingX == 0.f && sRecordedHeadingZ == -1.f / 8.f);
+    state = (struct SM64MarioState){.action = MARIO_SKIN_ACT_IDLE};
 
     const struct {
         MarioSkinAppearance appearance;
@@ -707,17 +738,17 @@ int main(int argc, char *argv[]) {
     ResetCache(argv[2]);
     for (int i = 0; i < MARIO_SKIN_LOOSE_CAP; ++i) {
         context = empty;
-        assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &body[i].appearance, NULL));
+        assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &body[i].appearance, NULL, NULL));
         assert(sArchiveOpens == (unsigned)i + 1);
         assert(context.polyXlu.p == xlu);
         CheckFrameCommands(opa, context.polyOpa.p, i, false);
         uint32_t fixtureTriangles = i == MARIO_SKIN_REGULAR ? 100 : (uint32_t)i + 2;
         CheckDisplayList(i, synthetic ? fixtureTriangles : body[i].triangles, MARIO_SKIN_JOINT_COUNT);
-        assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &body[i].appearance, NULL));
+        assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &body[i].appearance, NULL, NULL));
         assert(sArchiveOpens == (unsigned)i + 1);
     }
     context = empty;
-    assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &vanish, NULL));
+    assert(MarioSkin_TryDraw(&play, sRom, &state, &origin, &vanish, NULL, NULL));
     assert(sArchiveOpens == MARIO_SKIN_LOOSE_CAP && context.polyOpa.p == opa);
     assert(tail - context.polyOpa.d == MARIO_SKIN_JOINT_COUNT * sizeof(Mtx) / sizeof(Gfx));
     CheckFrameCommands(xlu, context.polyXlu.p, MARIO_SKIN_REGULAR, true);

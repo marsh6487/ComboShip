@@ -82,6 +82,7 @@ for path, names in [
 functions = "/* Exact production function bodies, with original source locations. */\n"
 functions += function("mm/mods/extended_equipment.c", "ExtEquip_GetItemId")
 functions += function("mm/src/code/z_parameter.c", "Interface_IsExtraMaskActionSwordItem", optional=True)
+functions += function("mm/src/code/z_parameter.c", "Interface_PlayerBActionReplacesItem", optional=True)
 for path, name in [
     ("mm/src/code/z_inventory.c", "Inventory_GetEquippedBItem"),
     ("mm/src/code/z_parameter.c", "Interface_SetBButtonPlayerDoAction"),

@@ -7,6 +7,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 extern "C" u8 WolfLinkForm_IsSelected(void);
 extern "C" int ResourceMgr_OTRSigCheck(char* path);
+extern "C" AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path);
 
 static bool ZeldaRun_Adult() {
     return AdultLink_IsActive() != 0;
@@ -25,4 +26,8 @@ static bool ZeldaRun_IsLocomotionBlendTable(const Player* player, const void* de
 }
 #include "../../../../combo/actors/ZeldaRunBridge.inc"
 using PrivateLinkAnimationHeader = PlayerAnimationHeader;
+static const void* LinkLocomotion_FrameData(const PrivateLinkAnimationHeader* clip) {
+    return clip->segmentVoid;
+}
+constexpr int kLinkLocomotionUpperPivot = PLAYER_LIMB_UPPER_ROOT;
 #include "../../../../combo/actors/LinkLocomotionBridge.inc"

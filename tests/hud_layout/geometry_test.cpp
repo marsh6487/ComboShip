@@ -1,4 +1,5 @@
 #include "combo/hud/HudLayoutGeometry.h"
+#include "combo/hud/CurrentSeasonHud.h"
 
 #include <cassert>
 #include <cmath>
@@ -63,4 +64,34 @@ int main() {
     assert(PositionValue(std::numeric_limits<int>::max(), 90, 1) == std::numeric_limits<int>::max());
     assert(AppliedOffset(36, 42, -1) == 6);
     assert(AppliedOffset(42, 42, 0) == 0);
+
+    namespace Season = CurrentSeasonHud;
+    const Rect clip{ 40, 26, 1280, 720 };
+    for (const auto display :
+         { Season::DisplayOptions{ true, false }, Season::DisplayOptions{ false, true }, Season::kGraphicAndName }) {
+        const float height = display.Height();
+        const auto graphic = Season::Place(720.0f, clip, 0, 0, display);
+        assert(graphic);
+        CheckRect(graphic->bounds, { 1236, 730 - height, 68, height });
+        const auto moved = Season::Place(720.0f, clip, -26, -18, display);
+        assert(moved && moved->offsetX == -26 && moved->offsetY == -18);
+        CheckRect(moved->bounds, { 1210, 712 - height, 68, height });
+
+        // The editor stores offsets in graphic units even if the game image is
+        // stretched.
+        const auto nativeGraphic = stretched->ToNative(graphic->bounds);
+        const auto screenDrag = stretched->ToNative({ -26, -18, 0, 0 });
+        const auto screenOrigin = stretched->ToNative({ 0, 0, 0, 0 });
+        assert(PositionValue(0, screenDrag.x - screenOrigin.x, Season::kBoundsWidth / nativeGraphic.width) == -26);
+        assert(PositionValue(0, screenDrag.y - screenOrigin.y, height / nativeGraphic.height) == -18);
+
+        const Rect smallClip{ 8, 12, 182, 126 };
+        const auto clamped = Season::Place(360.0f, smallClip, 5000, -5000, display);
+        assert(clamped && Near(clamped->bounds.Right(), smallClip.Right()) && Near(clamped->bounds.y, smallClip.y));
+        const auto recovered = Season::Place(360.0f, smallClip, clamped->offsetX - 4, clamped->offsetY + 4, display);
+        assert(recovered && recovered->bounds.Right() < smallClip.Right() && recovered->bounds.y > smallClip.y);
+    }
+    assert(!Season::Place(0.0f, clip, 0, 0, { true, false }));
+    assert(!Season::Place(720.0f, { 0, 0, 0, 0 }, 0, 0, { false, true }));
+    assert(!Season::Place(720.0f, clip, 0, 0, { false, false }));
 }

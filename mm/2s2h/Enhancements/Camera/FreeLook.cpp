@@ -2,6 +2,7 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
 #include "CameraUtils.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 
 extern "C" {
 #include "macros.h"
@@ -164,7 +165,8 @@ bool Camera_CanFreeLook(Camera* camera) {
         sCanFreeLook = true;
     }
     // Pressing Z will "Reset" Camera
-    if (CHECK_BTN_ALL(sCamPlayState->state.input[0].press.button, BTN_Z)) {
+    if (CHECK_BTN_ALL(sCamPlayState->state.input[0].press.button, BTN_Z) &&
+        !BanjoMask_OwnsCameraShoulder(sCamPlayState, GET_PLAYER(sCamPlayState))) {
         sCanFreeLook = false;
     }
     // Reset camera during cutscenes
