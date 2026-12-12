@@ -26,6 +26,18 @@ extern "C" {
 }
 
 namespace EntranceMarkerHost {
+static bool IsShop(ComboCrossMmCatalogue::InteriorKind kind) {
+    using ComboCrossMmCatalogue::InteriorKind;
+    return kind == InteriorKind::ShopDoor || kind == InteriorKind::ShopPassage;
+}
+
+static bool IsShopDoorway(int32_t source) {
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    return std::any_of(interiors.begin(), interiors.end(), [source](const auto& interior) {
+        return interior.entrance == source && IsShop(interior.kind);
+    });
+}
+
 static int32_t ArrivalShopDoorway(const PlayState* play, const Player* player) {
     if (!MmSceneEntry::CanShowShopArrival(play, player)) {
         return -1;
@@ -33,9 +45,7 @@ static int32_t ArrivalShopDoorway(const PlayState* play, const Player* player) {
     const int32_t arrival = ComboSoloMmOverworld::Canonicalize(gSaveContext.save.entrance);
     const auto& interiors = ComboCrossMmCatalogue::Interiors();
     const auto shop = std::find_if(interiors.begin(), interiors.end(), [arrival](const auto& interior) {
-        using ComboCrossMmCatalogue::InteriorKind;
-        return interior.exit == arrival &&
-               (interior.kind == InteriorKind::ShopDoor || interior.kind == InteriorKind::ShopPassage);
+        return interior.exit == arrival && IsShop(interior.kind);
     });
     return shop != interiors.end() ? shop->entrance : -1;
 }

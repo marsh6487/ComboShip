@@ -155,9 +155,10 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
         const bool drawSongs = songAtlas && transitionIdle && !playerInCutscene;
         const bool drawEntrances = entranceAtlas && transitionIdle &&
                                    (!playerInCutscene || SongMarkerHost::IsEntranceWalk(play, player));
+        const bool drawRevealingShops = entranceAtlas && EntranceMarkerHost::IsShopSceneRevealing(play, player);
         const int32_t arrivingShop = entranceAtlas ? EntranceMarkerHost::ArrivalShopDoorway(play, player) : -1;
         const auto arrivalLabel = arrivingShop >= 0 ? EntranceMarkerHost::DestinationLabel(arrivingShop) : std::string{};
-        if (!drawSongs && !drawEntrances && arrivalLabel.empty())
+        if (!drawSongs && !drawEntrances && !drawRevealingShops && arrivalLabel.empty())
             return;
 
         const float scale = viewport.image.height / 720.0f;
@@ -185,19 +186,22 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
                 }
             }
         }
-        if (drawEntrances || !arrivalLabel.empty()) {
+        if (drawEntrances || drawRevealingShops || !arrivalLabel.empty()) {
             std::vector<int32_t> drawn;
             EntranceMarkerHost::VisitAnchors(play, player, [&](int32_t source, Vec3f position) {
                 if (std::find(drawn.begin(), drawn.end(), source) != drawn.end())
                     return;
-                if (!drawEntrances && source != arrivingShop)
+                const bool isShop = EntranceMarkerHost::IsShopDoorway(source);
+                if (!drawEntrances && source != arrivingShop && !(drawRevealingShops && isShop))
                     return;
-                const std::string label = drawEntrances ? EntranceMarkerHost::DestinationLabel(source) : arrivalLabel;
+                const std::string label =
+                    source == arrivingShop ? arrivalLabel : EntranceMarkerHost::DestinationLabel(source);
                 PickupCounter::Point anchor;
                 float alpha;
                 if (label.empty() || !PlaceWorldMarker(play, player, viewport, position, mirrored, 12.f, anchor, alpha))
                     return;
-                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, alpha, cycle);
+                // A nearby shop label is readable as soon as its doorway can be seen.
+                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, isShop ? 1.f : alpha, cycle);
                 drawn.push_back(source);
             });
             if (!arrivalLabel.empty() && drawn.empty()) {

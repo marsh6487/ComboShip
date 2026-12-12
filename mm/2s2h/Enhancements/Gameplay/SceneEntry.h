@@ -31,4 +31,15 @@ inline bool CanShowShopArrival(const PlayState* play, const Player* player) {
            (!(player->stateFlags1 & PLAYER_STATE1_20000000) || IsWalkingIn(play, player));
 }
 
+inline bool IsShopSceneRevealing(const PlayState* play, const Player* player) {
+    if (!CanShowShopArrival(play, player)) {
+        return false;
+    }
+    if (play->transitionMode == TRANS_MODE_INSTANCE_RUNNING && play->transitionCtx.fbdemoType == FBDEMO_FADE) {
+        return play->transitionCtx.instanceData.fade.color.a < 255;
+    }
+    return play->transitionMode == TRANS_MODE_FILL_OUT && play->envCtx.fillScreen &&
+           play->envCtx.screenFillColor[3] < 255;
+}
+
 } // namespace MmSceneEntry

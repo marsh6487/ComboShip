@@ -7,6 +7,7 @@
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h"
 #include "2s2h/Rando/ItemReceiptText.h"
+#include "hud/PickupCounter.h"
 #include "hud/WorldCardRange.h"
 #include "rando/SoloEntranceMmOverworld.h"
 #include "mods/items/logic/adult_link_render.h"
@@ -16,6 +17,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 SaveContext gSaveContext{};
@@ -214,10 +218,98 @@ extern "C" f32 BgCheck_EntityRaycastFloor5(CollisionContext*, CollisionPoly**, s
 
 namespace SongMarkerHost {
 using MmSceneEntry::RoomReady;
+using MmSceneEntry::IsWalkingIn;
+bool IsEntranceWalk(const PlayState* state, const Player* link) { return IsWalkingIn(state, link); }
+bool IsEnabled() { return false; }
+bool IsForeground() { return true; }
+bool IsMirrored() { return false; }
+constexpr int kActorCategories[] = {ACTORCAT_NPC};
+Actor* FirstActor(PlayState*, int) { return nullptr; }
+int MarkerSong(Actor*, Player*, PlayState*, Vec3f&) { return -1; }
 }
 static bool UiVisibility_IsHidden() { return false; }
 
 #include "production.inc"
+
+// Capture the marker draw submissions. The real room and player flags, route
+// classification, projection math and distance fade run in this fixture.
+using ImTextureID = unsigned;
+struct ImVec2 { float x, y; };
+struct ImDrawList {
+    void PushClipRect(ImVec2, ImVec2, bool) {}
+    void PopClipRect() {}
+};
+namespace ImGui {
+double GetTime() { return 0; }
+ImDrawList* GetForegroundDrawList(void*) { static ImDrawList draw; return &draw; }
+}
+#ifdef COMBO_BUILD
+namespace ComboMenuContext {
+void UseSharedImGuiContext() {}
+}
+#endif
+
+namespace WorldHud {
+struct Viewport {
+    int renderContext = 0;
+    int* gui = &renderContext;
+    int* interpreter = &renderContext;
+    void* imguiViewport = nullptr;
+    PickupCounter::Rect image{0, 0, 1280, 720};
+    PickupCounter::Rect clip = image;
+
+    bool Project(const MtxF&, const Vec3f& position, bool mirrored, PickupCounter::Point& point) const {
+        return PickupCounter::Project(position.x / 100.f, 0.f, 1.f, image, mirrored, point);
+    }
+};
+bool GetViewport(Viewport&) { return true; }
+}
+static bool tradingPostOccluded;
+extern "C" s32 BgCheck_CameraLineTest2(CollisionContext*, Vec3f*, Vec3f* position, Vec3f* hit, CollisionPoly**, s32,
+                                      s32, s32, s32, s32*) {
+    if (!tradingPostOccluded || position->x >= 0.f) {
+        return false;
+    }
+    *hit = *position;
+    hit->z -= 25.f;
+    return true;
+}
+namespace EntranceMarkerHost {
+using MmSceneEntry::IsShopSceneRevealing;
+bool IsEnabled() { return true; }
+std::string DestinationLabel(int32_t source) {
+    switch (source) {
+        case ENTRANCE(TRADING_POST, 0): return "Trading Post fixture destination";
+        case ENTRANCE(BOMB_SHOP, 0): return "Bomb Shop fixture destination";
+        case ENTRANCE(SWORDMANS_SCHOOL, 0): return "Swordsman's School fixture destination";
+        default: return {};
+    }
+}
+template<typename Emit> void VisitAnchors(PlayState*, Player*, Emit&& emit) {
+    emit(ENTRANCE(TRADING_POST, 0), Vec3f{-30.f, 42.f, 430.f});
+    emit(ENTRANCE(BOMB_SHOP, 0), Vec3f{30.f, 42.f, 430.f});
+    emit(ENTRANCE(CURIOSITY_SHOP, 0), Vec3f{20.f, 42.f, 400.f});
+    emit(ENTRANCE(SWORDMANS_SCHOOL, 0), Vec3f{10.f, 42.f, 400.f});
+}
+}
+namespace Songs {
+bool ShowSongEventName() { return false; }
+}
+namespace Atlas {
+constexpr int kIconRegions[] = {0};
+ImTextureID GetTexture(int, int) { return 0; }
+}
+namespace EntranceAtlas {
+ImTextureID GetTexture(int, int) { return 1; }
+}
+static constexpr double kBobSeconds = 4.0;
+static std::vector<std::pair<std::string, float>> submittedCards;
+void DrawSongMarker(ImDrawList*, ImTextureID, PickupCounter::Point, int, float, float, float, bool) {}
+void DrawEntranceMarker(ImDrawList*, ImTextureID, PickupCounter::Point, std::string_view label, float, float alpha,
+                        float) {
+    submittedCards.emplace_back(label, alpha);
+}
+#include "marker_draw.inc"
 
 static void require(bool condition,const char* label) {
     if(!condition) {std::fprintf(stderr,"FAIL frame%d: %s\n",frame,label); abort();}
@@ -313,6 +405,79 @@ static void TestShopMarkerReturnFade() {
     std::puts("PASS: the returning shop card is eligible on the first loaded frame, including a fully covered fade");
 }
 
+static void TestNearbyShopCardsDuringArrival() {
+    reset();
+    play.state.running = true;
+    play.sceneId = SCENE_ICHIBA;
+    play.roomCtx.curRoom.num = 0;
+    play.roomCtx.curRoom.segment = &play;
+    gSaveContext.save.entrance = ENTRANCE(WEST_CLOCK_TOWN, 2);
+    Player_StartMode_D(&play, &player);
+    play.transitionTrigger = TRANS_TRIGGER_END;
+    play.transitionMode = TRANS_MODE_INSTANCE_RUNNING;
+    play.transitionCtx.fbdemoType = FBDEMO_FADE;
+    auto& fade = play.transitionCtx.instanceData.fade;
+    const s16 type = (sWestClockTownEntrance2[0].flags >> 7) & 0x7f;
+    require(type == TRANS_TYPE_FADE_DYNAMIC, "the West Clock Town passage chooses its fade by time of day");
+    gSaveContext.save.isNight = true;
+    require(Play_ChooseDynamicTransition(&play, type) == TRANS_TYPE_FADE_BLACK, "the passage uses a black fade at night");
+    gSaveContext.save.isNight = false;
+    const s32 dayFade = Play_ChooseDynamicTransition(&play, type);
+    require(dayFade == TRANS_TYPE_FADE_WHITE, "the passage uses a white fade by day");
+    gSaveContext.transFadeDuration = NativeFadeDuration(dayFade);
+    TransitionFade_SetType(&fade, TRANS_INSTANCE_TYPE_FILL_OUT);
+    TransitionFade_Start(&fade);
+
+    const auto render = [] {
+        submittedCards.clear();
+        DrawMarkerFrame();
+    };
+    const std::vector<std::pair<std::string, float>> shops = {
+        {"Trading Post fixture destination", 1.f}, {"Bomb Shop fixture destination", 1.f},
+    };
+    render();
+    require(submittedCards.empty(), "nearby doors wait for the fully covered scene to begin revealing");
+
+    TransitionFade_Update(&fade, 3);
+    frame = 1;
+    render();
+    require(submittedCards == shops, "both discovered shop doors draw on the first visible arrival update");
+    tradingPostOccluded = true;
+    render();
+    require(submittedCards.size() == 1 && submittedCards.front() == shops[1],
+            "an occluded shop stays hidden while a visible neighbor draws");
+    tradingPostOccluded = false;
+    play.msgCtx.msgMode = MSGMODE_TEXT_START;
+    render();
+    require(submittedCards.empty(), "an active textbox still hides the shop cards");
+    play.msgCtx.msgMode = MSGMODE_NONE;
+    play.transitionTrigger = TRANS_TRIGGER_START;
+    render();
+    require(submittedCards.empty(), "the cards stay hidden during an outgoing transition");
+
+    play.transitionTrigger = TRANS_TRIGGER_END;
+    play.transitionMode = TRANS_MODE_FILL_OUT;
+    play.envCtx.fillScreen = true;
+    play.envCtx.screenFillColor[3] = 255;
+    render();
+    require(submittedCards.empty(), "a full-screen fill still covers all nearby doors");
+    play.envCtx.screenFillColor[3] = 254;
+    render();
+    require(submittedCards == shops, "nearby shop cards also appear as a fill transition uncovers the room");
+    play.envCtx.fillScreen = false;
+    play.transitionTrigger = TRANS_TRIGGER_OFF;
+    play.transitionMode = TRANS_MODE_OFF;
+    player.stateFlags1 = 0;
+    render();
+    require(submittedCards.size() == 3 && submittedCards[0] == shops[0] && submittedCards[1] == shops[1] &&
+                submittedCards[2].first == "Swordsman's School fixture destination" && submittedCards[2].second < 0.5f,
+            "nearby shops stay readable while walking and other entrances retain their distance fade");
+    player.actor.world.pos.z = -100.f;
+    render();
+    require(submittedCards.empty(), "shop markers outside the detection range remain hidden");
+    std::puts("PASS: known West Clock Town shop doors draw on the first visible frame and are readable in range");
+}
+
 static void tickItem(EnItem00* item) {
     ++frame; item->actor.xzDistToPlayer=0;item->actor.playerHeightRel=0;
     const bool frozenDuringWalk = (player.stateFlags1 & PLAYER_STATE1_20000000) &&
@@ -365,6 +530,7 @@ int main() {
     GameInteractor interactor;GameInteractor::Instance=&interactor;
     TestWorldMarkerRanges();
     TestShopMarkerReturnFade();
+    TestNearbyShopCardsDuringArrival();
     reset();
     Rando::PrepareNewRandomizedSave(); NativeStartingChecksEligible();
     require(gSaveContext.save.entrance==ENTRANCE(SOUTH_CLOCK_TOWN,0) &&

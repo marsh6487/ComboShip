@@ -54,6 +54,8 @@ using Rando::SongEvents::MarkerSong;
 } // namespace
 
 namespace EntranceMarkerHost {
+using MmSceneEntry::IsShopSceneRevealing;
+
 static bool IsEnabled() {
 #ifdef COMBO_BUILD
     return Rando::EntranceTracker::HasShuffledEntranceRoutes();
@@ -72,6 +74,10 @@ static std::string DestinationLabel(int32_t source) {
 }
 
 #ifndef COMBO_BUILD
+static bool IsShopDoorway(int32_t) {
+    return false;
+}
+
 static int32_t ArrivalShopDoorway(const PlayState*, const Player*) {
     return -1;
 }

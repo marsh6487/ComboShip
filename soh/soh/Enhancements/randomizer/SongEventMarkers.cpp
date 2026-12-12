@@ -74,6 +74,14 @@ static std::string DestinationLabel(int32_t source) {
     return EntranceTracker::DiscoveredShuffledEntranceDestination(source);
 }
 
+static bool IsShopSceneRevealing(const PlayState*, const Player*) {
+    return false;
+}
+
+static bool IsShopDoorway(int32_t) {
+    return false;
+}
+
 static int32_t ArrivalShopDoorway(const PlayState*, const Player*) {
     return -1;
 }
