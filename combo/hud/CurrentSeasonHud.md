@@ -1,9 +1,14 @@
 # Current Season weather art
 
-Enable **Current Season Graphic** in **Graphics** to see the active Rod of
-Seasons weather animation. **Show Current Season Name** displays the name
-independently. If both are on, the name sits below the animation. Drag any
-of the three display modes in **Edit HUD Layout** to save its X and Y position.
+The Current Season Graphic shows the active Rod of Seasons selection in the
+bottom-right corner by default. You can show the weather animation, the season
+name, or both. When both are on, the name sits below the animation.
+
+Open **Enhancements → Cosmetics Editor → HUD Placement** in OoT or
+**Enhancements → HUD Editor** in 2Ship. Expand **Current Season Graphic** to
+change what it displays, enter X/Y offsets, or reset it to the bottom right.
+The controls share the saved position with **Edit HUD Layout**. Offsets are
+relative to the bottom-right corner. Negative X moves left and negative Y moves up.
 
 The default art uses the weather get-item effects. To change the art after
 installing a build, place a mod archive in the game's mods directory. The

@@ -17,6 +17,10 @@ def run_host(directory, host, overlay, functions, defines):
     actor = ROOT / host / "src/overlays/actors" / overlay / f"z_{overlay[4:].lower()}.c"
     source = actor.read_text()
     bodies = []
+    if host == "mm":
+        for name in ("EnFsnCutsceneState", "FsnAnimation"):
+            bodies.append(re.search(r"typedef enum[^{}]*\{[^{}]*\}\s*" + name + r";", source).group())
+        bodies.append("static AnimationInfoS sAnimationInfo[FSN_ANIM_MAX];")
     for name in functions:
         match = re.search(r"^[^\n]*\b" + name + r"\([^;{]*\)\s*\{", source, re.M)
         if not match:
@@ -32,6 +36,8 @@ def run_host(directory, host, overlay, functions, defines):
             bodies.append(block_from(ossan, match.start()))
         message = (ROOT / "mm/src/code/z_message.c").read_text()
         bodies.append(block_from(message, message.index("void Message_PlayTextboxSfx(")))
+        actor_source = (ROOT / "mm/src/code/z_actor.c").read_text()
+        bodies.append(block_from(actor_source, actor_source.index("s32 Actor_TalkOfferAccepted(")))
 
     (directory / "shopkeeper_voice_actor.inc").write_text("\n\n".join(bodies) + "\n")
     binary = directory / host
@@ -57,7 +63,7 @@ def main():
         ), ("-DSHOPKEEPER_VOICE_OOT", "-DLOG_LEVEL_GAME_PRINTS=0"))
         run_host(directory, "mm", "ovl_En_Fsn", (
             "EnFsn_UsesPurahModel", "EnFsn_HasPurahModel", "EnFsn_IsPurahVoiceActor", "EnFsn_PlayPurahVoice",
-            "EnFsn_ShowExitText", "EnFsn_CancelPurahPrompt",
+            "EnFsn_ShowExitText", "EnFsn_CancelPurahPrompt", "EnFsn_GetWelcome", "EnFsn_Idle",
         ), ())
 
 

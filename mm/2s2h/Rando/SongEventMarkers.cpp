@@ -37,8 +37,6 @@ bool RoomReady(const PlayState* play) {
     return MmSceneEntry::RoomReady(play);
 }
 
-using MmSceneEntry::ShopMarkerRevealOpacity;
-
 bool IsEntranceWalk(const PlayState* play, const Player* player) {
     return MmSceneEntry::IsWalkingIn(play, player);
 }
@@ -74,8 +72,8 @@ static std::string DestinationLabel(int32_t source) {
 }
 
 #ifndef COMBO_BUILD
-static bool IsShopDoorway(int32_t) {
-    return false;
+static int32_t ArrivalShopDoorway(const PlayState*, const Player*) {
+    return -1;
 }
 
 template <typename Emit> void VisitAnchors(PlayState*, Player*, Emit&&) {

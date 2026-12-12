@@ -25,19 +25,10 @@ inline bool IsWalkingIn(const PlayState* play, const Player* player) {
            HasUnscriptedEntry(play, player);
 }
 
-inline float ShopMarkerRevealOpacity(const PlayState* play, const Player* player) {
-    // The normal return fade reveals the doorway while Player_InCsMode still
-    // reports a transition. Match the underlying image's opacity in ImGui.
-    if (play->transitionTrigger != TRANS_TRIGGER_END || gTransitionTileState != TRANS_TILE_OFF ||
-        !HasUnscriptedEntry(play, player) || player->unk_AA5 == PLAYER_UNKAA5_5 ||
-        ((player->stateFlags1 & PLAYER_STATE1_20000000) && !IsWalkingIn(play, player))) {
-        return 0.f;
-    }
-    if (play->transitionMode == TRANS_MODE_INSTANCE_RUNNING && play->transitionCtx.fbdemoType == FBDEMO_FADE)
-        return (255 - play->transitionCtx.instanceData.fade.color.a) / 255.f;
-    if (play->transitionMode == TRANS_MODE_FILL_OUT && play->envCtx.fillScreen)
-        return (255 - play->envCtx.screenFillColor[3]) / 255.f;
-    return 0.f;
+inline bool CanShowShopArrival(const PlayState* play, const Player* player) {
+    return play->transitionTrigger == TRANS_TRIGGER_END && gTransitionTileState == TRANS_TILE_OFF &&
+           HasUnscriptedEntry(play, player) && player->unk_AA5 != PLAYER_UNKAA5_5 &&
+           (!(player->stateFlags1 & PLAYER_STATE1_20000000) || IsWalkingIn(play, player));
 }
 
 } // namespace MmSceneEntry

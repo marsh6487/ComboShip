@@ -792,14 +792,16 @@ void EnFsn_Idle(EnFsn* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
 
     if (this->animIndex == FSN_ANIM_HANDS_ON_COUNTER_START) {
-        s16 curFrame = this->skelAnime.curFrame;
-        s16 endFrame = Animation_GetLastFrame(sAnimationInfo[this->animIndex].animation);
+        const bool purah = EnFsn_HasPurahModel(this, play);
 
-        if (curFrame == endFrame) {
+        if (purah ||
+            (s16)this->skelAnime.curFrame == Animation_GetLastFrame(sAnimationInfo[this->animIndex].animation)) {
             this->animIndex = FSN_ANIM_HANDS_ON_COUNTER_LOOP;
             SubS_ChangeAnimationByInfoS(&this->skelAnime, sAnimationInfo, this->animIndex);
         }
-        return;
+        if (!purah) {
+            return;
+        }
     }
 
     if (this->flags & ENFSN_HAGGLE) {

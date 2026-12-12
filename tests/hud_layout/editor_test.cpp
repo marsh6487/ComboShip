@@ -16,6 +16,7 @@ static void CVarSetInteger(const char* key, int value) {
     settings[key] = value;
 }
 
+#include "combo/hud/CurrentSeasonHudControls.h"
 #include "combo/hud/HudLayoutPreview.h"
 
 namespace Fast {
@@ -161,7 +162,9 @@ int main() {
     const auto gui = window->gui = std::make_shared<Fast::Fast3dGui>();
     const auto renderer = std::make_shared<Fast::Interpreter>();
     gui->mInterpreter = renderer;
-    Editor editor{ Describe, [] { return true; }, [] { return 1; } };
+    static bool canEdit = true;
+    Editor editor{ Describe, [] { return canEdit; }, [] { return 1; } };
+    bool showSeasonControls = false;
 
     const auto frame = [&](float x, float y, bool down) {
         io.AddMousePosEvent(x, y);
@@ -169,14 +172,19 @@ int main() {
         ImGui::NewFrame();
         if (gui->menu.visible) {
             ImGui::SetNextWindowPos({ 10, 10 });
-            ImGui::SetNextWindowSize({ 240, 80 });
+            ImGui::SetNextWindowSize({ 240, showSeasonControls ? 195.0f : 80.0f });
             ImGui::Begin("Menu", nullptr, ImGuiWindowFlags_NoDecoration);
             editor.DrawStartButton();
+            if (showSeasonControls && Season::DrawPlacementControls()) {
+                gui->SaveConsoleVariablesNextFrame();
+            }
             ImGui::End();
         }
-        ImGui::SetNextWindowPos({ 80, 48 });
-        ImGui::SetNextWindowSize({ 1280, 720 });
-        gui->DrawGame();
+        if (!showSeasonControls) {
+            ImGui::SetNextWindowPos({ 80, 48 });
+            ImGui::SetNextWindowSize({ 1280, 720 });
+            gui->DrawGame();
+        }
         ImGui::Render();
     };
     const auto click = [&](float x, float y) {
@@ -212,8 +220,11 @@ int main() {
         settings[Season::kEnabledCvar] = mode.showGraphic;
         settings[Season::kShowNameCvar] = mode.showName;
         start();
-        drag(720, 150, 96, 66);
-        REQUIRE(settings.at(Season::kOffsetXCvar) == 96 && settings.at(Season::kOffsetYCvar) == 66);
+        const auto anchor = Season::Place(720, { 80, 48, 1280, 720 }, 0, 0, mode);
+        REQUIRE(anchor);
+        const auto& box = anchor->bounds;
+        drag(box.x + box.width / 2, box.y + box.height / 2, -96, -66);
+        REQUIRE(settings.at(Season::kOffsetXCvar) == -96 && settings.at(Season::kOffsetYCvar) == -66);
         drag(750, 438, 30, -15);
         REQUIRE(settings.at("AX") == 170 && settings.at("AY") == 115 && settings.at("AMode") == 1);
         click(840, 70); // Done
@@ -225,8 +236,11 @@ int main() {
     renderer->mCurDimensions = { 320, 240 };
     settings[CVAR_LOW_RES_MODE] = 1;
     start();
-    drag(816, 216, -24, 12);
-    REQUIRE(settings.at(Season::kOffsetXCvar) == 72 && settings.at(Season::kOffsetYCvar) == 78);
+    const auto pillared = Season::Place(720, { 240, 48, 960, 720 }, -96, -66, Season::kGraphicAndName);
+    REQUIRE(pillared);
+    const auto& box = pillared->bounds;
+    drag(box.x + box.width / 2, box.y + box.height / 2, -24, 12);
+    REQUIRE(settings.at(Season::kOffsetXCvar) == -120 && settings.at(Season::kOffsetYCvar) == -54);
     gui->menu.visible = true;
     frame(0, 0, false);
     checkStopped();
@@ -236,6 +250,25 @@ int main() {
     window->fb = 0;
     frame(0, 0, false);
     checkStopped();
+
+    // Position and display can still be edited when the drag editor is disabled.
+    canEdit = false;
+    showSeasonControls = true;
+    gui->menu.visible = true;
+    const int savesBeforeControls = gui->saves;
+    frame(40, 50, false);
+    click(40, 50); // Open Current Season Graphic.
+    REQUIRE(gui->saves == savesBeforeControls);
+    click(115, 119); // X minus
+    click(115, 142); // Y minus
+    REQUIRE(settings.at(Season::kOffsetXCvar) == -121 && settings.at(Season::kOffsetYCvar) == -55);
+    click(40, 73); // Season name only.
+    REQUIRE(!settings.at(Season::kEnabledCvar) && settings.at(Season::kShowNameCvar));
+    click(40, 165); // Reset Position
+    REQUIRE(settings.at(Season::kOffsetXCvar) == 0 && settings.at(Season::kOffsetYCvar) == 0);
+    REQUIRE(!settings.at(Season::kEnabledCvar) && settings.at(Season::kShowNameCvar));
+    REQUIRE(gui->saves == savesBeforeControls + 4);
+    checkStopped();
     ImGui::DestroyContext();
-    std::puts("PASS game image overlay, HUD drags, season offsets, save and input release");
+    std::puts("PASS game image overlay, HUD drags, independent season controls, save and input release");
 }

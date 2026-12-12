@@ -4,6 +4,7 @@
 #include "../../../../combo/gui/CosmeticGrouping.h"
 #include "../../../../combo/gui/WhatsNew.h"
 #include "../../../../combo/gui/SpinAttackCosmetics.h"
+#include "../../../../combo/hud/CurrentSeasonHudControls.h"
 #include "soh/Enhancements/debugger/FrameTimingProbe.h"
 #include "cosmeticsTypes.h"
 #include "authenticGfxPatches.h"
@@ -1799,6 +1800,9 @@ void C_Button_Dropdown(const char* Header_Title, const char* Table_ID, const cha
 
 void Draw_Placements() {
     GetOotHudLayoutEditor().DrawStartButton();
+    if (CurrentSeasonHud::DrawPlacementControls()) {
+        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    }
     UIWidgets::PushStyleHeader(THEME_COLOR);
     ImGui::SeparatorText("General Margins Settings");
     UIWidgets::CVarSliderInt("Top: %dpx", CVAR_COSMETIC("HUD.Margin.T"),

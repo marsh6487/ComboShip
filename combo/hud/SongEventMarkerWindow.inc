@@ -155,9 +155,9 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
         const bool drawSongs = songAtlas && transitionIdle && !playerInCutscene;
         const bool drawEntrances = entranceAtlas && transitionIdle &&
                                    (!playerInCutscene || SongMarkerHost::IsEntranceWalk(play, player));
-        const float shopReveal = entranceAtlas && !transitionIdle ? SongMarkerHost::ShopMarkerRevealOpacity(play, player)
-                                                                 : 0.f;
-        if (!drawSongs && !drawEntrances && shopReveal <= 0.f)
+        const int32_t arrivingShop = entranceAtlas ? EntranceMarkerHost::ArrivalShopDoorway(play, player) : -1;
+        const auto arrivalLabel = arrivingShop >= 0 ? EntranceMarkerHost::DestinationLabel(arrivingShop) : std::string{};
+        if (!drawSongs && !drawEntrances && arrivalLabel.empty())
             return;
 
         const float scale = viewport.image.height / 720.0f;
@@ -185,22 +185,26 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
                 }
             }
         }
-        if (drawEntrances || shopReveal > 0.f) {
+        if (drawEntrances || !arrivalLabel.empty()) {
             std::vector<int32_t> drawn;
             EntranceMarkerHost::VisitAnchors(play, player, [&](int32_t source, Vec3f position) {
                 if (std::find(drawn.begin(), drawn.end(), source) != drawn.end())
                     return;
-                if (!drawEntrances && !EntranceMarkerHost::IsShopDoorway(source))
+                if (!drawEntrances && source != arrivingShop)
                     return;
-                const std::string label = EntranceMarkerHost::DestinationLabel(source);
+                const std::string label = drawEntrances ? EntranceMarkerHost::DestinationLabel(source) : arrivalLabel;
                 PickupCounter::Point anchor;
                 float alpha;
                 if (label.empty() || !PlaceWorldMarker(play, player, viewport, position, mirrored, 12.f, anchor, alpha))
                     return;
-                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, alpha * (drawEntrances ? 1.f : shopReveal),
-                                   cycle);
+                DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, alpha, cycle);
                 drawn.push_back(source);
             });
+            if (!arrivalLabel.empty() && drawn.empty()) {
+                // The entry camera can start with the doorway offscreen. Keep the card visible during the arrival.
+                const PickupCounter::Point anchor{ clip.x + clip.width * 0.5f, clip.y + 92.f * scale };
+                DrawEntranceMarker(draw, entranceAtlas, anchor, arrivalLabel, scale, 1.f, cycle);
+            }
         }
         draw->PopClipRect();
     }

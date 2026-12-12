@@ -31,7 +31,7 @@ int main() {
     ImGui::NewFrame();
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     const auto initial = Place(240, { 40, 26, 400, 240 }, 0, 0, kGraphicAndName);
-    const auto dragged = Place(240, { 40, 26, 400, 240 }, 26, -18, kGraphicAndName);
+    const auto dragged = Place(240, { 40, 26, 400, 240 }, -26, -18, kGraphicAndName);
     const auto nameOnly = Place(240, { 40, 26, 400, 240 }, 0, 0, { false, true });
     REQUIRE(initial && dragged && nameOnly);
 
@@ -65,7 +65,7 @@ int main() {
             const auto& before = draw->VtxBuffer[firstNamed + i];
             const auto& after = draw->VtxBuffer[movedNamed + i];
             // Font glyph positions are snapped to pixels by ImGui.
-            REQUIRE(std::abs(after.pos.x - before.pos.x - 26.0f / 3.0f) < 1.0f);
+            REQUIRE(std::abs(after.pos.x - before.pos.x + 26.0f / 3.0f) < 1.0f);
             REQUIRE(std::abs(after.pos.y - before.pos.y + 18.0f / 3.0f) < 1.0f);
             REQUIRE(before.col == after.col);
         }

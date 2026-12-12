@@ -9,7 +9,8 @@ inline constexpr char kShowNameCvar[] = "gEnhancements.Graphics.CurrentSeasonHud
 inline constexpr char kOffsetXCvar[] = "gEnhancements.Graphics.CurrentSeasonHudOffsetX";
 inline constexpr char kOffsetYCvar[] = "gEnhancements.Graphics.CurrentSeasonHudOffsetY";
 inline constexpr char kLabel[] = "Current Season Graphic";
-inline constexpr char kTooltip[] = "Show the active Rod of Seasons weather animation. Drag it in Edit HUD Layout.";
+inline constexpr char kTooltip[] = "Show the active Rod of Seasons weather animation. Adjust its position in the HUD "
+                                   "settings under Current Season Graphic.";
 inline constexpr char kShowNameLabel[] = "Show Current Season Name";
 inline constexpr char kShowNameTooltip[] = "Show the season name on the HUD, below the animation when both are on.";
 
@@ -66,13 +67,13 @@ inline std::optional<Placement> Place(float imageHeight, const Combo::HudLayout:
         !std::isfinite(imageHeight) || imageHeight < 1.0f) {
         return std::nullopt;
     }
-    constexpr float top = 92.0f;
-    const float scale = std::min(
-        { imageHeight / 720.0f, clip.width / (kBoundsWidth + 18.0f), clip.height / (top + kGraphicAndName.Height()) });
-    const float x = clip.x + (clip.width - kBoundsWidth * scale) * 0.5f;
-    const float y = clip.y + top * scale;
+    constexpr float inset = 16.0f;
+    const float scale = std::min({ imageHeight / 720.0f, clip.width / (kBoundsWidth + 2.0f * inset),
+                                   clip.height / (kGraphicAndName.Height() + 2.0f * inset) });
     const float width = kBoundsWidth * scale;
     const float height = display.Height() * scale;
+    const float x = clip.Right() - inset * scale - width;
+    const float y = clip.Bottom() - inset * scale - height;
     const float dx = ClampDrag(offsetX * scale, x, width, clip.x, clip.Right());
     const float dy = ClampDrag(offsetY * scale, y, height, clip.y, clip.Bottom());
     return Placement{ { x + dx, y + dy, width, height },

@@ -72,17 +72,17 @@ int main() {
         const float height = display.Height();
         const auto graphic = Season::Place(720.0f, clip, 0, 0, display);
         assert(graphic);
-        CheckRect(graphic->bounds, { 646, 118, 68, height });
-        const auto moved = Season::Place(720.0f, clip, 26, -18, display);
-        assert(moved && moved->offsetX == 26 && moved->offsetY == -18);
-        CheckRect(moved->bounds, { 672, 100, 68, height });
+        CheckRect(graphic->bounds, { 1236, 730 - height, 68, height });
+        const auto moved = Season::Place(720.0f, clip, -26, -18, display);
+        assert(moved && moved->offsetX == -26 && moved->offsetY == -18);
+        CheckRect(moved->bounds, { 1210, 712 - height, 68, height });
 
         // The editor stores offsets in graphic units even if the game image is
         // stretched.
         const auto nativeGraphic = stretched->ToNative(graphic->bounds);
-        const auto screenDrag = stretched->ToNative({ 26, -18, 0, 0 });
+        const auto screenDrag = stretched->ToNative({ -26, -18, 0, 0 });
         const auto screenOrigin = stretched->ToNative({ 0, 0, 0, 0 });
-        assert(PositionValue(0, screenDrag.x - screenOrigin.x, Season::kBoundsWidth / nativeGraphic.width) == 26);
+        assert(PositionValue(0, screenDrag.x - screenOrigin.x, Season::kBoundsWidth / nativeGraphic.width) == -26);
         assert(PositionValue(0, screenDrag.y - screenOrigin.y, height / nativeGraphic.height) == -18);
 
         const Rect smallClip{ 8, 12, 182, 126 };

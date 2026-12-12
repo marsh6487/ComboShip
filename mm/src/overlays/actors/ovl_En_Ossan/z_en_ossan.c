@@ -20,6 +20,7 @@
 
 #define LOOKED_AT_PLAYER (1 << 0)
 #define END_INTERACTION (1 << 1)
+#define PURAH_GREETING_STARTED (1 << 2)
 #define TRADING_POST_FRAME_TICKS 3
 #define TRADING_POST_BLEND_TICKS (4 * TRADING_POST_FRAME_TICKS)
 #define TRADING_POST_BLINK_TICKS (4 * TRADING_POST_FRAME_TICKS)
@@ -468,7 +469,11 @@ void EnOssan_EndInteraction(PlayState* play, EnOssan* this) {
         CutsceneManager_Stop(this->csId);
         this->cutsceneState = ENOSSAN_CUTSCENESTATE_STOPPED;
     }
-    if (this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN) {
+    if (EnOssan_IsPurah(this, play)) {
+        this->animIndex = FSN_ANIM_SCRATCH_BACK;
+        SubS_ChangeAnimationByInfoS(&this->skelAnime, sCuriosityShopManAnimationInfo, this->animIndex);
+        EnOssan_SetupAction(this, EnOssan_Idle);
+    } else if (this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN) {
         // EnOssan_BeginInteraction includes the animation of him turning around, before being set to idle
         EnOssan_SetupAction(this, EnOssan_BeginInteraction);
     } else {
@@ -541,6 +546,16 @@ void EnOssan_Idle(EnOssan* this, PlayState* play) {
             CutsceneManager_Queue(this->csId);
             this->cutsceneState = ENOSSAN_CUTSCENESTATE_WAITING;
         }
+        if (EnOssan_IsPurah(this, play)) {
+            EnOssan_SetTalked(this);
+            this->textId = EnOssan_CuriosityShopMan_GetWelcome(this, play);
+            // The fitted pose is already facing the player. Select the matching counter loop directly.
+            this->animIndex++;
+            SubS_ChangeAnimationByInfoS(&this->skelAnime, sCuriosityShopManAnimationInfo, this->animIndex);
+            Message_StartTextbox(play, this->textId, &this->actor);
+            EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_GREETING);
+            this->flags |= PURAH_GREETING_STARTED;
+        }
     } else {
         if (adapter != NULL ? ((adapter->canOfferTalk != NULL) && adapter->canOfferTalk(this, play))
                             : EnOssan_IsAtCounter(this, player)) {
@@ -555,10 +570,11 @@ void EnOssan_Idle(EnOssan* this, PlayState* play) {
 void EnOssan_BeginInteraction(EnOssan* this, PlayState* play) {
     AnimationInfoS* animationInfo = sAnimationInfoList[this->actor.params];
     const ComboBlackMarketShopAdapter* adapter = EnOssan_GetShopAdapter(this, play);
+    const bool purahGreetingStarted = this->flags & PURAH_GREETING_STARTED;
     s16 curFrame = this->skelAnime.curFrame;
     s16 endFrame = 0;
 
-    if (adapter == NULL) {
+    if (adapter == NULL && !purahGreetingStarted) {
         endFrame = Animation_GetLastFrame(animationInfo[this->animIndex].animation);
         if (this->animIndex == FSN_ANIM_TURN_AROUND_REVERSE) {
             endFrame = 0;
@@ -570,6 +586,13 @@ void EnOssan_BeginInteraction(EnOssan* this, PlayState* play) {
         } else {
             CutsceneManager_Queue(this->csId);
         }
+    }
+    if (purahGreetingStarted) {
+        if (this->cutsceneState != ENOSSAN_CUTSCENESTATE_WAITING) {
+            this->flags &= ~PURAH_GREETING_STARTED;
+            EnOssan_SetupStartShopping(play, this, false);
+        }
+        return;
     }
     if (adapter != NULL) {
         if (this->cutsceneState == ENOSSAN_CUTSCENESTATE_WAITING) {

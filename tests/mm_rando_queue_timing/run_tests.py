@@ -60,7 +60,7 @@ production += function(player, 'typedef struct GetItemEntry {') + ' GetItemEntry
 production += 'static GetItemEntry sGetItemTable[GI_MAX - 1];\n'
 production += function(player, 's32 func_808482E0(').replace('this', 'self') + '\n'
 production += function(markers, 'bool CanDrawWorldMarkers(') + '\n'
-production += '\nnamespace EntranceMarkerHost {\n' + function(anchors, 'static bool IsShopDoorway(') + '\n}\n'
+production += '\nnamespace EntranceMarkerHost {\n' + function(anchors, 'static int32_t ArrivalShopDoorway(') + '\n}\n'
 production += fade[fade.index('typedef enum TransitionFadeDirection'):fade.index('static Gfx sTransFadeSetupDL')]
 production += '\n'.join(function(fade, name).replace('this', 'self') for name in (
     'void TransitionFade_Start(', 'void TransitionFade_Update(', 's32 TransitionFade_IsDone(', 'void TransitionFade_SetType('))

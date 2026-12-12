@@ -8,7 +8,7 @@
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h"
 #include "2s2h/Rando/ItemReceiptText.h"
 #include "hud/WorldCardRange.h"
-#include "rando/CrossEntranceMmCatalogue.h"
+#include "rando/SoloEntranceMmOverworld.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "sword_element_message.h"
 #include <cassert>
@@ -261,6 +261,7 @@ static void TestShopMarkerReturnFade() {
     play.sceneId = SCENE_ICHIBA;
     play.roomCtx.curRoom.num = 0;
     play.roomCtx.curRoom.segment = &play;
+    gSaveContext.save.entrance = ENTRANCE(WEST_CLOCK_TOWN, 5);
     Player_StartMode_D(&play, &player);
 
     // The trading post exit lands at West Clock Town 5. Use the shipped
@@ -269,53 +270,47 @@ static void TestShopMarkerReturnFade() {
     require(type == TRANS_TYPE_FADE_BLACK, "West Clock Town shop returns select a black fade");
     gSaveContext.transFadeDuration = NativeFadeDuration(type);
     play.transitionTrigger = TRANS_TRIGGER_END;
+
+    const auto arrivalShop = [] {
+        return CanDrawWorldMarkers(&play) ? EntranceMarkerHost::ArrivalShopDoorway(&play, &player) : -1;
+    };
+    const int32_t tradingPost = ENTRANCE(TRADING_POST, 0);
+    require(arrivalShop() == tradingPost, "the return spawn resolves the shop before fade setup");
+
     play.transitionMode = TRANS_MODE_INSTANCE_RUNNING;
     play.transitionCtx.fbdemoType = FBDEMO_FADE;
     auto& fade = play.transitionCtx.instanceData.fade;
     TransitionFade_SetType(&fade, TRANS_INSTANCE_TYPE_FILL_OUT);
     TransitionFade_Start(&fade);
 
-    const auto opacity = [](int32_t source = ENTRANCE(TRADING_POST, 0)) {
-        return CanDrawWorldMarkers(&play) && EntranceMarkerHost::IsShopDoorway(source)
-                   ? MmSceneEntry::ShopMarkerRevealOpacity(&play, &player)
-                   : 0.f;
-    };
-    require(EntranceMarkerHost::IsShopDoorway(ENTRANCE(BOMB_SHOP, 0)) &&
-                !EntranceMarkerHost::IsShopDoorway(ENTRANCE(WEST_CLOCK_TOWN, 5)) &&
-                !EntranceMarkerHost::IsShopDoorway(ENTRANCE(WOODFALL_TEMPLE, 0)),
-            "only shop entry anchors qualify during the incoming fade");
-    require(opacity() == 0.f, "the entrance card stays hidden on the fully covered arrival frame");
-    int firstDraw = 0;
-    int halfOpacity = 0;
+    require(fade.color.a == 255 && arrivalShop() == tradingPost,
+            "the first rendered frame admits the shop card even when the street is fully covered");
     for (frame = 1; !TransitionFade_IsDone(&fade); ++frame) {
         TransitionFade_Update(&fade, 3);
-        const float visible = opacity();
-        require(visible == (255 - fade.color.a) / 255.f, "returning entrance marker fades in with the street");
-        if (!firstDraw && visible > 0.f)
-            firstDraw = frame;
-        if (!halfOpacity && visible >= 0.5f)
-            halfOpacity = frame;
+        require(arrivalShop() == tradingPost, "the same shop stays eligible throughout the arrival fade");
     }
-    // Play_UpdateTransition observes isDone on the following update.
-    const int previousFirstDraw = frame;
-    // At the midpoint the native 8-bit conversion truncates 127.5 to 127.
-    require(firstDraw == 1 && halfOpacity == 11 && previousFirstDraw == 21,
-            "the shop return used to suppress the card for the full 20-update fade");
-    require(Player_InCsMode(&play) && opacity() == 1.f, "the card can reach full opacity during the entry walk");
+    require(Player_InCsMode(&play), "the entire reveal test runs during the entry walk");
 
     play.roomCtx.status = 1;
-    require(opacity() == 0.f, "the shop marker waits for the return room to load");
+    require(arrivalShop() == -1, "the shop card waits for the return room to load");
     play.roomCtx.status = 0;
     player.csAction = PLAYER_CSACTION_1;
-    require(opacity() == 0.f, "scripted actions still suppress the card");
+    require(arrivalShop() == -1, "scripted actions still suppress the card");
     player.csAction = PLAYER_CSACTION_NONE;
     play.transitionTrigger = TRANS_TRIGGER_START;
-    require(opacity() == 0.f, "outgoing fades still suppress the card");
+    require(arrivalShop() == -1, "outgoing fades still suppress the card");
     play.transitionTrigger = TRANS_TRIGGER_END;
-    play.transitionCtx.fbdemoType = FBDEMO_WIPE1;
-    require(opacity() == 0.f, "non-fade transition data is never read as a fade opacity");
-    std::printf("PASS: shop glyph and title reveal on update %d, reach half opacity on %d, and previously waited until %d\n",
-                firstDraw, halfOpacity, previousFirstDraw);
+    gTransitionTileState = TRANS_TILE_READY;
+    require(arrivalShop() == -1, "a tile transition capture suppresses the card");
+    gTransitionTileState = TRANS_TILE_OFF;
+
+    gSaveContext.save.entrance = ENTRANCE(WEST_CLOCK_TOWN, 6);
+    require(arrivalShop() == ENTRANCE(BOMB_SHOP, 0), "the spawn selects the specific shop just exited");
+    gSaveContext.save.entrance = ENTRANCE(WEST_CLOCK_TOWN, 3);
+    require(arrivalShop() == -1, "an unrelated entrance gets no arrival shop card");
+    gSaveContext.save.entrance = ENTRANCE(SOUTHERN_SWAMP_CLEARED, 5);
+    require(arrivalShop() == ENTRANCE(MAGIC_HAGS_POTION_SHOP, 0), "the cleared swamp uses its paired shop return");
+    std::puts("PASS: the returning shop card is eligible on the first loaded frame, including a fully covered fade");
 }
 
 static void tickItem(EnItem00* item) {

@@ -5,6 +5,7 @@
 #include "hud/WorldCardRange.h"
 #include "rando/CrossEntranceBoss.h"
 #include "rando/CrossEntranceMmGrottos.inc.h"
+#include "rando/SoloEntranceMmOverworld.h"
 #include <algorithm>
 #include <array>
 #include <span>
@@ -25,13 +26,18 @@ extern "C" {
 }
 
 namespace EntranceMarkerHost {
-static bool IsShopDoorway(int32_t source) {
+static int32_t ArrivalShopDoorway(const PlayState* play, const Player* player) {
+    if (!MmSceneEntry::CanShowShopArrival(play, player)) {
+        return -1;
+    }
+    const int32_t arrival = ComboSoloMmOverworld::Canonicalize(gSaveContext.save.entrance);
     const auto& interiors = ComboCrossMmCatalogue::Interiors();
-    return std::any_of(interiors.begin(), interiors.end(), [source](const auto& interior) {
+    const auto shop = std::find_if(interiors.begin(), interiors.end(), [arrival](const auto& interior) {
         using ComboCrossMmCatalogue::InteriorKind;
-        return interior.entrance == source &&
+        return interior.exit == arrival &&
                (interior.kind == InteriorKind::ShopDoor || interior.kind == InteriorKind::ShopPassage);
     });
+    return shop != interiors.end() ? shop->entrance : -1;
 }
 
 namespace {

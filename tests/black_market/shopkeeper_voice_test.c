@@ -95,6 +95,8 @@ static int lastText;
 static int notebookEvents;
 static unsigned nativeSfxCount;
 static u16 lastNativeSfx;
+static int talkOffers;
+static int queuedCutscene;
 
 void MMTradingPostVoice_Play(MMTradingPostVoiceCue cue) {
     CaptureCue(cue);
@@ -113,6 +115,20 @@ void Message_BombersNotebookQueueEvent(PlayState* play, u8 event) {
     assert(event == BOMBERS_NOTEBOOK_EVENT_MET_CURIOSITY_SHOP_MAN);
     notebookEvents++;
 }
+
+s32 Actor_OfferTalk(Actor* actor, PlayState* play, f32 radius) {
+    talkOffers++;
+    return true;
+}
+
+s16 Animation_GetLastFrame(void* animation) { return 30; }
+s32 SubS_ChangeAnimationByInfoS(SkelAnime* skel, AnimationInfoS* info, s32 index) { return true; }
+s16 CutsceneManager_GetCurrentCsId(void) { return CS_ID_NONE; }
+s16 CutsceneManager_Stop(s16 csId) { return csId; }
+void CutsceneManager_Queue(s16 csId) { queuedCutscene = csId; }
+PlayerMask Player_GetMask(PlayState* play) { return PLAYER_MASK_NONE; }
+void EnFsn_Haggle(EnFsn* shopkeeper, PlayState* play) {}
+void EnFsn_BeginInteraction(EnFsn* shopkeeper, PlayState* play) {}
 
 #include "shopkeeper_voice_actor.inc"
 
@@ -183,6 +199,28 @@ int main(void) {
     trader.actor.params = ENOSSAN_PART_TIME_WORKER;
     Message_PlayTextboxSfx(&play, NA_SE_VO_FPVO00);
     assert(nativeSfxCount == 9);
+
+    Player player = { 0 };
+    player.actor.world.pos = (Vec3f){ 0.0f, 1.0f, -30.0f };
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+    play.sceneId = SCENE_AYASHIISHOP;
+    shopkeeper.animIndex = FSN_ANIM_HANDS_ON_COUNTER_START;
+    shopkeeper.skelAnime.curFrame = 5.0f;
+    shopkeeper.lookToShopkeeperCsId = 7;
+    EnFsn_Idle(&shopkeeper, &play);
+    assert(shopkeeper.animIndex == FSN_ANIM_HANDS_ON_COUNTER_START && talkOffers == 0);
+
+    shopkeeper.purahModel = &fittedModel;
+    const int cuesBeforeTalk = cueCount;
+    EnFsn_Idle(&shopkeeper, &play);
+    assert(shopkeeper.animIndex == FSN_ANIM_HANDS_ON_COUNTER_LOOP && talkOffers == 1);
+    assert(cueCount == cuesBeforeTalk);
+    shopkeeper.actor.flags |= ACTOR_FLAG_TALK;
+    EnFsn_Idle(&shopkeeper, &play);
+    assert(cueCount == cuesBeforeTalk + 1 && lastCue == MM_TRADING_POST_PURAH_GREETING && lastText == 0x29CC);
+    assert(shopkeeper.cutsceneState == ENFSN_CUTSCENESTATE_WAITING && queuedCutscene == 7);
+    assert(shopkeeper.actionFunc == EnFsn_BeginInteraction && !(shopkeeper.actor.flags & ACTOR_FLAG_TALK));
     puts("PASS both MM Purah shop actors filter stock textbox voices and preserve shop UI sounds");
+    puts("PASS Curiosity Shop Purah offers Talk during the native entry animation and greets on acceptance");
 }
 #endif
