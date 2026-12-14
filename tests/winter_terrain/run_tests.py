@@ -55,9 +55,8 @@ with tempfile.TemporaryDirectory(prefix='winter-terrain-') as tmp:
         '    // Keep the disabled specialization')]
     choice = engine[engine.index('        comb = LookupOrCreateColorCombiner(key);'):engine.index(
         '        for (int i = 0; i < 2; i++) {', engine.index('        comb = LookupOrCreateColorCombiner(key);'))]
-    uniforms = engine[engine.index('            const auto color = neutralizeShading ?'):engine.index(
-        '        // SOH [Enhancement] Toon lighting: world-space normal', engine.index('            const auto color = neutralizeShading ?'))]
-    uniforms = uniforms[:uniforms.rindex('        }')]
+    triangle_output = engine.index('    const size_t triangleStart =')
+    uniforms = compound(engine, engine.index('        if (use_grayscale) {', triangle_output))
     # Compile the actual renderer selection and attribute arithmetic. A fake
     # shader lookup/device observes its outputs; no second policy implementation.
     enum = compound(header, header.index('enum class ShaderOpts')) + ';\n'
@@ -70,15 +69,22 @@ with tempfile.TemporaryDirectory(prefix='winter-terrain-') as tmp:
 #include <memory>
 #include <vector>
 #include "fast/resource/type/Texture.h"
+#include "fast/shadow_eye_material.h"
 ''' + enum + rgba + r'''
 #define SHADER_OPT(opt) (uint64_t{1} << static_cast<int>(ShaderOpts::opt))
 struct State {
     struct Tile { unsigned tmem_index = 0; } texture_tile[8];
-    struct Loaded { struct Meta { std::shared_ptr<Fast::Texture> resource; } raw_tex_metadata; } loaded_texture[2];
+    struct Loaded {
+        struct Meta {
+            std::shared_ptr<Fast::Texture> resource;
+            bool playerEyeSegment = false;
+        } raw_tex_metadata;
+    } loaded_texture[2];
     unsigned first_tile_index = 0;
     bool grayscale = false, grayscale_normalize = false, grayscale_frost = false;
     RGBA grayscale_color{70,120,180,100};
 };
+using Fast::IsPlayerEyeTexture;
 struct Key { uint64_t options = 0; };
 struct Comb { bool usedTextures[2]{}; };
 bool actualUse;
@@ -102,15 +108,19 @@ int main() {
         bool use_grayscale = state.grayscale;
         Key key; if (use_grayscale) key.options |= SHADER_OPT(GRAYSCALE);
         Comb* comb;
+        // Terrain has no player model tint scope.
+        const bool useModelTint = false;
 ''' + primary + choice + r'''
         assert(neutralizeShading == (!is_rect && marked && actualUse && !(bits & 128)));
         assert(use_grayscale == (state.grayscale || neutralizeShading));
         assert(bool(key.options & SHADER_OPT(GRAYSCALE)) == use_grayscale);
         assert(state.grayscale == bool(bits & 8));
         assert(state.grayscale_color.r == 70 && state.grayscale_color.g == 120 && state.grayscale_color.b == 180);
-        if (use_grayscale) {
-            float mBufVbo[4]{}; unsigned mBufVboLen = 0;
+        assert(!(key.options & SHADER_OPT(SHADOW_EYE)));
+        const std::vector<RGBA> mModelTint;
+        float mBufVbo[4]{}; unsigned mBufVboLen = 0;
 ''' + uniforms + r'''
+        if (use_grayscale) {
             assert(mBufVboLen == 4);
             if (neutralizeShading) {
                 for (float value : mBufVbo) assert(value == 1.0f);

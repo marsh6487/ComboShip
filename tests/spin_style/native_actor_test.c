@@ -31,7 +31,7 @@ static Player player;
 static NeiSaveData nei;
 static int style = 6, effects = 1, element, denied, killed, consumes, resets,
            transformed, cone, fierceDeity, extendedEquipment;
-static s32 beamStyle, spawnDenied, spawnAttempts, wall, cape, infinite;
+static s32 beamStyle, legacyBeamStyle, otherBeamStyle, spawnDenied, spawnAttempts, wall, cape, infinite;
 static EnMThunder spawnedBeam;
 static LightNode node;
 
@@ -154,8 +154,17 @@ u8 FourSword_IsEquipped(void) { return 0; }
 s32 BossRemains_IsOdolwaWorn(void) { return 0; }
 s32 BossRemains_IsGohtWorn(void) { return 0; }
 int32_t CVarGetInteger(const char *key, int32_t fallback) {
-  if (!strcmp(key, SWORD_BEAM_CVAR))
-    return beamStyle;
+#ifdef HOST_MM
+  const char *beamKey = SWORD_BEAM_MM_CVAR, *otherBeamKey = SWORD_BEAM_OOT_CVAR;
+#else
+  const char *beamKey = SWORD_BEAM_OOT_CVAR, *otherBeamKey = SWORD_BEAM_MM_CVAR;
+#endif
+  if (!strcmp(key, beamKey))
+    return beamStyle >= 0 ? beamStyle : fallback;
+  if (!strcmp(key, otherBeamKey))
+    return otherBeamStyle;
+  if (!strcmp(key, SWORD_BEAM_LEGACY_CVAR))
+    return legacyBeamStyle;
   if (!strcmp(key, CW_SPIN_STYLE_CVAR))
     return style;
   if (!strcmp(key, CW_SPIN_ELEMENT_EFFECTS_CVAR))
@@ -241,8 +250,9 @@ Actor *Actor_Spawn(ActorContext *c, PlayState *p, s16 id, f32 x, f32 y, f32 z, s
 }
 
 f32 Math_Vec3f_DistXYZ(Vec3f *from, Vec3f *to) { return to->z - from->z; }
-s16 Math_Vec3f_Yaw(Vec3f *from, Vec3f *to) { return 0; }
-s16 Math_Vec3f_Pitch(Vec3f *from, Vec3f *to) { return 0; }
+f32 Player_GetHeight(Player *p) { return 44.0f; }
+s16 Math_Vec3f_Yaw(Vec3f *from, Vec3f *to) { return 0x1800; }
+s16 Math_Vec3f_Pitch(Vec3f *from, Vec3f *to) { return 0x800; }
 f32 Math_SinS(s16 angle) { return 0.0f; }
 f32 Math_CosS(s16 angle) { return angle == (s16)0x8000 ? -1.0f : 1.0f; }
 s32 BgCheck_EntityLineTest1(CollisionContext *ctx, Vec3f *from, Vec3f *to, Vec3f *hit, CollisionPoly **poly,
@@ -282,7 +292,9 @@ static void setup(EnMThunder *s) {
   element = 0;
   denied = killed = consumes = resets = transformed = cone = 0;
   fierceDeity = extendedEquipment = 0;
-  beamStyle = spawnDenied = spawnAttempts = wall = cape = infinite = 0;
+  beamStyle = -1;
+  legacyBeamStyle = otherBeamStyle = SWORD_BEAM_OFF;
+  spawnDenied = spawnAttempts = wall = cape = infinite = 0;
 }
 
 static void test_optional_beam(EnMThunder *native) {
@@ -294,13 +306,18 @@ static void test_optional_beam(EnMThunder *native) {
   player.focusActor = &target;
   CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
 
-  beamStyle = SWORD_BEAM_SHADOW;
+  otherBeamStyle = SWORD_BEAM_FIERCE_DEITY;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
+  legacyBeamStyle = SWORD_BEAM_SHADOW;
+  beamStyle = SWORD_BEAM_OFF;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
+  beamStyle = -1;
   player.focusActor = NULL;
+  // An unset limb cache must still launch an unaimed beam near the player.
+  player.actor.world.pos = (Vec3f){10.0f, 5.0f, 0.0f};
+  player.heldItemAction = PLAYER_IA_HAMMER;
   CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
-  player.focusActor = &target;
-  target.focus.pos.z = 400.0f;
-  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
-  target.focus.pos.z = 100.0f;
+  player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
   MAGIC_ACQUIRED = 0;
   MAGIC_AMOUNT = 0;
   gSaveContext.magicState = MAGIC_STATE_CONSUME_SETUP;
@@ -311,6 +328,9 @@ static void test_optional_beam(EnMThunder *native) {
   CHECK(gSaveContext.magicState == MAGIC_STATE_CONSUME_SETUP && consumes == 0);
   CHECK(!spawnedBeam.spinStyle.eligible && spawnedBeam.actor.room == 2);
   CHECK(spawnedBeam.collider.dim.height == OPTIONAL_BEAM_HEIGHT);
+  CHECK(spawnedBeam.actor.world.pos.x == player.actor.world.pos.x);
+  CHECK(spawnedBeam.actor.world.pos.y == 5.0f + Player_GetHeight(&player) * 0.55f);
+  CHECK(spawnedBeam.actor.world.rot.x == 0 && spawnedBeam.actor.world.rot.y == player.actor.shape.rot.y);
 #ifdef HOST_MM
   CHECK(spawnedBeam.type == ENMTHUNDER_TYPE_SHADOW_BEAM);
   CHECK(FLAGS(&spawnedBeam.collider) == DMG_SWORD);
@@ -324,7 +344,14 @@ static void test_optional_beam(EnMThunder *native) {
   CHECK(!OptionalBeam_Move(&play, &spawnedBeam.actor) && spawnedBeam.actor.update == NULL && killed == 1);
   CHECK(spawnedBeam.actor.world.pos.z == OPTIONAL_BEAM_SPEED);
   beamStyle = SWORD_BEAM_FIERCE_DEITY;
+  player.actor.shape.rot.y = 0x2600;
+  player.focusActor = &target;
+  target.focus.pos.z = 400.0f;
   CHECK(EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 3);
+  CHECK(spawnedBeam.actor.world.rot.x == 0 && spawnedBeam.actor.world.rot.y == 0x2600);
+  target.focus.pos.z = 100.0f;
+  CHECK(EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 4);
+  CHECK(spawnedBeam.actor.world.rot.x == 0x800 && spawnedBeam.actor.world.rot.y == 0x1800);
   CHECK(MAGIC_AMOUNT == 0 && consumes == 0);
 #ifdef HOST_MM
   CHECK(spawnedBeam.type == ENMTHUNDER_TYPE_FIERCE_BEAM);
@@ -335,7 +362,7 @@ static void test_optional_beam(EnMThunder *native) {
   Color_RGBA8 red = OptionalBeam_PrimColor(true);
   Color_RGBA8 shadow = OptionalBeam_EnvColor(true);
   CHECK(blue.b > blue.r && red.r > red.b && shadow.r < 20 && shadow.g < 20 && shadow.b < 20);
-  puts("PASS Off, Fierce Deity and Shadow beam settings, free casts and wall collision");
+  puts("PASS per-game sword beams, forward and aimed free casts, legacy preference and wall collision");
 }
 
 int main(void) {

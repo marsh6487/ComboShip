@@ -307,6 +307,14 @@
         @if(o_grayscale)
             float intensity = (texel.r + texel.g + texel.b) / 3.0;
             vec3 new_texel = vGrayscaleColor.rgb * intensity;
+            @if(o_shadow_eye && o_textures[0])
+                // Eye textures can share an atlas with skin, hair and eyelids.
+                vec3 eyeSample = texVal0.rgb;
+                float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
+                float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
+                float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+                new_texel = mix(new_texel, vec3(0.76, 0.16, 0.23) * intensity, eyeHighlight);
+            @end
             texel.rgb = mix(texel.rgb, new_texel, vGrayscaleColor.a);
         @end
 

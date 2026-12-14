@@ -367,6 +367,14 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
     @if(o_grayscale)
         float intensity = (texel.r + texel.g + texel.b) / 3.0;
         float3 new_texel = input.grayscale.rgb * intensity;
+        @if(o_shadow_eye && o_textures[0])
+            // Eye textures can share an atlas with skin, hair and eyelids.
+            float3 eyeSample = texVal0.rgb;
+            float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
+            float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
+            float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+            new_texel = lerp(new_texel, float3(0.76, 0.16, 0.23) * intensity, eyeHighlight);
+        @end
         texel.rgb = lerp(texel.rgb, new_texel, input.grayscale.a);
     @end
 

@@ -98,7 +98,8 @@ static s32 EnMThunder_IsOptionalBeam(s16 params) {
 }
 
 s32 EnMThunder_TrySpawnOptionalBeam(PlayState* play, Player* player) {
-    return OptionalBeam_TrySpawn(play, player, EN_M_THUNDER_FIERCE_BEAM, EN_M_THUNDER_SHADOW_BEAM);
+    return OptionalBeam_TrySpawn(play, player, SwordBeam_GetStyle(SWORD_BEAM_OOT_CVAR), EN_M_THUNDER_FIERCE_BEAM,
+                                 EN_M_THUNDER_SHADOW_BEAM);
 }
 
 static int EnMThunder_CanStyleSpin(PlayState* play, Player* player) {

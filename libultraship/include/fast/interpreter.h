@@ -92,6 +92,7 @@ enum class ShaderOpts {
     PRISM_SHADER, // 16-bit width
     TOON = 33, // Preserve Prism shader id bits 17..32.
     MODEL_OPACITY,
+    SHADOW_EYE,
     MAX
 };
 
@@ -126,6 +127,7 @@ struct CCFeatures {
     bool opt_prim_depth;
     bool opt_toon; // SOH [Enhancement] toon lighting
     bool opt_model_opacity;
+    bool opt_shadow_eye;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];

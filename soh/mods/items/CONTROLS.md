@@ -202,7 +202,7 @@ Costs are `sSw97MagicSpellCosts` in `expansions/sw97/player/sw97_player_behavior
 | | Hold B in water | Whirlpool, while magic lasts |
 | | R + B on land | Fish school |
 | Twinmold | Press its equipped button | Wear or remove the remains |
-| Sword Beam (Graphics) | Sword slash while Z-targeting a nearby enemy | Fire the selected beam without magic |
+| Sword Beam (Graphics) | Slash with a regular sword. Z-target to aim at a nearby enemy. | Fire the selected beam without magic |
 
 ---
 

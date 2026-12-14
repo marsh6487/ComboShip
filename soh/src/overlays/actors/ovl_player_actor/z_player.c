@@ -15116,9 +15116,9 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     gSPSegment(POLY_OPA_DISP++, 0x0C, cullDList);
     gSPSegment(POLY_XLU_DISP++, 0x0C, cullDList);
-    const s32 shadowPlayer = (this == GET_PLAYER(play)) && this->actor.scale.y > 0.0f &&
-                             overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault &&
-                             CVarGetInteger(SHADOW_PLAYER_CVAR, 0);
+    const s32 localBody = this == GET_PLAYER(play) && this->actor.scale.y > 0.0f &&
+                          overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault;
+    const s32 shadowPlayer = localBody && CVarGetInteger(SHADOW_PLAYER_OOT_CVAR, ShadowPlayer_GetLegacyEnabled()) != 0;
     if (shadowPlayer) {
         ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     }
@@ -15179,7 +15179,9 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     if (shadowPlayer) {
         ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
-        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL_25Xlu);
+    }
+    if (localBody) {
+        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL_25Xlu, SWORD_BEAM_OOT_CVAR, shadowPlayer);
     }
 
     // FIX: Validate mask range to prevent crashes with custom items (masks are 1-8)

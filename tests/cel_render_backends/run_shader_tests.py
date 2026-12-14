@@ -146,6 +146,21 @@ int main(int argc,char** argv) {
    std::ofstream(output/(id+".vert"))<<vertex;
    std::ofstream(output/(id+".frag"))<<fragment;
    ++count;
+   if (f.opt_grayscale && f.usedTextures[0] && opacity) {
+    f.opt_shadow_eye=true;
+    auto eyeFragment=GL::expand(current[0],f);
+    auto eyeHlsl=DX::expand(current[1],f);
+    auto eyeMsl=Metal::expand(current[2],f);
+    assert(fragment.find("eyeHighlight")==std::string::npos);
+    for (const auto* shader : {&eyeFragment, &eyeHlsl, &eyeMsl}) {
+     assert(shader->find("eyeHighlight")!=std::string::npos);
+     assert(shader->find("eyeSample = texVal0.")!=std::string::npos);
+    }
+    std::ofstream(output/(id+"-shadow-eye.vert"))<<vertex;
+    std::ofstream(output/(id+"-shadow-eye.frag"))<<eyeFragment;
+    f.opt_shadow_eye=false;
+    ++count;
+   }
    }
   }
  }

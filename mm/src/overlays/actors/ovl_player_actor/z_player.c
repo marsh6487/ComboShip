@@ -6470,12 +6470,13 @@ void func_8083375C(Player* this, PlayerMeleeWeaponAnimation meleeWeaponAnim) {
     func_80833728(this, 1, dmgInfo->dmgFlags, damage);
 }
 
-void func_80833864(PlayState* play, Player* this, PlayerMeleeWeaponAnimation meleeWeaponAnim) {
+// Returns whether the optional beam owns this swing's projectile.
+static s32 Player_StartMeleeSwing(PlayState* play, Player* this, PlayerMeleeWeaponAnimation meleeWeaponAnim) {
     // Riding the Master Cycle: no melee, whatever is in his hands. This is the single door every
     // sword/stick/hammer swing goes through, so closing it here covers the B press, the combo
     // continuations and the jump slash in one place. Skijer's NEI
     if (MasterCycle_IsRiding()) {
-        return;
+        return false;
     }
 
     meleeWeaponAnim = CustomForms_NextComboMwa(this, Trident_NextComboMwa(this, meleeWeaponAnim));
@@ -6521,6 +6522,11 @@ void func_80833864(PlayState* play, Player* this, PlayerMeleeWeaponAnimation mel
         Player_AnimReplace_Setup(play, this, (ANIM_FLAG_1 | ANIM_FLAG_ENABLE_MOVEMENT | ANIM_FLAG_NOMOVE));
     }
     this->yaw = this->actor.shape.rot.y;
+    return meleeWeaponAnim < PLAYER_MWA_FLIPSLASH_START && EnMThunder_TrySpawnOptionalBeam(play, this);
+}
+
+void func_80833864(PlayState* play, Player* this, PlayerMeleeWeaponAnimation meleeWeaponAnim) {
+    Player_StartMeleeSwing(play, this, meleeWeaponAnim);
 }
 
 void func_80833998(Player* this, s32 invincibilityTimer) {
@@ -15069,9 +15075,9 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     gSPSegment(POLY_OPA_DISP++, 0x0C, cullDList);
     gSPSegment(POLY_XLU_DISP++, 0x0C, cullDList);
     PlayerTunic_BindLocalColor(play);
-    const s32 shadowPlayer = (this == GET_PLAYER(play)) && this->actor.scale.y > 0.0f &&
-                             overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault &&
-                             CVarGetInteger(SHADOW_PLAYER_CVAR, 0);
+    const s32 localBody = this == GET_PLAYER(play) && this->actor.scale.y > 0.0f &&
+                          overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault;
+    const s32 shadowPlayer = localBody && CVarGetInteger(SHADOW_PLAYER_MM_CVAR, ShadowPlayer_GetLegacyEnabled()) != 0;
     if (shadowPlayer) {
         ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     }
@@ -15088,7 +15094,9 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     if (shadowPlayer) {
         ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
-        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL25_Xlu);
+    }
+    if (localBody) {
+        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL25_Xlu, SWORD_BEAM_MM_CVAR, shadowPlayer);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);
@@ -16179,9 +16187,7 @@ s32 Player_ActionHandler_7(Player* this, PlayState* play) {
             if (CustomForms_StartMeleeSwing(this, play)) {
                 return true;
             }
-            func_80833864(play, this, meleeWeaponAnim);
-            if (meleeWeaponAnim < PLAYER_MWA_FLIPSLASH_START && this->actionFunc == Player_Action_84 &&
-                !MasterCycle_IsRiding() && EnMThunder_TrySpawnOptionalBeam(play, this)) {
+            if (Player_StartMeleeSwing(play, this, meleeWeaponAnim)) {
                 return true;
             }
             // Skijer's NEI: the OoT Master Sword fires a sword beam on a NORMAL slash at full health

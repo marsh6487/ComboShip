@@ -3,6 +3,7 @@
 // Release-specific presentation only. Keep the actual widget labels, IDs, CVars,
 // callbacks and gameplay defaults intact. Replace this inventory for the next release.
 #include "../gameplay/CrossoverMeshInterpolation.h"
+#include "../gameplay/PlayerGraphicsSettings.h"
 #include "../hud/CurrentSeasonHud.h"
 #include "../render/RecoveryPickupEffectSettings.h"
 
@@ -125,9 +126,10 @@ inline constexpr Entry kControls[]{
     { "gCombo.Rando.Shared.SoulsNpc", Kind::New, "Share matching NPC souls between the two games." },
     { "gCombo.Rando.Shared.SoulsAnimal", Kind::New, "Share matching animal souls between the two games." },
     { "gCombo.Rando.Shared.SoulsMisc", Kind::New, "Share matching miscellaneous souls between the two games." },
-    { "gEnhancements.SwordBeam", Kind::New, "Choose a free blue or black-and-red sword beam in Graphics." },
-    { "gEnhancements.ShadowPlayer", Kind::New,
-      "Turn on Shadow Player in Graphics for a translucent palette, glowing eyes, and a black-and-red shimmer." },
+    { SWORD_BEAM_OOT_CVAR, Kind::New, SWORD_BEAM_TOOLTIP },
+    { SWORD_BEAM_MM_CVAR, Kind::New, SWORD_BEAM_TOOLTIP },
+    { SHADOW_PLAYER_OOT_CVAR, Kind::New, SHADOW_PLAYER_TOOLTIP },
+    { SHADOW_PLAYER_MM_CVAR, Kind::New, SHADOW_PLAYER_TOOLTIP },
     { "gEnhancements.HideNonTransformationMasks", Kind::New,
       "Hide worn non-transformation masks in both games while keeping their effects active." },
     { "gEnhancements.TrueHiddenUI", Kind::New,

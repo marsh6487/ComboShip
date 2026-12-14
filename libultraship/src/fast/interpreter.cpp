@@ -2563,6 +2563,15 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
 
         comb = LookupOrCreateColorCombiner(key);
         neutralizeShading = !useModelTint && neutralizeShading && comb->usedTextures[0];
+        if (useModelTint && comb->usedTextures[0]) {
+            const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index]
+                                      .raw_tex_metadata;
+            if (texture.playerEyeSegment ||
+                (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path))) {
+                key.options |= SHADER_OPT(SHADOW_EYE);
+                comb = LookupOrCreateColorCombiner(key);
+            }
+        }
         if (neutralizeShading && !use_grayscale) {
             // Local shader selection only: never alter persistent RDP grayscale
             // state or the colors that a following actor/water draw inherits.
@@ -2774,13 +2783,6 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                                mTriangleState.reusePackedVertices && !is_rect;
     const uint8_t vertexIndices[3] = { vtx1_idx, vtx2_idx, vtx3_idx };
     const size_t triangleStart = mBufVboLen;
-    bool modelEye = false;
-    if (useModelTint && usedTextures[0]) {
-        const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
-        modelEye = texture.playerEyeSegment ||
-                   (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path));
-    }
-
     for (int i = 0; i < 3; i++) {
         const auto index = vertexIndices[i];
         if (indexed && index < MAX_VERTICES && (mIndexedVertexMask & (uint64_t{1} << index))) {
@@ -2873,7 +2875,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (use_grayscale) {
             auto color = neutralizeShading ? RGBA{ 255, 255, 255, 255 } : mRdp->grayscale_color;
             if (useModelTint) {
-                color = modelEye ? RGBA{ 255, 52, 78, 255 } : mModelTint.back();
+                color = mModelTint.back();
             }
             const unsigned sum = unsigned(color.r) + color.g + color.b;
             // All backends multiply mean texel RGB by these float attributes.
@@ -7370,6 +7372,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_prim_depth = (shader_id1 & SHADER_OPT(PRIM_DEPTH)) != 0;
     cc_features->opt_toon = (shader_id1 & SHADER_OPT(TOON)) != 0; // SOH [Enhancement] toon lighting
     cc_features->opt_model_opacity = (shader_id1 & SHADER_OPT(MODEL_OPACITY)) != 0;
+    cc_features->opt_shadow_eye = (shader_id1 & SHADER_OPT(SHADOW_EYE)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

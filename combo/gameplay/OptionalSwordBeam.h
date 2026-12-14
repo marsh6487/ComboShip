@@ -1,8 +1,7 @@
 #ifndef COMBO_OPTIONAL_SWORD_BEAM_H
 #define COMBO_OPTIONAL_SWORD_BEAM_H
 
-#include "SwordBeamSetting.h"
-#include <libultraship/bridge/consolevariablebridge.h>
+#include "PlayerGraphicsPreferences.h"
 
 #define OPTIONAL_BEAM_SPEED 28.0f
 #define OPTIONAL_BEAM_FADE_STEP 0.085f
@@ -37,23 +36,25 @@ static inline s32 OptionalBeam_Move(PlayState* play, Actor* beam) {
     return true;
 }
 
-static inline s32 OptionalBeam_TrySpawn(PlayState* play, Player* player, s16 fierceParams, s16 shadowParams) {
-    s32 style = CVarGetInteger(SWORD_BEAM_CVAR, SWORD_BEAM_OFF);
+static inline s32 OptionalBeam_TrySpawn(PlayState* play, Player* player, s32 style, s16 fierceParams,
+                                        s16 shadowParams) {
     if ((style != SWORD_BEAM_FIERCE_DEITY && style != SWORD_BEAM_SHADOW) ||
         !SwordElement_IsRegularSword(play, player) || Play_InCsMode(play)) {
         return false;
     }
+    // Limb draw caches may be stale on the first swing after a scene load.
+    Vec3f origin = player->actor.world.pos;
+    origin.y += Player_GetHeight(player) * 0.55f;
+    s16 pitch = 0;
+    s16 yaw = player->actor.shape.rot.y;
     Actor* target = player->focusActor;
-    if (!Player_CheckHostileLockOn(player) || target == NULL || target->update == NULL ||
-        (target->category != ACTORCAT_ENEMY && target->category != ACTORCAT_BOSS)) {
-        return false;
+    if (target != NULL && target->update != NULL && Player_CheckHostileLockOn(player) &&
+        (target->category == ACTORCAT_ENEMY || target->category == ACTORCAT_BOSS) &&
+        Math_Vec3f_DistXYZ(&origin, &target->focus.pos) <= OPTIONAL_BEAM_MAX_TARGET_DISTANCE) {
+        pitch = Math_Vec3f_Pitch(&origin, &target->focus.pos);
+        yaw = Math_Vec3f_Yaw(&origin, &target->focus.pos);
     }
-    Vec3f* origin = &player->bodyPartsPos[PLAYER_BODYPART_WAIST];
-    if (Math_Vec3f_DistXYZ(origin, &target->focus.pos) > OPTIONAL_BEAM_MAX_TARGET_DISTANCE) {
-        return false;
-    }
-    return Actor_Spawn(&play->actorCtx, play, ACTOR_EN_M_THUNDER, origin->x, origin->y, origin->z,
-                       Math_Vec3f_Pitch(origin, &target->focus.pos), Math_Vec3f_Yaw(origin, &target->focus.pos), 0,
+    return Actor_Spawn(&play->actorCtx, play, ACTOR_EN_M_THUNDER, origin.x, origin.y, origin.z, pitch, yaw, 0,
                        style == SWORD_BEAM_SHADOW ? shadowParams : fierceParams) != NULL;
 }
 

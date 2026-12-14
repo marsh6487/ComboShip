@@ -140,6 +140,8 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             flags += ["-DGFX_HAS_INDEXED_TRIANGLES=1"]
         if "CurrentModelOpacity()" in header:
             flags += ["-DGFX_HAS_MODEL_OPACITY=1"]
+        if "opt_shadow_eye" in header:
+            flags += ["-DGFX_HAS_SHADOW_EYE=1"]
         subprocess.run([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", *flags,
                         "-I" + str(build), "-I" + str(build / "fast"), "-I" + str(ROOT / "libultraship/include"),
                         str(ROOT / "libultraship/tests/gfx_triangle_run_test.cpp"), "-o", str(binary)], check=True)

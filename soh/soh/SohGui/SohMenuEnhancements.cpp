@@ -4,6 +4,7 @@
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
+#include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
 #include "combo/gui/ContainerColorsMenu.h"
@@ -918,6 +919,19 @@ void SohMenu::AddMenuEnhancements() {
         .WindowName("Spin Attack##OOT")
         .HideInSearch(true)
         .Options(WindowButtonOptions().EmbedWindow(false).Tooltip("Keep spin attack settings open while playing."));
+    AddWidget(path, SWORD_BEAM_LABEL, WIDGET_CVAR_COMBOBOX)
+        .CVar(SWORD_BEAM_OOT_CVAR)
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap({ { SWORD_BEAM_OFF, "Off" },
+                                 { SWORD_BEAM_FIERCE_DEITY, "Fierce Deity" },
+                                 { SWORD_BEAM_SHADOW, "Shadow" } })
+                     .DefaultIndex(SwordBeam_GetLegacyStyle())
+                     .Tooltip(SWORD_BEAM_TOOLTIP));
+    AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(SHADOW_PLAYER_OOT_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(ShadowPlayer_GetLegacyEnabled()).Tooltip(SHADOW_PLAYER_TOOLTIP));
     AddWidget(path, "Spin Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CW_SPIN_STYLE_CVAR)
         .Options(ComboboxOptions()

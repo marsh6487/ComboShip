@@ -1,8 +1,7 @@
 #ifndef COMBO_SHADOW_PLAYER_DRAW_H
 #define COMBO_SHADOW_PLAYER_DRAW_H
 
-#define SHADOW_PLAYER_CVAR "gEnhancements.ShadowPlayer"
-#define SHADOW_PLAYER_LABEL "Shadow Player"
+#include "../gameplay/PlayerGraphicsPreferences.h"
 
 #define ShadowPlayer_Push(opa, xlu)                         \
     do {                                                    \

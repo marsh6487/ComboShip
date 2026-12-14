@@ -1131,6 +1131,42 @@ static void modelOpacityTest() {
 }
 #endif
 
+#ifdef GFX_HAS_SHADOW_EYE
+static void shadowEyeTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    cmd.words.w0 = 1;
+    cmd.words.w1 = 0x584479A6;
+    F3DGfx* cursor = &cmd;
+    auto& eyeTexture = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto draw = [&] {
+        f.gfx.GfxSpTri1(0, 1, 2, false);
+        return f.backend.active->features.opt_shadow_eye;
+    };
+    eyeTexture.playerEyeSegment = true;
+    beginRun(f.gfx, true);
+    require(!draw(), "native eye material must use stock coloring outside the shadow scope");
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+    require(draw() && draw(), "native eye material must retain the highlight throughout a triangle run");
+
+    eyeTexture.playerEyeSegment = false;
+    eyeTexture.resource = std::make_shared<Texture>();
+    eyeTexture.resource->GetInitData()->Path = "alt/objects/object_link_boy/gLinkAdultEyesOpenTex";
+    beginRun(f.gfx, true);
+    require(draw(), "a named eye atlas without a segment source must receive per-texel highlights");
+
+    eyeTexture.resource->GetInitData()->Path = "alt/objects/object_link_boy/gLinkAdultTunicTex";
+    beginRun(f.gfx, true);
+    require(!draw() && f.backend.active->features.opt_grayscale,
+            "other shadow materials must keep the body palette");
+    eyeTexture.playerEyeSegment = true;
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    require(!draw() && !f.backend.active->features.opt_grayscale, "popping shadow tint must restore stock coloring");
+    std::cout << "PASS scoped shadow eye shader selection for native materials and replacement atlases\n";
+}
+#endif
+
 int main(int argc, char** argv) {
     bool reference = false, bench = false, indexBench = false;
     for (int i = 1; i < argc; ++i) {
@@ -1146,6 +1182,9 @@ int main(int argc, char** argv) {
 #endif
 #ifdef GFX_HAS_MODEL_OPACITY
     if (!reference) modelOpacityTest();
+#endif
+#ifdef GFX_HAS_SHADOW_EYE
+    if (!reference) shadowEyeTest();
 #endif
     if (!reference) {
         grayscaleBrightnessTest();
