@@ -451,8 +451,7 @@ void SohMenu::AddMenuSettings() {
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Advanced Graphics Options", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, SWORD_BEAM_LABEL, WIDGET_CUSTOM)
-        .CustomFunction([](WidgetInfo&) { SwordBeamMenu::Draw(); });
+    AddWidget(path, SWORD_BEAM_LABEL, WIDGET_CUSTOM).CustomFunction([](WidgetInfo&) { SwordBeamMenu::Draw(); });
     AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(SHADOW_PLAYER_CVAR)
         .RaceDisable(false)

@@ -1432,8 +1432,8 @@ static void BossRemains_SyncGohtSword(PlayState* play, Player* player) {
 namespace {
 bool Twinmold_CanWear(PlayState* play, Player* player) {
     return RemainsEnabled() && play != nullptr && player != nullptr && player == GET_PLAYER(play) &&
-           !(player->stateFlags1 & PLAYER_STATE1_DEAD) && RemainsOwned(3) &&
-           !Sm64Mario_IsActive() && !BanjoMask_IsEquipped(play, player) && !TransformMasks_IsTransformedAny();
+           !(player->stateFlags1 & PLAYER_STATE1_DEAD) && RemainsOwned(3) && !Sm64Mario_IsActive() &&
+           !BanjoMask_IsEquipped(play, player) && !TransformMasks_IsTransformedAny();
 }
 
 void RegisterTwinmoldSessionReset() {

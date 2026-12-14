@@ -75,13 +75,14 @@ static inline void OptionalBeam_DrawColors(Gfx** disp, u16 alpha, s32 shadow) {
 }
 
 static inline void OptionalBeam_Pulse(PlayState* play, Actor* beam, LightInfo* light, f32 fade, s32 shadow,
-                                     void (*spawnSpark)(PlayState*, Vec3f*, Vec3f*, Vec3f*, Color_RGBA8*, Color_RGBA8*)) {
+                                      void (*spawnSpark)(PlayState*, Vec3f*, Vec3f*, Vec3f*, Color_RGBA8*,
+                                                         Color_RGBA8*)) {
     Color_RGBA8 prim = OptionalBeam_PrimColor(shadow);
     Color_RGBA8 env = OptionalBeam_EnvColor(shadow);
     u32 phase = play->gameplayFrames & 7;
     f32 lightRadius = (80.0f + 10.0f * (phase < 4 ? phase : 8 - phase)) * fade;
-    Lights_PointNoGlowSetInfo(light, beam->world.pos.x, beam->world.pos.y, beam->world.pos.z,
-                              prim.r * fade, prim.g * fade, prim.b * fade, lightRadius);
+    Lights_PointNoGlowSetInfo(light, beam->world.pos.x, beam->world.pos.y, beam->world.pos.z, prim.r * fade,
+                              prim.g * fade, prim.b * fade, lightRadius);
     if (phase == 0 || phase == 4) {
         Vec3f velocity = { 0.0f, 0.8f, 0.0f };
         Vec3f accel = { 0.0f, -0.05f, 0.0f };

@@ -5,15 +5,15 @@
 #define SHADOW_PLAYER_LABEL "Shadow Player"
 
 #define ShadowPlayer_Push(opa, xlu)                         \
-    do {                                                   \
+    do {                                                    \
         gSPModelTintOpacityPush((opa)++, 88, 68, 121, 166); \
         gSPModelTintOpacityPush((xlu)++, 88, 68, 121, 166); \
     } while (0)
 
-#define ShadowPlayer_Pop(opa, xlu)        \
-    do {                                \
-        gSPModelOpacityPop((opa)++);     \
-        gSPModelOpacityPop((xlu)++);     \
+#define ShadowPlayer_Pop(opa, xlu)   \
+    do {                             \
+        gSPModelOpacityPop((opa)++); \
+        gSPModelOpacityPop((xlu)++); \
     } while (0)
 
 #endif

@@ -15076,7 +15076,6 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
         ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     }
 
-
     OverrideLimbDrawFlex bodyOverride = overrideLimbDraw;
     if (overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault && this->transformation == PLAYER_FORM_HUMAN &&
         !TransformMasks_IsTransformedAny() &&

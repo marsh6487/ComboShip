@@ -15123,7 +15123,6 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
         ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     }
 
-
     // Garo form replaces Player_DrawImpl with a null-body pass — its skel is
     // a custom non-Link-compatible 19-bone rig, so Link's draw logic can't
     // walk it. Instead we run SkelAnime_DrawFlexLod with mesh suppressed so

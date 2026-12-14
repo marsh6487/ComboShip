@@ -276,8 +276,7 @@ static void CustomItems_CleanupUnequipped(Player* p, PlayState* play) {
         Handle_LightRod(p, play);
     if (gCustomItemState.dominionRodActive && !IsItemEquipped(ITEM_DOMINION_ROD))
         Handle_DominionRod(p, play);
-    if (!Cane_UltrahandOwnsInput(play) && gCustomItemState.somariaActive &&
-        !IsItemEquipped(ITEM_CANE_OF_SOMARIA))
+    if (!Cane_UltrahandOwnsInput(play) && gCustomItemState.somariaActive && !IsItemEquipped(ITEM_CANE_OF_SOMARIA))
         Handle_CaneOfSomaria(p, play);
     if (gCustomItemState.hyliasGraceActive && !IsItemEquipped(ITEM_HYLIAS_GRACE))
         Handle_HyliasGrace(p, play);

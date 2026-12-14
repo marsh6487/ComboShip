@@ -61,8 +61,7 @@ static PlayState* sUltrahandInputPlay;
 static u32 sUltrahandInputFrame;
 
 u8 Cane_UltrahandOwnsInput(PlayState* play) {
-    return Pacci_UltrahandModeActive() ||
-           (sUltrahandInputPlay == play && sUltrahandInputFrame == play->gameplayFrames);
+    return Pacci_UltrahandModeActive() || (sUltrahandInputPlay == play && sUltrahandInputFrame == play->gameplayFrames);
 }
 
 void Cane_FilterPlayerInput(PlayState* play, Input* input) {
