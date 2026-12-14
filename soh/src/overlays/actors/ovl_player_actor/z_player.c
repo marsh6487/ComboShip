@@ -15105,6 +15105,8 @@ static Gfx* sMaskDlists[PLAYER_MASK_MAX - 1] = {
 
 static Vec3s D_80854864 = { 0, 0, 0 };
 
+#include "../../../../../combo/render/ShadowPlayerShimmer.h"
+
 void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList, OverrideLimbDrawOpa overrideLimbDraw) {
     static s32 D_8085486C = 255;
 
@@ -15178,6 +15180,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     if (shadowPlayer) {
         ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL_25Xlu);
     }
 
     // FIX: Validate mask range to prevent crashes with custom items (masks are 1-8)

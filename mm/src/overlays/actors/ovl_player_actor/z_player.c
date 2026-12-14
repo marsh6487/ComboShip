@@ -15060,6 +15060,8 @@ skipUpdate:
 #include "../../../../../combo/actors/LinkRagDollDraw.inc"
 #undef LINK_RAG_DOLL_HOST_MM
 
+#include "../../../../../combo/render/ShadowPlayerShimmer.h"
+
 void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
                          OverrideLimbDrawFlex overrideLimbDraw) {
     OPEN_DISPS(play->state.gfxCtx);
@@ -15087,6 +15089,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     if (shadowPlayer) {
         ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL25_Xlu);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);

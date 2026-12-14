@@ -128,7 +128,7 @@ inline constexpr Entry kControls[]{
     { "gEnhancements.SwordBeam", Kind::New,
       "Choose a free blue or black-and-red sword beam in Graphics." },
     { "gEnhancements.ShadowPlayer", Kind::New,
-      "Turn on Shadow Player in Graphics for the translucent palette and glowing eyes." },
+      "Turn on Shadow Player in Graphics for a translucent palette, glowing eyes, and a black-and-red shimmer." },
     { "gEnhancements.HideNonTransformationMasks", Kind::New,
       "Hide worn non-transformation masks in both games while keeping their effects active." },
     { "gEnhancements.TrueHiddenUI", Kind::New,
