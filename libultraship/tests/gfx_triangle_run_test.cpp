@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_material.h"
 
 namespace Fast {
 struct ShaderProgram {
