@@ -26,7 +26,8 @@ Message-font button glyphs (`sFontWidths`, indexed from `' '`): `\x9F` A · `\xA
 | | C in mid-air | Double jump, once per landing |
 | Deku Leaf | C on the ground | Wind gust that pushes objects and enemies |
 | | Hold C in the air | Glide. Drains magic |
-| Whip | C | Lash forward; latches onto beams and bars |
+| Whip | C, then C again | Aim, then lash. The whip latches onto beams and bars |
+| | C while locked on | Lash at the target |
 | | Stick while swinging | Steer the pendulum |
 | | Release | Launch with the swing's momentum |
 | Spinner | Hold C | Charge (longer = faster ride) |
@@ -184,7 +185,8 @@ Ultrahand (C opens the mode; B always leaves):
 | | R in water | Fish school |
 | | Hold B in water | Whirlpool, while magic lasts |
 | | R + B on land | Fish school |
-| Twinmold | — | Nothing yet: the Dark Link companion is stubbed |
+| Twinmold | Press its equipped button | Wear or remove the remains |
+| Sword Beam (Graphics) | Sword slash while Z-targeting a nearby enemy | Fire the selected beam without magic |
 
 ---
 

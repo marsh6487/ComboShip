@@ -155,6 +155,7 @@ extern "C" void Beetle_ResetTransient(Player* player,PlayState* play){
         !gCustomItemState.beetleFirstPersonActive&&!gCustomItemState.beetleGrabbed);
  ++beetleLifetimeResets;
 }
+extern "C" void Whip_ResetTransient(Player*,PlayState*){}
 void HGrace_ResetTransient(){} // Fairy reset behavior is exercised by tests/mm_grace.
 void GustJar_StopSfx(){} // Gust Jar source ownership is exercised by run_use_tests.py.
 void WolfLinkHost_Destroy(PlayState*,Player*){}

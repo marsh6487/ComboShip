@@ -212,7 +212,7 @@ static const ItemDescEntry sBossRemainsDescs[] = {
                          "for a thunder\nbolt (4 MP). R+B throws a bombchu." },
     { ITEM_REMAINS_GYORG, "Press its button to wear it.\nSwim like a Zora. In water R calls a\nfish school and B "
                           "holds a whirlpool;\non land R+B calls the fish." },
-    { ITEM_REMAINS_TWINMOLD, "Press its button to wear it.\nIts Dark Link companion is not\nimplemented yet." },
+    { ITEM_REMAINS_TWINMOLD, "Press its equipped button to wear\nor remove the remains." },
 };
 
 static const char* PauseItemDesc_Find(const ItemDescEntry* table, size_t count, u16 itemId) {

@@ -3,15 +3,19 @@
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "mods/extended_equipment.h"
+#include "mods/items/helpers/equip_helper.h"
 #include "overlays/effects/ovl_Effect_Ss_Blast/z_eff_ss_blast.h"
 #include "sword_element.h"
 #include "../../../../../combo/render/SpinAttackDraw.h"
 #include "../../../../../combo/render/SpinAttackRodStyle.h"
+#include "../../../../../combo/gameplay/OptionalSwordBeam.h"
 
 #define FLAGS 0
 
 // Sword beam params: bit 7 in lower byte signals sword beam mode
 #define EN_M_THUNDER_SWORD_BEAM_FLAG 0x80
+#define EN_M_THUNDER_FIERCE_BEAM (EN_M_THUNDER_SWORD_BEAM_FLAG | 0x20)
+#define EN_M_THUNDER_SHADOW_BEAM (EN_M_THUNDER_SWORD_BEAM_FLAG | 0x40)
 
 void EnMThunder_Init(Actor* thisx, PlayState* play);
 void EnMThunder_Destroy(Actor* thisx, PlayState* play);
@@ -89,6 +93,14 @@ void EnMThunder_SetupAction(EnMThunder* this, EnMThunderActionFunc actionFunc) {
     this->actionFunc = actionFunc;
 }
 
+static s32 EnMThunder_IsOptionalBeam(s16 params) {
+    return params == EN_M_THUNDER_FIERCE_BEAM || params == EN_M_THUNDER_SHADOW_BEAM;
+}
+
+s32 EnMThunder_TrySpawnOptionalBeam(PlayState* play, Player* player) {
+    return OptionalBeam_TrySpawn(play, player, EN_M_THUNDER_FIERCE_BEAM, EN_M_THUNDER_SHADOW_BEAM);
+}
+
 static int EnMThunder_CanStyleSpin(PlayState* play, Player* player) {
     if (SwordElement_IsRegularSword(play, player)) {
         return true;
@@ -163,9 +175,10 @@ void EnMThunder_Init(Actor* thisx, PlayState* play2) {
     //   spinTrailTexScroll = scroll (texture animation counter)
     //   dimmingIntensity   = scaleTarget (12.0 in MM, beam grows to this)
     if (this->actor.params & EN_M_THUNDER_SWORD_BEAM_FLAG) {
+        s32 optionalBeam = EnMThunder_IsOptionalBeam(this->actor.params);
         // MM EnMThunder_Init line 124: shape.rot.y = player.shape.rot.y + 0x8000.
         // Without this, movement formula (-80 * sin(shape.rot.y)) fires beam backward.
-        this->actor.shape.rot.y = player->actor.shape.rot.y + 0x8000;
+        this->actor.shape.rot.y = (optionalBeam ? this->actor.world.rot.y : player->actor.shape.rot.y) + 0x8000;
         // MM EnMThunder_Init line 125: shape.rot.x = -world.rot.x. The spawn passed the
         // pitch as rotX so BOTH world.rot.x AND shape.rot.x = +beamPitch — drawing the
         // crescent disc tilted edge-on, which reads as a "cone". Negate it so the flat
@@ -175,7 +188,7 @@ void EnMThunder_Init(Actor* thisx, PlayState* play2) {
         this->isUsingMagic = 0;   // No magic tracking
         // MM: scale starts at 0, ramps to scaleTarget (12) via Math_SmoothStepToF
         Actor_SetScale(&this->actor, 0.0f);
-        this->dimmingIntensity = 12.0f;  // scaleTarget (MM line 173)
+        this->dimmingIntensity = optionalBeam ? OPTIONAL_BEAM_SCALE : 12.0f;
         this->spinAttackTimer = 1.0f;    // lightColorFrac starts at 1.0 (MM line 184)
         this->spinAttackAlpha = 1.0f;    // alphaFrac starts at 1.0
         this->spinTrailTexScroll = 0.0f; // scroll counter
@@ -183,18 +196,21 @@ void EnMThunder_Init(Actor* thisx, PlayState* play2) {
         // Collider: DMG_SWORD_BEAM (0x02000000). Damage = 4 to match MM's FD sword beam (sDamages
         // max). Enemies that read CollisionCheck_GetSwordDamage get the FD value there; this
         // toucher.damage covers the few that read it directly.
-        this->collider.info.toucher.dmgFlags = 0x02000000; // DMG_SWORD_BEAM
-        this->collider.info.toucher.damage = 4;
-        this->collider.dim.height = 60;
-        this->collider.dim.yShift = -30;
-        this->actor.room = -1;
+        this->collider.info.toucher.dmgFlags = optionalBeam ? DMG_SLASH_MASTER : 0x02000000;
+        this->collider.info.toucher.damage = optionalBeam ? 2 : 4;
+        this->collider.dim.height = optionalBeam ? OPTIONAL_BEAM_HEIGHT : 60;
+        this->collider.dim.yShift = -this->collider.dim.height / 2;
+        if (!optionalBeam) {
+            this->actor.room = -1;
+        }
         // Light (MM line 184: lightColorFrac = 1.0)
         Lights_PointNoGlowSetInfo(&this->lightInfo, this->actor.world.pos.x, this->actor.world.pos.y,
-                                  this->actor.world.pos.z, 255, 255, 100, 800);
+                                  this->actor.world.pos.z, 255, 255, 100, optionalBeam ? 0 : 800);
         this->lightNode = LightContext_InsertLight(play, &play->lightCtx, &this->lightInfo);
         // SFX (MM line 181)
-        Audio_PlaySoundGeneral(NA_SE_IT_ROLLING_CUT_LV1, &player->actor.projectedPos, 4, &gSfxDefaultFreqAndVolScale,
-                               &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+        Audio_PlaySoundGeneral(optionalBeam ? NA_SE_IT_MAGIC_ARROW_SHOT : NA_SE_IT_ROLLING_CUT_LV1,
+                               &player->actor.projectedPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                               &gSfxDefaultReverb);
         EnMThunder_SetupAction(this, EnMThunder_SwordBeamAction);
         return;
     }
@@ -256,7 +272,9 @@ void EnMThunder_Destroy(Actor* thisx, PlayState* play) {
         CwSpinAttack_Original(&this->spinStyle, this->collider.info.toucher.dmgFlags);
     CwSpinAttack_Reset(&this->spinStyle);
     Collider_DestroyCylinder(play, &this->collider);
-    EnMThunder_AdjustEnvLights(play, 0.0f);
+    if (!EnMThunder_IsOptionalBeam(this->actor.params)) {
+        EnMThunder_AdjustEnvLights(play, 0.0f);
+    }
     LightContext_RemoveLight(play, &play->lightCtx, this->lightNode);
 }
 
@@ -503,6 +521,7 @@ void EnMThunder_SpinAttacking(EnMThunder* this, PlayState* play) {
 // Beam grows from scale 0 to scaleTarget(12), fades via lightColorFrac 1.0→0.0.
 // Movement: -80 * cos(pitch) along yaw, -80 * sin(pitch) vertically.
 static void EnMThunder_SwordBeamAction(EnMThunder* this, PlayState* play) {
+    s32 optionalBeam = EnMThunder_IsOptionalBeam(this->actor.params);
     // Alpha from lightColorFrac (MM lines 404-408)
     if (this->spinAttackTimer > (9.0f / 10.0f)) {
         this->spinAttackAlpha = 1.0f; // alphaFrac
@@ -511,7 +530,7 @@ static void EnMThunder_SwordBeamAction(EnMThunder* this, PlayState* play) {
     }
 
     // Lifetime: lightColorFrac steps toward 0 (MM line 410, rate 0.05 = ~20 frames)
-    if (Math_StepToF(&this->spinAttackTimer, 0.0f, 0.05f)) {
+    if (Math_StepToF(&this->spinAttackTimer, 0.0f, optionalBeam ? OPTIONAL_BEAM_FADE_STEP : 0.05f)) {
         Actor_Kill(&this->actor);
         return;
     }
@@ -531,10 +550,16 @@ static void EnMThunder_SwordBeamAction(EnMThunder* this, PlayState* play) {
     }
 
     // Movement: direct position update (MM lines 413-417)
-    f32 sp2C = -80.0f * Math_CosS(this->actor.world.rot.x);
-    this->actor.world.pos.x += sp2C * Math_SinS(this->actor.shape.rot.y);
-    this->actor.world.pos.z += sp2C * Math_CosS(this->actor.shape.rot.y);
-    this->actor.world.pos.y += -80.0f * Math_SinS(this->actor.world.rot.x);
+    if (optionalBeam) {
+        if (!OptionalBeam_Move(play, &this->actor)) {
+            return;
+        }
+    } else {
+        f32 sp2C = -80.0f * Math_CosS(this->actor.world.rot.x);
+        this->actor.world.pos.x += sp2C * Math_SinS(this->actor.shape.rot.y);
+        this->actor.world.pos.z += sp2C * Math_CosS(this->actor.shape.rot.y);
+        this->actor.world.pos.y += -80.0f * Math_SinS(this->actor.world.rot.x);
+    }
 
     // Scale ramps up to scaleTarget (MM line 419-420)
     Math_SmoothStepToF(&this->actor.scale.x, this->dimmingIntensity, 0.6f, 2.0f, 0.0f);
@@ -586,9 +611,15 @@ void EnMThunder_Update(Actor* thisx, PlayState* play) {
     // Sword beam: update light using lightColorFrac (MM EnMThunder_Update line 466-468)
     if (this->attackStrength == 2) {
         f32 lcf = this->spinAttackTimer; // lightColorFrac
-        Lights_PointNoGlowSetInfo(&this->lightInfo, this->actor.world.pos.x, this->actor.world.pos.y,
-                                  this->actor.world.pos.z, (s32)(lcf * 255.0f), (s32)(lcf * 255.0f),
-                                  (s32)(lcf * 100.0f), (s32)(lcf * 800.0f));
+        if (EnMThunder_IsOptionalBeam(this->actor.params)) {
+            if (this->actor.update != NULL) {
+                OptionalBeam_Pulse(play, &this->actor, &this->lightInfo, lcf,
+                                   this->actor.params == EN_M_THUNDER_SHADOW_BEAM, EffectSsKiraKira_SpawnSmall);
+            }
+        } else {
+            Lights_PointNoGlowSetInfo(&this->lightInfo, this->actor.world.pos.x, this->actor.world.pos.y,
+                                      this->actor.world.pos.z, lcf * 255.0f, lcf * 255.0f, lcf * 100.0f, lcf * 800.0f);
+        }
         return;
     }
 
@@ -842,8 +873,12 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
                    Gfx_TwoTexScroll(play->state.gfxCtx, 0, 0, 0, 16, 64, 1, 0,
                                     0x1FF - ((u16)(s32)(this->spinTrailTexScroll * 10.0f) & 0x1FF), 32, 128));
         // Colors: MM SWORDBEAM_REGULAR (lines 527-529)
-        gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x80, 170, 255, 255, alpha);
-        gDPSetEnvColor(POLY_XLU_DISP++, 0, 100, 255, 128);
+        if (EnMThunder_IsOptionalBeam(this->actor.params)) {
+            OptionalBeam_DrawColors(&POLY_XLU_DISP, alpha, this->actor.params == EN_M_THUNDER_SHADOW_BEAM);
+        } else {
+            gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x80, 170, 255, 255, alpha);
+            gDPSetEnvColor(POLY_XLU_DISP++, 0, 100, 255, 128);
+        }
         if (beamDL != NULL) {
             // MM DL from mm.o2r
             gSPDisplayList(POLY_XLU_DISP++, beamDL);

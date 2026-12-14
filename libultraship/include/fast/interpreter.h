@@ -249,6 +249,7 @@ struct RawTexMetadata {
     Fast::TextureType type;
     uint8_t autumnForestLayer = 0; // Requested forest identity survives private .meta payload paths.
     uint8_t zoraCosmeticLayer = 0;
+    bool playerEyeSegment = false;
 };
 
 #define MAX_LIGHTS 32
@@ -728,6 +729,7 @@ class Interpreter {
     typedef size_t ShaderId;
     std::stack<ShaderId> mShaderStack;
     std::vector<float> mModelOpacity;
+    std::vector<RGBA> mModelTint;
     float CurrentModelOpacity() const {
         return mModelOpacity.empty() ? 1.0f : mModelOpacity.back();
     }

@@ -1,3 +1,4 @@
+#include "../../../../../combo/render/ShadowPlayerDraw.h"
 #include "scene_exit.h"
 #include "ui_visibility.h"
 #include "soh/Enhancements/audio/SeasonWeather.h"
@@ -2947,6 +2948,9 @@ s32 Player_GetItemOnButton(PlayState* play, s32 index) {
  *    - Keep track of the current item button being held down
  */
 void Player_ProcessItemButtons(Player* this, PlayState* play) {
+    if (this == GET_PLAYER(play) && Cane_UltrahandOwnsInput(play)) {
+        return;
+    }
     s32 maskItemAction;
     s32 item;
     s32 i;
@@ -5481,6 +5485,10 @@ void func_80837948(PlayState* play, Player* this, s32 arg2) {
     // Boss Remains (Odolwa): every melee swing with magic fires a moth projectile forward, like the
     // FD sword beam below. Self-guards on Odolwa-worn + magic. Mirrors the MM 2ship melee-setup hook.
     BossRemains_OdolwaSwordMoth(play, this);
+
+    if (arg2 < PLAYER_MWA_FLIPSLASH_START && EnMThunder_TrySpawnOptionalBeam(play, this)) {
+        return;
+    }
 
     // FD sword beam: fire blue energy disk on B-attack while Z-targeting.
     // From MM z_player.c func_808332A0 (line 5465): spawns EN_M_THUNDER with pitch toward target.
@@ -14778,6 +14786,9 @@ void Player_Update(Actor* thisx, PlayState* play) {
         // logic reads play->state.input[0] (untouched) so cycling still works.
         // Mirrors the TransformMasks_FilterB pattern above.
         GustJar_FilterPlayerInput(&input);
+        if (this == GET_PLAYER(play)) {
+            Cane_FilterPlayerInput(play, &input);
+        }
         if (this == GET_PLAYER(play) && Beetle_HasFlightCamera(play)) {
             memset(&input, 0, sizeof(input));
         }
@@ -15103,6 +15114,13 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     gSPSegment(POLY_OPA_DISP++, 0x0C, cullDList);
     gSPSegment(POLY_XLU_DISP++, 0x0C, cullDList);
+    const s32 shadowPlayer = (this == GET_PLAYER(play)) && this->actor.scale.y > 0.0f &&
+                             overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault &&
+                             CVarGetInteger(SHADOW_PLAYER_CVAR, 0);
+    if (shadowPlayer) {
+        ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    }
+
 
     // Garo form replaces Player_DrawImpl with a null-body pass — its skel is
     // a custom non-Link-compatible 19-bone rig, so Link's draw logic can't
@@ -15156,6 +15174,10 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
                             this->currentTunic, this->currentBoots, this->actor.shape.face, bodyOverride,
                             Player_PostLimbDrawGameplay, this);
         }
+    }
+
+    if (shadowPlayer) {
+        ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
     }
 
     // FIX: Validate mask range to prevent crashes with custom items (masks are 1-8)
@@ -15483,6 +15505,7 @@ void Player_Destroy(Actor* thisx, PlayState* play) {
     if (this == GET_PLAYER(play)) {
         GustJar_StopSfx();
         Beetle_ResetTransient(this, play);
+        Whip_ResetTransient(this, play);
     }
 
     BgTokiSwd_EndTimePedestalArrival(play, this);

@@ -55,7 +55,7 @@ def main():
             source = (ROOT / host / "src/overlays/actors/ovl_En_M_Thunder/z_en_m_thunder.c").read_text()
             constants = [declaration(source, "sCylinderInit")]
             if host == "soh":
-                constants += [re.search(r'^#define EN_M_THUNDER_SWORD_BEAM_FLAG .*', source, re.M).group(0)]
+                constants += re.findall(r'^#define EN_M_THUNDER_(?:SWORD_BEAM_FLAG|FIERCE_BEAM|SHADOW_BEAM) .*', source, re.M)
                 constants += [declaration(source, name) for name in ("sSpinAttackDmgFlags", "sJumpAttackDmgFlags", "sSfxIds")]
             else:
                 constants += ["#define ENMTHUNDER_TYPE_MAX 4", re.search(r'typedef enum \{.*?\} EnMThunderSubType;', source, re.S).group(0),
@@ -63,9 +63,13 @@ def main():
             names = ["EnMThunder_CanStyleSpin", "EnMThunder_InitStyle", "EnMThunder_PreviewStyle",
                      "EnMThunder_ReleaseStyle", "EnMThunder_VisualStyle", "EnMThunder_BurstStyle"]
             if host == "soh": names += ["EnMThunder_SetupAction"]
-            names += ["EnMThunder_Init", "EnMThunder_ChargingSpinAttack" if host == "soh" else "EnMThunder_Charge",
-                      "EnMThunder_Destroy"]
-            (temp / "spin_actor_production.inc").write_text("\n".join(constants + [function(source, n) for n in names]))
+            names += ["EnMThunder_IsOptionalBeam", "EnMThunder_TrySpawnOptionalBeam", "EnMThunder_Init",
+                      "EnMThunder_ChargingSpinAttack" if host == "soh" else "EnMThunder_Charge", "EnMThunder_Destroy"]
+            magic = (ROOT / host / "mods/items/helpers/equip_helper.c").read_text()
+            magic_helpers = [function(magic, name) for name in
+                             ("ItemMagic_IsInfinite", "ItemMagic_HasEnough", "ItemMagic_Consume")]
+            (temp / "spin_actor_production.inc").write_text(
+                "\n".join(constants + magic_helpers + [function(source, n) for n in names]))
             selected = [*flags, "-I" + directory, "-ffunction-sections", "-fdata-sections"]
             if host == "mm": selected += ["-DHOST_MM"]
             if "--sanitize" in sys.argv:

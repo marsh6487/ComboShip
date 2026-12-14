@@ -2992,6 +2992,15 @@ typedef union Gfx {
         _g->words.w1 = _SHIFTL(alpha, 0, 8);                           \
     })
 
+// The tinted variant also maps the model's lightness to a color across child materials.
+// The existing pop command restores both opacity and tint.
+#define gSPModelTintOpacityPush(pkt, r, g, b, alpha)                                   \
+    _DW({                                                                              \
+        Gfx* _g = (Gfx*)(pkt);                                                         \
+        _g->words.w0 = _SHIFTL(G_MODEL_OPACITY_PUSH, 24, 8) | 1;                       \
+        _g->words.w1 = _SHIFTL(r, 24, 8) | _SHIFTL(g, 16, 8) | _SHIFTL(b, 8, 8) | _SHIFTL(alpha, 0, 8); \
+    })
+
 #define gSPModelOpacityPop(pkt)                                         \
     _DW({                                                               \
         Gfx* _g = (Gfx*)(pkt);                                          \

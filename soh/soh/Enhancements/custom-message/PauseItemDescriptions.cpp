@@ -218,7 +218,7 @@ static const ItemDescEntry sBossRemainsDescs[] = {
       "Press its button to wear it.&Swim like a Zora. In water R calls a&fish school and B holds a whirlpool;&on "
       "land R+B calls the fish." },
     { MM_QUEST_POINT_ITEM(3), TEXT_DESC_REMAINS_TWINMOLD,
-      "Press its button to wear it.&Its Dark Link companion is not&implemented yet." },
+      "Press its equipped button to wear&or remove the remains." },
 };
 
 // Vanilla OOT usable items (shown on the ITEM page when no custom item matches).

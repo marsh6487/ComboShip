@@ -1,3 +1,5 @@
+#include "../../../combo/gui/SwordBeamMenu.h"
+#include "../../../combo/render/ShadowPlayerDraw.h"
 #include "../../../combo/gui/WhatsNew.h"
 #include "../../../combo/ComboGameMode.h"
 #include "SohMenu.h"
@@ -449,6 +451,13 @@ void SohMenu::AddMenuSettings() {
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Advanced Graphics Options", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, SWORD_BEAM_LABEL, WIDGET_CUSTOM)
+        .CustomFunction([](WidgetInfo&) { SwordBeamMenu::Draw(); });
+    AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(SHADOW_PLAYER_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Give the player a translucent shadow palette and red eyes. Available at any time."));
     AddWidget(path, "Indexed Triangle Rendering (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.IndexedTriangles")
         .RaceDisable(false)

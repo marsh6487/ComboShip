@@ -1,3 +1,4 @@
+#include "../../../../../combo/render/ShadowPlayerDraw.h"
 #include "din_fire_sword.h"
 #include "mods/combo_rpg.h"
 #include "din_fire_shield.h"
@@ -113,6 +114,7 @@ static void Player_BanjoMoveWithGravity(PlayState* play, Player* player, void (*
 #include "mods/oot_asset_loader/oot_asset_loader.h"
 #include "mods/spiritual_stones/spiritual_stones.h"
 #include "mods/boss_remains/boss_remains.h"
+#include "overlays/actors/ovl_En_M_Thunder/z_en_m_thunder.h"
 #include "mods/forms/custom_forms.h"
 #include "mods/forms/wolf_link_host.h"
 #include "mods/transformation_masks/wolf_link_form.h"
@@ -4261,6 +4263,9 @@ EquipSlot func_8082FDC4(void) {
  * Handles the high level item usage and changing process based on the B and C buttons.
  */
 void Player_ProcessItemButtons(Player* this, PlayState* play) {
+    if (this == GET_PLAYER(play) && Cane_UltrahandOwnsInput(play)) {
+        return;
+    }
     if (this->stateFlags1 & (PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_20000000)) {
         return;
     }
@@ -14923,6 +14928,9 @@ void Player_Update(Actor* thisx, PlayState* play) {
     }
 
     GameInteractor_ExecuteOnPassPlayerInputs(&input);
+    if (this == GET_PLAYER(play)) {
+        Cane_FilterPlayerInput(play, &input);
+    }
 
 #ifdef COMBO_BUILD
     // Keep the raw pad for the choice box; native and custom movement consume
@@ -15059,6 +15067,13 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     gSPSegment(POLY_OPA_DISP++, 0x0C, cullDList);
     gSPSegment(POLY_XLU_DISP++, 0x0C, cullDList);
     PlayerTunic_BindLocalColor(play);
+    const s32 shadowPlayer = (this == GET_PLAYER(play)) && this->actor.scale.y > 0.0f &&
+                             overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault &&
+                             CVarGetInteger(SHADOW_PLAYER_CVAR, 0);
+    if (shadowPlayer) {
+        ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    }
+
 
     OverrideLimbDrawFlex bodyOverride = overrideLimbDraw;
     if (overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault && this->transformation == PLAYER_FORM_HUMAN &&
@@ -15069,6 +15084,10 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     Player_DrawImpl(play, this->skelAnime.skeleton, this->skelAnime.jointTable, this->skelAnime.dListCount, lod,
                     this->transformation, 0, this->actor.shape.face, bodyOverride, Player_PostLimbDrawGameplay,
                     &this->actor);
+
+    if (shadowPlayer) {
+        ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    }
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -16159,6 +16178,10 @@ s32 Player_ActionHandler_7(Player* this, PlayState* play) {
                 return true;
             }
             func_80833864(play, this, meleeWeaponAnim);
+            if (meleeWeaponAnim < PLAYER_MWA_FLIPSLASH_START && this->actionFunc == Player_Action_84 &&
+                !MasterCycle_IsRiding() && EnMThunder_TrySpawnOptionalBeam(play, this)) {
+                return true;
+            }
             // Skijer's NEI: the OoT Master Sword fires a sword beam on a NORMAL slash at full health
             // (the "True Master" upgrade) — reuse the Fierce Deity beam path. func_808332A0 makes it
             // free of magic for the Master (see isMasterBeam there). Spin attacks already covered by

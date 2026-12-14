@@ -74,6 +74,7 @@ void KaleidoEquip_ToggleNativeShortcut(PlayState*, u16) {
     assert(false && "Wand frame dispatched native equipment");
 }
 u8 Pacci_UltrahandModeActive() { return 0; }
+u8 Cane_UltrahandOwnsInput(PlayState*) { return 0; }
 u8 Cryonis_ModeActive() { return 0; }
 u8 Sm64Mario_IsReady(void) { return 0; }
 u8 Sw97_IsBowItem(u8) { return 0; }

@@ -387,6 +387,7 @@ caller_prefix=r'''
 SaveContext gSaveContext;
 CustomItemState gCustomItemState;
 RegEditor editor;RegEditor* gRegEditor=&editor;
+u8 Cane_UltrahandOwnsInput(PlayState* play){return 0;}
 static ItemEquipState sNetEquipState;
 static u8 sNetActive;
 static Input* sPlayerControlInput;

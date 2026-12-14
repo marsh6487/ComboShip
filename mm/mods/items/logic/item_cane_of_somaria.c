@@ -56,6 +56,24 @@ extern s32 HarpoonPropHunt_IsActive(void);
 
 static ItemEquipState sSomariaEquipState = { 0 };
 static s8 sSomariaPrevInvinc = 0;
+static u32 sCaneDrawFrame;
+static PlayState* sUltrahandInputPlay;
+static u32 sUltrahandInputFrame;
+
+u8 Cane_UltrahandOwnsInput(PlayState* play) {
+    return Pacci_UltrahandModeActive() ||
+           (sUltrahandInputPlay == play && sUltrahandInputFrame == play->gameplayFrames);
+}
+
+void Cane_FilterPlayerInput(PlayState* play, Input* input) {
+    if (Cane_UltrahandOwnsInput(play)) {
+        const u16 buttons = BTN_A | BTN_B | BTN_R | BTN_L | BTN_Z | BTN_CUP | BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT |
+                            BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
+        input->cur.button &= ~buttons;
+        input->press.button &= ~buttons;
+        input->rel.button &= ~buttons;
+    }
+}
 // Our own edge detection for the L/R summon cycler — see the note at its use site.
 static u8 sCanePrevL = 0;
 static u8 sCanePrevR = 0;
@@ -324,10 +342,8 @@ static void Cane_FireSkill(Player* p, PlayState* play, u8 skill) {
 // than the point this file is #included at. The throw therefore reuses the Somaria
 // cast as its swing in MM; only SoH gets the dedicated two-handed hammer swing.
 // TODO: swap for a real MM two-handed swing once one is confirmed visible here.
-#define CANE_PACCI_ANIM_SWING NeiAnim_Load(NEI_ANIM_SOMARIA)
-#define CANE_PACCI_ANIM_RAISED NeiAnim_Load(NEI_ANIM_SOMARIA)
 
-// The cast animation (soh.o2r) is 60 frames, played at DOUBLE speed so the cast
+// The cast animation (2ship.o2r) is 60 frames, played at DOUBLE speed so the cast
 // snaps instead of dragging — 30 real frames end to end. shSomariaAnimTimer counts
 // REAL frames, so the midpoint the skill fires on halves along with the playback.
 #define CANE_CAST_ANIM_SPEED 2.0f
@@ -336,25 +352,17 @@ static void Cane_FireSkill(Player* p, PlayState* play, u8 skill) {
 // means it is never going to report completion, so Link gets his control back.
 #define CANE_CAST_TIMEOUT_FRAMES 90
 
-// Which animation a cast plays. Somaria keeps its own summoning cast; Pacci and
-// Ultrahand use the two-handed forward swing.
-static PlayerAnimationHeader* Cane_CastAnimFor(u8 type) {
-    // EVERY cast uses the Somaria casting animation, Pacci included: flipping is
-    // that same motion doing something else, not a sword swing.
-    //
-    // It also has to be this one for a mechanical reason. The skill fires on
-    // SOMARIA_SPAWN_FRAME (15) of whatever is playing, and link_hammer_hit is far
-    // shorter than that — it ended before the action frame arrived, so the flip
-    // silently never executed even though the animation looked fine. The
-    // two-handed swing is only used where nothing has to fire from it: the throw.
-    return NeiAnim_Load(NEI_ANIM_SOMARIA); // may be NULL if the resource is missing
+static void Cane_FirePendingCast(Player* p, PlayState* play) {
+    if (canePendingSkill != CANE_SKILL_MAX) {
+        u8 skill = canePendingSkill;
+        canePendingSkill = CANE_SKILL_MAX;
+        Cane_FireSkill(p, play, skill);
+    }
 }
 
 static void Cane_StartCastAnim(Player* p, PlayState* play, u8 skill) {
-    // The skill is driven by this animation's progress, so a missing resource
-    // must not put us in the animating state at all — the cast would never
-    // complete. Skijer's NEI
-    PlayerAnimationHeader* anim = Cane_CastAnimFor(Cane_GetType());
+    // The cast has a timed action frame when its animation is available.
+    PlayerAnimationHeader* anim = NeiAnim_Load(NEI_ANIM_SOMARIA);
 
     if (anim == NULL) {
         // No animation available: fire immediately rather than swallow the input.
@@ -371,7 +379,10 @@ static void Cane_StartCastAnim(Player* p, PlayState* play, u8 skill) {
 // Plays the swing purely as motion: the throw has already been resolved, so this
 // must not schedule a skill the way Cane_StartCastAnim does.
 static void Cane_StartCastAnimNoFire(Player* p, PlayState* play) {
-    PlayerAnimationHeader* anim = CANE_PACCI_ANIM_SWING;
+    PlayerAnimationHeader* anim = NeiAnim_Load(NEI_ANIM_SOMARIA);
+    if (anim == NULL) {
+        return; // the throw already happened
+    }
 
     LinkAnimation_PlayOnce(play, &p->skelAnimeUpper, anim);
     shSomariaAnimating = 1;
@@ -440,6 +451,7 @@ static void Cane_CycleSummon(Player* p, PlayState* play, s8 dir) {
 // ============================================================================
 
 static void Somaria_OnEquip(PlayState* play, Player* p) {
+    sCaneDrawFrame = play->gameplayFrames;
     shSomariaActive = 1;
     somariaState = SOMARIA_STATE_EQUIPPED;
     shSomariaAnimating = 0;
@@ -473,6 +485,34 @@ static void Somaria_OnUnequip(PlayState* play, Player* p) {
 // ============================================================================
 
 void Handle_CaneOfSomaria(Player* p, PlayState* play) {
+    // Ultrahand claims D-pad before item input resolves bindings. Service the
+    // active mode independently so a D-pad-bound cane can still grab and exit.
+    if (Pacci_UltrahandModeActive()) {
+        sUltrahandInputPlay = play;
+        sUltrahandInputFrame = play->gameplayFrames;
+        if (CustomItems_IsBlocked(p, play) || (p->stateFlags1 & PLAYER_STATE1_DAMAGED) ||
+            Cane_GetType() != CANE_TYPE_ULTRAHAND || !IsItemEquipped(ITEM_CANE_OF_SOMARIA)) {
+            if (play->transitionTrigger == TRANS_TRIGGER_START) {
+                Pacci_ReleaseAll(play);
+            } else {
+                Pacci_UltrahandModeExit(play);
+            }
+            Somaria_OnUnequip(play, p);
+            sSomariaEquipState.isEquipped = 0;
+        } else {
+            Pacci_UltrahandModeUpdate(play, p);
+        }
+        return;
+    }
+
+    if (play->transitionTrigger == TRANS_TRIGGER_START) {
+        if (shSomariaActive) {
+            Somaria_OnUnequip(play, p);
+        }
+        sSomariaEquipState.isEquipped = 0;
+        return;
+    }
+
     ItemInputState in;
     ItemInput_Update(&in, ITEM_CANE_OF_SOMARIA, p, play);
     somariaButtonMask = in.equippedButton;
@@ -517,17 +557,6 @@ void Handle_CaneOfSomaria(Player* p, PlayState* play) {
         sCanePrevL = 0;
     }
 
-    // ---- Ultrahand mode owns the whole frame while it is up --------------
-    // This sits ABOVE everything: the blocking checks, the damage check and
-    // ItemEquip_Update all run below, and every one of them can tear the item down.
-    // With the mode update further down, pressing A to grab went through that
-    // gauntlet first and the cane was already unequipped by the time the mode saw
-    // the button. Inside the mode the ONLY way out is B, which the mode handles
-    // itself — nothing else may equip, unequip or interrupt.
-    if (Pacci_UltrahandModeUpdate(play, p)) {
-        return;
-    }
-
     // The cane is in hand but no skill bit is lit — a save from before the Dual
     // Cane rework, or a bulk "give all" that filled the slot directly. Rather than
     // hand the player a cane that does nothing, self-heal to the base skill.
@@ -559,17 +588,10 @@ void Handle_CaneOfSomaria(Player* p, PlayState* play) {
         return;
     }
 
-    // The FIRST press draws the cane and nothing else (user-locked): ItemEquip_Update
-    // consumes it as the equip press and the cast below never sees it. Only once the
-    // cane is out does a press summon.
-    //
-    // The real Somaria_OnUnequip goes in, exactly like the Fire/Ice/Light Rods pass
-    // theirs: drawing the sword or reaching for another item HAS to put the cane
-    // away. An earlier pass passed NULL here, which is what left the cane stuck in
-    // hand across every other action.
+    // Drawing and casting are distinct presses. MM ticks this handler before
+    // native item dispatch and OoT ticks it after, so honor either draw path.
     ItemEquip_Update(&sSomariaEquipState, &in, Somaria_OnEquip, Somaria_OnUnequip, p, play);
-
-    if (!shSomariaActive) {
+    if (!shSomariaActive || sCaneDrawFrame == play->gameplayFrames) {
         return;
     }
 
@@ -581,13 +603,13 @@ void Handle_CaneOfSomaria(Player* p, PlayState* play) {
 
     u8 skill = Nei_CaneActiveSkill();
 
-    // Mid-cast: hold still and let the upper-body action drive the animation.
     if (shSomariaAnimating) {
-        // Watchdog. The cast pins Link in place until the animation reports it is
-        // finished; if that never happens — a missing animation resource, a scene
-        // that interrupts the upper-body action — he would stay frozen with no way
-        // out. Past this many frames the cast is abandoned and control returns.
-        if (shSomariaAnimTimer > CANE_CAST_TIMEOUT_FRAMES) {
+        // Gameplay advances even if a native draw or movement action skips the
+        // upper-body animation callback for this frame.
+        if (++shSomariaAnimTimer >= SOMARIA_SPAWN_FRAME) {
+            Cane_FirePendingCast(p, play);
+        }
+        if (shSomariaAnimTimer >= CANE_CAST_TIMEOUT_FRAMES) {
             shSomariaAnimating = 0;
             shSomariaAnimTimer = 0;
             somariaState = SOMARIA_STATE_EQUIPPED;
@@ -634,7 +656,7 @@ void Handle_CaneOfSomaria(Player* p, PlayState* play) {
         caneHoldTimer = 0;
         // Ultrahand does not cast: C opens its mode instead.
         if (in.isPressed && (Cane_GetType() == CANE_TYPE_ULTRAHAND)) {
-            Pacci_UltrahandModeEnter(play, p);
+            Pacci_UltrahandModeEnter(play, p, in.equippedButton);
             return;
         }
         if (in.isPressed) {
@@ -690,13 +712,12 @@ void Handle_CaneOfSomaria(Player* p, PlayState* play) {
 // ============================================================================
 
 void Player_InitCaneOfSomariaIA(PlayState* play, Player* p) {
-    shSomariaActive = 1;
-    somariaState = SOMARIA_STATE_EQUIPPED;
-    shSomariaAnimating = 0;
-    shSomariaAnimTimer = 0;
-    somariaButtonMask = 0;
-    caneHoldTimer = 0;
-    canePreviewValid = 0;
+    // MM may already have drawn the cane from the raw button. Preserve an
+    // action already underway while the native item change finishes.
+    if (!shSomariaActive) {
+        Somaria_OnEquip(play, p);
+        sSomariaEquipState.isEquipped = 1;
+    }
 }
 
 // ============================================================================
@@ -765,9 +786,11 @@ s32 Player_UpperAction_CaneOfSomaria(Player* player, PlayState* play) {
             return 0;
         }
         if (!sCanePoseHeld) {
-            // Speed 0 so nothing advances; frame 0 IS the raised pose. MM native
-            // name: nei_oot_compat.h does not alias the set-speed variant.
-            PlayerAnimation_PlayOnceSetSpeed(play, &player->skelAnimeUpper, CANE_PACCI_ANIM_RAISED, 0.0f);
+            PlayerAnimationHeader* anim = NeiAnim_Load(NEI_ANIM_SOMARIA);
+            if (anim == NULL) {
+                return 0;
+            }
+            PlayerAnimation_PlayOnceSetSpeed(play, &player->skelAnimeUpper, anim, 0.0f);
             sCanePoseHeld = 1;
         }
         player->skelAnimeUpper.curFrame = CANE_PACCI_POSE_FRAME; // mid-cast = cane raised
@@ -779,19 +802,11 @@ s32 Player_UpperAction_CaneOfSomaria(Player* player, PlayState* play) {
     sCaneReachHeld = 0;
 
     if (LinkAnimation_Update(play, &player->skelAnimeUpper)) {
+        // A short replacement clip may end before the normal action frame.
+        Cane_FirePendingCast(player, play);
         shSomariaAnimating = 0;
         shSomariaAnimTimer = 0;
         somariaState = SOMARIA_STATE_EQUIPPED;
-    } else {
-        shSomariaAnimTimer++;
-        if (shSomariaAnimTimer == SOMARIA_SPAWN_FRAME) {
-            // No sound here: CaneSummon_Spawn plays the single magic shimmer, and
-            // the Pacci skills play their own. Firing one from here as well was
-            // what made every cast sound doubled.
-            if (canePendingSkill < CANE_SKILL_MAX) {
-                Cane_FireSkill(player, play, canePendingSkill);
-            }
-        }
     }
 
     return 1; // upper body is busy

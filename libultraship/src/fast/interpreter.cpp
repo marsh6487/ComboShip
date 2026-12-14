@@ -32,6 +32,7 @@
 #include <string>
 
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_material.h"
 #include "fast/lus_gbi.h"
 #include "fast/backends/gfx_window_manager_api.h"
 #include "fast/backends/gfx_rendering_api.h"
@@ -2419,6 +2420,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     bool use_alpha, use_blend_color, use_fog, use_grayscale, use_toon;
     const bool useModelOpacity = !mModelOpacity.empty() && !is_rect && mShaderStack.empty() &&
                                  mModelOpacity.back() < 1.0f;
+    const bool useModelTint = !mModelTint.empty() && mModelTint.back().a != 0 && !is_rect && mShaderStack.empty();
     uint32_t tm = 0;
     uint32_t tex_width[2]{}, tex_height[2]{}, tex_width2[2]{}, tex_height2[2]{}, effective_tile[2];
     uint8_t numInputs;
@@ -2492,7 +2494,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         bool alpha_threshold = (mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) == G_AC_THRESHOLD;
         bool invisible =
             (mRdp->other_mode_l & (3 << 24)) == (G_BL_0 << 24) && (mRdp->other_mode_l & (3 << 20)) == (G_BL_CLR_MEM << 20);
-        use_grayscale = mRdp->grayscale;
+        use_grayscale = useModelTint || mRdp->grayscale;
         bool use_prim_depth = (mRdp->other_mode_l & G_ZS_PRIM) != 0;
         // Existing explicit Prism materials retain their original shaded inputs.
         // Their templates may not implement cel relighting.
@@ -2560,7 +2562,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         key.options = cc_options;
 
         comb = LookupOrCreateColorCombiner(key);
-        neutralizeShading = neutralizeShading && comb->usedTextures[0];
+        neutralizeShading = !useModelTint && neutralizeShading && comb->usedTextures[0];
         if (neutralizeShading && !use_grayscale) {
             // Local shader selection only: never alter persistent RDP grayscale
             // state or the colors that a following actor/water draw inherits.
@@ -2772,6 +2774,13 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                                mTriangleState.reusePackedVertices && !is_rect;
     const uint8_t vertexIndices[3] = { vtx1_idx, vtx2_idx, vtx3_idx };
     const size_t triangleStart = mBufVboLen;
+    bool modelEye = false;
+    if (useModelTint && usedTextures[0]) {
+        const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
+        modelEye = texture.playerEyeSegment ||
+                   (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path));
+    }
+
     for (int i = 0; i < 3; i++) {
         const auto index = vertexIndices[i];
         if (indexed && index < MAX_VERTICES && (mIndexedVertexMask & (uint64_t{1} << index))) {
@@ -2862,15 +2871,19 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         }
 
         if (use_grayscale) {
-            const auto color = neutralizeShading ? RGBA{ 255, 255, 255, 255 } : mRdp->grayscale_color;
+            auto color = neutralizeShading ? RGBA{ 255, 255, 255, 255 } : mRdp->grayscale_color;
+            if (useModelTint) {
+                color = modelEye ? RGBA{ 255, 52, 78, 255 } : mModelTint.back();
+            }
             const unsigned sum = unsigned(color.r) + color.g + color.b;
             // All backends multiply mean texel RGB by these float attributes.
             // Mode 2 retains that mean; mode 3 lifts it for snow on dark foliage.
             // Preserve legacy mode's exact arithmetic and texture/fragment alpha.
             const float scale = sum != 0 ? (mRdp->grayscale_frost ? 5.4f : 3.0f) / sum : 0.0f;
-            mBufVbo[mBufVboLen++] = !neutralizeShading && mRdp->grayscale_normalize ? color.r * scale : color.r / 255.0f;
-            mBufVbo[mBufVboLen++] = !neutralizeShading && mRdp->grayscale_normalize ? color.g * scale : color.g / 255.0f;
-            mBufVbo[mBufVboLen++] = !neutralizeShading && mRdp->grayscale_normalize ? color.b * scale : color.b / 255.0f;
+            const bool normalize = !useModelTint && !neutralizeShading && mRdp->grayscale_normalize;
+            mBufVbo[mBufVboLen++] = normalize ? color.r * scale : color.r / 255.0f;
+            mBufVbo[mBufVboLen++] = normalize ? color.g * scale : color.g / 255.0f;
+            mBufVbo[mBufVboLen++] = normalize ? color.b * scale : color.b / 255.0f;
             mBufVbo[mBufVboLen++] = color.a / 255.0f; // lerp interpolation factor (not alpha)
         }
 
@@ -5336,16 +5349,24 @@ bool gfx_combo_rm_pop_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
 bool gfx_model_opacity_push_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     gfx->Flush();
     gfx->mTriangleState.valid = false;
-    const float factor = ((*cmd0)->words.w1 & 255) / 255.0f;
+    const auto packed = (*cmd0)->words.w1;
+    const float factor = (packed & 255) / 255.0f;
+    RGBA tint = gfx->mModelTint.empty() ? RGBA{} : gfx->mModelTint.back();
+    if ((*cmd0)->words.w0 & 1) {
+        tint = { static_cast<uint8_t>(packed >> 24), static_cast<uint8_t>(packed >> 16),
+                 static_cast<uint8_t>(packed >> 8), 255 };
+    }
+    gfx->mModelTint.push_back(tint);
     gfx->mModelOpacity.push_back(gfx->CurrentModelOpacity() * factor);
     return false;
 }
 
-bool gfx_model_opacity_pop_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
+bool gfx_model_opacity_pop_handler_custom(Interpreter* gfx, F3DGfx**) {
     if (!gfx->mModelOpacity.empty()) {
         gfx->Flush();
         gfx->mTriangleState.valid = false;
         gfx->mModelOpacity.pop_back();
+        gfx->mModelTint.pop_back();
     }
     return false;
 }
@@ -5629,6 +5650,9 @@ bool gfx_set_timg_handler_rdp(Interpreter* gfx, F3DGfx** cmd0) {
     char* imgData = (char*)i;
     uint32_t texFlags = 0;
     RawTexMetadata rawTexMetdata = {};
+    // Use the original operand. Once the segment or resource resolves, a raw
+    // pointer can no longer tell us which part of the model selected the eye.
+    rawTexMetdata.playerEyeSegment = (cmd->words.w1 >> 24) == 8;
     // Default scale factors to 1 for raw N64 textures. OTR textures set these
     // from the resource, but raw textures would leave them at 0.
     rawTexMetdata.h_byte_scale = 1;
@@ -6781,6 +6805,7 @@ void Interpreter::SpReset() {
     mIndexedVertexMask = 0;
     mTriangleStateReuseAllowed = false;
     mModelOpacity.clear();
+    mModelTint.clear();
     mRdp->toon = false;
     mRdp->toon_shadow = false;
     mRsp->toon_key_valid = false;

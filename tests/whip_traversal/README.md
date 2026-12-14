@@ -24,6 +24,12 @@ The marker and lash have the same distance budget and manual aim angles, but
 their origin offsets remain as in the baseline. A red marker describes aim,
 not a promise of attachment. Z-target flight still homes toward the target.
 
+The input fixture also checks a quick Whip draw press across the native item
+swap and a second press from aim to lash. It exercises Pacci draw, flip and
+hold-to-lift timing, including cast completion when the upper-body callback
+does not run. D-pad Ultrahand checks cover entering, routing A while the
+binding is reserved, and keeping B reserved on the frame it exits.
+
 `--flight-only` runs the flight/geometry/combat/visual checks independently,
 which allows the original 520-unit flight and original 40-segment fallback to
 fail even while the missing native reticle is still broken. The first failing
