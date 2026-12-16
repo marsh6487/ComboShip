@@ -163,13 +163,26 @@ int main(int argc,char** argv) {
     auto irisHlsl=DX::expand(current[1],f);
     auto irisMsl=Metal::expand(current[2],f);
     for (const auto* shader : {&irisFragment, &irisHlsl, &irisMsl}) {
-     assert(shader->find("eyeHighlight = smoothstep(0.03, 0.78, texVal0.")!=std::string::npos);
+     assert(shader->find("eyeHighlight = smoothstep(0.02, 0.53, texVal0.")!=std::string::npos);
      assert(shader->find("eyeSample = texVal0.")==std::string::npos);
-     assert(shader->find("(1.0, 0.018, 0.045), eyeHighlight)")!=std::string::npos);
+     assert(shader->find("(1.0, 0.035, 0.11), eyeHighlight)")!=std::string::npos);
     }
     std::ofstream(output/(id+"-shadow-iris.vert"))<<vertex;
     std::ofstream(output/(id+"-shadow-iris.frag"))<<irisFragment;
     f.opt_shadow_iris_alpha=false;
+    f.opt_shadow_eye_aperture=true;
+    auto apertureFragment=GL::expand(current[0],f);
+    auto apertureHlsl=DX::expand(current[1],f);
+    auto apertureMsl=Metal::expand(current[2],f);
+    for (const auto* shader : {&apertureFragment, &apertureHlsl, &apertureMsl}) {
+     assert(shader->find("float aperture = min(texVal0.g, texVal0.b) - texVal0.r;")!=std::string::npos);
+     assert(shader->find("eyeHighlight = smoothstep(0.10, 0.76, aperture);")!=std::string::npos);
+     assert(shader->find("(1.0, 0.035, 0.11), eyeHighlight)")!=std::string::npos);
+     assert(shader->find("eyeSample = texVal0.")==std::string::npos);
+    }
+    std::ofstream(output/(id+"-shadow-aperture.vert"))<<vertex;
+    std::ofstream(output/(id+"-shadow-aperture.frag"))<<apertureFragment;
+    f.opt_shadow_eye_aperture=false;
     f.opt_shadow_eye=false;
     ++count;
    }

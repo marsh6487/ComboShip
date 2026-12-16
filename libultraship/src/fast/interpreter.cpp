@@ -2569,7 +2569,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             if (texture.playerEyeSegment ||
                 (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path))) {
                 key.options |= SHADER_OPT(SHADOW_EYE);
-                if (texture.resource && texture.resource->HasShadowIrisAlpha) {
+                if (texture.resource && texture.resource->GetInitData()->Path.starts_with("shadow_eyes/")) {
+                    key.options |= SHADER_OPT(SHADOW_EYE_APERTURE);
+                } else if (texture.resource && texture.resource->HasShadowIrisAlpha) {
                     key.options |= SHADER_OPT(SHADOW_IRIS_ALPHA);
                 }
                 comb = LookupOrCreateColorCombiner(key);
@@ -3210,6 +3212,24 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
                                        uint32_t texFlags, RawTexMetadata rawTexMetdata, const void* addr) {
     // fprintf(stderr, "GfxDpSetTextureImage: %s (width=%d; size=0x%X)\n",
     //         rawTexMetdata.resource ? rawTexMetdata.resource->GetInitData()->Path.c_str() : nullptr, width, size);
+    if (!mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() && rawTexMetdata.resource) {
+        auto& original = *rawTexMetdata.resource;
+        const auto& path = original.ShadowEyeApertureResource;
+        if (!path.empty() && !mMaskedTextures.contains(GetBaseTexturePath(original.GetInitData()->Path))) {
+            auto manager = ActiveResMgr();
+            if (manager->GetArchiveManager()->HasFile(path)) {
+                auto aperture = std::dynamic_pointer_cast<Texture>(manager->LoadResourceProcess(path.c_str()));
+                if (aperture && aperture->ImageData && aperture->Type == original.Type && aperture->Flags == texFlags &&
+                    aperture->Width == original.Width && aperture->Height == original.Height &&
+                    aperture->HByteScale == original.HByteScale && aperture->VPixelScale == original.VPixelScale &&
+                    aperture->ImageDataSize == original.ImageDataSize) {
+                    addr = aperture->ImageData;
+                    rawTexMetdata.shadowEyeOriginal = rawTexMetdata.resource;
+                    rawTexMetdata.resource = std::move(aperture);
+                }
+            }
+        }
+    }
     mRdp->texture_to_load.addr = (const uint8_t*)addr;
     mRdp->texture_to_load.siz = size;
     mRdp->texture_to_load.width = width;
@@ -5366,12 +5386,34 @@ bool gfx_model_opacity_push_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     return false;
 }
 
+static void RestoreShadowEyeTextures(RDP& rdp) {
+    const auto restore = [](auto& texture) {
+        auto& metadata = texture.raw_tex_metadata;
+        if (!metadata.shadowEyeOriginal) {
+            return false;
+        }
+        const auto offset = texture.addr - metadata.resource->ImageData;
+        texture.addr = metadata.shadowEyeOriginal->ImageData + offset;
+        metadata.resource = std::move(metadata.shadowEyeOriginal);
+        return true;
+    };
+    restore(rdp.texture_to_load);
+    for (size_t i = 0; i < std::size(rdp.loaded_texture); ++i) {
+        if (restore(rdp.loaded_texture[i])) {
+            rdp.textures_changed[i] = true;
+        }
+    }
+}
+
 bool gfx_model_opacity_pop_handler_custom(Interpreter* gfx, F3DGfx**) {
     if (!gfx->mModelOpacity.empty()) {
         gfx->Flush();
         gfx->mTriangleState.valid = false;
         gfx->mModelOpacity.pop_back();
         gfx->mModelTint.pop_back();
+        if (gfx->mModelTint.empty()) {
+            RestoreShadowEyeTextures(*gfx->mRdp);
+        }
     }
     return false;
 }
@@ -6811,6 +6853,7 @@ void Interpreter::SpReset() {
     mTriangleStateReuseAllowed = false;
     mModelOpacity.clear();
     mModelTint.clear();
+    RestoreShadowEyeTextures(*mRdp);
     mRdp->toon = false;
     mRdp->toon_shadow = false;
     mRsp->toon_key_valid = false;
@@ -7377,6 +7420,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_model_opacity = (shader_id1 & SHADER_OPT(MODEL_OPACITY)) != 0;
     cc_features->opt_shadow_eye = (shader_id1 & SHADER_OPT(SHADOW_EYE)) != 0;
     cc_features->opt_shadow_iris_alpha = (shader_id1 & SHADER_OPT(SHADOW_IRIS_ALPHA)) != 0;
+    cc_features->opt_shadow_eye_aperture = (shader_id1 & SHADER_OPT(SHADOW_EYE_APERTURE)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

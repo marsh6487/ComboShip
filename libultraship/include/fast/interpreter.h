@@ -90,10 +90,11 @@ enum class ShaderOpts {
     TEXEL1_BLEND,
     PRIM_DEPTH,
     PRISM_SHADER, // 16-bit width
-    TOON = 33, // Preserve Prism shader id bits 17..32.
+    TOON = 33,    // Preserve Prism shader id bits 17..32.
     MODEL_OPACITY,
     SHADOW_EYE,
     SHADOW_IRIS_ALPHA,
+    SHADOW_EYE_APERTURE,
     MAX
 };
 
@@ -130,6 +131,7 @@ struct CCFeatures {
     bool opt_model_opacity;
     bool opt_shadow_eye;
     bool opt_shadow_iris_alpha;
+    bool opt_shadow_eye_aperture;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];
@@ -254,6 +256,7 @@ struct RawTexMetadata {
     uint8_t autumnForestLayer = 0; // Requested forest identity survives private .meta payload paths.
     uint8_t zoraCosmeticLayer = 0;
     bool playerEyeSegment = false;
+    std::shared_ptr<Fast::Texture> shadowEyeOriginal;
 };
 
 #define MAX_LIGHTS 32

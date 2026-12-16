@@ -1687,6 +1687,7 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
         { "o_model_opacity", cc_features.opt_model_opacity },
         { "o_shadow_eye", cc_features.opt_shadow_eye },
         { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
+        { "o_shadow_eye_aperture", cc_features.opt_shadow_eye_aperture },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },

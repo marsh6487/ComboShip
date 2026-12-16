@@ -80,17 +80,21 @@ static inline void OptionalBeam_Pulse(PlayState* play, Actor* beam, LightInfo* l
                                                          Color_RGBA8*)) {
     Color_RGBA8 prim = OptionalBeam_PrimColor(shadow);
     Color_RGBA8 env = OptionalBeam_EnvColor(shadow);
-    u32 phase = play->gameplayFrames & 7;
-    f32 lightRadius = (80.0f + 10.0f * (phase < 4 ? phase : 8 - phase)) * fade;
+    const s16 phase = (s16)(s32)((1.0f - fade) * 0x10000);
+    const f32 lightRadius = (96.0f + 16.0f * Math_SinS(phase)) * fade;
     Lights_PointNoGlowSetInfo(light, beam->world.pos.x, beam->world.pos.y, beam->world.pos.z, prim.r * fade,
                               prim.g * fade, prim.b * fade, lightRadius);
-    if (phase == 0 || phase == 4) {
-        Vec3f velocity = { 0.0f, 0.8f, 0.0f };
-        Vec3f accel = { 0.0f, -0.05f, 0.0f };
-        Vec3f pos = beam->world.pos;
-        pos.y += (phase == 0 ? 1.0f : -1.0f) * beam->scale.y * 2.0f;
-        spawnSpark(play, &pos, &velocity, &accel, &prim, &env);
-    }
+
+    // Emit at the middle of the just-traveled segment. Small particles carry
+    // forward momentum and trace a continuous ribbon instead of jumping sides.
+    const Vec3f travel = { beam->world.pos.x - beam->prevPos.x, beam->world.pos.y - beam->prevPos.y,
+                           beam->world.pos.z - beam->prevPos.z };
+    Vec3f velocity = { travel.x * 0.13f, travel.y * 0.13f + 0.45f, travel.z * 0.13f };
+    Vec3f accel = { 0.0f, -0.025f, 0.0f };
+    const f32 sweep = Math_SinS(phase) * beam->scale.y * 1.2f;
+    Vec3f pos = { beam->prevPos.x + travel.x * 0.5f, beam->prevPos.y + travel.y * 0.5f + sweep,
+                  beam->prevPos.z + travel.z * 0.5f };
+    spawnSpark(play, &pos, &velocity, &accel, &prim, &env);
 }
 
 #endif

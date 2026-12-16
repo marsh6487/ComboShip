@@ -314,22 +314,29 @@ fragment FragOut fragmentShader(
         @end
     @end
 
+    @if(o_shadow_eye && o_textures[0])
+        float eyeHighlight = 0.0;
+    @end
     @if(o_grayscale)
         float intensity = (texel.x + texel.y + texel.z) / 3.0;
         float3 new_texel = in.grayscale.xyz * intensity;
         @if(o_shadow_eye && o_textures[0])
+            @if(o_shadow_eye_aperture)
+                // The shadow-only atlas carries coverage in cyan. The original alpha is preserved.
+                float aperture = min(texVal0.g, texVal0.b) - texVal0.r;
+                eyeHighlight = smoothstep(0.10, 0.76, aperture);
+            @end
             @if(o_shadow_iris_alpha)
-                // HD face charts carry the actual iris coverage, including blink and gaze.
-                float eyeHighlight = smoothstep(0.03, 0.78, texVal0.w);
-            @else
-                // Stock eye textures have no separate mask. Retain only bright neutral texels.
-                float3 eyeSample = texVal0.xyz;
+                eyeHighlight = smoothstep(0.02, 0.53, texVal0.w);
+            @end
+            @if(!o_shadow_eye_aperture && !o_shadow_iris_alpha)
+                // Legacy eye textures have no explicit aperture coverage.
+                float3 eyeSample = texVal0.rgb;
                 float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
                 float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
-                float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+                eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
             @end
-            // The red emission is independent of the lighting applied to the body.
-            new_texel = mix(new_texel, float3(1.0, 0.018, 0.045), eyeHighlight);
+            new_texel = mix(new_texel, float3(1.0, 0.035, 0.11), eyeHighlight);
         @end
         texel.xyz = mix(texel.xyz, new_texel, in.grayscale.w);
     @end
@@ -348,12 +355,20 @@ fragment FragOut fragmentShader(
             texel.w = 0.0;
         @end
         @if(o_model_opacity)
-            texel.w *= drawUniforms.modelOpacity;
+            @if(o_shadow_eye && o_textures[0])
+                texel.w *= mix(drawUniforms.modelOpacity, 1.0, eyeHighlight);
+            @else
+                texel.w *= drawUniforms.modelOpacity;
+            @end
         @end
         out.color = texel;
     @else
         @if(o_model_opacity)
-            out.color = float4(texel, drawUniforms.modelOpacity);
+            @if(o_shadow_eye && o_textures[0])
+                out.color = float4(texel, mix(drawUniforms.modelOpacity, 1.0, eyeHighlight));
+            @else
+                out.color = float4(texel, drawUniforms.modelOpacity);
+            @end
         @else
             out.color = float4(texel, 1.0);
         @end

@@ -50,7 +50,11 @@ ResourceFactoryBinaryTextureV1::ReadResource(std::shared_ptr<Ship::File> file,
         (texture->Flags & TEX_FLAG_LOAD_AS_IMG) != 0 && IsPlayerEyeTexture(initData->Path) &&
         texture->ImageDataSize == rgbaSize && imageStart <= file->Buffer->size() &&
         rgbaSize <= file->Buffer->size() - imageStart) {
-        texture->HasShadowIrisAlpha = HasSparseIrisAlpha({texture->ImageData, rgbaSize});
+        const std::span<const uint8_t> rgba(texture->ImageData, rgbaSize);
+        texture->HasShadowIrisAlpha = HasSparseIrisAlpha(rgba);
+        if (!initData->Path.starts_with("shadow_eyes/")) {
+            texture->ShadowEyeApertureResource = ShadowEyeAperturePath(rgba);
+        }
     }
 
     return texture;

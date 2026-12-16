@@ -148,12 +148,19 @@ struct ForestDrawLog {
 namespace Fast {
 struct ForestArchiveFixture {
     std::map<std::string, std::shared_ptr<Ship::Archive>> files;
+    std::map<std::string, std::shared_ptr<Ship::IResource>> textures;
+    bool HasFile(const std::string& path) const {
+        return files.contains(path) || textures.contains(path);
+    }
     auto GetArchiveFromFile(const std::string& path) {
         return files[path];
     }
 };
 struct ForestManagerFixture {
     ForestArchiveFixture archives;
+    std::shared_ptr<Ship::IResource> LoadResourceProcess(const char* path) {
+        return archives.textures.at(path);
+    }
     auto GetArchiveManager() {
         return &archives;
     }
@@ -1174,6 +1181,42 @@ static void shadowEyeTest() {
             "a replacement atlas must use its authored iris coverage");
 #endif
 
+#ifdef GFX_HAS_SHADOW_EYE_APERTURE
+    std::array<uint8_t, 4> original{}, marked{ 0, 255, 255, 255 };
+    auto nativeEyes = eyeTexture.resource;
+    nativeEyes->ImageData = original.data();
+    nativeEyes->ShadowEyeApertureResource = ShadowEyeAperturePath(original);
+    auto replacement = std::make_shared<Texture>();
+    replacement->GetInitData()->Path = nativeEyes->ShadowEyeApertureResource;
+    replacement->ImageData = marked.data();
+    ActiveResMgr()->archives.textures.emplace(nativeEyes->ShadowEyeApertureResource, replacement);
+
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
+    auto& textureLoad = f.gfx.mRdp->texture_to_load;
+    require(textureLoad.addr == marked.data(),
+            "shadow eye atlas must replace the texture image alongside its metadata");
+    eyeTexture = textureLoad.raw_tex_metadata;
+    beginRun(f.gfx, true);
+    require(draw() && f.backend.active->features.opt_shadow_eye_aperture &&
+                !f.backend.active->features.opt_shadow_iris_alpha,
+            "authored aperture must select the eye-opening shader");
+
+    auto& loaded = f.gfx.mRdp->loaded_texture[0];
+    loaded.addr = marked.data() + 1;
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    require(loaded.addr == original.data() + 1 && eyeTexture.resource == nativeEyes &&
+                f.gfx.mRdp->textures_changed[0] && textureLoad.addr == original.data(),
+            "popping shadow must restore pending and loaded textures with their original tile offset");
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+    ++replacement->Width;
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
+    require(textureLoad.addr == original.data(), "incompatible aperture layout must retain the original eye atlas");
+    --replacement->Width;
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
+    require(textureLoad.addr == original.data(), "normal player draw must retain the original eye atlas");
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+#endif
     eyeTexture.resource->GetInitData()->Path = "alt/objects/object_link_boy/gLinkAdultTunicTex";
     beginRun(f.gfx, true);
     require(!draw() && f.backend.active->features.opt_grayscale,

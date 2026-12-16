@@ -364,22 +364,29 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
         @end
     @end
 
+    @if(o_shadow_eye && o_textures[0])
+        float eyeHighlight = 0.0;
+    @end
     @if(o_grayscale)
         float intensity = (texel.r + texel.g + texel.b) / 3.0;
         float3 new_texel = input.grayscale.rgb * intensity;
         @if(o_shadow_eye && o_textures[0])
+            @if(o_shadow_eye_aperture)
+                // The shadow-only atlas carries coverage in cyan. The original alpha is preserved.
+                float aperture = min(texVal0.g, texVal0.b) - texVal0.r;
+                eyeHighlight = smoothstep(0.10, 0.76, aperture);
+            @end
             @if(o_shadow_iris_alpha)
-                // HD face charts carry the actual iris coverage, including blink and gaze.
-                float eyeHighlight = smoothstep(0.03, 0.78, texVal0.a);
-            @else
-                // Stock eye textures have no separate mask. Retain only bright neutral texels.
+                eyeHighlight = smoothstep(0.02, 0.53, texVal0.a);
+            @end
+            @if(!o_shadow_eye_aperture && !o_shadow_iris_alpha)
+                // Legacy eye textures have no explicit aperture coverage.
                 float3 eyeSample = texVal0.rgb;
                 float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
                 float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
-                float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+                eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
             @end
-            // The red emission is independent of the lighting applied to the body.
-            new_texel = lerp(new_texel, float3(1.0, 0.018, 0.045), eyeHighlight);
+            new_texel = lerp(new_texel, float3(1.0, 0.035, 0.11), eyeHighlight);
         @end
         texel.rgb = lerp(texel.rgb, new_texel, input.grayscale.a);
     @end
@@ -401,7 +408,11 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
     PSOutput output;
     @if(o_alpha)
         @if(o_model_opacity)
-            texel.a *= model_opacity;
+            @if(o_shadow_eye && o_textures[0])
+                texel.a *= lerp(model_opacity, 1.0, eyeHighlight);
+            @else
+                texel.a *= model_opacity;
+            @end
         @end
         @if(srgb_mode)
             output.color = fromLinear(texel);
@@ -411,9 +422,17 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
     @else
         @if(o_model_opacity)
             @if(srgb_mode)
-                output.color = fromLinear(float4(texel, model_opacity));
+                @if(o_shadow_eye && o_textures[0])
+                    output.color = fromLinear(float4(texel, lerp(model_opacity, 1.0, eyeHighlight)));
+                @else
+                    output.color = fromLinear(float4(texel, model_opacity));
+                @end
             @else
-                output.color = float4(texel, model_opacity);
+                @if(o_shadow_eye && o_textures[0])
+                    output.color = float4(texel, lerp(model_opacity, 1.0, eyeHighlight));
+                @else
+                    output.color = float4(texel, model_opacity);
+                @end
             @end
         @else
             @if(srgb_mode)

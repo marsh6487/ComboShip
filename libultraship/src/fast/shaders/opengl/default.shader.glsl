@@ -304,22 +304,29 @@
             texel.a *= floor(clamp(random(vec3(floor(gl_FragCoord.xy * noise_scale), float(frame_count))) + texel.a, 0.0, 1.0));
         @end
 
+        @if(o_shadow_eye && o_textures[0])
+            float eyeHighlight = 0.0;
+        @end
         @if(o_grayscale)
             float intensity = (texel.r + texel.g + texel.b) / 3.0;
             vec3 new_texel = vGrayscaleColor.rgb * intensity;
             @if(o_shadow_eye && o_textures[0])
+                @if(o_shadow_eye_aperture)
+                    // The shadow-only atlas carries coverage in cyan. The original alpha is preserved.
+                    float aperture = min(texVal0.g, texVal0.b) - texVal0.r;
+                    eyeHighlight = smoothstep(0.10, 0.76, aperture);
+                @end
                 @if(o_shadow_iris_alpha)
-                    // HD face charts carry the actual iris coverage, including blink and gaze.
-                    float eyeHighlight = smoothstep(0.03, 0.78, texVal0.a);
-                @else
-                    // Stock eye textures have no separate mask. Retain only bright neutral texels.
+                    eyeHighlight = smoothstep(0.02, 0.53, texVal0.a);
+                @end
+                @if(!o_shadow_eye_aperture && !o_shadow_iris_alpha)
+                    // Legacy eye textures have no explicit aperture coverage.
                     vec3 eyeSample = texVal0.rgb;
                     float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
                     float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
-                    float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+                    eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
                 @end
-                // The red emission is independent of the lighting applied to the body.
-                new_texel = mix(new_texel, vec3(1.0, 0.018, 0.045), eyeHighlight);
+                new_texel = mix(new_texel, vec3(1.0, 0.035, 0.11), eyeHighlight);
             @end
             texel.rgb = mix(texel.rgb, new_texel, vGrayscaleColor.a);
         @end
@@ -332,12 +339,20 @@
                 texel.a = 0.0;
             @end
             @if(o_model_opacity)
-                texel.a *= model_opacity;
+                @if(o_shadow_eye && o_textures[0])
+                    texel.a *= mix(model_opacity, 1.0, eyeHighlight);
+                @else
+                    texel.a *= model_opacity;
+                @end
             @end
             @{vOutColor} = texel;
         @else
             @if(o_model_opacity)
-                @{vOutColor} = vec4(texel, model_opacity);
+                @if(o_shadow_eye && o_textures[0])
+                    @{vOutColor} = vec4(texel, mix(model_opacity, 1.0, eyeHighlight));
+                @else
+                    @{vOutColor} = vec4(texel, model_opacity);
+                @end
             @else
                 @{vOutColor} = vec4(texel, 1.0);
             @end

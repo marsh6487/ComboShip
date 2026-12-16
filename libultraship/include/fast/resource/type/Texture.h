@@ -2,6 +2,7 @@
 
 #include "ship/resource/Resource.h"
 #include <memory>
+#include <string>
 #include <vector>
 
 #define TEX_FLAG_LOAD_AS_RAW (1 << 0)
@@ -37,6 +38,7 @@ class Texture final : public Ship::Resource<uint8_t> {
     // primitive tint for this texture's world triangles while retaining light.
     bool NeutralizeShading = false;
     bool HasShadowIrisAlpha = false;
+    std::string ShadowEyeApertureResource;
     float HByteScale = 1.0;
     float VPixelScale = 1.0;
     uint32_t ImageDataSize;
