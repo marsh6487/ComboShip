@@ -39,8 +39,11 @@ class Texture final : public Ship::Resource<uint8_t> {
     // primitive tint for this texture's world triangles while retaining light.
     bool NeutralizeShading = false;
     bool HasShadowIrisAlpha = false;
+    bool HasBaselineShadowHair = false;
+    bool HasBaselineShadowEyes = false;
+    bool HasShadowEyeCutout = false;
     ShadowEyeLayout ShadowEyeShape = ShadowEyeLayout::None;
-    std::shared_ptr<Texture> GetShadowEyeAperture();
+    std::shared_ptr<Texture> GetShadowVariant();
     float HByteScale = 1.0;
     float VPixelScale = 1.0;
     uint32_t ImageDataSize;
@@ -51,7 +54,7 @@ class Texture final : public Ship::Resource<uint8_t> {
     ~Texture();
 
   private:
-    std::once_flag mShadowEyeInit;
-    std::shared_ptr<Texture> mShadowEyeAperture;
+    std::once_flag mShadowInit;
+    std::shared_ptr<Texture> mShadowVariant;
 };
 } // namespace Fast

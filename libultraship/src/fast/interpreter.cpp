@@ -1969,6 +1969,8 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
     // still evaluate every position. Nothing survives this vertex command.
     const bool reuseNormal = (mRsp->geometry_mode & (G_LIGHTING | G_LIGHTING_POSITIONAL)) == G_LIGHTING &&
                              (mRsp->current_num_lights > 1 || (mRsp->geometry_mode & G_TEXTURE_GEN));
+    const bool shadowLit = !mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() &&
+                           (mRsp->geometry_mode & G_LIGHTING) != 0;
     for (size_t i = 0; i < n_vertices; i++, dest_index++) {
         const F3DVtx_t* v = &vertices[i].v;
         const F3DVtx_tn* vn = &vertices[i].n;
@@ -2123,14 +2125,24 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow)) {
+        if ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow || shadowLit)) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
-            d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
-            d->wy = v->ob[0] * mv[0][1] + v->ob[1] * mv[1][1] + v->ob[2] * mv[2][1] + mv[3][1];
-            d->wz = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
+            if (mRdp->toon || mRdp->toon_shadow) {
+                d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
+                d->wy = v->ob[0] * mv[0][1] + v->ob[1] * mv[1][1] + v->ob[2] * mv[2][1] + mv[3][1];
+                d->wz = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
+            }
             d->nx = vn->n[0] * mv[0][0] + vn->n[1] * mv[1][0] + vn->n[2] * mv[2][0];
             d->ny = vn->n[0] * mv[0][1] + vn->n[1] * mv[1][1] + vn->n[2] * mv[2][1];
             d->nz = vn->n[0] * mv[0][2] + vn->n[1] * mv[1][2] + vn->n[2] * mv[2][2];
+        }
+        d->shadowLight = 0.5f;
+        if (shadowLit) {
+            const float length = std::sqrt(d->nx * d->nx + d->ny * d->ny + d->nz * d->nz);
+            if (length > 0.0f) {
+                const float facing = (-0.36f * d->nx + 0.86f * d->ny + 0.36f * d->nz) / length;
+                d->shadowLight = std::clamp(0.5f + 0.5f * facing, 0.0f, 1.0f);
+            }
         }
 
         d->u = U;
@@ -2544,6 +2556,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (useModelOpacity) {
             cc_options |= SHADER_OPT(MODEL_OPACITY);
         }
+        if (useModelTint) {
+            cc_options |= SHADER_OPT(SHADOW_SURFACE);
+        }
         cc_options |= ShaderIdMask(mShaderStack.empty() ? -1 : static_cast<int16_t>(mShaderStack.top()));
 
         if (mRdp->loaded_texture[0].masked) {
@@ -2568,14 +2583,27 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (useModelTint && comb->usedTextures[0]) {
             const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index]
                                       .raw_tex_metadata;
-            if (texture.playerEyeSegment ||
-                (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path))) {
+            const std::string_view path =
+                texture.resource ? std::string_view(texture.resource->GetInitData()->Path) : std::string_view{};
+            if (texture.playerEyeSegment || IsPlayerEyeTexture(path)) {
                 key.options |= SHADER_OPT(SHADOW_EYE);
-                if (texture.shadowEyeOriginal) {
-                    key.options |= SHADER_OPT(SHADOW_EYE_APERTURE);
-                } else if (texture.resource && texture.resource->HasShadowIrisAlpha) {
+                if (texture.resource && texture.resource->HasShadowIrisAlpha) {
                     key.options |= SHADER_OPT(SHADOW_IRIS_ALPHA);
+                } else if (texture.shadowOriginal) {
+                    key.options |= SHADER_OPT(SHADOW_EYE_APERTURE);
                 }
+                // Adult eye atlases also draw the opaque face. Only clip the
+                // alpha overlay, or the independent Young Din eye sprite.
+                if (texture.shadowOriginal && texture.resource->HasShadowEyeCutout &&
+                    (use_alpha || texture.resource->HasShadowIrisAlpha)) {
+                    key.options |= SHADER_OPT(SHADOW_EYE_CUTOUT);
+                }
+            } else if (texture.shadowOriginal && texture.resource->HasBaselineShadowHair) {
+                key.options |= SHADER_OPT(SHADOW_HAIR) | SHADER_OPT(SHADOW_HAIR_MASK);
+            } else if (IsDedicatedDinHairTexture(path)) {
+                key.options |= SHADER_OPT(SHADOW_HAIR);
+            }
+            if (key.options != cc_options) {
                 comb = LookupOrCreateColorCombiner(key);
             }
         }
@@ -2893,7 +2921,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             mBufVbo[mBufVboLen++] = normalize ? color.r * scale : color.r / 255.0f;
             mBufVbo[mBufVboLen++] = normalize ? color.g * scale : color.g / 255.0f;
             mBufVbo[mBufVboLen++] = normalize ? color.b * scale : color.b / 255.0f;
-            mBufVbo[mBufVboLen++] = color.a / 255.0f; // lerp interpolation factor (not alpha)
+            // Shadow shading uses this lane for vertex lighting. Other grayscale
+            // materials retain their existing interpolation factor.
+            mBufVbo[mBufVboLen++] = useModelTint ? v_arr[i]->shadowLight : color.a / 255.0f;
         }
 
         // SOH [Enhancement] Toon lighting: world-space normal (aNormal). The dominant light/ambient
@@ -3214,13 +3244,14 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
                                        uint32_t texFlags, RawTexMetadata rawTexMetdata, const void* addr) {
     // fprintf(stderr, "GfxDpSetTextureImage: %s (width=%d; size=0x%X)\n",
     //         rawTexMetdata.resource ? rawTexMetdata.resource->GetInitData()->Path.c_str() : nullptr, width, size);
-    if (!mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() && rawTexMetdata.resource) {
+    if (!mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() && rawTexMetdata.resource &&
+        !rawTexMetdata.shadowOriginal) {
         auto& original = *rawTexMetdata.resource;
         if (!mMaskedTextures.contains(GetBaseTexturePath(original.GetInitData()->Path))) {
-            if (auto aperture = original.GetShadowEyeAperture()) {
-                addr = aperture->ImageData;
-                rawTexMetdata.shadowEyeOriginal = rawTexMetdata.resource;
-                rawTexMetdata.resource = std::move(aperture);
+            if (auto variant = original.GetShadowVariant()) {
+                addr = variant->ImageData;
+                rawTexMetdata.shadowOriginal = rawTexMetdata.resource;
+                rawTexMetdata.resource = std::move(variant);
             }
         }
     }
@@ -5380,15 +5411,15 @@ bool gfx_model_opacity_push_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     return false;
 }
 
-static void RestoreShadowEyeTextures(RDP& rdp) {
+static void RestoreShadowTextures(RDP& rdp) {
     const auto restore = [](auto& texture) {
         auto& metadata = texture.raw_tex_metadata;
-        if (!metadata.shadowEyeOriginal) {
+        if (!metadata.shadowOriginal) {
             return false;
         }
         const auto offset = texture.addr - metadata.resource->ImageData;
-        texture.addr = metadata.shadowEyeOriginal->ImageData + offset;
-        metadata.resource = std::move(metadata.shadowEyeOriginal);
+        texture.addr = metadata.shadowOriginal->ImageData + offset;
+        metadata.resource = std::move(metadata.shadowOriginal);
         return true;
     };
     restore(rdp.texture_to_load);
@@ -5405,8 +5436,8 @@ bool gfx_model_opacity_pop_handler_custom(Interpreter* gfx, F3DGfx**) {
         gfx->mTriangleState.valid = false;
         gfx->mModelOpacity.pop_back();
         gfx->mModelTint.pop_back();
-        if (gfx->mModelTint.empty()) {
-            RestoreShadowEyeTextures(*gfx->mRdp);
+        if (gfx->mModelTint.empty() || gfx->mModelTint.back().a == 0) {
+            RestoreShadowTextures(*gfx->mRdp);
         }
     }
     return false;
@@ -6847,7 +6878,7 @@ void Interpreter::SpReset() {
     mTriangleStateReuseAllowed = false;
     mModelOpacity.clear();
     mModelTint.clear();
-    RestoreShadowEyeTextures(*mRdp);
+    RestoreShadowTextures(*mRdp);
     mRdp->toon = false;
     mRdp->toon_shadow = false;
     mRsp->toon_key_valid = false;
@@ -7415,6 +7446,10 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_shadow_eye = (shader_id1 & SHADER_OPT(SHADOW_EYE)) != 0;
     cc_features->opt_shadow_iris_alpha = (shader_id1 & SHADER_OPT(SHADOW_IRIS_ALPHA)) != 0;
     cc_features->opt_shadow_eye_aperture = (shader_id1 & SHADER_OPT(SHADOW_EYE_APERTURE)) != 0;
+    cc_features->opt_shadow_surface = (shader_id1 & SHADER_OPT(SHADOW_SURFACE)) != 0;
+    cc_features->opt_shadow_hair = (shader_id1 & SHADER_OPT(SHADOW_HAIR)) != 0;
+    cc_features->opt_shadow_hair_mask = (shader_id1 & SHADER_OPT(SHADOW_HAIR_MASK)) != 0;
+    cc_features->opt_shadow_eye_cutout = (shader_id1 & SHADER_OPT(SHADOW_EYE_CUTOUT)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

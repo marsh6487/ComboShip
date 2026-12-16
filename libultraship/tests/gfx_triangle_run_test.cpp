@@ -1187,7 +1187,7 @@ static void shadowEyeTest() {
     auto replacement = std::make_shared<Texture>();
     replacement->GetInitData()->Path = nativeEyes->GetInitData()->Path;
     replacement->ImageData = marked.data();
-    nativeEyes->shadowEyeAperture = replacement;
+    nativeEyes->shadowVariant = replacement;
 
     f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
     auto& textureLoad = f.gfx.mRdp->texture_to_load;
@@ -1206,14 +1206,85 @@ static void shadowEyeTest() {
                 f.gfx.mRdp->textures_changed[0] && textureLoad.addr == original.data(),
             "popping shadow must restore pending and loaded textures with their original tile offset");
     gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
-    nativeEyes->shadowEyeAperture.reset();
+    nativeEyes->shadowVariant.reset();
     f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
     require(textureLoad.addr == original.data(), "an unknown chart must retain the original eye atlas");
-    nativeEyes->shadowEyeAperture = replacement;
+    nativeEyes->shadowVariant = replacement;
+#ifdef GFX_HAS_SHADOW_HAIR
+    replacement->HasShadowIrisAlpha = true;
+#ifdef GFX_HAS_SHADOW_EYE_CUTOUT
+    replacement->HasShadowEyeCutout = true;
+#endif
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
+    eyeTexture = textureLoad.raw_tex_metadata;
+    beginRun(f.gfx, true);
+    require(draw() && f.backend.active->features.opt_shadow_iris_alpha &&
+                !f.backend.active->features.opt_shadow_eye_aperture,
+            "a corrected baseline cutout must retain its alpha-mask shader");
+#ifdef GFX_HAS_SHADOW_EYE_CUTOUT
+    require(f.backend.active->features.opt_shadow_eye_cutout,
+            "a separate baseline eye sprite must not cover the surrounding face");
+    replacement->HasShadowIrisAlpha = false;
+    const auto previousMode = f.gfx.mRdp->other_mode_l;
+    f.gfx.mRdp->other_mode_l = 0xc8112078;
+    beginRun(f.gfx, true);
+    require(draw() && f.backend.active->features.opt_shadow_eye_aperture &&
+                !f.backend.active->features.opt_shadow_eye_cutout && f.backend.depthFlags == 3,
+            "Adult Din's opaque eye-atlas pass must retain the face and its depth");
+    f.gfx.mRdp->other_mode_l = 0xc8104dd8;
+    beginRun(f.gfx, true);
+    require(draw() && f.backend.active->features.opt_shadow_eye_cutout,
+            "Adult Din's blended eye-atlas pass must clip outside the new aperture");
+    f.gfx.mRdp->other_mode_l = previousMode;
+    replacement->HasShadowEyeCutout = false;
+#endif
+    loaded.addr = marked.data();
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+    replacement->HasShadowIrisAlpha = false;
+#endif
     gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
     f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
     require(textureLoad.addr == original.data(), "normal player draw must retain the original eye atlas");
     gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+#ifdef GFX_HAS_SHADOW_HAIR
+    nativeEyes->GetInitData()->Path =
+        "objects/seasonal_outfits/din/child/summer/SeasonalHead/Textures/Hair";
+    beginRun(f.gfx, true);
+    require(!draw() && f.backend.active->features.opt_shadow_hair &&
+                !f.backend.active->features.opt_shadow_hair_mask,
+            "dedicated seasonal hair must use the ash palette without a mask lookup");
+#ifdef GFX_HAS_SHADOW_EYE_CUTOUT
+    nativeEyes->GetInitData()->Path = "objects/object_link_boy/AdultDinV6/Cosmetics/Textures/hair";
+    beginRun(f.gfx, true);
+    require(!draw() && f.backend.active->features.opt_shadow_hair &&
+                !f.backend.active->features.opt_shadow_hair_mask,
+            "Adult Din v6 has a dedicated hair material and must use the same ash shader");
+#endif
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    F3DGfx fade{};
+    fade.words.w1 = 128;
+    F3DGfx* fadeCursor = &fade;
+    gfx_model_opacity_push_handler_custom(&f.gfx, &fadeCursor);
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+    nativeEyes->GetInitData()->Path =
+        "objects/object_link_child/YoungDinV4SoftEyesPOC1_OOT/Cosmetics/Textures/Hair";
+    replacement->GetInitData()->Path = nativeEyes->GetInitData()->Path;
+    replacement->HasBaselineShadowHair = true;
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
+    eyeTexture = textureLoad.raw_tex_metadata;
+    beginRun(f.gfx, true);
+    require(!draw() && f.backend.active->features.opt_shadow_hair &&
+                f.backend.active->features.opt_shadow_hair_mask,
+            "baseline hair must use the corrected coverage instead of whitening the face atlas");
+    loaded.addr = marked.data();
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    require(loaded.addr == original.data() && eyeTexture.resource == nativeEyes &&
+                f.gfx.CurrentModelOpacity() == 128 / 255.0f,
+            "popping shadow inside an ordinary fade must restore the hair atlas and keep the fade");
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+#endif
 #endif
     eyeTexture.resource->GetInitData()->Path = "alt/objects/object_link_boy/gLinkAdultTunicTex";
     beginRun(f.gfx, true);
@@ -1225,6 +1296,15 @@ static void shadowEyeTest() {
     eyeTexture.playerEyeSegment = true;
     gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
     require(!draw() && !f.backend.active->features.opt_grayscale, "popping shadow tint must restore stock coloring");
+#ifdef GFX_HAS_SHADOW_SURFACE
+    require(!f.backend.active->features.opt_shadow_surface, "shadow surface shading must end with the scope");
+    cmd.words.w1 = (cmd.words.w1 & ~0xff) | 0xff;
+    gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
+    require(draw() && f.backend.active->features.opt_shadow_surface && !f.backend.active->features.opt_model_opacity &&
+                f.backend.depthFlags == 3,
+            "opaque shadow must keep its eye shading and depth without the model fade");
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+#endif
     std::cout << "PASS scoped shadow eye shader selection for native materials and replacement atlases\n";
 }
 #endif

@@ -8,6 +8,7 @@
 #ifdef __APPLE__
 
 #include "fast/backends/gfx_metal.h"
+#include "fast/shadow_eye_glow.h"
 
 #include <vector>
 #include <algorithm>
@@ -672,6 +673,7 @@ void GfxRenderingAPIMetal::StartFrame() {
         }
     }
     mFrameUniforms.frameCount++;
+    mFrameUniforms.shadowEyePhase = GetShadowEyeGlowPhase();
     if (mFrameUniforms.frameCount > 150) {
         // No high values, as noise starts to look ugly
         mFrameUniforms.frameCount = 0;

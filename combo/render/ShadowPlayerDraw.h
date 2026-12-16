@@ -3,10 +3,12 @@
 
 #include "../gameplay/PlayerGraphicsPreferences.h"
 
-#define ShadowPlayer_Push(opa, xlu)                         \
-    do {                                                    \
-        gSPModelTintOpacityPush((opa)++, 88, 68, 121, 166); \
-        gSPModelTintOpacityPush((xlu)++, 88, 68, 121, 166); \
+// Keep solid geometry opaque so already drawn rear surfaces cannot show
+// through it. Leave the material alpha in the translucent pass available.
+#define ShadowPlayer_Push(opa, xlu)                        \
+    do {                                                   \
+        gSPModelTintOpacityPush((opa)++, 90, 90, 90, 255); \
+        gSPModelTintOpacityPush((xlu)++, 90, 90, 90, 166); \
     } while (0)
 
 #define ShadowPlayer_Pop(opa, xlu)   \

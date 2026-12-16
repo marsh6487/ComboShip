@@ -95,6 +95,10 @@ enum class ShaderOpts {
     SHADOW_EYE,
     SHADOW_IRIS_ALPHA,
     SHADOW_EYE_APERTURE,
+    SHADOW_SURFACE,
+    SHADOW_HAIR,
+    SHADOW_HAIR_MASK,
+    SHADOW_EYE_CUTOUT,
     MAX
 };
 
@@ -132,6 +136,10 @@ struct CCFeatures {
     bool opt_shadow_eye;
     bool opt_shadow_iris_alpha;
     bool opt_shadow_eye_aperture;
+    bool opt_shadow_surface;
+    bool opt_shadow_hair;
+    bool opt_shadow_hair_mask;
+    bool opt_shadow_eye_cutout;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];
@@ -246,6 +254,7 @@ struct LoadedVertex {
     // SOH [Enhancement] World-space vertex position (object x modelview, camera lives in the projection
     // matrix). Captured for the actor-shadow pass so geometry can be flattened onto the ground plane.
     float wx, wy, wz;
+    float shadowLight = 0.5f; // Surface lighting independent of atlas RGB and material prim colors.
 };
 
 struct RawTexMetadata {
@@ -256,7 +265,7 @@ struct RawTexMetadata {
     uint8_t autumnForestLayer = 0; // Requested forest identity survives private .meta payload paths.
     uint8_t zoraCosmeticLayer = 0;
     bool playerEyeSegment = false;
-    std::shared_ptr<Fast::Texture> shadowEyeOriginal = {};
+    std::shared_ptr<Fast::Texture> shadowOriginal = {};
 };
 
 #define MAX_LIGHTS 32

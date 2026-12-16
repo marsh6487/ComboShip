@@ -62,10 +62,13 @@ class Texture : public Ship::IResource {
     uint32_t ImageDataSize = 0;
     uint32_t Flags = 0;
     float HByteScale = 1, VPixelScale = 1;
-    std::shared_ptr<Texture> shadowEyeAperture;
-    std::shared_ptr<Texture> GetShadowEyeAperture() { return shadowEyeAperture; }
+    std::shared_ptr<Texture> shadowVariant;
+    std::shared_ptr<Texture> GetShadowVariant() { return shadowVariant; }
+    std::shared_ptr<Texture> GetShadowEyeAperture() { return shadowVariant; }
     bool NeutralizeShading = false; // Match the production transient material default.
     bool HasShadowIrisAlpha = false;
+    bool HasBaselineShadowHair = false;
+    bool HasShadowEyeCutout = false;
     std::shared_ptr<Ship::ResourceInitData> init = std::make_shared<Ship::ResourceInitData>();
     std::shared_ptr<Ship::ResourceInitData> GetInitData() { return init; }
 };
@@ -134,7 +137,9 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
         if "Interpreter::TryReusePreludeMaterialBinding(" in source:
             generated += "#define HAS_PRELUDE_MATERIAL_BINDING_REUSE 1\n"
         generated += "\n".join(re.findall(r"^#define C[01].*$", source, re.M)) + "\n"
-        if "RestoreShadowEyeTextures(" in source:
+        if "RestoreShadowTextures(" in source:
+            names.insert(0, "RestoreShadowTextures")
+        elif "RestoreShadowEyeTextures(" in source:
             names.insert(0, "RestoreShadowEyeTextures")
         generated += "\n".join(function(source, name) for name in names)
         generated += source[source.index("class UcodeHandler {"):source.index("static constexpr UcodeHandler rdpHandlers")]
@@ -153,6 +158,12 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             flags += ["-DGFX_HAS_SHADOW_IRIS_ALPHA=1"]
         if "SHADOW_EYE_APERTURE" in header:
             flags += ["-DGFX_HAS_SHADOW_EYE_APERTURE=1"]
+        if "SHADOW_SURFACE" in header:
+            flags += ["-DGFX_HAS_SHADOW_SURFACE=1"]
+        if "SHADOW_HAIR_MASK" in header:
+            flags += ["-DGFX_HAS_SHADOW_HAIR=1"]
+        if "SHADOW_EYE_CUTOUT" in header:
+            flags += ["-DGFX_HAS_SHADOW_EYE_CUTOUT=1"]
         subprocess.run([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", *flags,
                         "-I" + str(build), "-I" + str(build / "fast"), "-I" + str(ROOT / "libultraship/include"),
                         str(ROOT / "libultraship/tests/gfx_triangle_run_test.cpp"), "-o", str(binary)], check=True)

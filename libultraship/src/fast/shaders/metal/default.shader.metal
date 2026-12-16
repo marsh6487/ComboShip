@@ -7,6 +7,9 @@ using namespace metal;
 struct FrameUniforms {
     int frameCount;
     float noiseScale;
+    @if(o_shadow_eye && o_grayscale && o_textures[0])
+    float shadowEyePhase;
+    @end
 };
 
 struct DrawUniforms {
@@ -319,11 +322,34 @@ fragment FragOut fragmentShader(
     @end
     @if(o_grayscale)
         float intensity = (texel.x + texel.y + texel.z) / 3.0;
+        @if(o_shadow_surface)
+            // Light the shadow body from the same surface normals across material boundaries.
+            @if(o_shadow_hair_mask || (o_shadow_eye_cutout && o_shadow_iris_alpha))
+                // The baseline eye overlay and the face underneath share the same matte.
+                intensity = 0.30;
+            @else
+                intensity = 0.243 + in.grayscale.w * 0.13;
+            @end
+        @end
         float3 new_texel = in.grayscale.xyz * intensity;
+        @if(o_shadow_hair && o_textures[0])
+            @if(o_shadow_hair_mask)
+                // The shared baseline atlas stores albedo in green and ash coverage in blue.
+                float hairCoverage = smoothstep(0.05, 0.60, texVal0.b);
+            @else
+                float hairCoverage = 1.0;
+            @end
+            float ash = 0.38 + in.grayscale.w * 0.30;
+            new_texel = mix(new_texel, float3(ash, ash, ash), hairCoverage);
+        @end
         @if(o_shadow_eye && o_textures[0])
+            @if(o_shadow_eye_cutout)
+                // A separate eye sprite must leave surrounding skin to the face draw.
+                if (texVal0.w < 0.035) discard_fragment();
+            @end
             @if(o_shadow_eye_aperture)
-                // The shadow-only atlas carries coverage in cyan. The original alpha is preserved.
-                float aperture = min(texVal0.g, texVal0.b) - texVal0.r;
+                // The shadow-only atlas carries coverage in green minus red and preserves alpha.
+                float aperture = texVal0.g - texVal0.r;
                 eyeHighlight = smoothstep(0.10, 0.76, aperture);
             @end
             @if(o_shadow_iris_alpha)
@@ -336,9 +362,38 @@ fragment FragOut fragmentShader(
                 float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
                 eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
             @end
-            new_texel = mix(new_texel, float3(1.0, 0.035, 0.11), eyeHighlight);
+            // Scroll light inside the eye aperture without moving its coverage.
+            float phase = frameUniforms.shadowEyePhase * 6.2831853;
+            @if(o_shadow_eye_aperture)
+                // The atlas stores a common flow coordinate across split UV islands.
+                float flowHeight = clamp((texVal0.g - texVal0.b) * (255.0 / 57.0) / max(aperture, 0.10), 0.0, 1.0);
+                float flow = flowHeight * 4.4;
+                float curl = 0.55 * sin(flowHeight * 6.0 + phase);
+            @else
+                @if(o_shadow_eye_cutout && o_shadow_iris_alpha)
+                    float flow = texVal0.b * 4.4;
+                    float curl = 0.55 * sin(texVal0.b * 6.0 + phase);
+                @else
+                    float flow = dot(vTexCoordAdj0, float2(24.0, 92.0));
+                    float curl = 0.55 * sin(vTexCoordAdj0.x * 38.0 + phase);
+                @end
+            @end
+            float ember = smoothstep(0.24, 0.91, 0.5 + 0.5 * sin(flow + curl + 2.0 * phase));
+            float breath = 0.77 + 0.11 * sin(phase) + 0.06 * sin(3.0 * phase + 0.8);
+            float core = smoothstep(0.20, 0.91, eyeHighlight);
+            float3 eyeLight = mix(float3(0.42, 0.008, 0.024), float3(1.0, 0.20, 0.16),
+                                core * (0.27 + 0.56 * ember) * breath);
+            new_texel = mix(new_texel, eyeLight, eyeHighlight);
         @end
-        texel.xyz = mix(texel.xyz, new_texel, in.grayscale.w);
+        @if(o_shadow_surface)
+            @if(o_fog)
+                texel.xyz = mix(new_texel, in.fog.xyz, in.fog.w);
+            @else
+                texel.xyz = new_texel;
+            @end
+        @else
+            texel.xyz = mix(texel.xyz, new_texel, in.grayscale.w);
+        @end
     @end
 
     @if(o_alpha && o_noise)

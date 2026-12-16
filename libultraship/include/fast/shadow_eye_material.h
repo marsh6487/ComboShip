@@ -16,6 +16,34 @@ inline bool IsPlayerEyeTexture(std::string_view path) {
            name.starts_with("Eye") || name.starts_with("eye");
 }
 
+inline bool IsYoungDinEyeCutout(std::string_view path) {
+    // The accepted baseline Young Din packs draw the aperture as its own
+    // F3DEX2 material. The alpha in these raw RGBA textures is the eye mask.
+    const auto separator = path.find_last_of('/');
+    if (separator == std::string_view::npos || !path.substr(separator + 1).starts_with("eye_")) {
+        return false;
+    }
+    const auto directory = path.substr(0, separator);
+    return directory.ends_with("/YoungDinV4SoftEyesPOC1_OOT/Textures") ||
+           directory.ends_with("/YoungDinV4SoftEyesPOC1_MM/Textures");
+}
+
+inline bool IsBaselineYoungDinHairTexture(std::string_view path) {
+    return path.ends_with("/YoungDinV4SoftEyesPOC1_OOT/Cosmetics/Textures/Hair") ||
+           path.ends_with("/YoungDinV4SoftEyesPOC1_MM/Cosmetics/Textures/Hair");
+}
+
+inline bool IsDedicatedDinHairTexture(std::string_view path) {
+    if (path.ends_with("/AdultDinV6/Cosmetics/Textures/hair")) {
+        return true;
+    }
+    if (path.find("objects/seasonal_outfits/din/") == std::string_view::npos) {
+        return false;
+    }
+    return path.ends_with("/SeasonalHead/Textures/Hair") || path.ends_with("/SeasonalHead/Textures/HairTail") ||
+           path.ends_with("/SeasonalHead/Textures/Ponytail") || path.ends_with("/Cosmetics/Textures/0/hair");
+}
+
 enum class ShadowEyeLayout : uint8_t { None, Closed, YoungOpen, YoungHalf, AdultOpen, AdultHalf, AdultSquint };
 ShadowEyeLayout FindShadowEyeLayout(std::span<const uint8_t> rgba, uint16_t width, uint16_t height);
 
