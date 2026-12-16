@@ -148,19 +148,12 @@ struct ForestDrawLog {
 namespace Fast {
 struct ForestArchiveFixture {
     std::map<std::string, std::shared_ptr<Ship::Archive>> files;
-    std::map<std::string, std::shared_ptr<Ship::IResource>> textures;
-    bool HasFile(const std::string& path) const {
-        return files.contains(path) || textures.contains(path);
-    }
     auto GetArchiveFromFile(const std::string& path) {
         return files[path];
     }
 };
 struct ForestManagerFixture {
     ForestArchiveFixture archives;
-    std::shared_ptr<Ship::IResource> LoadResourceProcess(const char* path) {
-        return archives.textures.at(path);
-    }
     auto GetArchiveManager() {
         return &archives;
     }
@@ -1166,6 +1159,12 @@ static void shadowEyeTest() {
     require(!draw(), "native eye material must use stock coloring outside the shadow scope");
     gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
     require(draw() && draw(), "native eye material must retain the highlight throughout a triangle run");
+    require(f.backend.depthFlags == 3 && f.backend.active->features.opt_model_opacity,
+            "Shadow Player must keep depth writes while blending translucent surfaces");
+    f.gfx.mRdp->other_mode_l &= ~Z_UPD;
+    beginRun(f.gfx, true);
+    require(draw() && f.backend.depthFlags == 1, "shadow tint must respect materials that never write depth");
+    f.gfx.mRdp->other_mode_l |= Z_UPD;
 
     eyeTexture.playerEyeSegment = false;
     eyeTexture.resource = std::make_shared<Texture>();
@@ -1185,11 +1184,10 @@ static void shadowEyeTest() {
     std::array<uint8_t, 4> original{}, marked{ 0, 255, 255, 255 };
     auto nativeEyes = eyeTexture.resource;
     nativeEyes->ImageData = original.data();
-    nativeEyes->ShadowEyeApertureResource = ShadowEyeAperturePath(original);
     auto replacement = std::make_shared<Texture>();
-    replacement->GetInitData()->Path = nativeEyes->ShadowEyeApertureResource;
+    replacement->GetInitData()->Path = nativeEyes->GetInitData()->Path;
     replacement->ImageData = marked.data();
-    ActiveResMgr()->archives.textures.emplace(nativeEyes->ShadowEyeApertureResource, replacement);
+    nativeEyes->shadowEyeAperture = replacement;
 
     f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
     auto& textureLoad = f.gfx.mRdp->texture_to_load;
@@ -1208,10 +1206,10 @@ static void shadowEyeTest() {
                 f.gfx.mRdp->textures_changed[0] && textureLoad.addr == original.data(),
             "popping shadow must restore pending and loaded textures with their original tile offset");
     gfx_model_opacity_push_handler_custom(&f.gfx, &cursor);
-    ++replacement->Width;
+    nativeEyes->shadowEyeAperture.reset();
     f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
-    require(textureLoad.addr == original.data(), "incompatible aperture layout must retain the original eye atlas");
-    --replacement->Width;
+    require(textureLoad.addr == original.data(), "an unknown chart must retain the original eye atlas");
+    nativeEyes->shadowEyeAperture = replacement;
     gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
     f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eyeTexture, original.data());
     require(textureLoad.addr == original.data(), "normal player draw must retain the original eye atlas");

@@ -38,25 +38,13 @@ def gpu_fixture():
 #define SUPPORT_CHECK(x) check(x,"production load-tile contract")
 struct ResourceStub {
     struct Init { std::string Path; } init;
-    std::string ShadowEyeApertureResource;
     uint8_t* ImageData = nullptr;
-    uint32_t Type = 0, Flags = 0, Width = 0, Height = 0, ImageDataSize = 0;
-    float HByteScale = 1, VPixelScale = 1;
     Init* GetInitData() { return &init; }
-};
-using Texture = ResourceStub;
-struct PreviewResourceManager {
-    PreviewResourceManager* GetArchiveManager() { return this; }
-    bool HasFile(const std::string&) { return false; }
-    std::shared_ptr<ResourceStub> LoadResourceProcess(const char*) {
-        check(false, "equipment preview must not load a world-player eye aperture");
+    std::shared_ptr<ResourceStub> GetShadowEyeAperture() {
+        check(false, "equipment preview must not prepare a world-player eye aperture");
         return {};
     }
 };
-static PreviewResourceManager* ActiveResMgr() {
-    static PreviewResourceManager resources;
-    return &resources;
-}
 struct RawTexMetadata {
     float h_byte_scale = 1, v_pixel_scale = 1;
     std::shared_ptr<ResourceStub> resource, shadowEyeOriginal;

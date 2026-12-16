@@ -319,6 +319,32 @@ static void UnscaledHdHeartPiece() {
     assert(gfx.texels[4 * (edge * 3 / 4 * edge + edge / 4) + 3] == 0);
     puts("PASS unscaled 384px Quest Status heart preserves the transparent quarters");
 }
+static void BuiltinShadowEyeAperture() {
+    Texture source;
+    source.Type = TextureType::RGBA32bpp;
+    source.Width = source.Height = 512;
+    source.Flags = TEX_FLAG_LOAD_AS_IMG;
+    source.ImageDataSize = source.Width * source.Height * 4;
+    source.ImageData = new uint8_t[source.ImageDataSize];
+    for (size_t i = 0; i < source.ImageDataSize; i += 4) {
+        source.ImageData[i] = 80;
+        source.ImageData[i + 1] = 130;
+        source.ImageData[i + 2] = 140;
+        source.ImageData[i + 3] = 177;
+    }
+    assert(FindShadowEyeLayout({ source.ImageData, source.ImageDataSize }, source.Width, source.Height) ==
+           ShadowEyeLayout::None);
+    assert(!source.GetShadowEyeAperture());
+    source.ShadowEyeShape = ShadowEyeLayout::YoungOpen;
+    const auto aperture = source.GetShadowEyeAperture();
+    assert(aperture && source.GetShadowEyeAperture() == aperture);
+    const auto offset = (29 * source.Width + 135) * 4;
+    assert(aperture->ImageData[offset] == 0 && aperture->ImageData[offset + 1] == 255 &&
+           aperture->ImageData[offset + 3] == 177);
+    assert(source.ImageData[offset] == 80 && aperture->ImageData[1] == aperture->ImageData[0]);
+    assert(aperture->GetPointerSize() == source.GetPointerSize());
+    puts("PASS built-in eye coverage without an archive, alpha preservation and cached material");
+}
 } // namespace Fast
 
 int main(int argc, char** argv) {
@@ -344,5 +370,6 @@ int main(int argc, char** argv) {
         Fast::LegacyHeartPiece();
         Fast::UnscaledHdHeartPiece();
         Fast::WideDeathFlame();
+        Fast::BuiltinShadowEyeAperture();
     }
 }

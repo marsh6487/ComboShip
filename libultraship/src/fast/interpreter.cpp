@@ -2451,7 +2451,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         bool zbuffer_enabled = (mRsp->geometry_mode & G_ZBUFFER) == G_ZBUFFER;
         bool prim_depth_enabled = (mRdp->other_mode_l & G_ZS_PRIM) != 0;
         bool depth_test = (zbuffer_enabled || prim_depth_enabled) && (mRdp->other_mode_l & Z_CMP) == Z_CMP;
-        bool depth_mask = !useModelOpacity && (mRdp->other_mode_l & Z_UPD) == Z_UPD;
+        // The Shadow Player tint keeps native material depth writes so rear hair and
+        // facial layers cannot blend over the front eye surface out of draw order.
+        bool depth_mask = (!useModelOpacity || useModelTint) && (mRdp->other_mode_l & Z_UPD) == Z_UPD;
         uint8_t depth_test_and_mask = (depth_test ? 1 : 0) | (depth_mask ? 2 : 0);
         if (depth_test_and_mask != mRenderingState.depth_test_and_mask) {
             Flush();
@@ -2569,7 +2571,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             if (texture.playerEyeSegment ||
                 (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path))) {
                 key.options |= SHADER_OPT(SHADOW_EYE);
-                if (texture.resource && texture.resource->GetInitData()->Path.starts_with("shadow_eyes/")) {
+                if (texture.shadowEyeOriginal) {
                     key.options |= SHADER_OPT(SHADOW_EYE_APERTURE);
                 } else if (texture.resource && texture.resource->HasShadowIrisAlpha) {
                     key.options |= SHADER_OPT(SHADOW_IRIS_ALPHA);
@@ -3214,19 +3216,11 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
     //         rawTexMetdata.resource ? rawTexMetdata.resource->GetInitData()->Path.c_str() : nullptr, width, size);
     if (!mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() && rawTexMetdata.resource) {
         auto& original = *rawTexMetdata.resource;
-        const auto& path = original.ShadowEyeApertureResource;
-        if (!path.empty() && !mMaskedTextures.contains(GetBaseTexturePath(original.GetInitData()->Path))) {
-            auto manager = ActiveResMgr();
-            if (manager->GetArchiveManager()->HasFile(path)) {
-                auto aperture = std::dynamic_pointer_cast<Texture>(manager->LoadResourceProcess(path.c_str()));
-                if (aperture && aperture->ImageData && aperture->Type == original.Type && aperture->Flags == texFlags &&
-                    aperture->Width == original.Width && aperture->Height == original.Height &&
-                    aperture->HByteScale == original.HByteScale && aperture->VPixelScale == original.VPixelScale &&
-                    aperture->ImageDataSize == original.ImageDataSize) {
-                    addr = aperture->ImageData;
-                    rawTexMetdata.shadowEyeOriginal = rawTexMetdata.resource;
-                    rawTexMetdata.resource = std::move(aperture);
-                }
+        if (!mMaskedTextures.contains(GetBaseTexturePath(original.GetInitData()->Path))) {
+            if (auto aperture = original.GetShadowEyeAperture()) {
+                addr = aperture->ImageData;
+                rawTexMetdata.shadowEyeOriginal = rawTexMetdata.resource;
+                rawTexMetdata.resource = std::move(aperture);
             }
         }
     }

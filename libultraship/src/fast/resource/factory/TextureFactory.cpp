@@ -52,9 +52,7 @@ ResourceFactoryBinaryTextureV1::ReadResource(std::shared_ptr<Ship::File> file,
         rgbaSize <= file->Buffer->size() - imageStart) {
         const std::span<const uint8_t> rgba(texture->ImageData, rgbaSize);
         texture->HasShadowIrisAlpha = HasSparseIrisAlpha(rgba);
-        if (!initData->Path.starts_with("shadow_eyes/")) {
-            texture->ShadowEyeApertureResource = ShadowEyeAperturePath(rgba);
-        }
+        texture->ShadowEyeShape = FindShadowEyeLayout(rgba, texture->Width, texture->Height);
     }
 
     return texture;

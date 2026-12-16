@@ -62,7 +62,8 @@ class Texture : public Ship::IResource {
     uint32_t ImageDataSize = 0;
     uint32_t Flags = 0;
     float HByteScale = 1, VPixelScale = 1;
-    std::string ShadowEyeApertureResource;
+    std::shared_ptr<Texture> shadowEyeAperture;
+    std::shared_ptr<Texture> GetShadowEyeAperture() { return shadowEyeAperture; }
     bool NeutralizeShading = false; // Match the production transient material default.
     bool HasShadowIrisAlpha = false;
     std::shared_ptr<Ship::ResourceInitData> init = std::make_shared<Ship::ResourceInitData>();

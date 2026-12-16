@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <span>
-#include <string>
 #include <string_view>
 
 namespace Fast {
@@ -17,14 +16,8 @@ inline bool IsPlayerEyeTexture(std::string_view path) {
            name.starts_with("Eye") || name.starts_with("eye");
 }
 
-inline std::string ShadowEyeAperturePath(std::span<const uint8_t> rgba) {
-    // Match the exact expression atlas, including tint variants and layout changes.
-    uint64_t hash = UINT64_C(14695981039346656037);
-    for (uint8_t value : rgba) {
-        hash = (hash ^ value) * UINT64_C(1099511628211);
-    }
-    return "shadow_eyes/" + std::to_string(hash) + "EyeTex";
-}
+enum class ShadowEyeLayout : uint8_t { None, Closed, YoungOpen, YoungHalf, AdultOpen, AdultHalf, AdultSquint };
+ShadowEyeLayout FindShadowEyeLayout(std::span<const uint8_t> rgba, uint16_t width, uint16_t height);
 
 inline bool HasSparseIrisAlpha(std::span<const uint8_t> rgba) {
     // Packed HD face charts retain face color in RGB and put the cosmetic iris
