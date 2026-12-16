@@ -40,7 +40,7 @@ def run(name, source):
         cpp.write_text(source)
         binary = Path(directory) / 'test'
         subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++20', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
-                        str(cpp), '-o', str(binary)], check=True)
+                        '-I' + str(ROOT / 'libultraship/include'), str(cpp), '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
     print(f'PASS {name}', flush=True)
 
@@ -138,6 +138,8 @@ gl_methods = '\n'.join(function(ogl, signature) for signature in [
 if 'void GfxRenderingAPIOGL::DrawTrianglesInternal(' in ogl:
     gl_methods += '\n' + function(ogl, 'void GfxRenderingAPIOGL::DrawTrianglesInternal(')
 run('opengl-stencil-and-clear', common + r'''
+#include "fast/shadow_eye_glow.h"
+using Fast::GetShadowEyeGlowPhase;
 using GLint = int; using GLfloat = float; using GLboolean = bool;
 constexpr int GL_TRUE=1, GL_FALSE=0, GL_DEPTH_TEST=2, GL_STENCIL_TEST=3,
  GL_LEQUAL=4, GL_LESS=5, GL_ALWAYS=6, GL_NOTEQUAL=7, GL_KEEP=8, GL_ZERO=9,
@@ -174,6 +176,7 @@ struct GfxRenderingAPIOGL {
 ''' + lighting_methods + '\n'+ fields + r'''
  int mLastStencilMode=-1, mLastScissorEnabled=-1;
  unsigned mFrameCount=0; size_t mCurrentFrameBuffer=0;
+ float mShadowEyePhase=-1.0f;
  struct FB {int height=240;}; std::vector<FB> mFrameBuffers{FB{}};
  void SetPerDrawUniforms() {}
  void DrawTriangles(float*,size_t,size_t); void StartFrame();
@@ -188,6 +191,7 @@ int main() {
  auto draw=[&] {g.DrawTriangles(data,12,1);};
  g.mCurrentDepthTest=1; g.mCurrentDepthMask=0;
  g.StartFrame(); draw(); assert(!gl.stencil && gl.depth && gl.depthFunc==GL_LESS);
+ assert(g.mShadowEyePhase >= 0.0f && g.mShadowEyePhase < 1.0f);
  int transitions=gl.transitions; draw(); assert(gl.transitions==transitions);
  g.SetStencilMode((int)StencilMode::VolumeIncrDecr); draw();
  assert(gl.stencil && gl.mask==255 && gl.func==GL_ALWAYS && gl.reference==0);

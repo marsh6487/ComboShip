@@ -40,14 +40,14 @@ struct ResourceStub {
     struct Init { std::string Path; } init;
     uint8_t* ImageData = nullptr;
     Init* GetInitData() { return &init; }
-    std::shared_ptr<ResourceStub> GetShadowEyeAperture() {
-        check(false, "equipment preview must not prepare a world-player eye aperture");
+    std::shared_ptr<ResourceStub> GetShadowVariant() {
+        check(false, "equipment preview must not prepare a world-player shadow variant");
         return {};
     }
 };
 struct RawTexMetadata {
     float h_byte_scale = 1, v_pixel_scale = 1;
-    std::shared_ptr<ResourceStub> resource, shadowEyeOriginal;
+    std::shared_ptr<ResourceStub> resource, shadowOriginal;
     uint8_t autumnForestLayer = 0, zoraCosmeticLayer = 0;
 };
 struct TextureTile { uint32_t palette=0,fmt=0,siz=2,cms=0,cmt=0,masks=0,maskt=0,shifts=0,shiftt=0,line_size_bytes=64,tmem=0,tmem_index=0,uls=0,ult=0,lrs=124,lrt=124; };
