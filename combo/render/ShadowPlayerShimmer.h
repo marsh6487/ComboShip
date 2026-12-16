@@ -81,7 +81,7 @@ static void ShadowPlayer_DrawShimmer(PlayState* play, Player* player, void (*set
             gDPPipeSync(POLY_XLU_DISP++);
             gSPMatrix(POLY_XLU_DISP++, mtx, G_MTX_PUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
             gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 54, 37, 80, alpha);
-            gSPVertex(POLY_XLU_DISP++, hazeQuad, 4, 0);
+            gSPVertex(POLY_XLU_DISP++, (uintptr_t)hazeQuad, 4, 0);
             gSP2Triangles(POLY_XLU_DISP++, 0, 1, 2, 0, 0, 2, 3, 0);
             gSPPopMatrix(POLY_XLU_DISP++, G_MTX_MODELVIEW);
             FrameInterpolation_RecordCloseChild();

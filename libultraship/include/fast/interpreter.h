@@ -256,7 +256,7 @@ struct RawTexMetadata {
     uint8_t autumnForestLayer = 0; // Requested forest identity survives private .meta payload paths.
     uint8_t zoraCosmeticLayer = 0;
     bool playerEyeSegment = false;
-    std::shared_ptr<Fast::Texture> shadowEyeOriginal;
+    std::shared_ptr<Fast::Texture> shadowEyeOriginal = {};
 };
 
 #define MAX_LIGHTS 32

@@ -36,8 +36,32 @@ def gpu_fixture():
 #define G_TX_WRAP 0
 #define G_MDSFT_TEXTFILT 12
 #define SUPPORT_CHECK(x) check(x,"production load-tile contract")
-struct ResourceStub { struct Init { std::string Path; }; Init* GetInitData() { return nullptr; } };
-struct RawTexMetadata { float h_byte_scale=1,v_pixel_scale=1;std::shared_ptr<ResourceStub> resource;uint8_t autumnForestLayer=0,zoraCosmeticLayer=0; };
+struct ResourceStub {
+    struct Init { std::string Path; } init;
+    std::string ShadowEyeApertureResource;
+    uint8_t* ImageData = nullptr;
+    uint32_t Type = 0, Flags = 0, Width = 0, Height = 0, ImageDataSize = 0;
+    float HByteScale = 1, VPixelScale = 1;
+    Init* GetInitData() { return &init; }
+};
+using Texture = ResourceStub;
+struct PreviewResourceManager {
+    PreviewResourceManager* GetArchiveManager() { return this; }
+    bool HasFile(const std::string&) { return false; }
+    std::shared_ptr<ResourceStub> LoadResourceProcess(const char*) {
+        check(false, "equipment preview must not load a world-player eye aperture");
+        return {};
+    }
+};
+static PreviewResourceManager* ActiveResMgr() {
+    static PreviewResourceManager resources;
+    return &resources;
+}
+struct RawTexMetadata {
+    float h_byte_scale = 1, v_pixel_scale = 1;
+    std::shared_ptr<ResourceStub> resource, shadowEyeOriginal;
+    uint8_t autumnForestLayer = 0, zoraCosmeticLayer = 0;
+};
 struct TextureTile { uint32_t palette=0,fmt=0,siz=2,cms=0,cmt=0,masks=0,maskt=0,shifts=0,shiftt=0,line_size_bytes=64,tmem=0,tmem_index=0,uls=0,ult=0,lrs=124,lrt=124; };
 struct LoadedTexture { uint32_t line_size_bytes=64,size_bytes=2048,full_image_line_size_bytes=64,orig_size_bytes=2048,tex_flags=0;RawTexMetadata raw_tex_metadata;const uint8_t* addr=nullptr;bool masked=false,blended=false; };
 struct Rdp { TextureTile texture_tile[8];LoadedTexture loaded_texture[2];struct { const uint8_t* addr=nullptr;uint32_t siz=2,width=32,tex_flags=0;RawTexMetadata raw_tex_metadata; } texture_to_load;bool textures_changed[2]={true,true};uint32_t other_mode_h=0; };
@@ -49,6 +73,9 @@ class Interpreter {
     Rdp state;Rdp* mRdp=&state;Backend backend;Backend* mRapi=&backend;
     const ResourceStub* mPreludeMaterialBoundResources[2]={};
     std::map<std::string_view,MaskedTexture> mMaskedTextures;
+    struct ModelTint { uint8_t a; };
+    std::vector<ModelTint> mModelTint;
+    std::vector<int> mShaderStack;
     void Flush() {}
     void GfxDpSetTextureImage(uint32_t,uint32_t,uint32_t,const char*,uint32_t,RawTexMetadata,const void*);
     void GfxDpSetTile(uint8_t,uint32_t,uint32_t,uint32_t,uint8_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
