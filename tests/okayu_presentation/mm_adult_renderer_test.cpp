@@ -51,7 +51,7 @@ static FlexSkeletonHeader* sSkel = &model;
 static std::map<std::string,Gfx> meshes;
 static Gfx original{}, nativeSword{}, selectedSword{}, nativeFP{}, prop{};
 static Gfx *lastLeft, *lastRight, *lastHead, *lastTorso;
-static Gfx *lastLeftForearm, *lastRightForearm, *lastRightShoulder;
+static Gfx *lastLeftForearm, *lastRightForearm, *lastLeftShoulder, *lastRightShoulder;
 static bool alt = true, bodyMod, hideSword, four, odolwa, goht, mirror;
 static int form = CUSTOM_FORM_NONE;
 static u8 tier, masterTier, fairyTier;
@@ -183,6 +183,7 @@ void Player_DrawImpl(PlayState* play,void**,Vec3s*,s32,s32,PlayerTransformation,
         if(index == PLAYER_LIMB_RIGHT_HAND) lastRight = dl;
         if(index == PLAYER_LIMB_LEFT_FOREARM) lastLeftForearm = dl;
         if(index == PLAYER_LIMB_RIGHT_FOREARM) lastRightForearm = dl;
+        if(index == PLAYER_LIMB_LEFT_SHOULDER) lastLeftShoulder = dl;
         if(index == PLAYER_LIMB_RIGHT_SHOULDER) lastRightShoulder = dl;
     }
 }
@@ -197,6 +198,7 @@ static PlayState play;
 static Player player;
 static void Reset() {
     player = {}; player.transformation = PLAYER_FORM_HUMAN; player.actor.scale.y = .01f;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
     player.leftHandType = PLAYER_MODELTYPE_LH_OPEN; player.rightHandType = PLAYER_MODELTYPE_RH_OPEN;
     player.unk_AA5 = PLAYER_UNKAA5_3;
     sIsMod = 1;
@@ -225,6 +227,9 @@ static void Reset() {
     sDL_FPLeftForearm = Mesh("left-forearm-fp"); sDL_FPLeftHand = Mesh("left-hand-fp");
     sDL_FPRightForearm = Mesh("right-forearm-fp");
     sDL_FPBow = Mesh("bow-fp"); sDL_FPHookshot = Mesh("hookshot-fp"); sDL_FPSlingshot = Mesh("slingshot-fp");
+#endif
+#ifdef SEASONAL_BOW_AIM
+    sDL_SeasonalFPBow = nullptr;
 #endif
 }
 static void Draw() { ActualDraw(&play,&player); ++cases; }
@@ -437,6 +442,36 @@ int main() {
     CHECK(AdultLink_LoadModelDL(symbol) == nullptr);
     Gfx* formFist = Mesh("objects/forms/test/object_link_boy/gLinkAdultLeftHandClosedNearDL");
     CHECK(AdultLink_LoadModelDL(symbol) == formFist);
+#ifdef SEASONAL_BOW_AIM
+    for (bool child : {false, true}) {
+        Reset();
+        sIsChildRig = child;
+        alt = true;
+        sIsSeasonalRig = true;
+        player.stateFlags1 |= PLAYER_STATE1_100000;
+        player.heldItemAction = PLAYER_IA_BOW;
+        sDL_SeasonalFPBow = Mesh("din-aim-bow");
+        sDL_SeasonalFPBowStringHand = Mesh("din-aim-string-hand");
+        sDL_SeasonalFPBowLeftForearm = Mesh("din-fallback-left-forearm");
+        sDL_SeasonalFPBowRightForearm = Mesh("din-fallback-right-forearm");
+        skeletonHands[PLAYER_LIMB_LEFT_SHOULDER] = Mesh("rig-left-shoulder");
+        skeletonHands[PLAYER_LIMB_RIGHT_SHOULDER] = Mesh("rig-right-shoulder");
+        skeletonHands[PLAYER_LIMB_LEFT_FOREARM] = Mesh("rig-left-forearm");
+        skeletonHands[PLAYER_LIMB_RIGHT_FOREARM] = Mesh("rig-right-forearm");
+        Draw();
+        CHECK(lastLeftShoulder == Mesh("rig-left-shoulder") && lastRightShoulder == Mesh("rig-right-shoulder"));
+        CHECK(lastLeftForearm == Mesh("rig-left-forearm") && lastRightForearm == Mesh("rig-right-forearm"));
+        CHECK(lastLeft == sDL_SeasonalFPBowStringHand && lastRight == sDL_SeasonalFPBow);
+        CHECK(!lastHead && !lastTorso);
+        skeletonHands[PLAYER_LIMB_LEFT_FOREARM] = nullptr;
+        skeletonHands[PLAYER_LIMB_RIGHT_FOREARM] = nullptr;
+        Draw();
+        CHECK(lastLeftForearm == sDL_SeasonalFPBowLeftForearm && lastRightForearm == sDL_SeasonalFPBowRightForearm);
+        player.unk_AA5 = PLAYER_UNKAA5_0;
+        Draw();
+        CHECK(!lastLeftShoulder && !lastRightShoulder && !lastLeftForearm && !lastRightForearm && !lastLeft && !lastRight);
+    }
+#endif
     // Child rigs keep native FP parts; adult form arms use their own resources.
     Reset(); sIsChildRig = true; player.stateFlags1 |= PLAYER_STATE1_100000; Draw();
     CHECK(!lastHead && !lastTorso && lastLeft == &nativeFP && lastRight == &nativeFP);

@@ -19,8 +19,10 @@ from run_time_pedestal_tests import functions
 def production_source(host):
     if host == "soh":
         path = "ovl_En_Ossan/z_en_ossan.c"
-        names = ("EnOssan_NayruBombchuAssetsReady", "EnOssan_InitBombchuShopkeeper")
-        pattern = r"^#define NAYRU_BOMBCHU_\w+ [^\n]+|^static const ALIGN_ASSET\(2\) char sNayruBombchu[^;]+;"
+        names = ("EnOssan_NayruBombchuAssetsReady", "EnOssan_InitBombchuShopkeeper", "EnOssan_IsPurahRole",
+                 "EnOssan_IsIreneRole", "EnOssan_BlendFittedJoint", "EnOssan_SampleFittedPose",
+                 "EnOssan_DrawFittedShopkeeper")
+        pattern = r"^#define (?:NAYRU_BOMBCHU|FITTED_SHOPKEEPER)_\w+ [^\n]+|^static const ALIGN_ASSET\(2\) char sNayruBombchu[^;]+;"
     else:
         path = "ovl_En_Sob1/z_en_sob1.c"
         names = ("EnSob1_ChangeAnim", "EnSob1_SetupAction", "EnSob1_GetDistSqAndOrient", "EnSob1_TurnToCounter",
@@ -31,6 +33,8 @@ def production_source(host):
         pattern = r"^#define NAYRU_BOMB_SHOP_PATH [^\n]+|^static const (?:ALIGN_ASSET\(2\) )?char sNayru[^;]+;"
     source = (ROOT / host / "src/overlays/actors" / path).read_text()
     declarations = re.findall(pattern, source, re.M)
+    if host == "soh":
+        declarations.append(re.search(r"^static f32 sShopkeeperScale\[\] = \{.*?^\};", source, re.M | re.S).group())
     if host == "mm":
         start = source.index("typedef enum BombShopkeeperAnimation")
         declarations.append(source[start:source.index("ActorProfile En_Sob1_Profile")])

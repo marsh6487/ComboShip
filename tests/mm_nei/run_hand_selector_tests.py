@@ -19,7 +19,8 @@ names=['Player_OverrideLimbDrawGameplayDefault','Player_OverrideLimbDrawGameplay
 nf={n:extract(native,n) for n in names}
 af={n:extract(adult.replace('extern "C" ',''),n) for n in [
     'AdultLink_UsesAdultPresentation', 'AdultLink_SeasonalNativeEquipment', 'AdultLink_ApplyNeiHeldHand',
-    'AdultLink_ApplyRootTransform', 'AdultLink_OverrideLimb', 'AdultLink_OverrideFirstPerson', 'AdultLink_ShouldHide']}
+    'AdultLink_ApplyRootTransform', 'AdultLink_OverrideLimb', 'AdultLink_GetSeasonalFirstPersonBow',
+    'AdultLink_OverrideFirstPerson', 'AdultLink_ShouldHide']}
 native_start=native.index('            u8 handIsSpokenFor =')
 native_end=native.index('            // ⚠️ ESTE OCULTADO',native_start)
 native_sword=native[native_start:native_end]
@@ -277,7 +278,8 @@ int main(){
 }
 '''
 parts=[af['AdultLink_UsesAdultPresentation'],nf['Player_ApplyNeiHeldHand'],af['AdultLink_SeasonalNativeEquipment'],
-       af['AdultLink_ApplyNeiHeldHand'],af['AdultLink_ApplyRootTransform'],af['AdultLink_OverrideLimb'],af['AdultLink_OverrideFirstPerson'],
+       af['AdultLink_ApplyNeiHeldHand'],af['AdultLink_ApplyRootTransform'],af['AdultLink_OverrideLimb'],
+       af['AdultLink_GetSeasonalFirstPersonBow'],af['AdultLink_OverrideFirstPerson'],
        af['AdultLink_ShouldHide'],
        'static void ApplyNativeSwordStage(PlayState* play,Player* player,Gfx** dList){\n'+native_sword+'\n}']
 with tempfile.TemporaryDirectory(prefix='mm-nei-hands-') as td:

@@ -36,6 +36,7 @@ class Texture final : public Ship::Resource<uint8_t> {
     // Runtime material copy only; never serialized. Neutralize warm vertex /
     // primitive tint for this texture's world triangles while retaining light.
     bool NeutralizeShading = false;
+    bool HasShadowIrisAlpha = false;
     float HByteScale = 1.0;
     float VPixelScale = 1.0;
     uint32_t ImageDataSize;

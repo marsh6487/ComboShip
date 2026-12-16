@@ -265,8 +265,14 @@ struct Viewport {
 bool GetViewport(Viewport&) { return true; }
 }
 static bool tradingPostOccluded;
+static float doorwayWallZ;
 extern "C" s32 BgCheck_CameraLineTest2(CollisionContext*, Vec3f*, Vec3f* position, Vec3f* hit, CollisionPoly**, s32,
                                       s32, s32, s32, s32*) {
+    if (doorwayWallZ != 0.f && doorwayWallZ > position->z) {
+        *hit = *position;
+        hit->z = doorwayWallZ;
+        return true;
+    }
     if (!tradingPostOccluded || position->x >= 0.f) {
         return false;
     }
@@ -405,6 +411,35 @@ static void TestShopMarkerReturnFade() {
     std::puts("PASS: the returning shop card is eligible on the first loaded frame, including a fully covered fade");
 }
 
+static void TestShopDoorwayAnchor() {
+    reset();
+    Actor door{};
+    WorldHud::Viewport viewport;
+    PickupCounter::Point point;
+    float alpha;
+    const Vec3f origin{0.f, 42.f, 100.f};
+    player.actor.world.pos.z = 150.f;
+    doorwayWallZ = 114.f;
+    require(!PlaceWorldMarker(&play, &player, viewport, origin, false, 12.f, point, alpha),
+            "a wall can hide a nearby marker at the door origin");
+
+    Vec3f outside = origin;
+    EntranceMarkerHost::OffsetShopDoorwayAnchor(door, player.actor.world.pos, outside);
+    require(outside.z == 108.f && PlaceWorldMarker(&play, &player, viewport, outside, false, 12.f, point, alpha),
+            "the arrival camera can project the shop marker from the approach side");
+
+    doorwayWallZ = 130.f;
+    require(!PlaceWorldMarker(&play, &player, viewport, outside, false, 12.f, point, alpha),
+            "a separate wall still hides the approach marker");
+    doorwayWallZ = 0.f;
+
+    Vec3f inside = origin;
+    player.actor.world.pos.z = 50.f;
+    EntranceMarkerHost::OffsetShopDoorwayAnchor(door, player.actor.world.pos, inside);
+    require(inside.z == 92.f, "the marker uses the opposite approach from the other side");
+    std::puts("PASS: shop anchors clear the doorway surface while retaining separate-wall occlusion");
+}
+
 static void TestNearbyShopCardsDuringArrival() {
     reset();
     play.state.running = true;
@@ -446,6 +481,11 @@ static void TestNearbyShopCardsDuringArrival() {
     render();
     require(submittedCards.size() == 1 && submittedCards.front() == shops[1],
             "an occluded shop stays hidden while a visible neighbor draws");
+    gSaveContext.save.entrance = ENTRANCE(WEST_CLOCK_TOWN, 5);
+    render();
+    require(submittedCards.size() == 2 && submittedCards[0] == shops[1] && submittedCards[1] == shops[0],
+            "a visible neighbor does not suppress the offscreen returning shop card");
+    gSaveContext.save.entrance = ENTRANCE(WEST_CLOCK_TOWN, 2);
     tradingPostOccluded = false;
     play.msgCtx.msgMode = MSGMODE_TEXT_START;
     render();
@@ -530,6 +570,7 @@ int main() {
     GameInteractor interactor;GameInteractor::Instance=&interactor;
     TestWorldMarkerRanges();
     TestShopMarkerReturnFade();
+    TestShopDoorwayAnchor();
     TestNearbyShopCardsDuringArrival();
     reset();
     Rando::PrepareNewRandomizedSave(); NativeStartingChecksEligible();

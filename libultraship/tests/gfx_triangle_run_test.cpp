@@ -1133,6 +1133,16 @@ static void modelOpacityTest() {
 
 #ifdef GFX_HAS_SHADOW_EYE
 static void shadowEyeTest() {
+    std::vector<uint8_t> face(256 * 4, 0);
+    require(HasSparseIrisAlpha(face), "a closed HD atlas must keep the empty iris mask");
+    face[3] = 244;
+    require(HasSparseIrisAlpha(face), "a covered iris on an opaque RGB face chart must use alpha");
+    std::fill(face.begin(), face.begin() + 32 * 4, 255);
+    require(!HasSparseIrisAlpha(face), "sparse opaque UV islands are cutouts rather than iris masks");
+    std::fill(face.begin(), face.end(), 255);
+    require(!HasSparseIrisAlpha(face), "an ordinary opaque eye texture must keep the RGB highlight");
+    require(IsPlayerEyeTexture("objects/gameplay_keep/gDekuMaskEyeTex"),
+            "a stock texture with a singular eye name must use the eye shader");
     Fixture f;
     configure(f, 1);
     F3DGfx cmd{};
@@ -1155,11 +1165,22 @@ static void shadowEyeTest() {
     eyeTexture.resource->GetInitData()->Path = "alt/objects/object_link_boy/gLinkAdultEyesOpenTex";
     beginRun(f.gfx, true);
     require(draw(), "a named eye atlas without a segment source must receive per-texel highlights");
+#ifdef GFX_HAS_SHADOW_IRIS_ALPHA
+    require(!f.backend.active->features.opt_shadow_iris_alpha, "an ordinary eye must still use the RGB highlight");
+
+    eyeTexture.resource->HasShadowIrisAlpha = true;
+    beginRun(f.gfx, true);
+    require(draw() && f.backend.active->features.opt_shadow_iris_alpha,
+            "a replacement atlas must use its authored iris coverage");
+#endif
 
     eyeTexture.resource->GetInitData()->Path = "alt/objects/object_link_boy/gLinkAdultTunicTex";
     beginRun(f.gfx, true);
     require(!draw() && f.backend.active->features.opt_grayscale,
             "other shadow materials must keep the body palette");
+#ifdef GFX_HAS_SHADOW_IRIS_ALPHA
+    require(!f.backend.active->features.opt_shadow_iris_alpha, "the eye mask must stay scoped to the eye texture");
+#endif
     eyeTexture.playerEyeSegment = true;
     gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
     require(!draw() && !f.backend.active->features.opt_grayscale, "popping shadow tint must restore stock coloring");

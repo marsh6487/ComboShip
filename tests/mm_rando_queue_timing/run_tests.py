@@ -61,7 +61,8 @@ production += 'static GetItemEntry sGetItemTable[GI_MAX - 1];\n'
 production += function(player, 's32 func_808482E0(').replace('this', 'self') + '\n'
 production += function(markers, 'bool CanDrawWorldMarkers(') + '\n'
 production += '\nnamespace EntranceMarkerHost {\n' + '\n'.join(function(anchors, name) for name in (
-    'static bool IsShop(', 'static bool IsShopDoorway(', 'static int32_t ArrivalShopDoorway(')) + '\n}\n'
+    'static bool IsShop(', 'static bool IsShopDoorway(', 'static int32_t ArrivalShopDoorway(',
+    'void OffsetShopDoorwayAnchor(')) + '\n}\n'
 production += fade[fade.index('typedef enum TransitionFadeDirection'):fade.index('static Gfx sTransFadeSetupDL')]
 production += '\n'.join(function(fade, name).replace('this', 'self') for name in (
     'void TransitionFade_Start(', 'void TransitionFade_Update(', 's32 TransitionFade_IsDone(', 'void TransitionFade_SetType('))

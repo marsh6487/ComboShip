@@ -2623,6 +2623,10 @@ static bool EnOssan_DrawFittedShopkeeper(EnOssan* this, PlayState* play) {
     const f32 scale = 0.01f / sShopkeeperScale[this->actor.params];
     Matrix_Push();
     Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
+    if (EnOssan_IsPurahRole(this, play)) {
+        // The Trading Post pose faces local -Z, opposite the Bazaar actor's counter-facing +Z.
+        Matrix_RotateY(M_PI, MTXMODE_APPLY);
+    }
     SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, NULL, NULL, &this->actor,
                                      visual->skeletonPath);
     Matrix_Pop();

@@ -4,6 +4,7 @@
 
 #include "objects/object_rs/object_rs.h"
 #include "overlays/actors/ovl_En_Ossan/z_en_ossan.h"
+#include "soh/Enhancements/cosmetics/FittedShopkeepers.h"
 #include "soh/ResourceManagerHelpers.h"
 #include <libultraship/bridge/resourcebridge.h>
 
@@ -43,6 +44,54 @@ static struct {
 static unsigned sFileQueries;
 static FlexSkeletonHeader* sSelectedRig;
 static AnimationHeader* sSelectedAnimation;
+static bool sAltAssets;
+static int sMatrixDepth;
+static f32 sModelYaw;
+static f32 sDrawnYaw;
+static unsigned sFittedDraws;
+static s16 sIdleSamples[3];
+static void* sFittedSkeleton[1];
+static TradingPostShopkeeperModel sFittedModel = {
+    .eyes = { { sFittedSkeleton, "Test" } },
+    .idle = { sIdleSamples, 1, 1 },
+    .dListCount = 1,
+};
+
+bool ResourceMgr_IsAltAssetsEnabled(void) {
+    return sAltAssets;
+}
+
+void Matrix_Push(void) {
+    assert(sMatrixDepth == 0);
+    ++sMatrixDepth;
+}
+
+void Matrix_Pop(void) {
+    assert(sMatrixDepth == 1);
+    --sMatrixDepth;
+    sModelYaw = 0.0f;
+}
+
+void Matrix_Scale(f32 x, f32 y, f32 z, u8 mode) {
+    assert(sMatrixDepth == 1 && mode == MTXMODE_APPLY && x > 0.0f && x == y && x == z);
+}
+
+void Matrix_RotateY(f32 y, u8 mode) {
+    assert(sMatrixDepth == 1 && mode == MTXMODE_APPLY);
+    sModelYaw += y;
+}
+
+const TradingPostShopkeeperModel* SOHFittedShopkeeper_Load(bool irene) {
+    return &sFittedModel;
+}
+
+void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* joints, s32 count,
+                                      OverrideLimbDrawOpa override, PostLimbDrawOpa post, Actor* actor,
+                                      const char* skeletonPath) {
+    assert(sMatrixDepth == 1 && skeleton == sFittedSkeleton && count == 1);
+    sDrawnYaw = sModelYaw;
+    ++sFittedDraws;
+}
 
 static size_t FindResource(const char* path) {
     if (strncmp(path, "__OTR__", 7) == 0) {
@@ -87,6 +136,19 @@ static void EnOssan_DrawNayruBombchuShopkeeper(Actor* actor, PlayState* play) {}
 static void SetObjectSegment(EnOssan* actor, PlayState* play) {}
 
 #include "shopkeeper_init.inc"
+
+static void ExpectFittedYaw(s16 scene, s16 params, bool altAssets, bool fitted, f32 yaw) {
+    static PlayState play;
+    EnOssan actor = { .actor = { .params = params, .shape = { .rot = { .y = 1234 } } }, .fittedNoticeFrame = -1 };
+    play.sceneNum = scene;
+    sAltAssets = altAssets;
+    sFittedDraws = 0;
+    assert(EnOssan_DrawFittedShopkeeper(&actor, &play) == fitted);
+    assert(sFittedDraws == fitted && actor.actor.shape.rot.y == 1234 && sMatrixDepth == 0);
+    if (fitted) {
+        assert(sDrawnYaw == yaw);
+    }
+}
 
 static void ExpectSelection(s16 scene, bool custom) {
     static PlayState play;
@@ -137,6 +199,13 @@ int main(void) {
     sIdle.jointIndices = sJoints;
     ExpectSelection(SCENE_BOMBCHU_SHOP, true);
 
+    ExpectFittedYaw(SCENE_BAZAAR, OSSAN_TYPE_BAZAAR, true, true, (f32)M_PI);
+    ExpectFittedYaw(SCENE_BAZAAR, OSSAN_TYPE_ADULT, true, true, (f32)M_PI);
+    ExpectFittedYaw(SCENE_POTION_SHOP_MARKET, OSSAN_TYPE_MARKET_POTION, true, true, 0.0f);
+    ExpectFittedYaw(SCENE_POTION_SHOP_KAKARIKO, OSSAN_TYPE_KAKARIKO_POTION, true, true, 0.0f);
+    ExpectFittedYaw(SCENE_BAZAAR, OSSAN_TYPE_BAZAAR, false, false, 0.0f);
+    ExpectFittedYaw(SCENE_STABLE, OSSAN_TYPE_BAZAAR, true, false, 0.0f);
+    puts("PASS fitted Purah faces the counter in both Bazaar roles");
     puts("PASS Bombchu Shop selects a complete private rig and idle, and falls back for missing or invalid assets");
     return 0;
 }

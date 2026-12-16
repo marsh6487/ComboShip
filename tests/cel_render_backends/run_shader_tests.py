@@ -158,6 +158,18 @@ int main(int argc,char** argv) {
     }
     std::ofstream(output/(id+"-shadow-eye.vert"))<<vertex;
     std::ofstream(output/(id+"-shadow-eye.frag"))<<eyeFragment;
+    f.opt_shadow_iris_alpha=true;
+    auto irisFragment=GL::expand(current[0],f);
+    auto irisHlsl=DX::expand(current[1],f);
+    auto irisMsl=Metal::expand(current[2],f);
+    for (const auto* shader : {&irisFragment, &irisHlsl, &irisMsl}) {
+     assert(shader->find("eyeHighlight = smoothstep(0.03, 0.78, texVal0.")!=std::string::npos);
+     assert(shader->find("eyeSample = texVal0.")==std::string::npos);
+     assert(shader->find("(1.0, 0.018, 0.045), eyeHighlight)")!=std::string::npos);
+    }
+    std::ofstream(output/(id+"-shadow-iris.vert"))<<vertex;
+    std::ofstream(output/(id+"-shadow-iris.frag"))<<irisFragment;
+    f.opt_shadow_iris_alpha=false;
     f.opt_shadow_eye=false;
     ++count;
    }

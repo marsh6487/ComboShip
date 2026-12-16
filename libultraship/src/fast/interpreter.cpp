@@ -2569,6 +2569,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             if (texture.playerEyeSegment ||
                 (texture.resource && IsPlayerEyeTexture(texture.resource->GetInitData()->Path))) {
                 key.options |= SHADER_OPT(SHADOW_EYE);
+                if (texture.resource && texture.resource->HasShadowIrisAlpha) {
+                    key.options |= SHADER_OPT(SHADOW_IRIS_ALPHA);
+                }
                 comb = LookupOrCreateColorCombiner(key);
             }
         }
@@ -7373,6 +7376,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_toon = (shader_id1 & SHADER_OPT(TOON)) != 0; // SOH [Enhancement] toon lighting
     cc_features->opt_model_opacity = (shader_id1 & SHADER_OPT(MODEL_OPACITY)) != 0;
     cc_features->opt_shadow_eye = (shader_id1 & SHADER_OPT(SHADOW_EYE)) != 0;
+    cc_features->opt_shadow_iris_alpha = (shader_id1 & SHADER_OPT(SHADOW_IRIS_ALPHA)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

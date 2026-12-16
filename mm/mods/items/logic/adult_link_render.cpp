@@ -183,6 +183,10 @@ static Gfx* sDL_FPRightForearm;
 static Gfx* sDL_FPBow;
 static Gfx* sDL_FPHookshot;
 static Gfx* sDL_FPSlingshot;
+static Gfx* sDL_SeasonalFPBow;
+static Gfx* sDL_SeasonalFPBowLeftForearm;
+static Gfx* sDL_SeasonalFPBowRightForearm;
+static Gfx* sDL_SeasonalFPBowStringHand;
 
 // A MOD head mesh binds its own eye/mouth via segments 0x08/0x09 (recomp/Fast64 preserves the vanilla
 // structure). We DISCOVER the mod's eye/mouth textures generically by matching each blink state as a
@@ -311,9 +315,19 @@ static Gfx* AdultLink_SeasonalNativeEquipment(Gfx* nativeDL, Player* swordOwner 
     return dl;
 }
 
+static Gfx* AdultLink_GetSeasonalFirstPersonBow(PlayState* play, Player* player) {
+    if (!sIsSeasonalRig || player != GET_PLAYER(play) || player->unk_AA5 != PLAYER_UNKAA5_3 ||
+        player->transformation != PLAYER_FORM_HUMAN || player->actor.scale.y < 0.0f ||
+        !ResourceMgr_IsAltAssetsEnabled() || player->heldItemAction < PLAYER_IA_BOW ||
+        player->heldItemAction > PLAYER_IA_BOW_LIGHT) {
+        return nullptr;
+    }
+    return sDL_SeasonalFPBow;
+}
+
 extern "C" Gfx* AdultLink_GetSeasonalBowString(PlayState* play, Player* player) {
     if (player != GET_PLAYER(play) || player->unk_AA5 != PLAYER_UNKAA5_3 || !sIsSeasonalRig || sIsChildRig ||
-        !PakLoader_GetSeasonalSkeletonPath())
+        !PakLoader_GetSeasonalSkeletonPath() || AdultLink_GetSeasonalFirstPersonBow(play, player) != nullptr)
         return nullptr;
     return AdultLink_LoadModelDL(ALB("gLinkAdultBowStringDL"));
 }
@@ -560,6 +574,15 @@ static s32 AdultLink_Setup(void) {
     sDL_FPLeftForearm = sDL_FPLeftHand = sDL_FPRightForearm = NULL;
     sDL_FPBow = sDL_FPHookshot = sDL_FPSlingshot = NULL;
     sDL_RHSlingshot = NULL;
+    sDL_SeasonalFPBow = nullptr;
+    if (sIsSeasonalRig) {
+        sDL_SeasonalFPBowLeftForearm = AdultLink_LoadModelDL(ALC("DinAimLeftForearmDL"));
+        sDL_SeasonalFPBowRightForearm = AdultLink_LoadModelDL(ALC("DinAimRightForearmDL"));
+        sDL_SeasonalFPBowStringHand = AdultLink_LoadModelDL(ALC("DinAimStringHandDL"));
+        if (sDL_SeasonalFPBowLeftForearm && sDL_SeasonalFPBowRightForearm && sDL_SeasonalFPBowStringHand) {
+            sDL_SeasonalFPBow = AdultLink_LoadModelDL(ALC("DinAimBowDL"));
+        }
+    }
 
     if (sIsChildRig) {
         sDL_LHOpen = NULL;
@@ -854,13 +877,35 @@ static s32 AdultLink_OverrideFirstPerson(PlayState* play, s32 limbIndex, Gfx** d
                                          Actor* actor) {
     Gfx* skelDL = *dList;
     Player* p = (Player*)actor;
-    // Native Common still runs once: it writes body-part positions, root/aim
-    // transforms and hand state even for hidden geometry. Never restore body
-    // limbs after the native FP visibility decision.
+    // Native Common still runs once for body-part positions, aim and hand state.
+    // Keep the first-person visibility mask for the torso and all other limbs.
     s32 ret = Player_OverrideLimbDrawGameplayFirstPerson(play, limbIndex, dList, pos, rot, actor);
     AdultLink_ApplyRootTransform(limbIndex, pos);
     if (p->unk_AA5 != PLAYER_UNKAA5_3)
         return ret;
+    if (Gfx* bow = AdultLink_GetSeasonalFirstPersonBow(play, p)) {
+        // Pass the original arm lists to FlexLOD so its skin weights join
+        // both shoulders and elbows through the stock aiming animation.
+        switch (limbIndex) {
+            case PLAYER_LIMB_LEFT_SHOULDER:
+            case PLAYER_LIMB_RIGHT_SHOULDER:
+                *dList = skelDL;
+                break;
+            case PLAYER_LIMB_LEFT_FOREARM:
+                *dList = skelDL != nullptr ? skelDL : sDL_SeasonalFPBowLeftForearm;
+                break;
+            case PLAYER_LIMB_RIGHT_FOREARM:
+                *dList = skelDL != nullptr ? skelDL : sDL_SeasonalFPBowRightForearm;
+                break;
+            case PLAYER_LIMB_LEFT_HAND:
+                *dList = sDL_SeasonalFPBowStringHand;
+                break;
+            case PLAYER_LIMB_RIGHT_HAND:
+                *dList = bow;
+                break;
+        }
+        return ret;
+    }
     if (sIsChildRig) {
         if (sIsSeasonalRig && limbIndex == PLAYER_LIMB_RIGHT_FOREARM) {
             if (Gfx* forearm = AdultLink_LoadModelDL(ALC("gLinkHumanRightForearmDL"))) {

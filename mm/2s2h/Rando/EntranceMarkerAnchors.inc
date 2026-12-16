@@ -123,6 +123,13 @@ float DistanceSq(const Vec3f& a, const Vec3f& b) {
     return x * x + y * y + z * z;
 }
 
+void OffsetShopDoorwayAnchor(const Actor& door, const Vec3f& playerPosition, Vec3f& marker) {
+    const float nx = Math_SinS(door.shape.rot.y), nz = Math_CosS(door.shape.rot.y);
+    const float side = (playerPosition.x - marker.x) * nx + (playerPosition.z - marker.z) * nz >= 0.f ? 8.f : -8.f;
+    marker.x += side * nx;
+    marker.z += side * nz;
+}
+
 int32_t DoorSource(PlayState* play, Player* player, Actor* actor, std::span<const u16> exits) {
 #ifdef COMBO_BUILD
     if (actor->id == ACTOR_EN_DOOR &&
@@ -315,6 +322,10 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
                 continue;
             const int32_t source = ActorSource(play, player, actor, exits);
             if (source >= 0) {
+                // Like OoT's shop markers, project from the approach side of
+                // the doorway so the wall does not occlude its own card.
+                if (actor->id == ACTOR_EN_DOOR && IsShopDoorway(source))
+                    OffsetShopDoorwayAnchor(*actor, from, marker);
                 actorSources.push_back(source);
                 emit(source, marker);
             }

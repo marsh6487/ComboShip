@@ -308,12 +308,18 @@
             float intensity = (texel.r + texel.g + texel.b) / 3.0;
             vec3 new_texel = vGrayscaleColor.rgb * intensity;
             @if(o_shadow_eye && o_textures[0])
-                // Eye textures can share an atlas with skin, hair and eyelids.
-                vec3 eyeSample = texVal0.rgb;
-                float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
-                float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
-                float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
-                new_texel = mix(new_texel, vec3(0.76, 0.16, 0.23) * intensity, eyeHighlight);
+                @if(o_shadow_iris_alpha)
+                    // HD face charts carry the actual iris coverage, including blink and gaze.
+                    float eyeHighlight = smoothstep(0.03, 0.78, texVal0.a);
+                @else
+                    // Stock eye textures have no separate mask. Retain only bright neutral texels.
+                    vec3 eyeSample = texVal0.rgb;
+                    float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
+                    float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
+                    float eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+                @end
+                // The red emission is independent of the lighting applied to the body.
+                new_texel = mix(new_texel, vec3(1.0, 0.018, 0.045), eyeHighlight);
             @end
             texel.rgb = mix(texel.rgb, new_texel, vGrayscaleColor.a);
         @end

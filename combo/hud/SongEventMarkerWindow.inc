@@ -204,7 +204,7 @@ class SongEventMarkerWindow final : public Ship::GuiWindow {
                 DrawEntranceMarker(draw, entranceAtlas, anchor, label, scale, isShop ? 1.f : alpha, cycle);
                 drawn.push_back(source);
             });
-            if (!arrivalLabel.empty() && drawn.empty()) {
+            if (!arrivalLabel.empty() && std::find(drawn.begin(), drawn.end(), arrivingShop) == drawn.end()) {
                 // The entry camera can start with the doorway offscreen. Keep the card visible during the arrival.
                 const PickupCounter::Point anchor{ clip.x + clip.width * 0.5f, clip.y + 92.f * scale };
                 DrawEntranceMarker(draw, entranceAtlas, anchor, arrivalLabel, scale, 1.f, cycle);
