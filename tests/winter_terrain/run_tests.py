@@ -76,7 +76,7 @@ struct State {
     struct Tile { unsigned tmem_index = 0; } texture_tile[8];
     struct Loaded {
         struct Meta {
-            std::shared_ptr<Fast::Texture> resource;
+            std::shared_ptr<Fast::Texture> resource, shadowOriginal;
             bool playerEyeSegment = false;
         } raw_tex_metadata;
     } loaded_texture[2];
@@ -85,6 +85,7 @@ struct State {
     RGBA grayscale_color{70,120,180,100};
 };
 using Fast::IsPlayerEyeTexture;
+using Fast::IsDedicatedDinHairTexture;
 struct Key { uint64_t options = 0; };
 struct Comb { bool usedTextures[2]{}; };
 bool actualUse;
@@ -107,9 +108,11 @@ int main() {
         }
         bool use_grayscale = state.grayscale;
         Key key; if (use_grayscale) key.options |= SHADER_OPT(GRAYSCALE);
+        const auto cc_options = key.options;
         Comb* comb;
         // Terrain has no player model tint scope.
         const bool useModelTint = false;
+        const bool use_alpha = false;
 ''' + primary + choice + r'''
         assert(neutralizeShading == (!is_rect && marked && actualUse && !(bits & 128)));
         assert(use_grayscale == (state.grayscale || neutralizeShading));
@@ -118,6 +121,10 @@ int main() {
         assert(state.grayscale_color.r == 70 && state.grayscale_color.g == 120 && state.grayscale_color.b == 180);
         assert(!(key.options & SHADER_OPT(SHADOW_EYE)));
         const std::vector<RGBA> mModelTint;
+        struct Vertex { float shadowLight = 0.5f; };
+        const Vertex vertex;
+        const Vertex* v_arr[] = {&vertex};
+        constexpr unsigned i = 0;
         float mBufVbo[4]{}; unsigned mBufVboLen = 0;
 ''' + uniforms + r'''
         if (use_grayscale) {
