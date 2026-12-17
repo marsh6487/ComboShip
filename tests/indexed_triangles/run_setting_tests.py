@@ -25,15 +25,19 @@ def run(sanitize):
     flush=block(source,'void Interpreter::Flush()')
     model_commands='\n'.join(block(source, 'bool gfx_model_opacity_' + operation + '_handler_custom(')
                              for operation in ('push', 'pop'))
+    model_commands=block(source, 'static void RestoreShadowTextures(')+'\n'+model_commands
     fixture=r'''
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 namespace Ship {
 struct ConsoleVariables {
@@ -68,10 +72,20 @@ struct Backend {
 };
 struct RGBA { uint8_t r, g, b, a; };
 struct F3DGfx { struct { uint32_t w0, w1; } words; };
+struct Texture { uint8_t* ImageData; };
+struct RDP {
+ int prim_depth=0;
+ struct TextureBinding {
+  const uint8_t* addr=nullptr;
+  struct {std::shared_ptr<Texture> resource, shadowOriginal;} raw_tex_metadata;
+ };
+ TextureBinding texture_to_load, loaded_texture[2];
+ bool textures_changed[2]{};
+};
 struct Interpreter {
  Backend backend;Backend* mRapi=&backend;Probe mRenderCost;
  struct {uint64_t packedVertexMask=0;bool valid=false;} mTriangleState;
- struct {int prim_depth=0;} rdp;decltype(rdp)* mRdp=&rdp;
+ RDP rdp;RDP* mRdp=&rdp;
  struct {float toon_light_dir[3]{},toon_light_color[3]{},toon_ambient[3]{};} rsp;decltype(rsp)* mRsp=&rsp;
  bool mIndexedTrianglesEnabled=false;
  uint64_t mIndexedVertexMask=0;
@@ -162,10 +176,21 @@ int main(int argc,char** argv) {
   Fast::gfx_model_opacity_push_handler_custom(&gfx,&command);
   assert(gfx.backend.opacity==166.0f/255.0f && gfx.mModelTint.back().b==tint.b);
   assert(gfx.CurrentModelOpacity()==(166.0f/255.0f)*(128.0f/255.0f));
+  uint8_t originalPixels[4]{}, shadowPixels[4]{};
+  auto original=std::make_shared<Fast::Texture>(Fast::Texture{originalPixels});
+  auto shadow=std::make_shared<Fast::Texture>(Fast::Texture{shadowPixels});
+  auto& texture=gfx.rdp.loaded_texture[0];
+  texture={shadowPixels+1,{shadow,original}};
+  gfx.rdp.texture_to_load={shadowPixels,{shadow,original}};
   state.words={0x2d000000,0};
   Fast::gfx_model_opacity_pop_handler_custom(&gfx,&command);
   assert(gfx.CurrentModelOpacity()==166.0f/255.0f && gfx.mModelTint.size()==1);
+  assert(texture.addr==shadowPixels+1 && !gfx.rdp.textures_changed[0]);
   Fast::gfx_model_opacity_pop_handler_custom(&gfx,&command);
+  assert(texture.addr==originalPixels+1 && texture.raw_tex_metadata.resource==original &&
+         !texture.raw_tex_metadata.shadowOriginal && gfx.rdp.textures_changed[0]);
+  assert(gfx.rdp.texture_to_load.addr==originalPixels &&
+         gfx.rdp.texture_to_load.raw_tex_metadata.resource==original);
   Fast::gfx_model_opacity_pop_handler_custom(&gfx,&command);
   assert(gfx.CurrentModelOpacity()==1.0f && gfx.mModelTint.empty());
   state.words={0x2c000000,128};
