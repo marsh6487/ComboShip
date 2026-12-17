@@ -88,6 +88,12 @@ static const ItemDescEntry sCustomItemDescs[] = {
     { ITEM_CHATEAU_ROMANI, "Drink for infinite magic.\nOne-time consumable." },
     { ITEM_POKEBALL, "Transform into Pikachu.\nPress again to revert." },
 
+    { ITEM_MOONS_TEAR, "Show it to the South Clock Town\nBusiness Scrub. Human, Deku, Goron\nor Zora form." },
+    { ITEM_DEED_LAND, "Trade to the Southern Swamp\nBusiness Scrub as Human, Goron\nor Zora." },
+    { ITEM_DEED_SWAMP, "Trade to the Goron Village\nBusiness Scrub as Deku." },
+    { ITEM_DEED_MOUNTAIN, "Trade to the Zora Hall\nBusiness Scrub as Goron." },
+    { ITEM_DEED_OCEAN, "Trade to the Ikana Canyon\nBusiness Scrub as Zora." },
+
     // Elemental bow and slingshot shots use sSw97ElemDescs below.
 
     // Bottle-side custom items
@@ -206,7 +212,7 @@ static const ItemDescEntry sBossRemainsDescs[] = {
                          "for a thunder\nbolt (4 MP). R+B throws a bombchu." },
     { ITEM_REMAINS_GYORG, "Press its button to wear it.\nSwim like a Zora. In water R calls a\nfish school and B "
                           "holds a whirlpool;\non land R+B calls the fish." },
-    { ITEM_REMAINS_TWINMOLD, "Press its button to wear it.\nIts Dark Link companion is not\nimplemented yet." },
+    { ITEM_REMAINS_TWINMOLD, "Press its equipped button to wear\nor remove the remains." },
 };
 
 static const char* PauseItemDesc_Find(const ItemDescEntry* table, size_t count, u16 itemId) {

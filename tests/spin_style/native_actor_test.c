@@ -5,10 +5,12 @@
 #include "mods/boss_remains/boss_remains.h"
 #include "mods/extended_equipment.h"
 #include "mods/extended_player.h"
+#include "mods/items/helpers/equip_helper.h"
 #include "mods/nei_save.h"
 #include "overlays/actors/ovl_En_M_Thunder/z_en_m_thunder.h"
 #include "spin_attack_style.h"
 #include "sword_element.h"
+#include "../../combo/gameplay/OptionalSwordBeam.h"
 #include "../../combo/render/SpinAttackRodStyle.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,8 @@ static Player player;
 static NeiSaveData nei;
 static int style = 6, effects = 1, element, denied, killed, consumes, resets,
            transformed, cone, fierceDeity, extendedEquipment;
+static s32 beamStyle, legacyBeamStyle, otherBeamStyle, spawnDenied, spawnAttempts, wall, cape, infinite;
+static EnMThunder spawnedBeam;
 static LightNode node;
 
 #ifdef HOST_MM
@@ -81,6 +85,7 @@ s32 Magic_Consume(PlayState *p, s16 amount, s16 mode) {
 void AudioSfx_PlaySfx(u16 a, Vec3f *b, u8 c, f32 *d, f32 *e, s8 *f) {}
 void Audio_PlaySfx_SwordCharge(Vec3f *a, u8 b) {}
 bool Play_InCsMode(PlayState *p) { return false; }
+bool Player_CheckHostileLockOn(Player *p) { return p->focusActor != NULL; }
 #else
 #include "mods/transformation_masks/transformation_masks.h"
 #define INFO(c) (&(c)->info)
@@ -128,6 +133,10 @@ s32 Magic_RequestChange(PlayState *p, s16 amount, s16 mode) {
 void Audio_PlaySfxGeneral(u16 a, Vec3f *b, u8 c, f32 *d, f32 *e, s8 *f) {}
 void func_800F4254(Vec3f *a, u8 b) {}
 s32 Play_InCsMode(PlayState *p) { return false; }
+s32 Player_CheckHostileLockOn(Player *p) { return p->focusActor != NULL; }
+s32 Flags_GetRandomizerInf(RandomizerInf flag) {
+  return infinite && flag == RAND_INF_HAS_INFINITE_MAGIC_METER;
+}
 #endif
 
 static void live(Actor *a, PlayState *p) {
@@ -139,11 +148,23 @@ u8 WeaponUpgrade_KokiriLevel(void) { return 0; }
 u8 WeaponUpgrade_HasTrueMaster(void) { return 0; }
 u8 WeaponUpgrade_HasGreatFairy(void) { return 0; }
 u8 ExtEquip_IsEnabled(void) { return extendedEquipment; }
+u8 ExtEquip_CapeOwned(void) { return cape; }
 u8 ExtEquip_ShouldHideSwordDL(void) { return 0; }
 u8 FourSword_IsEquipped(void) { return 0; }
 s32 BossRemains_IsOdolwaWorn(void) { return 0; }
 s32 BossRemains_IsGohtWorn(void) { return 0; }
 int32_t CVarGetInteger(const char *key, int32_t fallback) {
+#ifdef HOST_MM
+  const char *beamKey = SWORD_BEAM_MM_CVAR, *otherBeamKey = SWORD_BEAM_OOT_CVAR;
+#else
+  const char *beamKey = SWORD_BEAM_OOT_CVAR, *otherBeamKey = SWORD_BEAM_MM_CVAR;
+#endif
+  if (!strcmp(key, beamKey))
+    return beamStyle >= 0 ? beamStyle : fallback;
+  if (!strcmp(key, otherBeamKey))
+    return otherBeamStyle;
+  if (!strcmp(key, SWORD_BEAM_LEGACY_CVAR))
+    return legacyBeamStyle;
   if (!strcmp(key, CW_SPIN_STYLE_CVAR))
     return style;
   if (!strcmp(key, CW_SPIN_ELEMENT_EFFECTS_CVAR))
@@ -205,6 +226,40 @@ Actor *Actor_SpawnAsChild(ActorContext *c, Actor *a, PlayState *p, s16 id,
 }
 
 void CHARGE(EnMThunder *s, PlayState *p);
+void EnMThunder_Init(Actor *actor, PlayState *play);
+
+Actor *Actor_Spawn(ActorContext *c, PlayState *p, s16 id, f32 x, f32 y, f32 z, s16 rx, s16 ry, s16 rz,
+#ifdef HOST_MM
+                  s32 params
+#else
+                  s16 params
+#endif
+) {
+  CHECK(c == &p->actorCtx && id == ACTOR_EN_M_THUNDER);
+  spawnAttempts++;
+  if (spawnDenied)
+    return NULL;
+  memset(&spawnedBeam, 0, sizeof(spawnedBeam));
+  spawnedBeam.actor.world.pos = (Vec3f){x, y, z};
+  spawnedBeam.actor.world.rot = (Vec3s){rx, ry, rz};
+  spawnedBeam.actor.params = params;
+  spawnedBeam.actor.update = live;
+  spawnedBeam.actor.room = 2;
+  EnMThunder_Init(&spawnedBeam.actor, p);
+  return &spawnedBeam.actor;
+}
+
+f32 Math_Vec3f_DistXYZ(Vec3f *from, Vec3f *to) { return to->z - from->z; }
+f32 Player_GetHeight(Player *p) { return 44.0f; }
+s16 Math_Vec3f_Yaw(Vec3f *from, Vec3f *to) { return 0x1800; }
+s16 Math_Vec3f_Pitch(Vec3f *from, Vec3f *to) { return 0x800; }
+f32 Math_SinS(s16 angle) { return 0.0f; }
+f32 Math_CosS(s16 angle) { return angle == (s16)0x8000 ? -1.0f : 1.0f; }
+s32 BgCheck_EntityLineTest1(CollisionContext *ctx, Vec3f *from, Vec3f *to, Vec3f *hit, CollisionPoly **poly,
+                           s32 walls, s32 floors, s32 ceilings, s32 oneFace, s32 *bgId) {
+  CHECK(ctx == &play.colCtx && walls && floors && ceilings && !oneFace);
+  return wall != 0 && from->z < wall && to->z >= wall;
+}
 #include "spin_actor_production.inc"
 
 static void setup(EnMThunder *s) {
@@ -237,6 +292,77 @@ static void setup(EnMThunder *s) {
   element = 0;
   denied = killed = consumes = resets = transformed = cone = 0;
   fierceDeity = extendedEquipment = 0;
+  beamStyle = -1;
+  legacyBeamStyle = otherBeamStyle = SWORD_BEAM_OFF;
+  spawnDenied = spawnAttempts = wall = cape = infinite = 0;
+}
+
+static void test_optional_beam(EnMThunder *native) {
+  setup(native);
+  Actor target = {0};
+  target.category = ACTORCAT_ENEMY;
+  target.update = live;
+  target.focus.pos.z = 100.0f;
+  player.focusActor = &target;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
+
+  otherBeamStyle = SWORD_BEAM_FIERCE_DEITY;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
+  legacyBeamStyle = SWORD_BEAM_SHADOW;
+  beamStyle = SWORD_BEAM_OFF;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
+  beamStyle = -1;
+  player.focusActor = NULL;
+  // An unset limb cache must still launch an unaimed beam near the player.
+  player.actor.world.pos = (Vec3f){10.0f, 5.0f, 0.0f};
+  player.heldItemAction = PLAYER_IA_HAMMER;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 0);
+  player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
+  MAGIC_ACQUIRED = 0;
+  MAGIC_AMOUNT = 0;
+  gSaveContext.magicState = MAGIC_STATE_CONSUME_SETUP;
+  spawnDenied = 1;
+  CHECK(!EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 1);
+  spawnDenied = 0;
+  CHECK(EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 2 && MAGIC_AMOUNT == 0);
+  CHECK(gSaveContext.magicState == MAGIC_STATE_CONSUME_SETUP && consumes == 0);
+  CHECK(!spawnedBeam.spinStyle.eligible && spawnedBeam.actor.room == 2);
+  CHECK(spawnedBeam.collider.dim.height == OPTIONAL_BEAM_HEIGHT);
+  CHECK(spawnedBeam.actor.world.pos.x == player.actor.world.pos.x);
+  CHECK(spawnedBeam.actor.world.pos.y == 5.0f + Player_GetHeight(&player) * 0.55f);
+  CHECK(spawnedBeam.actor.world.rot.x == 0 && spawnedBeam.actor.world.rot.y == player.actor.shape.rot.y);
+#ifdef HOST_MM
+  CHECK(spawnedBeam.type == ENMTHUNDER_TYPE_SHADOW_BEAM);
+  CHECK(FLAGS(&spawnedBeam.collider) == DMG_SWORD);
+#else
+  CHECK(spawnedBeam.actor.params == EN_M_THUNDER_SHADOW_BEAM);
+  CHECK(FLAGS(&spawnedBeam.collider) == DMG_SLASH_MASTER);
+#endif
+  CHECK(OptionalBeam_Move(&play, &spawnedBeam.actor));
+  CHECK(spawnedBeam.actor.world.pos.z == OPTIONAL_BEAM_SPEED);
+  wall = 70;
+  CHECK(!OptionalBeam_Move(&play, &spawnedBeam.actor) && spawnedBeam.actor.update == NULL && killed == 1);
+  CHECK(spawnedBeam.actor.world.pos.z == OPTIONAL_BEAM_SPEED);
+  beamStyle = SWORD_BEAM_FIERCE_DEITY;
+  player.actor.shape.rot.y = 0x2600;
+  player.focusActor = &target;
+  target.focus.pos.z = 400.0f;
+  CHECK(EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 3);
+  CHECK(spawnedBeam.actor.world.rot.x == 0 && spawnedBeam.actor.world.rot.y == 0x2600);
+  target.focus.pos.z = 100.0f;
+  CHECK(EnMThunder_TrySpawnOptionalBeam(&play, &player) && spawnAttempts == 4);
+  CHECK(spawnedBeam.actor.world.rot.x == 0x800 && spawnedBeam.actor.world.rot.y == 0x1800);
+  CHECK(MAGIC_AMOUNT == 0 && consumes == 0);
+#ifdef HOST_MM
+  CHECK(spawnedBeam.type == ENMTHUNDER_TYPE_FIERCE_BEAM);
+#else
+  CHECK(spawnedBeam.actor.params == EN_M_THUNDER_FIERCE_BEAM);
+#endif
+  Color_RGBA8 blue = OptionalBeam_PrimColor(false);
+  Color_RGBA8 red = OptionalBeam_PrimColor(true);
+  Color_RGBA8 shadow = OptionalBeam_EnvColor(true);
+  CHECK(blue.b > blue.r && red.r > red.b && shadow.r < 20 && shadow.g < 20 && shadow.b < 20);
+  puts("PASS per-game sword beams, forward and aimed free casts, legacy preference and wall collision");
 }
 
 int main(void) {
@@ -527,6 +653,7 @@ int main(void) {
   player.stateFlags2 = SPIN_FLAG;
   EnMThunder_Init(&s.actor, &play);
   CHECK(!s.spinStyle.eligible && s.spinStyle.element == 0);
+  test_optional_beam(&s);
   puts("PASS native spin gates, independent styles, release snapshots, exact "
        "collider ownership and damage parity");
   return 0;

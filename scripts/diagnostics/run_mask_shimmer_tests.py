@@ -150,10 +150,19 @@ void DrawSong(RandoItemId) {assert(false && "songs have their own production dis
                           'void FrameInterpolation_RecordOpenChild(const void*, int) {}\n'
                           'void FrameInterpolation_RecordCloseChild() {}\n')
         c_glue = build / 'c_boundary.c'
-        c_glue.write_text('#include "' + ('global.h' if host == 'mm' else 'z64.h') + '"\n'
+        native_includes = ('#include "global.h"\n' if host == 'mm' else
+                           '#include "z64.h"\n#include "macros.h"\n#include "functions.h"\n')
+        setup_xlu = 'Gfx_SetupDL25_Xlu' if host == 'mm' else 'Gfx_SetupDL_25Xlu'
+        c_glue.write_text(native_includes +
                           '#include "ComboMaskShimmer.h"\n'
+                          '#include "objects/gameplay_keep/gameplay_keep.h"\n'
+                          '#include "combo/render/ShadowPlayerShimmer.h"\n'
                           'void Fixture_DrawCShimmer(PlayState* play, const uint8_t color[4]) {\n'
-                          '    ComboDrawMaskShimmer(play, 0, color, 0);\n}\n')
+                          '    ComboDrawMaskShimmer(play, 0, color, 0);\n}\n'
+                          'void Fixture_DrawPlayerShimmer(PlayState* play, Player* player, '
+                          'const char* beamCvar, s32 shadowPlayer) {\n'
+                          f'    ShadowPlayer_DrawShimmer(play, player, {setup_xlu}, beamCvar, shadowPlayer);\n'
+                          '}\n')
         c_object = build / 'c_boundary.o'
         subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu2x', *flags,
                         *['-I'+str(ROOT/p) for p in includes], '-c', str(c_glue), '-o', str(c_object)], check=True)

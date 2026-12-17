@@ -9,7 +9,7 @@
 #include "2s2h/BenPort.h"
 #include <sys_matrix.h>
 #include <z64skin_matrix.h>
-#include "../../../../combo/gameplay/CrossoverMeshInterpolation.hpp"
+#include "../../../../combo/gameplay/MarioSkinFrameInterpolation.hpp"
 #include "../../../../combo/actors/PlayerSkinFrameInterpolation.hpp"
 
 /*
@@ -438,11 +438,14 @@ struct InterpolateCtx {
 
 } // anonymous namespace
 
+static Combo::MarioSkinFrameInterpolation sMarioSkin;
+
 unordered_map<Mtx*, MtxF> FrameInterpolation_Interpolate(float step) {
     InterpolateCtx ctx;
     ctx.step = step;
     ctx.w = 1.0f - step;
     ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
+    sMarioSkin.AppendMatrices(step, ctx.mtx_replacements);
     return ctx.mtx_replacements;
 }
 
@@ -461,6 +464,13 @@ void FrameInterpolation_RecordCrossoverMesh(CrossoverMeshKind kind, const Crosso
     }
 }
 
+void FrameInterpolation_RecordMarioSkin(const CrossoverMeshPose* pose, Mtx* destination, float matrices[][4][4],
+                                        float headingX, float headingZ, unsigned heldCap) {
+    if (is_recording && CVarGetInteger(Combo::kTransformationInterpolationCvar, 0) != 0) {
+        sMarioSkin.Record(*pose, destination, matrices, headingX, headingZ, heldCap);
+    }
+}
+
 std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateVertices(float step) {
     const auto crossover = sCrossoverMeshes.Interpolate(step);
     static std::vector<Fast::VertexInterpolationRange> ranges;
@@ -471,6 +481,7 @@ std::span<const Fast::VertexInterpolationRange> FrameInterpolation_InterpolateVe
 
 void FrameInterpolation_StartRecord(void) {
     sCrossoverMeshes.StartFrame();
+    sMarioSkin.StartFrame();
     previous_recording = move(current_recording);
     current_recording = {};
     current_path.clear();

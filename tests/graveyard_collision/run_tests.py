@@ -10,7 +10,17 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-CASES = ("mod32-retained-types", "custom39", "custom32", "vanilla31", "vanilla32", "teardown-reentry")
+CASES = ("mod32-retained-types", "custom39", "custom32", "vanilla31", "vanilla32", "teardown-reentry",
+         "closed-grave-markers")
+
+def function(source, signature):
+    start = source.index(signature)
+    cursor = source.index("{", start) + 1
+    depth = 1
+    while depth:
+        depth += (source[cursor] == "{") - (source[cursor] == "}")
+        cursor += 1
+    return source[start:cursor]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -19,7 +29,19 @@ def main():
     source = ROOT / "soh/soh/Enhancements/Restorations/GraveHoleJumps.cpp"
     # Include the entire production body, not a separately implemented policy.
     production = re.sub(r"^#include[^\n]*$", "", source.read_text(), flags=re.M)
+    tracker = (ROOT / "soh/soh/Enhancements/randomizer/randomizer_entrance_tracker.cpp").read_text()
+    entrance = (ROOT / "soh/soh/Enhancements/randomizer/randomizer_entrance.c").read_text()
+    anchors = (ROOT / "soh/soh/Enhancements/randomizer/EntranceMarkerAnchors.inc").read_text()
+    marker_code = "\n".join((
+        function(anchors, "struct ExitFloor") + ";",
+        function(anchors, "bool IsLiveInRoom("),
+        function(anchors, "Vec3f GraveApproachAnchor("),
+        function(entrance, "u8 Entrance_GetIsEntranceDiscovered("),
+        function(tracker, "bool IsEntranceDiscovered("),
+        function(tracker, "std::string DiscoveredShuffledEntranceDestination("),
+    ))
     fixture = (HERE / "native_test.cpp").read_text().replace("/* PRODUCTION */", production)
+    fixture = fixture.replace("/* GRAVE_MARKERS */", marker_code)
     results = []
     with tempfile.TemporaryDirectory(prefix="graveyard-collision-") as tmp:
         cpp = Path(tmp) / "test.cpp"

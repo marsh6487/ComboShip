@@ -18,6 +18,7 @@ extern "C" {
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "mods/items/logic/weapon_upgrades.h"
+#include "mods/pak_loader/pak_loader.h"
 }
 
 #define CHECK(condition) do { if (!(condition)) { \
@@ -119,6 +120,7 @@ extern MtxF* sMatrixStack;
 extern MtxF* sCurrentMatrix;
 s32 AdultLink_IsActive(void) { return 1; }
 const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
+const char* PakLoader_GetSeasonalAlias(const char*) { return nullptr; }
 bool ResourceMgr_IsAltAssetsEnabled(void) { return sAlt; }
 u8 ResourceMgr_FileExists(const char* path) {
     if (!sMod || std::strstr(path, "alt/") == nullptr) return 0;

@@ -50,6 +50,8 @@ void BossRemains_TickInput(PlayState* play, Player* player);
 // Player_PostLimbDrawGameplay at the PLAYER_LIMB_HEAD node (head matrix current).
 void BossRemains_DrawWornMask(PlayState* play, Player* player);
 
+// Twinmold's worn-mask attack gate.
+
 // The currently-worn remains item id (ITEM_MM_REMAINS_*), or ITEM_NONE if none.
 s16 BossRemains_GetWorn(void);
 

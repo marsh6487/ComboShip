@@ -1,4 +1,5 @@
 #include "global.h"
+#include "../../../combo/gameplay/banjo/BanjoMask.h"
 #include "../../../combo/hud/HudLayoutNative.h"
 #include "ui_visibility.h"
 #include "vt.h"
@@ -885,7 +886,7 @@ void Minimap_Draw(PlayState* play) {
                 }
 
                 if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L) && !Play_InCsMode(play) &&
-                    enableMapToggle && !UiVisibility_IsEnabled()) {
+                    enableMapToggle && !UiVisibility_IsEnabled() && !BanjoMask_IsEquipped(play, GET_PLAYER(play))) {
                     osSyncPrintf("Game_play_demo_mode_check=%d\n", Play_InCsMode(play));
                     // clang-format off
                     if (!R_MINIMAP_DISABLED) { Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4,
@@ -1082,7 +1083,7 @@ void Minimap_Draw(PlayState* play) {
                 }
 
                 if (CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L) && !Play_InCsMode(play) &&
-                    enableMapToggle && !UiVisibility_IsEnabled()) {
+                    enableMapToggle && !UiVisibility_IsEnabled() && !BanjoMask_IsEquipped(play, GET_PLAYER(play))) {
                     // clang-format off
                     if (!R_MINIMAP_DISABLED) { Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4,
                                                                       &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb); }

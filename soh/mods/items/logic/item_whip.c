@@ -36,6 +36,7 @@ extern void func_8083BA90(PlayState* play, Player* this, s32 meleeWeaponAnim, f3
 // Static Data
 // =============================================================================
 static u8 sWhipColInitialized = 0;
+static u8 sWhipDrawPending;
 static s32 sWhipAnimState = -1; // Tracks animation state for upper action
 
 // =============================================================================
@@ -251,6 +252,7 @@ static void Whip_UpdateSwingCam(Player* p, PlayState* play) {
 // Stop / Start
 // =============================================================================
 static void Whip_Stop(Player* p, PlayState* play) {
+    sWhipDrawPending = 0;
     Whip_DestroySwingCam(play);
     if (whipFirstPerson) {
         FirstPerson_Exit(p, play);
@@ -359,6 +361,7 @@ static void WhipStateEquip(Player* p, PlayState* play, ItemInputState* in) {
 
     // Update first-person camera each frame
     if (whipFirstPerson) {
+        p->stateFlags1 |= PLAYER_STATE1_ITEM_IN_HAND;
         FirstPerson_Update(p, play);
     }
 
@@ -849,8 +852,12 @@ void Handle_Whip(Player* p, PlayState* play) {
     ItemInput_Update(&in, ITEM_WHIP, p, play);
 
     if (!in.wasEquipped || ItemInput_IsBlockedEx(p, play, 1) || ItemInput_CheckDamage(p, &whipPrevInvinc)) {
-        if (whipActive)
+        if (whipActive) {
             Whip_Stop(p, play);
+        }
+        if (!in.wasEquipped) {
+            sWhipDrawPending = 0;
+        }
         return;
     }
     if (in.otherButtonPressed && whipState != WHIP_STATE_SWINGING) {
@@ -870,7 +877,11 @@ void Handle_Whip(Player* p, PlayState* play) {
             whipTimer--;
             return;
         }
-        if (in.isPressed || in.isHeld) {
+        // Native draw completion owns the upper body until its swap is done.
+        // The pending draw remembers a quick first tap through that handoff.
+        if (p->heldItemAction == PLAYER_IA_WHIP && p->upperActionFunc == Player_UpperAction_Whip &&
+            (sWhipDrawPending || in.isPressed)) {
+            sWhipDrawPending = 0;
             Whip_Start(p, play);
         }
         return;
@@ -904,26 +915,32 @@ void Handle_Whip(Player* p, PlayState* play) {
     }
 }
 
-void Player_InitWhipIA(PlayState* play, Player* p) {
-    Whip_InitCollider(play, p);
-    whipActive = 0;
-    whipState = WHIP_STATE_INACTIVE;
+void Whip_ResetTransient(Player* p, PlayState* play) {
+    if (whipActive) {
+        Whip_Stop(p, play);
+    }
+    if (sWhipColInitialized) {
+        Collider_DestroyCylinder(play, &whipCollider);
+        sWhipColInitialized = 0;
+    }
+    sWhipDrawPending = 0;
     whipTimer = 0;
-    whipPullTarget = NULL;
+    whipPrevInvinc = 0;
     whipRageTarget = NULL;
     whipRageTimer = 0;
-    whipSwingAngle = 0.0f;
-    whipSwingVel = 0.0f;
-    whipRopeLength = 0.0f;
-    whipFirstPerson = 0;
-    whipSwingSubCamId = SUBCAM_FREE;
-    whipSwingCamYaw = 0;
-    sWhipAnimState = -1;
+}
+
+void Player_InitWhipIA(PlayState* play, Player* p) {
+    Whip_InitCollider(play, p);
+    // The item swap can initialize the action after the item tick. Leave an
+    // existing lash or aim intact and wait for the native upper action.
+    sWhipDrawPending = !whipActive && whipTimer == 0;
 }
 
 s32 Player_UpperAction_Whip(Player* p, PlayState* play) {
     // Not active: let lower body control everything
-    if (!whipActive) {
+    if (!whipActive || whipState == WHIP_STATE_ATTACHED || whipState == WHIP_STATE_SWINGING ||
+        whipState == WHIP_STATE_LAUNCHED) {
         sWhipAnimState = -1;
         return 0;
     }
@@ -943,12 +960,7 @@ s32 Player_UpperAction_Whip(Player* p, PlayState* play) {
                 // final arm-down recovery pose.
                 LinkAnimation_PlayLoop(play, &p->upperSkelAnime, (LinkAnimationHeader*)&gPlayerAnim_link_hook_wait);
                 break;
-            case WHIP_STATE_ATTACHED:
-            case WHIP_STATE_SWINGING:
-                // Swinging uses joint override from WhipStateSwinging, no anim needed
-                break;
-            case WHIP_STATE_LAUNCHED:
-                // Post-release: let lower body handle falling animation
+            default:
                 return 0;
         }
     }

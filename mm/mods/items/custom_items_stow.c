@@ -33,6 +33,7 @@ void CustomItems_ResetTransientTools(Player* p, PlayState* play) {
     GustJar_StopSfx();
     // These globals outlive Player/PlayState on an in-process reset or scene load.
     Beetle_ResetTransient(p, play);
+    Whip_ResetTransient(p, play);
     HGrace_ResetTransient();
     DekuLeaf_Stop(p, play);
     Shovel_Stop(p, play);

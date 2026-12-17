@@ -31,7 +31,8 @@ void Interface_Dpad_LoadItemIconImpl(PlayState* play, u8 btn) { (void)play; (voi
 void Flags_SetWeekEventReg(u16 flag) {
     gSaveContext.save.saveInfo.weekEventReg[flag >> 8] |= flag & 0xFF;
 }
-bool Flags_GetRandoInf(RandoInf flag) { (void)flag; return false; }
+bool fixtureRoomKeyFlag;
+bool Flags_GetRandoInf(RandoInf flag) { return flag == RANDO_INF_OBTAINED_ROOM_KEY && fixtureRoomKeyFlag; }
 void Flags_SetRandoInf(RandoInf flag) { (void)flag; }
 void Rupees_ChangeBy(s16 count) { (void)count; }
 u8 Message_GetState(MessageContext* message) { return message->fixtureState; }

@@ -7,6 +7,9 @@ using namespace metal;
 struct FrameUniforms {
     int frameCount;
     float noiseScale;
+    @if(o_shadow_eye && o_grayscale && o_textures[0])
+    float shadowEyePhase;
+    @end
 };
 
 struct DrawUniforms {
@@ -314,10 +317,103 @@ fragment FragOut fragmentShader(
         @end
     @end
 
+    @if(o_shadow_eye && o_textures[0])
+        float eyeHighlight = 0.0;
+    @end
     @if(o_grayscale)
         float intensity = (texel.x + texel.y + texel.z) / 3.0;
+        @if(o_shadow_surface)
+            // Light the shadow body from the same surface normals across material boundaries.
+            @if(o_shadow_hair_mask || (o_shadow_eye_cutout && o_shadow_iris_alpha))
+                // The baseline eye overlay and the face underneath share the same matte.
+                intensity = 0.30;
+            @else
+                intensity = 0.243 + in.grayscale.w * 0.13;
+            @end
+        @end
         float3 new_texel = in.grayscale.xyz * intensity;
-        texel.xyz = mix(texel.xyz, new_texel, in.grayscale.w);
+        @if(o_shadow_hair && o_textures[0])
+            @if(o_shadow_hair_mask)
+                // The shared baseline atlas stores albedo in green and ash coverage in blue.
+                float hairCoverage = smoothstep(0.05, 0.60, texVal0.b);
+            @else
+                float hairCoverage = 1.0;
+            @end
+            float ash = 0.38 + in.grayscale.w * 0.30;
+            new_texel = mix(new_texel, float3(ash, ash, ash), hairCoverage);
+        @end
+        @if(o_shadow_eye && o_textures[0])
+            @if(o_shadow_eye_aperture)
+                // The shadow-only atlas carries coverage in green minus red and preserves alpha.
+                float aperture = texVal0.g - texVal0.r;
+                eyeHighlight = smoothstep(0.10, 0.76, aperture);
+            @end
+            @if(o_shadow_iris_alpha)
+                eyeHighlight = smoothstep(0.02, 0.53, texVal0.w);
+            @end
+            @if(!o_shadow_eye_aperture && !o_shadow_iris_alpha)
+                // Legacy eye textures have no explicit aperture coverage.
+                float3 eyeSample = texVal0.rgb;
+                float eyeLow = min(eyeSample.r, min(eyeSample.g, eyeSample.b));
+                float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
+                eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
+            @end
+            float phase = frameUniforms.shadowEyePhase * 6.2831853;
+            @if(o_shadow_eye_aperture)
+                // The atlas stores a common flow coordinate across split UV islands.
+                float flowHeight = clamp((texVal0.g - texVal0.b) * (255.0 / 57.0) / max(aperture, 0.10), 0.0, 1.0);
+                float flow = flowHeight * 4.4;
+                float curl = 0.55 * sin(flowHeight * 6.0 + phase);
+            @else
+                @if(o_shadow_eye_cutout && o_shadow_iris_alpha)
+                    float flow = texVal0.b * 4.4;
+                    float curl = 0.55 * sin(texVal0.b * 6.0 + phase);
+                @else
+                    float flow = dot(vTexCoordAdj0, float2(24.0, 92.0));
+                    float curl = 0.55 * sin(vTexCoordAdj0.x * 38.0 + phase);
+                @end
+            @end
+            // The packed red channel bounds a short flare past the outer lid.
+            @if((o_shadow_eye_aperture && !o_shadow_eye_cutout) || (o_shadow_eye_cutout && o_shadow_iris_alpha && o_alpha))
+                float plume = texVal0.r * (1.0 - eyeHighlight);
+                float drift = dot(vTexCoordAdj0, float2(28.0, -21.0));
+                float eddy = dot(vTexCoordAdj0, float2(-23.0, 39.0));
+                float wake = sin(3.2 * drift + 2.6 * eddy - 4.0 * phase + 0.9 * sin(3.8 * eddy + 2.0 * phase));
+                float curlOut = sin(5.8 * eddy - 2.1 * drift + 7.0 * phase);
+                float breakup = sin(11.0 * drift + 13.0 * eddy - 10.0 * phase);
+                float surge = smoothstep(0.18, 0.79, 0.50 + 0.22 * wake + 0.19 * curlOut + 0.09 * breakup);
+                float flare = plume * (0.36 + 0.64 * surge);
+                @if(o_shadow_eye_cutout && o_alpha)
+                    if (max(texVal0.w, flare) < 0.035) discard_fragment();
+                    texel.w = max(min(texel.w, texVal0.w), flare);
+                    float flareColor = flare / max(texel.w, 0.035);
+                @else
+                    float flareColor = flare;
+                @end
+                new_texel = mix(new_texel, float3(0.92, 0.018, 0.055), flareColor);
+            @else
+                @if(o_shadow_eye_cutout)
+                    // Keep the opaque eye sprite out of the skin and the flare.
+                    if (texVal0.w < 0.035) discard_fragment();
+                @end
+            @end
+            // The two upward currents give the crimson core fire-like motion.
+            float ember = smoothstep(0.24, 0.91, 0.5 + 0.5 * sin(flow + curl + 2.0 * phase));
+            float shimmer = 0.5 + 0.5 * sin(2.7 * flow + 3.0 * curl + 6.0 * phase);
+            float core = smoothstep(0.20, 0.91, eyeHighlight);
+            float heat = 0.23 + 0.23 * core + 0.36 * ember + 0.13 * shimmer;
+            float3 eyeLight = mix(float3(0.67, 0.006, 0.033), float3(1.0, 0.064, 0.126), heat);
+            new_texel = mix(new_texel, eyeLight, eyeHighlight);
+        @end
+        @if(o_shadow_surface)
+            @if(o_fog)
+                texel.xyz = mix(new_texel, in.fog.xyz, in.fog.w);
+            @else
+                texel.xyz = new_texel;
+            @end
+        @else
+            texel.xyz = mix(texel.xyz, new_texel, in.grayscale.w);
+        @end
     @end
 
     @if(o_alpha && o_noise)
@@ -334,12 +430,20 @@ fragment FragOut fragmentShader(
             texel.w = 0.0;
         @end
         @if(o_model_opacity)
-            texel.w *= drawUniforms.modelOpacity;
+            @if(o_shadow_eye && o_textures[0])
+                texel.w *= mix(drawUniforms.modelOpacity, 1.0, eyeHighlight);
+            @else
+                texel.w *= drawUniforms.modelOpacity;
+            @end
         @end
         out.color = texel;
     @else
         @if(o_model_opacity)
-            out.color = float4(texel, drawUniforms.modelOpacity);
+            @if(o_shadow_eye && o_textures[0])
+                out.color = float4(texel, mix(drawUniforms.modelOpacity, 1.0, eyeHighlight));
+            @else
+                out.color = float4(texel, drawUniforms.modelOpacity);
+            @end
         @else
             out.color = float4(texel, 1.0);
         @end

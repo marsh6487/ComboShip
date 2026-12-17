@@ -15,11 +15,13 @@
 #include "mods/extended_equipment.h"
 #include "mods/extended_player.h"
 #include "mods/forms/custom_forms.h"
+#include "mods/items/helpers/equip_helper.h"
 #include "sword_element.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #define CW_SPIN_HOST_MM
 #include "../../../../../combo/render/SpinAttackDraw.h"
 #include "../../../../../combo/render/SpinAttackRodStyle.h"
+#include "../../../../../combo/gameplay/OptionalSwordBeam.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED)
 
@@ -92,6 +94,15 @@ static u16 sChargingSfxIds[ENMTHUNDER_SUBTYPE_MAX] = {
 };
 
 static f32 sScales[] = { 0.1f, 0.15f, 0.2f, 0.25f, 0.3f, 0.25f, 0.2f, 0.15f, 0.0f };
+
+static s32 EnMThunder_IsOptionalBeam(s16 params) {
+    return params == ENMTHUNDER_TYPE_FIERCE_BEAM || params == ENMTHUNDER_TYPE_SHADOW_BEAM;
+}
+
+s32 EnMThunder_TrySpawnOptionalBeam(PlayState* play, Player* player) {
+    return OptionalBeam_TrySpawn(play, player, SwordBeam_GetStyle(SWORD_BEAM_MM_CVAR), ENMTHUNDER_TYPE_FIERCE_BEAM,
+                                 ENMTHUNDER_TYPE_SHADOW_BEAM);
+}
 
 void EnMThunder_UnkType_Setup(EnMThunder* this, PlayState* play) {
     Player* player = GET_PLAYER(play);
@@ -181,6 +192,24 @@ void EnMThunder_Init(Actor* thisx, PlayState* play) {
 
     if (this->type == ENMTHUNDER_TYPE_UNK) {
         EnMThunder_UnkType_Setup(this, play);
+        return;
+    }
+
+    if (EnMThunder_IsOptionalBeam(this->type)) {
+        this->subtype = ENMTHUNDER_SUBTYPE_SWORDBEAM_REGULAR;
+        this->actionFunc = EnMThunder_SwordBeam_Attack;
+        this->scaleTarget = OPTIONAL_BEAM_SCALE;
+        this->collider.elem.atDmgInfo.dmgFlags = DMG_SWORD;
+        this->collider.elem.atDmgInfo.damage = 2;
+        this->collider.dim.height = OPTIONAL_BEAM_HEIGHT;
+        this->collider.dim.yShift = -OPTIONAL_BEAM_HEIGHT / 2;
+        this->actor.shape.rot.y = this->actor.world.rot.y + 0x8000;
+        this->actor.shape.rot.x = -this->actor.world.rot.x;
+        this->lightColorFrac = 1.0f;
+        this->alphaFrac = 1.0f;
+        Actor_SetScale(&this->actor, 0.0f);
+        AudioSfx_PlaySfx(NA_SE_IT_MAGIC_ARROW_SHOT, &player->actor.projectedPos, 4, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
         return;
     }
 
@@ -277,7 +306,9 @@ void EnMThunder_Destroy(Actor* thisx, PlayState* play) {
         CwSpinAttack_Original(&this->spinStyle, this->collider.elem.atDmgInfo.dmgFlags);
     CwSpinAttack_Reset(&this->spinStyle);
     Collider_DestroyCylinder(play, &this->collider);
-    EnMThunder_AdjustLights(play, 0.0f);
+    if (!EnMThunder_IsOptionalBeam(this->type)) {
+        EnMThunder_AdjustLights(play, 0.0f);
+    }
     LightContext_RemoveLight(play, &play->lightCtx, this->lightNode);
 }
 
@@ -482,6 +513,12 @@ void EnMThunder_Spin_Attack(EnMThunder* this, PlayState* play) {
 void EnMThunder_SwordBeam_Attack(EnMThunder* this, PlayState* play) {
     s32 pad[2];
     f32 sp2C;
+    s32 optionalBeam = EnMThunder_IsOptionalBeam(this->type);
+
+    if (optionalBeam && (this->collider.base.atFlags & AT_HIT)) {
+        Actor_Kill(&this->actor);
+        return;
+    }
 
     if (this->lightColorFrac > (9.0f / 10.0f)) {
         this->alphaFrac = 1.0f;
@@ -489,14 +526,19 @@ void EnMThunder_SwordBeam_Attack(EnMThunder* this, PlayState* play) {
         this->alphaFrac = this->lightColorFrac * (10.0f / 9.0f);
     }
 
-    if (Math_StepToF(&this->lightColorFrac, 0.0f, 0.05f)) {
+    if (Math_StepToF(&this->lightColorFrac, 0.0f, optionalBeam ? OPTIONAL_BEAM_FADE_STEP : 0.05f)) {
         Actor_Kill(&this->actor);
     } else {
-        sp2C = -80.0f * Math_CosS(this->actor.world.rot.x);
-
-        this->actor.world.pos.x += sp2C * Math_SinS(this->actor.shape.rot.y);
-        this->actor.world.pos.z += sp2C * Math_CosS(this->actor.shape.rot.y);
-        this->actor.world.pos.y += -80.0f * Math_SinS(this->actor.world.rot.x);
+        if (optionalBeam) {
+            if (!OptionalBeam_Move(play, &this->actor)) {
+                return;
+            }
+        } else {
+            sp2C = -80.0f * Math_CosS(this->actor.world.rot.x);
+            this->actor.world.pos.x += sp2C * Math_SinS(this->actor.shape.rot.y);
+            this->actor.world.pos.z += sp2C * Math_CosS(this->actor.shape.rot.y);
+            this->actor.world.pos.y += -80.0f * Math_SinS(this->actor.world.rot.x);
+        }
 
         Math_SmoothStepToF(&this->actor.scale.x, this->scaleTarget, 0.6f, 2.0f, 0.0f);
         Actor_SetScale(&this->actor, this->actor.scale.x);
@@ -544,6 +586,13 @@ void EnMThunder_Update(Actor* thisx, PlayState* play) {
     EnMThunder* this = (EnMThunder*)thisx;
 
     this->actionFunc(this, play);
+    if (EnMThunder_IsOptionalBeam(this->type)) {
+        if (this->actor.update != NULL) {
+            OptionalBeam_Pulse(play, &this->actor, &this->lightInfo, this->lightColorFrac,
+                               this->type == ENMTHUNDER_TYPE_SHADOW_BEAM, EffectSsKirakira_SpawnSmall);
+        }
+        return;
+    }
     EnMThunder_AdjustLights(play, this->adjustLightsArg1);
     Lights_PointNoGlowSetInfo(&this->lightInfo, this->actor.world.pos.x, this->actor.world.pos.y,
                               this->actor.world.pos.z, this->lightColorFrac * 255.0f, this->lightColorFrac * 255.0f,
@@ -639,6 +688,12 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
             break;
 
         case ENMTHUNDER_SUBTYPE_SWORDBEAM_REGULAR:
+            if (EnMThunder_IsOptionalBeam(this->type)) {
+                OptionalBeam_DrawColors(&POLY_XLU_DISP, (u16)(this->alphaFrac * 255.0f),
+                                        this->type == ENMTHUNDER_TYPE_SHADOW_BEAM);
+                gSPDisplayList(POLY_XLU_DISP++, gSwordBeamDL);
+                goto finishBeamDraw;
+            }
             gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x80, 170, 255, 255, (u16)(this->alphaFrac * 255.0f));
             gDPSetEnvColor(POLY_XLU_DISP++, 0, 100, 255, 128);
             gSPDisplayList(POLY_XLU_DISP++, gSwordBeamDL);
@@ -697,5 +752,6 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
         gSPDisplayList(POLY_XLU_DISP++, gSpinAttackChargingDL);
     }
 
+finishBeamDraw:
     CLOSE_DISPS(play->state.gfxCtx);
 }

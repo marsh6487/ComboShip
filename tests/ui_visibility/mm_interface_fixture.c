@@ -6,6 +6,7 @@
 #include "2s2h/Rando/RupeeCounterDigits.h"
 #include "PR/gs2dex.h"
 #include "interface/parameter_static/parameter_static.h"
+#include "gameplay/banjo/BanjoMask.h"
 #include "ui_visibility.h"
 #include "z64snap.h"
 #include <assert.h>
@@ -19,6 +20,7 @@
 #include "hud/DungeonKeyHud.h"
 
 static int minimal, enabled, hidden, minimapDisabled;
+static bool banjoEquipped;
 static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
     minigames, timers;
 static int photoStarts, compressed, hooks;
@@ -59,6 +61,9 @@ HudEditorElementID hudEditorActiveElement;
 
 int UiVisibility_IsEnabled(void) { return enabled; }
 int UiVisibility_IsHidden(void) { return enabled && hidden; }
+bool BanjoMask_IsEquipped(const PlayState *play, const Player *player) {
+  return banjoEquipped && player == GET_PLAYER(play);
+}
 s32 CVarGetInteger(const char *key, s32 fallback) {
   if (!strcmp(key, DUNGEON_KEY_HUD_STRIP_CVAR))
     return keyStrip;
@@ -315,6 +320,17 @@ int main(void) {
   assert(hooks > 0 && timers > 0 && minigames > 0);
   minimal = 0;
   enabled = 0;
+  int previousCIcons = cIcons;
+  int previousDIcons = dIcons;
+  int previousALabels = aLabels;
+  banjoEquipped = true;
+  Interface_Draw(&play);
+  assert(cIcons == previousCIcons && dIcons == previousDIcons && aLabels == previousALabels + 1);
+  play.pauseCtx.state = PAUSE_STATE_MAIN;
+  Interface_Draw(&play);
+  assert(cIcons == previousCIcons + 1 && dIcons == previousDIcons + 1);
+  play.pauseCtx.state = PAUSE_STATE_OFF;
+  banjoEquipped = false;
   play.sceneId = SCENE_MITURIN;
   play.interfaceCtx.magicAlpha = 255;
   DUNGEON_KEY_COUNT(gSaveContext.mapIndex) = 3;
@@ -353,6 +369,7 @@ int main(void) {
   assert(keyIconDraws == 3 && keyDigitDraws == 3 && keyLayoutRecords == 2);
 
   CheckWalletIcon(&play);
+  puts("PASS Banjo hides equipment icons in gameplay and keeps the pause equipment display");
   puts("PASS native rupee icon colors, editor layout, optional hiding and shop override");
   puts("PASS dungeon key strip uses the Keys editor position and visibility");
   puts("PASS complete MM Interface_Draw: Minimal conditions, True priority, "

@@ -2,6 +2,8 @@
 
 #include "ship/resource/Resource.h"
 #include <memory>
+#include <mutex>
+#include "fast/shadow_eye_material.h"
 #include <vector>
 
 #define TEX_FLAG_LOAD_AS_RAW (1 << 0)
@@ -36,6 +38,12 @@ class Texture final : public Ship::Resource<uint8_t> {
     // Runtime material copy only; never serialized. Neutralize warm vertex /
     // primitive tint for this texture's world triangles while retaining light.
     bool NeutralizeShading = false;
+    bool HasShadowIrisAlpha = false;
+    bool HasBaselineShadowHair = false;
+    bool HasBaselineShadowEyes = false;
+    bool HasShadowEyeCutout = false;
+    ShadowEyeLayout ShadowEyeShape = ShadowEyeLayout::None;
+    std::shared_ptr<Texture> GetShadowVariant();
     float HByteScale = 1.0;
     float VPixelScale = 1.0;
     uint32_t ImageDataSize;
@@ -44,5 +52,9 @@ class Texture final : public Ship::Resource<uint8_t> {
     std::shared_ptr<std::vector<char>> mImageBuffer;
 
     ~Texture();
+
+  private:
+    std::once_flag mShadowInit;
+    std::shared_ptr<Texture> mShadowVariant;
 };
 } // namespace Fast

@@ -36,6 +36,7 @@
 
 #include "fast/backends/gfx_rendering_api.h"
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_glow.h"
 
 #include <prism/processor.h>
 #include "ship/config/ConsoleVariable.h"
@@ -1084,6 +1085,7 @@ void GfxRenderingAPIDX11::StartFrame() {
     mContext->PSSetConstantBuffers(0, 4, buffers);
 
     mPerFrameCbData.noise_frame++;
+    mPerFrameCbData.shadow_eye_phase = GetShadowEyeGlowPhase();
     if (mPerFrameCbData.noise_frame > 150) {
         // No high values, as noise starts to look ugly
         mPerFrameCbData.noise_frame = 0;
@@ -1685,6 +1687,13 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
         { "o_model_opacity", cc_features.opt_model_opacity },
+        { "o_shadow_eye", cc_features.opt_shadow_eye },
+        { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
+        { "o_shadow_eye_aperture", cc_features.opt_shadow_eye_aperture },
+        { "o_shadow_surface", cc_features.opt_shadow_surface },
+        { "o_shadow_hair", cc_features.opt_shadow_hair },
+        { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
+        { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },

@@ -288,6 +288,9 @@ void DrawSong(RandoItemId randoItemId) {
 }
 
 void DrawDoubleDefense() {
+    uint8_t color[4];
+    const int shimmer = MM_SampleDoubleDefenseGiColor(color, false);
+
     OPEN_DISPS(gPlayState->state.gfxCtx);
 
     Gfx_SetupDL25_Xlu(gPlayState->state.gfxCtx);
@@ -297,14 +300,14 @@ void DrawDoubleDefense() {
     gDPSetGrayscaleColor(POLY_XLU_DISP++, 255, 255, 255, 255);
     gSPGrayscale(POLY_XLU_DISP++, true);
     gSPDisplayList(POLY_XLU_DISP++, (Gfx*)&gGiHeartBorderDL);
-    gDPSetGrayscaleColor(POLY_XLU_DISP++, 255, 0, 0, 100);
-    POLY_XLU_DISP = GetItem_DrawDListWithCosmetics(POLY_XLU_DISP, gGiHeartContainerDL, GID_HEART_CONTAINER);
+    gDPSetGrayscaleColor(POLY_XLU_DISP++, color[0], color[1], color[2], 255);
+    gSPGrayscale(POLY_XLU_DISP++, true);
+    gSPDisplayList(POLY_XLU_DISP++, (Gfx*)gGiHeartContainerDL);
     gSPGrayscale(POLY_XLU_DISP++, false);
 
     CLOSE_DISPS(gPlayState->state.gfxCtx);
 
-    uint8_t color[4];
-    if (MM_DoubleDefenseShimmerColor(color, false))
+    if (shimmer == CW_ITEM_SHIMMER_TINTED)
         NeiGi_DrawTintedShimmerOverlay(gPlayState, color, NULL);
 }
 

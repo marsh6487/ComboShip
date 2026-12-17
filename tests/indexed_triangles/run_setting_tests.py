@@ -23,15 +23,21 @@ def run(sanitize):
     setter=block(header,'    void SetIndexedTrianglesEnabled(')
     opacity=block(header,'    float CurrentModelOpacity() const')
     flush=block(source,'void Interpreter::Flush()')
+    model_commands='\n'.join(block(source, 'bool gfx_model_opacity_' + operation + '_handler_custom(')
+                             for operation in ('push', 'pop'))
+    model_commands=block(source, 'static void RestoreShadowTextures(')+'\n'+model_commands
     fixture=r'''
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 namespace Ship {
 struct ConsoleVariables {
@@ -64,10 +70,22 @@ struct Backend {
  void DrawTriangles(float*,size_t,size_t){++draws;}
  void DrawIndexedTriangles(float*,size_t,const uint16_t*,size_t,size_t){++indexedDraws;}
 };
+struct RGBA { uint8_t r, g, b, a; };
+struct F3DGfx { struct { uint32_t w0, w1; } words; };
+struct Texture { uint8_t* ImageData; };
+struct RDP {
+ int prim_depth=0;
+ struct TextureBinding {
+  const uint8_t* addr=nullptr;
+  struct {std::shared_ptr<Texture> resource, shadowOriginal;} raw_tex_metadata;
+ };
+ TextureBinding texture_to_load, loaded_texture[2];
+ bool textures_changed[2]{};
+};
 struct Interpreter {
  Backend backend;Backend* mRapi=&backend;Probe mRenderCost;
- struct {uint64_t packedVertexMask=0;} mTriangleState;
- struct {int prim_depth=0;} rdp;decltype(rdp)* mRdp=&rdp;
+ struct {uint64_t packedVertexMask=0;bool valid=false;} mTriangleState;
+ RDP rdp;RDP* mRdp=&rdp;
  struct {float toon_light_dir[3]{},toon_light_color[3]{},toon_ambient[3]{};} rsp;decltype(rsp)* mRsp=&rsp;
  bool mIndexedTrianglesEnabled=false;
  uint64_t mIndexedVertexMask=0;
@@ -77,6 +95,7 @@ struct Interpreter {
  bool mPreludeMaterialBindingReuseEnabled=false;
  const void* mPreludeMaterialBoundResources[2]{};
  std::vector<float> mModelOpacity;
+ std::vector<RGBA> mModelTint;
  /* OPACITY */
  void Flush();
  /* SETTER */
@@ -87,6 +106,7 @@ struct Interpreter {
  }
 };
 /* FLUSH */
+/* MODEL_COMMANDS */
 }
 struct CheckboxOptions {
  bool defaultValue=false;
@@ -141,6 +161,44 @@ int main(int argc,char** argv) {
   }
   puts("PASS indexed menu: OoT/MM Graphics Advanced checkboxes use one key and default OFF; Combo inherits OoT Graphics");return 0;
  }
+ if(argc>1 && std::string(argv[1])=="model") {
+  Fast::Interpreter gfx;
+  Fast::F3DGfx state{{0x2c000001,0x584479a6}};
+  Fast::F3DGfx* command=&state;
+  gfx.Pending(false);
+  gfx.mTriangleState.valid=true;
+  Fast::gfx_model_opacity_push_handler_custom(&gfx,&command);
+  assert(gfx.backend.opacity==1.0f && !gfx.mTriangleState.valid);
+  const auto tint=gfx.mModelTint.back();
+  assert(tint.r==88 && tint.g==68 && tint.b==121 && tint.a==255);
+  state.words={0x2c000000,128};
+  gfx.Pending(true);
+  Fast::gfx_model_opacity_push_handler_custom(&gfx,&command);
+  assert(gfx.backend.opacity==166.0f/255.0f && gfx.mModelTint.back().b==tint.b);
+  assert(gfx.CurrentModelOpacity()==(166.0f/255.0f)*(128.0f/255.0f));
+  uint8_t originalPixels[4]{}, shadowPixels[4]{};
+  auto original=std::make_shared<Fast::Texture>(Fast::Texture{originalPixels});
+  auto shadow=std::make_shared<Fast::Texture>(Fast::Texture{shadowPixels});
+  auto& texture=gfx.rdp.loaded_texture[0];
+  texture={shadowPixels+1,{shadow,original}};
+  gfx.rdp.texture_to_load={shadowPixels,{shadow,original}};
+  state.words={0x2d000000,0};
+  Fast::gfx_model_opacity_pop_handler_custom(&gfx,&command);
+  assert(gfx.CurrentModelOpacity()==166.0f/255.0f && gfx.mModelTint.size()==1);
+  assert(texture.addr==shadowPixels+1 && !gfx.rdp.textures_changed[0]);
+  Fast::gfx_model_opacity_pop_handler_custom(&gfx,&command);
+  assert(texture.addr==originalPixels+1 && texture.raw_tex_metadata.resource==original &&
+         !texture.raw_tex_metadata.shadowOriginal && gfx.rdp.textures_changed[0]);
+  assert(gfx.rdp.texture_to_load.addr==originalPixels &&
+         gfx.rdp.texture_to_load.raw_tex_metadata.resource==original);
+  Fast::gfx_model_opacity_pop_handler_custom(&gfx,&command);
+  assert(gfx.CurrentModelOpacity()==1.0f && gfx.mModelTint.empty());
+  state.words={0x2c000000,128};
+  Fast::gfx_model_opacity_push_handler_custom(&gfx,&command);
+  assert(gfx.mModelTint.back().a==0);
+  puts("PASS model tint and opacity: scoped tint, inherited alpha, flush boundaries, and restored scene state");
+  return 0;
+ }
  auto& vars=Ship::Context::GetRawInstance()->vars;
  Fast::Interpreter gfx;gfx.BeginRun();
  assert(!gfx.mIndexedTrianglesEnabled && "missing IndexedTriangles key silently enables indexed rendering");
@@ -192,7 +250,7 @@ int main(int argc,char** argv) {
         text=(ROOT/path).read_text()
         native.append('namespace '+namespace+' {\nbool Checkbox(const char* label,bool* value,const CheckboxOptions&){return ImGui::Checkbox(label,value);}\n'+block(text,'bool CVarCheckbox(')+'\n}\n')
     fixture=fixture.replace('/* SETTER */',setter).replace('/* RUN */',run_prefix).replace('/* FLUSH */',flush)
-    fixture=fixture.replace('/* OPACITY */',opacity)
+    fixture=fixture.replace('/* OPACITY */',opacity).replace('/* MODEL_COMMANDS */',model_commands)
     fixture=fixture.replace('/* OOT */',menus[0]).replace('/* MM */',menus[1])
     fixture=fixture.replace('/* CVAR_BRIDGE */',cvars).replace('/* NATIVE_CHECKBOXES */','\n'.join(native)).replace('/* SHARED_CHECKBOX */',shared)
     with tempfile.TemporaryDirectory(prefix='indexed-setting-') as td:
@@ -201,7 +259,7 @@ int main(int argc,char** argv) {
         if sanitize:flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie']
         subprocess.run([os.environ.get('CXX','c++'),*flags,str(cpp),'-o',str(binary)],check=True)
         failed=False
-        for mode in ('run','menu'):
+        for mode in ('run','menu','model'):
             result=subprocess.run([str(binary),mode],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0','UBSAN_OPTIONS':'halt_on_error=1'})
             failed|=result.returncode!=0
         return int(failed)

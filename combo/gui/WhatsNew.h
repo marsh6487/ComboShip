@@ -3,6 +3,8 @@
 // Release-specific presentation only. Keep the actual widget labels, IDs, CVars,
 // callbacks and gameplay defaults intact. Replace this inventory for the next release.
 #include "../gameplay/CrossoverMeshInterpolation.h"
+#include "../gameplay/PlayerGraphicsSettings.h"
+#include "../hud/CurrentSeasonHud.h"
 #include "../render/RecoveryPickupEffectSettings.h"
 
 #include <cstring>
@@ -39,6 +41,7 @@ inline constexpr Entry kControls[]{
       "The 2Ship tracker displays the actual destinations of visited shuffled entrances." },
     { "gEnhancements.Cutscenes.SkipGetItemCutscenes", Kind::Updated,
       "2Ship randomizer starting checks arrive overhead on the first safe gameplay updates without stopping Link." },
+    { CurrentSeasonHud::kEnabledCvar, Kind::New, CurrentSeasonHud::kTooltip },
     { "gEnhancements.Graphics.GibdoRequestIcons", Kind::New,
       "Show the item and quantity each nearby Gibdo requests in Beneath the Well." },
     { "gEnhancements.Saving.RememberSaveLocation", Kind::New,
@@ -123,6 +126,10 @@ inline constexpr Entry kControls[]{
     { "gCombo.Rando.Shared.SoulsNpc", Kind::New, "Share matching NPC souls between the two games." },
     { "gCombo.Rando.Shared.SoulsAnimal", Kind::New, "Share matching animal souls between the two games." },
     { "gCombo.Rando.Shared.SoulsMisc", Kind::New, "Share matching miscellaneous souls between the two games." },
+    { SWORD_BEAM_OOT_CVAR, Kind::New, SWORD_BEAM_TOOLTIP },
+    { SWORD_BEAM_MM_CVAR, Kind::New, SWORD_BEAM_TOOLTIP },
+    { SHADOW_PLAYER_OOT_CVAR, Kind::New, SHADOW_PLAYER_TOOLTIP },
+    { SHADOW_PLAYER_MM_CVAR, Kind::New, SHADOW_PLAYER_TOOLTIP },
     { "gEnhancements.HideNonTransformationMasks", Kind::New,
       "Hide worn non-transformation masks in both games while keeping their effects active." },
     { "gEnhancements.TrueHiddenUI", Kind::New,

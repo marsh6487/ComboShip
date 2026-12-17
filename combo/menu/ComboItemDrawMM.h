@@ -361,18 +361,21 @@ static int32_t MM_FillOpsDrawInfo(RandoItemId id, CwItemDrawInfo* out) {
             MM_OpDL(out, gSkeletonKeyDL);
             break;
 
-        case RI_DOUBLE_DEFENSE: // DrawDoubleDefense: white-grayscale border, then red-grayscale container
+        case RI_DOUBLE_DEFENSE: { // DrawDoubleDefense: white border and independently tinted container
             out->stateDependent = 2;
-            out->itemShimmer = MM_DoubleDefenseShimmerColor(out->itemShimmerColor, true);
+            auto* color = out->itemShimmerColor;
+            out->itemShimmer = MM_SampleDoubleDefenseGiColor(color, true);
             MM_Op(out, CW_OP_SETUP_XLU);
             MM_Op(out, CW_OP_LOAD_MATRIX);
             MM_OpColor(out, CW_OP_GRAYSCALE_COLOR, 255, 255, 255, 255, 0.0f);
             MM_Op(out, CW_OP_GRAYSCALE_ON);
             MM_OpDL(out, gGiHeartBorderDL);
-            MM_OpColor(out, CW_OP_GRAYSCALE_COLOR, 255, 0, 0, 100, 0.0f);
+            MM_OpColor(out, CW_OP_GRAYSCALE_COLOR, color[0], color[1], color[2], 255, 0.0f);
+            MM_Op(out, CW_OP_GRAYSCALE_ON);
             MM_OpDL(out, gGiHeartContainerDL);
             MM_Op(out, CW_OP_GRAYSCALE_OFF);
             break;
+        }
 
         case RI_WALLET_TYCOON: // DrawTycoonWallet: Giant's Wallet layers, body overridden purple
             MM_Op(out, CW_OP_SETUP_OPA);

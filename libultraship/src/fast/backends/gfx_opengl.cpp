@@ -26,6 +26,7 @@
 #include "ship/Context.h"
 #include "ship/resource/factory/ShaderFactory.h"
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_glow.h"
 #include "ship/config/ConsoleVariable.h"
 
 namespace Fast {
@@ -64,6 +65,9 @@ void GfxRenderingAPIOGL::SetUniforms(ShaderProgram* prg) const {
 
 void GfxRenderingAPIOGL::SetPerDrawUniforms() {
     glUniform1f(mCurrentShaderProgram->prim_depth_location, mCurrentPrimDepth);
+    if (mCurrentShaderProgram->shadowEyePhaseLocation >= 0) {
+        glUniform1f(mCurrentShaderProgram->shadowEyePhaseLocation, mShadowEyePhase);
+    }
     if (mCurrentShaderProgram->model_opacity_location >= 0) {
         glUniform1f(mCurrentShaderProgram->model_opacity_location, mCurrentModelOpacity);
     }
@@ -269,6 +273,13 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
         { "o_model_opacity", cc_features.opt_model_opacity },
+        { "o_shadow_eye", cc_features.opt_shadow_eye },
+        { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
+        { "o_shadow_eye_aperture", cc_features.opt_shadow_eye_aperture },
+        { "o_shadow_surface", cc_features.opt_shadow_surface },
+        { "o_shadow_hair", cc_features.opt_shadow_hair },
+        { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
+        { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
@@ -531,6 +542,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
 
     prg->frameCountLocation = glGetUniformLocation(shader_program, "frame_count");
     prg->noiseScaleLocation = glGetUniformLocation(shader_program, "noise_scale");
+    prg->shadowEyePhaseLocation = glGetUniformLocation(shader_program, "shadow_eye_phase");
     prg->prim_depth_location = glGetUniformLocation(shader_program, "prim_depth");
     prg->model_opacity_location =
         cc_features.opt_model_opacity ? glGetUniformLocation(shader_program, "model_opacity") : -1;
@@ -853,6 +865,7 @@ void GfxRenderingAPIOGL::OnResize() {
 void GfxRenderingAPIOGL::StartFrame() {
     mStencilMode = (int)StencilMode::Off;
     mFrameCount++;
+    mShadowEyePhase = GetShadowEyeGlowPhase();
     mLastStencilMode = -1; // SOH [Enhancement] re-apply stencil state on the frame's first draw
 }
 

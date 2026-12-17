@@ -843,7 +843,9 @@ void ArmsHook_Draw(Actor* thisx, PlayState* play) {
             extern void* MmAssets_LoadHookshotTipDL(void);
             extern Gfx* MmDL_Or(Gfx * vanillaDL, Gfx * mmDL);
             u8 isShooting = (this->actionFunc == ArmsHook_Shoot) && (this->timer > 0);
-            if (GameInteractor_Should(VB_DRAW_HOOKSHOT_TIP, true, player, play)) {
+            // The seasonal gun already supplies the held silhouette. Draw the tip in flight.
+            if ((isShooting || Player_GetSeasonalAimingWeapon(play, player) == NULL) &&
+                GameInteractor_Should(VB_DRAW_HOOKSHOT_TIP, true, player, play)) {
                 Gfx* tipDL = gLinkAdultHookshotTipDL;
                 u8 useMmTip = TwilightUpgrade_IsClawshotActive();
                 if (useMmTip) {

@@ -6,6 +6,7 @@
 #include <ship/resource/ResourceManager.h>
 #include <ship/resource/archive/ArchiveManager.h>
 #include <array>
+#include <cstring>
 #include <map>
 
 namespace {
@@ -95,6 +96,47 @@ bool LinkLocomotion_CanUseSeasonalPose(PlayState* play, Player* player) {
            !(player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR);
 }
 } // namespace
+
+extern "C" int LinkLocomotion_UsesArmedStride(PlayState* play, Player* player) {
+    return play && play == gPlayState && LinkLocomotion_CanUseSeasonalPose(play, player) &&
+           player->skelAnime.limbCount == PLAYER_LIMB_MAX &&
+           (player->actor.bgCheckFlags & (BGCHECKFLAG_GROUND | BGCHECKFLAG_WATER)) == BGCHECKFLAG_GROUND &&
+           player->meleeWeaponState == 0 &&
+           player->itemAction != PLAYER_IA_NONE && player->itemAction == player->heldItemAction &&
+           (player->modelAnimType == PLAYER_ANIMTYPE_1 || player->modelAnimType == PLAYER_ANIMTYPE_3);
+}
+
+extern "C" void LinkLocomotion_CopyArmedStride(PlayState* play, void* original, int frame, int limbCount,
+                                              void* frameTable) {
+    if (!play || play != gPlayState || !original || limbCount != PLAYER_LIMB_MAX || !frameTable || frame < 0 ||
+        frame >= LinkLocomotion::Frames(true) || !ResourceMgr_OTRSigCheck(static_cast<char*>(original)) ||
+        !LinkLocomotion::IsArmedRun(static_cast<const char*>(original))) {
+        return;
+    }
+    Player* player = GET_PLAYER(play);
+    if (!LinkLocomotion_UsesArmedStride(play, player) ||
+        (frameTable != player->skelAnime.jointTable && frameTable != player->skelAnime.morphTable &&
+         !ZeldaRun_IsLocomotionBlendTable(player, frameTable))) {
+        return;
+    }
+
+    constexpr char freeRun[] = "__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_run_free";
+    const char* outfit = PakLoader_GetSeasonalSkeletonPath();
+    const auto* clip = LinkLocomotion_LoadPrivate(LinkCycle::Run, ZeldaRun_Adult(), outfit);
+    if (!clip) {
+        clip = reinterpret_cast<const PrivateLinkAnimationHeader*>(ResourceMgr_LoadAnimByName(freeRun));
+    }
+    if (!clip || clip->common.frameCount != LinkLocomotion::Frames(true) || !LinkLocomotion_FrameData(clip))
+        return;
+
+    // Keep root translation, held grip, and expression from the weapon animation.
+    // The free-run pivot and leg joints use the same phase as the native weapon cycle.
+    constexpr size_t frameSize = sizeof(Vec3s) * PLAYER_LIMB_MAX + sizeof(int16_t);
+    constexpr size_t start = PLAYER_LIMB_ROOT * sizeof(Vec3s);
+    constexpr size_t size = (kLinkLocomotionUpperPivot + 1 - PLAYER_LIMB_ROOT) * sizeof(Vec3s);
+    const auto* source = static_cast<const char*>(LinkLocomotion_FrameData(clip));
+    std::memcpy(static_cast<char*>(frameTable) + start, source + frame * frameSize + start, size);
+}
 
 extern "C" int LinkLocomotion_UsesFittedHeldCycles(PlayState* play, Player* player) {
     if (!play || play != gPlayState || !LinkLocomotion_CanUseSeasonalPose(play, player) ||

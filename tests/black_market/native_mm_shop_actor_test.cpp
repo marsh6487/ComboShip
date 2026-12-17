@@ -94,6 +94,7 @@ static void Reset(bool privateShop, EnOssanWorker worker = ENOSSAN_PART_TIME_WOR
   tradingPostModelReleases = 0;
   tradingPostCues.clear();
   tradingPostVoiceStops = 0;
+  tradingPostFaceReaction = 0;
   talkAccepted = advance = receiptDone = mirror = false;
   canOffer = canBegin = canStart = reserveWorks = initWorks = true;
   messageState = TEXT_STATE_NONE;
@@ -318,9 +319,13 @@ static void CheckTradingPostMotion() {
       update();
     }
     draw(TRADING_POST_EYE_OPEN);
-    assert(drawnShopJoints == shop.jointTable);
-    assert(drawnShopOverride == (partTimer ? EnOssan_PartTimer_OverrideLimbDraw :
-                                            EnOssan_CuriosityShopMan_OverrideLimbDraw));
+    if (partTimer) {
+      assert(drawnShopJoints == shop.jointTable);
+      assert(drawnShopOverride == EnOssan_PartTimer_OverrideLimbDraw);
+    } else {
+      assert(drawnShopJoints != shop.jointTable && drawnShopPose[0].x == 1016);
+      assert(drawnShopOverride != EnOssan_CuriosityShopMan_OverrideLimbDraw && drawnShopPost == nullptr);
+    }
 
     tradingPostAltEnabled = false;
     update();
@@ -786,9 +791,16 @@ static void CheckTradingPostVoices() {
     play.sceneId = SCENE_8ITEMSHOP;
     tradingPostAltEnabled = true;
     shop.tradingPostModel = &tradingPostModels[ENOSSAN_CURIOSITY_SHOP_MAN];
-    // The animation stub leaves the current frame where the fixture sets it.
-    shop.skelAnime.curFrame = Animation_GetLastFrame(nullptr);
-    Talk();
+    shop.skelAnime.curFrame = 5; // Midway through the hidden native scratch loop.
+    talkAccepted = true;
+    Frame();
+    assert(play.msgCtx.currentTextId == 0x06A4 && messageState == TEXT_STATE_EVENT);
+    assert(tradingPostCues == std::vector{MM_TRADING_POST_PURAH_GREETING});
+    assert(shop.actionFunc == EnOssan_BeginInteraction && CutsceneManager_GetCurrentCsId() == CS_ID_NONE);
+    Until(EnOssan_Hello);
+    assert(CutsceneManager_GetCurrentCsId() == shop.lookToShopkeeperCsId);
+    Frame(BTN_A, 0, 0, true);
+    assert(shop.actionFunc == EnOssan_FaceShopkeeper);
     Bank(true);
     Select();
     Frame(BTN_B);
@@ -815,6 +827,9 @@ static void CheckTradingPostVoices() {
     assert(callbacks.back() == "restock");
     assert(tradingPostCues.size() == 3);
     assert(tradingPostCues.back() == (answer == 0 ? MM_TRADING_POST_PURAH_CONTINUE : MM_TRADING_POST_PURAH_LEAVE));
+    if (answer != 0) {
+      assert(shop.actionFunc == EnOssan_Idle);
+    }
     Frame();
     assert(tradingPostCues.size() == 3);
   }
@@ -823,9 +838,29 @@ static void CheckTradingPostVoices() {
   play.sceneId = SCENE_8ITEMSHOP;
   tradingPostAltEnabled = true;
   shop.skelAnime.curFrame = Animation_GetLastFrame(nullptr);
-  Talk();
+  talkAccepted = true;
+  Frame();
+  assert(messageState == TEXT_STATE_NONE && tradingPostCues.empty());
+  Until(EnOssan_Hello);
   assert(tradingPostCues.empty());
-  std::puts("MM Trading Post: Irene greeting, Purah greeting/keep shopping/Yes/No/B, and stock isolation passed");
+
+  Reset(false, ENOSSAN_CURIOSITY_SHOP_MAN);
+  play.sceneId = SCENE_8ITEMSHOP;
+  tradingPostAltEnabled = true;
+  shop.tradingPostModel = &tradingPostModels[ENOSSAN_CURIOSITY_SHOP_MAN];
+  tradingPostFaceReaction = 0x06B0;
+  talkAccepted = true;
+  Frame();
+  assert(play.msgCtx.currentTextId == tradingPostFaceReaction && messageState == TEXT_STATE_EVENT);
+  assert(tradingPostCues == std::vector{MM_TRADING_POST_PURAH_GREETING});
+  tradingPostAltEnabled = false;
+  Until(EnOssan_Hello);
+  assert(play.msgCtx.currentTextId == tradingPostFaceReaction && tradingPostCues.size() == 1);
+  tradingPostAltEnabled = true;
+  Frame(BTN_A, 0, 0, true);
+  assert(shop.actionFunc == EnOssan_Idle && play.msgCtx.msgMode == MSGMODE_TEXT_CLOSING);
+  assert(!shop.stickLeftPrompt.isEnabled && !shop.stickRightPrompt.isEnabled);
+  std::puts("MM Trading Post: Purah greets on Talk before the camera switch, keeps Yes/No/B, and preserves Irene and stock timing");
 }
 
 static void CheckOriginalKeeperTalk() {

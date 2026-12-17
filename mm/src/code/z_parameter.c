@@ -47,6 +47,7 @@ extern void FleetPicto_OnPhotoDiscarded(void);
 #include "../../../combo/hud/MagicMeterGeometry.h"
 #undef PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/BanjoHudDraw.h"
 #define DUNGEON_KEY_DRAW_IA8 Gfx_DrawTexRectIA8
 #define DUNGEON_KEY_DRAW_I8 Gfx_DrawTexRectI8
 #include "../../../combo/hud/DungeonKeyHudDraw.h"
@@ -5300,6 +5301,13 @@ static bool Interface_IsExtraMaskActionSwordItem(ItemId item) {
            (item == ExtEquip_GetItemId(EQUIP_TYPE_SWORD, 3));
 }
 
+static bool Interface_PlayerBActionReplacesItem(const Player* player, ItemId item, s16 action) {
+    return ((item >= ITEM_SWORD_KOKIRI) && (item <= ITEM_SWORD_GILDED)) || item == ITEM_NONE || item == ITEM_DEKU_NUT ||
+           (player != NULL && player->transformation == PLAYER_FORM_HUMAN &&
+            (action == DO_ACTION_EXPLODE || action == DO_ACTION_MARCH || action == DO_ACTION_DANCE) &&
+            Interface_IsExtraMaskActionSwordItem(item));
+}
+
 /**
  * Updates the current B button player do action.
  */
@@ -5310,12 +5318,7 @@ void Interface_SetBButtonPlayerDoAction(PlayState* play, s16 bButtonDoAction) {
 
     // Human masks also replace imported/extended swords carried on B as their own IDs.
     // Keep the native form and temporary B-item rules for all other requests.
-    if (((bItem >= ITEM_SWORD_KOKIRI) && (bItem <= ITEM_SWORD_GILDED)) || (bItem == ITEM_NONE) ||
-        (bItem == ITEM_DEKU_NUT) ||
-        ((player != NULL) && (player->transformation == PLAYER_FORM_HUMAN) &&
-         ((bButtonDoAction == DO_ACTION_EXPLODE) || (bButtonDoAction == DO_ACTION_MARCH) ||
-          (bButtonDoAction == DO_ACTION_DANCE)) &&
-         Interface_IsExtraMaskActionSwordItem(bItem))) {
+    if (Interface_PlayerBActionReplacesItem(player, bItem, bButtonDoAction)) {
         if ((CUR_FORM == PLAYER_FORM_DEKU) && !gSaveContext.save.saveInfo.playerData.isMagicAcquired) {
             interfaceCtx->bButtonPlayerDoAction = 0xFD;
         } else {
@@ -6301,6 +6304,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
     PauseContext* pauseCtx = &play->pauseCtx;
+    const bool showEquipment = IS_PAUSED(pauseCtx) || !BanjoMask_IsEquipped(play, player);
     MessageContext* msgCtx = &play->msgCtx;
     s16 temp; // Used as both an alpha value and a button index
     s32 pad;
@@ -6315,7 +6319,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     // DpadEquips is off, so the cap icons (Wing/Metal/Vanish) overlaid by
     // Interface_Dpad_LoadItemIconImpl have a visible D-pad sprite to sit
     // on top of.
-    if (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0)) {
+    if (showEquipment && (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
         s16 dpadAlpha =
             MAX(MAX(MAX(interfaceCtx->shipInterface.dpad.dRightAlpha, interfaceCtx->shipInterface.dpad.dLeftAlpha),
                     interfaceCtx->shipInterface.dpad.dDownAlpha),
@@ -6335,7 +6339,7 @@ void Interface_DrawItemButtons(PlayState* play) {
         const HudLayoutId layoutIds[] = { HUD_LAYOUT_B, HUD_LAYOUT_C_LEFT, HUD_LAYOUT_C_DOWN, HUD_LAYOUT_C_RIGHT };
         const s16 buttonAlphas[] = { interfaceCtx->bAlpha, interfaceCtx->cLeftAlpha, interfaceCtx->cDownAlpha,
                                      interfaceCtx->cRightAlpha };
-        for (s32 i = 0; i < ARRAY_COUNT(layoutIds); ++i) {
+        for (s32 i = 0; i < (showEquipment ? ARRAY_COUNT(layoutIds) : 1); ++i) {
             if (buttonAlphas[i] != 0) {
                 HudEditor_RecordLayoutRect(layoutIds[i], sBCButtonXPositions[i], sBCButtonYPositions[i],
                                            sBCButtonSizes[i], sBCButtonSizes[i]);
@@ -6352,24 +6356,29 @@ void Interface_DrawItemButtons(PlayState* play) {
         COSMETIC_ID("Buttons.B"));
     gDPPipeSync(OVERLAY_DISP++);
 
-    // C-Left Button Color & Texture
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_LEFT);
-    OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
-        OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_LEFT], sBCButtonYPositions[EQUIP_SLOT_C_LEFT],
-        sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2,
-        sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, 255, 240, 0, interfaceCtx->cLeftAlpha, COSMETIC_ID("Buttons.CLeft"));
-    // C-Down Button Color & Texture
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_DOWN);
-    OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
-        OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_DOWN], sBCButtonYPositions[EQUIP_SLOT_C_DOWN],
-        sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2,
-        sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, 255, 240, 0, interfaceCtx->cDownAlpha, COSMETIC_ID("Buttons.CDown"));
-    // C-Right Button Color & Texture
-    HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_RIGHT);
-    OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
-        OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_RIGHT], sBCButtonYPositions[EQUIP_SLOT_C_RIGHT],
-        sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2,
-        sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, 255, 240, 0, interfaceCtx->cRightAlpha, COSMETIC_ID("Buttons.CRight"));
+    if (showEquipment) {
+        // C-Left Button Color & Texture
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_LEFT);
+        OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
+            OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_LEFT], sBCButtonYPositions[EQUIP_SLOT_C_LEFT],
+            sBCButtonSizes[EQUIP_SLOT_C_LEFT], sBCButtonSizes[EQUIP_SLOT_C_LEFT],
+            sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, sBCButtonScales[EQUIP_SLOT_C_LEFT] * 2, 255, 240, 0,
+            interfaceCtx->cLeftAlpha, COSMETIC_ID("Buttons.CLeft"));
+        // C-Down Button Color & Texture
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_DOWN);
+        OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
+            OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_DOWN], sBCButtonYPositions[EQUIP_SLOT_C_DOWN],
+            sBCButtonSizes[EQUIP_SLOT_C_DOWN], sBCButtonSizes[EQUIP_SLOT_C_DOWN],
+            sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, sBCButtonScales[EQUIP_SLOT_C_DOWN] * 2, 255, 240, 0,
+            interfaceCtx->cDownAlpha, COSMETIC_ID("Buttons.CDown"));
+        // C-Right Button Color & Texture
+        HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_C_RIGHT);
+        OVERLAY_DISP = Gfx_DrawRect_DropShadowOverride(
+            OVERLAY_DISP, sBCButtonXPositions[EQUIP_SLOT_C_RIGHT], sBCButtonYPositions[EQUIP_SLOT_C_RIGHT],
+            sBCButtonSizes[EQUIP_SLOT_C_RIGHT], sBCButtonSizes[EQUIP_SLOT_C_RIGHT],
+            sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, sBCButtonScales[EQUIP_SLOT_C_RIGHT] * 2, 255, 240, 0,
+            interfaceCtx->cRightAlpha, COSMETIC_ID("Buttons.CRight"));
+    }
 
     if (!IS_PAUSE_STATE_GAMEOVER(pauseCtx)) {
         if (IS_PAUSED(&play->pauseCtx)) {
@@ -6419,8 +6428,8 @@ void Interface_DrawItemButtons(PlayState* play) {
         }
     }
 
-    if (interfaceCtx->tatlCalling && !IS_PAUSED(&play->pauseCtx) && (play->csCtx.state == CS_STATE_IDLE) &&
-        (sPictoState == PICTO_BOX_STATE_OFF)) {
+    if (showEquipment && interfaceCtx->tatlCalling && !IS_PAUSED(&play->pauseCtx) &&
+        (play->csCtx.state == CS_STATE_IDLE) && (sPictoState == PICTO_BOX_STATE_OFF)) {
         if (sCUpInvisible == 0) {
             // C-Up Button Texture, Color & Label (Tatl Text)
             gDPPipeSync(OVERLAY_DISP++);
@@ -7222,11 +7231,28 @@ void Interface_DrawAmmoCount(PlayState* play, s16 button, s16 alpha) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+static BanjoHudActions Interface_GetBanjoHudActions(PlayState* play, Player* player) {
+    // Minimal UI leaves action text available beside the other contextual labels.
+    if (player == NULL || IS_PAUSED(&play->pauseCtx)) {
+        return (BanjoHudActions){ 0 };
+    }
+    return BanjoMask_GetHudActions(play, player);
+}
+
 void Interface_DrawBButtonIcons(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
     bool fullUi = Interface_IsFullUi(play);
     u8 bItem = Inventory_GetEquippedBItem();
+
+    const BanjoHudActions banjoHud = Interface_GetBanjoHudActions(play, player);
+    const bool banjoOwnsB = banjoHud.active && !interfaceCtx->bButtonInterfaceDoActionActive &&
+                            play->bButtonAmmoPlusOne == 0 && !PLAYER_ON_REAL_HORSE(player) &&
+                            !CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01);
+    const uint8_t* banjoBLabel = banjoOwnsB ? BanjoHud_LabelTexture(banjoHud.b) : NULL;
+    if (banjoOwnsB && (banjoBLabel == NULL || interfaceCtx->bAlpha == 0)) {
+        return;
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -7234,7 +7260,7 @@ void Interface_DrawBButtonIcons(PlayState* play) {
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
 
-    if (!interfaceCtx->bButtonInterfaceDoActionActive && Player_IsDekuFlowerFlying(player)) {
+    if (!banjoOwnsB && !interfaceCtx->bButtonInterfaceDoActionActive && Player_IsDekuFlowerFlying(player)) {
         if (gSaveContext.buttonStatus[EQUIP_SLOT_B] != BTN_DISABLED) {
             Interface_DrawItemIconTexture(play, interfaceCtx->iconItemSegment[EQUIP_SLOT_B], EQUIP_SLOT_B);
             gDPPipeSync(OVERLAY_DISP++);
@@ -7243,10 +7269,9 @@ void Interface_DrawBButtonIcons(PlayState* play) {
 
             Interface_DrawAmmoCount(play, EQUIP_SLOT_B, interfaceCtx->bAlpha);
         }
-    } else if ((!interfaceCtx->bButtonPlayerDoActionActive && !interfaceCtx->bButtonInterfaceDoActionActive) ||
-               ((interfaceCtx->bButtonPlayerDoActionActive &&
-                 ((bItem < ITEM_SWORD_KOKIRI) || (bItem > ITEM_SWORD_GILDED)) && bItem != ITEM_NONE) &&
-                (bItem != ITEM_DEKU_NUT))) {
+    } else if (!banjoOwnsB && !interfaceCtx->bButtonInterfaceDoActionActive &&
+               (!interfaceCtx->bButtonPlayerDoActionActive ||
+                !Interface_PlayerBActionReplacesItem(player, bItem, interfaceCtx->bButtonPlayerDoAction))) {
         if ((player->transformation == PLAYER_FORM_FIERCE_DEITY) || (player->transformation == PLAYER_FORM_HUMAN)) {
             if (bItem != ITEM_NONE) {
                 if (fullUi || PLAYER_ON_REAL_HORSE(player) || CHECK_WEEKEVENTREG(WEEKEVENTREG_08_01) ||
@@ -7273,7 +7298,7 @@ void Interface_DrawBButtonIcons(PlayState* play) {
                 }
             }
         }
-    } else if (interfaceCtx->bButtonInterfaceDoActionActive) {
+    } else if (interfaceCtx->bButtonInterfaceDoActionActive || banjoOwnsB) {
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
                           PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
@@ -7282,12 +7307,17 @@ void Interface_DrawBButtonIcons(PlayState* play) {
         //! from the wallet icon) prior to obtaining magic.
         GameInteractor_Should(VB_SET_BUTTON_ENV_COLOR, false);
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
-        gDPLoadTextureBlock_4b(OVERLAY_DISP++, interfaceCtx->doActionSegment[DO_ACTION_SEG_B].mainTex, G_IM_FMT_IA,
-                               DO_ACTION_TEX_WIDTH, DO_ACTION_TEX_HEIGHT, 0, G_TX_NOMIRROR | G_TX_WRAP,
-                               G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+        const void* bTexture = interfaceCtx->doActionSegment[DO_ACTION_SEG_B].mainTex;
+        if (banjoBLabel != NULL) {
+            bTexture = banjoBLabel;
+            gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);
+        }
+        gDPLoadTextureBlock_4b(OVERLAY_DISP++, bTexture, G_IM_FMT_IA, DO_ACTION_TEX_WIDTH, DO_ACTION_TEX_HEIGHT, 0,
+                               G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                               G_TX_NOLOD, G_TX_NOLOD);
 
         sBButtonDoActionTextureScale =
-            1024.0f / (sBButtonDoActionTextureScales[gSaveContext.options.language] / 100.0f);
+            banjoOwnsB ? 1024.0f : 1024.0f / (sBButtonDoActionTextureScales[gSaveContext.options.language] / 100.0f);
 
         // #region 2S2H [Cosmetic] Hud Editor
         HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_B);
@@ -7310,6 +7340,9 @@ void Interface_DrawBButtonIcons(PlayState* play) {
 
                 gSPWideTextureRectangle(OVERLAY_DISP++, rectLeft << 2, rectTop << 2, (rectLeft + rectWidth) << 2,
                                         (rectTop + rectHeight) << 2, G_TX_RENDERTILE, 0, 0, dsdx << 1, dtdy << 1);
+                if (banjoOwnsB && banjoHud.forwardEgg) {
+                    BanjoHud_DrawForwardEggHint(&OVERLAY_DISP, rectLeft, rectTop, rectWidth, interfaceCtx->bAlpha);
+                }
             }
             // #endregion
         } else {
@@ -7319,6 +7352,11 @@ void Interface_DrawBButtonIcons(PlayState* play) {
                 ((sBButtonDoActionXPositions[gSaveContext.options.language] + DO_ACTION_TEX_WIDTH) << 2),
                 ((sBButtonDoActionYPositions[gSaveContext.options.language] + DO_ACTION_TEX_HEIGHT) << 2),
                 G_TX_RENDERTILE, 0, 0, sBButtonDoActionTextureScale, sBButtonDoActionTextureScale);
+            if (banjoOwnsB && banjoHud.forwardEgg) {
+                BanjoHud_DrawForwardEggHint(&OVERLAY_DISP, sBButtonDoActionXPositions[gSaveContext.options.language],
+                                            sBButtonDoActionYPositions[gSaveContext.options.language],
+                                            DO_ACTION_TEX_WIDTH, interfaceCtx->bAlpha);
+            }
         }
     } else if (interfaceCtx->bButtonPlayerDoAction != DO_ACTION_NONE) {
         gDPPipeSync(OVERLAY_DISP++);
@@ -7554,8 +7592,15 @@ void Interface_DrawAButton(PlayState* play) {
     gSPVertex(OVERLAY_DISP++, &interfaceCtx->actionVtx[8], 4, 0);
 
     // Draw Action Label
-    if ((interfaceCtx->aButtonState <= A_BTN_STATE_CHANGE_1_UNPAUSED) ||
-        (interfaceCtx->aButtonState == A_BTN_STATE_CHANGE_1_PAUSED)) {
+    const BanjoHudActions banjoHud = Interface_GetBanjoHudActions(play, GET_PLAYER(play));
+    if (BanjoHud_UsesCustomA(banjoHud, interfaceCtx->aButtonDoAction)) {
+        const uint8_t* label = BanjoHud_LabelTexture(banjoHud.a);
+        if (label != NULL && interfaceCtx->aAlpha != 0) {
+            OVERLAY_DISP = Gfx_DrawTexQuad4b(OVERLAY_DISP, (void*)label, G_IM_FMT_IA, DO_ACTION_TEX_WIDTH,
+                                             DO_ACTION_TEX_HEIGHT, 0);
+        }
+    } else if ((interfaceCtx->aButtonState <= A_BTN_STATE_CHANGE_1_UNPAUSED) ||
+               (interfaceCtx->aButtonState == A_BTN_STATE_CHANGE_1_PAUSED)) {
         OVERLAY_DISP = Gfx_DrawTexQuad4b(OVERLAY_DISP, interfaceCtx->doActionSegment[DO_ACTION_SEG_A].mainTex,
                                          G_IM_FMT_IA, DO_ACTION_TEX_WIDTH, DO_ACTION_TEX_HEIGHT, 0);
     } else {
@@ -9902,6 +9947,7 @@ void Interface_Draw(PlayState* play) {
     s16 sp2CA;
     s16 sp2C8;
     PauseContext* pauseCtx = &play->pauseCtx;
+    const bool showEquipment = IS_PAUSED(pauseCtx) || !BanjoMask_IsEquipped(play, player);
     f32 minigameCountdownScale;
     s16 counterDigits[RUPEE_COUNTER_MAX_DIGITS];
     s16 magicAlpha;
@@ -10349,12 +10395,14 @@ void Interface_Draw(PlayState* play) {
         if (player->transformation == GET_PLAYER_FORM) {
             Interface_DrawBButtonIcons(play);
         }
-        Interface_DrawCButtonIcons(play);
+        if (showEquipment) {
+            Interface_DrawCButtonIcons(play);
+        }
 
         // #region 2S2H [Dpad]
         // SM64 Mario Mode also wants D-pad icons drawn (Wing/Metal/Vanish
         // caps overlay), regardless of the DpadEquips toggle.
-        if (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0)) {
+        if (showEquipment && (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) || CVarGetInteger("gSm64Mario", 0))) {
             Interface_DrawDButtonIcons(play);
         }
         // #endregion

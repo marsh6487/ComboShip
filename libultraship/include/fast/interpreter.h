@@ -90,8 +90,15 @@ enum class ShaderOpts {
     TEXEL1_BLEND,
     PRIM_DEPTH,
     PRISM_SHADER, // 16-bit width
-    TOON = 33, // Preserve Prism shader id bits 17..32.
+    TOON = 33,    // Preserve Prism shader id bits 17..32.
     MODEL_OPACITY,
+    SHADOW_EYE,
+    SHADOW_IRIS_ALPHA,
+    SHADOW_EYE_APERTURE,
+    SHADOW_SURFACE,
+    SHADOW_HAIR,
+    SHADOW_HAIR_MASK,
+    SHADOW_EYE_CUTOUT,
     MAX
 };
 
@@ -126,6 +133,13 @@ struct CCFeatures {
     bool opt_prim_depth;
     bool opt_toon; // SOH [Enhancement] toon lighting
     bool opt_model_opacity;
+    bool opt_shadow_eye;
+    bool opt_shadow_iris_alpha;
+    bool opt_shadow_eye_aperture;
+    bool opt_shadow_surface;
+    bool opt_shadow_hair;
+    bool opt_shadow_hair_mask;
+    bool opt_shadow_eye_cutout;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];
@@ -240,6 +254,7 @@ struct LoadedVertex {
     // SOH [Enhancement] World-space vertex position (object x modelview, camera lives in the projection
     // matrix). Captured for the actor-shadow pass so geometry can be flattened onto the ground plane.
     float wx, wy, wz;
+    float shadowLight = 0.5f; // Surface lighting independent of atlas RGB and material prim colors.
 };
 
 struct RawTexMetadata {
@@ -249,6 +264,8 @@ struct RawTexMetadata {
     Fast::TextureType type;
     uint8_t autumnForestLayer = 0; // Requested forest identity survives private .meta payload paths.
     uint8_t zoraCosmeticLayer = 0;
+    bool playerEyeSegment = false;
+    std::shared_ptr<Fast::Texture> shadowOriginal = {};
 };
 
 #define MAX_LIGHTS 32
@@ -728,6 +745,7 @@ class Interpreter {
     typedef size_t ShaderId;
     std::stack<ShaderId> mShaderStack;
     std::vector<float> mModelOpacity;
+    std::vector<RGBA> mModelTint;
     float CurrentModelOpacity() const {
         return mModelOpacity.empty() ? 1.0f : mModelOpacity.back();
     }

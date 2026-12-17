@@ -35,6 +35,7 @@ struct ShaderProgram {
     uint8_t numAttribs;
     GLint frameCountLocation;
     GLint noiseScaleLocation;
+    GLint shadowEyePhaseLocation;
     GLint prim_depth_location;
     GLint model_opacity_location;
     GLint texture_width_location;
@@ -149,6 +150,7 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
 #endif
 
     uint32_t mFrameCount = 0;
+    float mShadowEyePhase = 0.0f;
 
     std::vector<FramebufferOGL> mFrameBuffers;
     size_t mCurrentFrameBuffer = 0;

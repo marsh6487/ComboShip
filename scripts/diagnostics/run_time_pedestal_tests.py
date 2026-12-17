@@ -190,6 +190,7 @@ def main():
         # compound allocator are exercised by the dedicated visibility fixture.
         sword_boundary = '''
 typedef struct GraphicsContext GraphicsContext;
+static Gfx* Player_GetSeasonalAimingWeapon(PlayState* play, Player* player) { return NULL; }
 static u8 FourSword_IsEquipped(void) { return 0; }
 static u8 WeaponUpgrade_ApplyHeldSwordDL(Gfx** dList, void* hand, Player* player, u8 r, u8 g, u8 b) {
     abort();

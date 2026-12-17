@@ -187,7 +187,8 @@ extern "C" s16 Animation_GetLastFrame(void *) { return 30; }
 extern "C" s32 Animation_OnFrame(SkelAnime *, f32) { return false; }
 extern "C" void Actor_PlaySfx(Actor *, u16) {}
 extern "C" f32 Rand_ZeroOne() { return .5f; }
-extern "C" u16 Text_GetFaceReaction(PlayState *, FaceReactionSet) { return 0; }
+static u16 tradingPostFaceReaction;
+extern "C" u16 Text_GetFaceReaction(PlayState *, FaceReactionSet) { return tradingPostFaceReaction; }
 extern "C" void Flags_SetWeekEventReg(s32 flag) {
   WEEKEVENTREG(flag >> 8) |= flag & 0xFF;
 }

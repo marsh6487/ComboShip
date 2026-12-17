@@ -1829,6 +1829,24 @@ static void Player_ApplyTimePedestalSword(PlayState* play, Player* player, s32 l
     }
 }
 
+Gfx* Player_GetSeasonalAimingWeapon(PlayState* play, Player* player) {
+    if (player != GET_PLAYER(play) || player->unk_6AD != 2 || player->actor.scale.y <= 0.0f ||
+        !CVarGetInteger(CVAR_SETTING("AltAssets"), 1) || TransformMasks_IsTransformedAny()) {
+        return NULL;
+    }
+
+    if (Player_HoldsHookshot(player)) {
+        if (player->rightHandType != PLAYER_MODELTYPE_RH_HOOKSHOT || NeiArticulated_UsesSwitchHook(player)) {
+            return NULL;
+        }
+    } else if ((!Player_HoldsBow(player) && !Player_HoldsSlingshot(player)) ||
+               (player->rightHandType != PLAYER_MODELTYPE_RH_BOW_SLINGSHOT &&
+                player->rightHandType != PLAYER_MODELTYPE_RH_BOW_SLINGSHOT_2)) {
+        return NULL;
+    }
+    return PakLoader_GetSeasonalDLOverride("__OTR__objects/object_custom_equip/DinAimGunDL", NULL);
+}
+
 s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
                                            void* thisx) {
     Player* this = (Player*)thisx;
@@ -2082,6 +2100,13 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
         NeiArticulated_ApplySwitchHookHand(play, this, dList, hand);
     }
 
+    if (limbIndex == PLAYER_LIMB_R_HAND && *dList != NULL) {
+        Gfx* gun = Player_GetSeasonalAimingWeapon(play, this);
+        if (gun != NULL) {
+            *dList = gun;
+        }
+    }
+
     Player_ApplyLanternGrip(this, limbIndex, dList);
 
     // The sword cue changes leftHandDLists without changing the child's open
@@ -2198,6 +2223,30 @@ s32 Player_OverrideLimbDrawGameplayFirstPerson(PlayState* play, s32 limbIndex, G
         NeiArticulated_UsesSwitchHook(this)) {
         Gfx* hand = Player_ResolveLimbDLForDummyOrLocal(sPlayerRightHandClosedDLs[gSaveContext.linkAge + 2]);
         NeiArticulated_ApplySwitchHookHand(play, this, dList, hand);
+    }
+
+    // The optional seasonal gun owns the final visible hand, after generic Alt equipment.
+    if (this->unk_6AD == 2 && (limbIndex == PLAYER_LIMB_R_HAND || limbIndex == PLAYER_LIMB_R_FOREARM ||
+                               limbIndex == PLAYER_LIMB_L_HAND || limbIndex == PLAYER_LIMB_L_FOREARM)) {
+        Gfx* gun = Player_GetSeasonalAimingWeapon(play, this);
+        if (gun != NULL) {
+            switch (limbIndex) {
+                case PLAYER_LIMB_R_HAND:
+                    *dList = gun;
+                    break;
+                case PLAYER_LIMB_R_FOREARM: {
+                    Gfx* forearm = PakLoader_GetSeasonalDLOverride(
+                        "__OTR__objects/object_custom_equip/DinAimRightForearmDL", NULL);
+                    if (forearm != NULL) {
+                        *dList = forearm;
+                    }
+                    break;
+                }
+                default:
+                    *dList = NULL;
+                    break;
+            }
+        }
     }
 
     Player_ApplyBackEquipmentVisibility(limbIndex, dList);
@@ -2954,7 +3003,9 @@ void Player_PostLimbDrawGameplay(PlayState* play, s32 limbIndex, Gfx** dList, Ve
                     }
                 }
             }
-            gSPDisplayList(POLY_XLU_DISP++, stringDL);
+            if (Player_GetSeasonalAimingWeapon(play, this) == NULL) {
+                gSPDisplayList(POLY_XLU_DISP++, stringDL);
+            }
 
             Matrix_Pop();
 

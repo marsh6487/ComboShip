@@ -859,10 +859,10 @@ static int32_t OOT_DescribeCustomDraw(RandomizerGet rg, CwItemDrawInfo* out) {
             out->xluStartIndex = -1;
             out->dlists[0] = object_toki_objects_DL_001BD0;
             return 1;
-        case RG_DOUBLE_DEFENSE: // grayscale-white border + heart container (Randomizer_DrawDoubleDefense)
+        case RG_DOUBLE_DEFENSE: // white border and independently tinted container
             out->drawKind = CW_DRAW_KIND_DOUBLE_DEFENSE;
             out->stateDependent = 2;
-            out->itemShimmer = OOT_DoubleDefenseShimmerColor(out->itemShimmerColor, true);
+            out->itemShimmer = OOT_SampleDoubleDefenseGiColor(out->itemShimmerColor, true);
             out->dlistCount = 2;
             out->xluStartIndex = 0;
             out->dlists[0] = gGiHeartBorderDL;

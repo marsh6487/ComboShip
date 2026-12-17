@@ -183,7 +183,7 @@ static s32 RemainsAllyChu_TryLoadAssets(RemainsAllyChu* self, PlayState* play) {
 // ============================================================================
 // CRAWL ENGINE — the Real Bombchu's move-on-any-surface engine, ported with the
 // SoH symbol set that OoT's own EnBomChu (z_en_bom_chu.c) uses:
-//   Matrix_RotateAxis / Matrix_MtxFToYXZRotS / Math_FAcosF / func_80041DB8&0x30 /
+//   Matrix_RotateAxis / Matrix_MtxFToYXZRotS / Math_FAcosF / SurfaceType_GetWallFlags & WALL_FLAG_CRAWLSPACE /
 //   func_800433A4 / Actor_MoveXYZ. `self->actor` replaces EnRat's `this->actor`;
 //   the axis triad + surface line tests are unchanged except that a degenerate
 //   surface calls RemainsAllyChu_Detonate.
@@ -316,9 +316,9 @@ static s32 RemainsAllyChu_IsOnCollisionPoly(PlayState* play, Vec3f* posA, Vec3f*
     }
 
     if (BgCheck_EntityLineTest1(&play->colCtx, posA, posB, posResult, poly, true, true, true, true, bgId)) {
-        // MM SurfaceType_GetWallFlags & (WALL_FLAG_4|WALL_FLAG_5) -> SoH func_80041DB8 & 0x30
         // (crawlspace wall bits — the exact test EnBomChu_Move applies to the same lines).
-        if (!(func_80041DB8(&play->colCtx, *poly, *bgId) & 0x30) && (!isOnWater || (waterSurface <= posResult->y))) {
+        if (!(SurfaceType_GetWallFlags(&play->colCtx, *poly, *bgId) & WALL_FLAG_CRAWLSPACE) &&
+            (!isOnWater || waterSurface <= posResult->y)) {
             return true;
         }
     }

@@ -884,6 +884,9 @@ void* ExtInv_GetItemIcon(uint16_t itemId) {
     if (itemId == ITEM_BANJO_MASK) {
         return (void*)sBanjoMaskIcon;
     }
+    if (IS_NATIVE_EQUIP_BUTTON_ITEM(itemId)) {
+        return KaleidoEquip_GetNativeShortcutIcon(itemId);
+    }
     if (ExtEquip_IsButtonItem(itemId)) {
         u16 legacyItem = ExtEquip_GetLegacyButtonItem(itemId);
         return ExtEquip_GetIcon((legacyItem - ITEM_EXT_SWORD_1) / 3, (legacyItem - ITEM_EXT_SWORD_1) % 3 + 1);

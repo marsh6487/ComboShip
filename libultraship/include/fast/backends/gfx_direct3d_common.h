@@ -15,8 +15,11 @@ namespace Fast {
 struct PerFrameCB {
     uint32_t noise_frame;
     float noise_scale;
-    uint32_t padding[2]; // constant buffers must be multiples of 16 bytes in size
+    float shadow_eye_phase;
+    uint32_t padding; // constant buffers must be multiples of 16 bytes in size
 };
+
+static_assert(sizeof(PerFrameCB) == 16, "PerFrameCB must match HLSL register packing");
 
 // SOH [Enhancement] Toon lighting: the per-object dominant light + frame-global ramp shape. Kept in
 // its own constant buffer (register b3) rather than PerFrameCB so that buffer stays purely frame-global;

@@ -1234,6 +1234,7 @@ void AnimTaskQueue_AddLoadPlayerFrame(PlayState* play, PlayerAnimationHeader* an
 
     if (GameInteractor_Should(VB_LOAD_PLAYER_ANIMATION_FRAME, task != NULL, task, animation, frame, limbCount,
                               frameTable)) {
+        void* original = animation;
         // Retain the native animation identity and morph timing for fitted seasonal motions.
         animation = LinkLocomotion_SelectSeasonalFrame(play, animation, frame, limbCount, frameTable);
         if (ResourceMgr_OTRSigCheck(animation) != 0)
@@ -1263,6 +1264,7 @@ void AnimTaskQueue_AddLoadPlayerFrame(PlayState* play, PlayerAnimationHeader* an
             return;
         }
         memcpy(ram, (uintptr_t)animData + (((sizeof(Vec3s) * limbCount + 2) * frame)), sizeof(Vec3s) * limbCount + 2);
+        LinkLocomotion_CopyArmedStride(play, original, frame, limbCount, frameTable);
     }
 }
 

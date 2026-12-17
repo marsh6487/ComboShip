@@ -127,7 +127,10 @@ struct FramebufferMetal {
 struct FrameUniforms {
     simd::int1 frameCount;
     simd::float1 noiseScale;
+    simd::float1 shadowEyePhase;
 };
+
+static_assert(offsetof(FrameUniforms, shadowEyePhase) == 8, "Metal eye phase offset must match the shader");
 
 struct DrawUniforms {
     simd::int1 textureFiltering[SHADER_MAX_TEXTURES];

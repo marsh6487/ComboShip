@@ -73,6 +73,7 @@ static u8 KaleidoEquip_CellOwned(EquipCell*) { return owned; }
 static s16 KaleidoEquip_UpgradeNameItem(s16, s16) { return -1; }
 static s16 KaleidoEquip_UpgradeValue(s16) { return 0; }
 #define EQUIP_SUBPAGE_EXT 1
+#define EQUIP_SUBPAGE_VANILLA 0
 #define EQUIP_EXT_ROW_BOOTS 3
 #define EQUIP_CELL(row,col) ((row)*6+((col)?(col)+2:0))
 static s16 gCurrentItemCyclingSlot=-1;
@@ -284,7 +285,8 @@ def main():
     for name in ('ExtEquip_GetButtonItemId','ExtEquip_IsButtonItem','ExtEquip_GetLegacyButtonItem'):
         if name+'(' in equipment:code+=function(equipment,name)+'\n'
     code+=function(ui,'KaleidoEquip_AssignCButton')+'\n'
-    first=ui.index('} else if ((sEquipSubPage == EQUIP_SUBPAGE_EXT)')
+    assignment=ui.index("KaleidoEquip_AssignCButton(play, sEquipCursorY")
+    first=ui.rindex("} else if (", 0, assignment)
     last=ui.index('} else if (CHECK_BTN_ALL(input->press.button, BTN_CUP))',first)
     code+='void DispatchEquipment(PlayState* play) { Input* input=&play->state.input[0]; if(false) { '+ui[first:last]+'}}\n'
     first=ui.index('    // --- Publish cursor state');last=ui.index('    // Keep the shared cursor machinery',first)

@@ -1,6 +1,7 @@
 #include "banjo_rom.h"
 #include "bk_assets.h"
 #include "bk_mesh.h"
+#include "bk_sprite.h"
 #include "BanjoMaskGiMesh.inc"
 
 #include <assert.h>
@@ -39,6 +40,36 @@ static void Put32(uint8_t* out, uint32_t value) {
 static void PutCommand(uint8_t* out, uint32_t op, uint32_t payload) {
     Put32(out, op);
     Put32(out + 4, payload);
+}
+
+static void TestSprite(void) {
+    uint8_t spriteBytes[64] = { 0 };
+    Put16(spriteBytes, 1);
+    Put16(spriteBytes + 2, 0x400);
+    // A single cropped RGBA16 chunk. The header ends at offset 48.
+    Put16(spriteBytes + 20, 16);
+    Put16(spriteBytes + 22, 16);
+    Put16(spriteBytes + 24, 32);
+    Put16(spriteBytes + 26, 32);
+    Put16(spriteBytes + 28, 1);
+    Put16(spriteBytes + 40, 4);
+    Put16(spriteBytes + 42, 6);
+    Put16(spriteBytes + 44, 4);
+    Put16(spriteBytes + 46, 2);
+    Put16(spriteBytes + 48, 0xD30E);
+
+    BkSprite sprite;
+    assert(BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes)));
+    assert(sprite.frameCount == 1 && sprite.bytesPerTexel == 2);
+    const BkSpriteFrame* frame = &sprite.frames[0];
+    assert(frame->width == 32 && frame->height == 32 && frame->originX == 16 && frame->originY == 16);
+    assert(frame->chunkCount == 1 && frame->chunks[0].x == 4 && frame->chunks[0].y == 6);
+    assert(frame->chunks[0].pixels == spriteBytes + 48);
+    assert(!BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes) - 1));
+    Put16(spriteBytes + 46, 0xFFFF);
+    assert(!BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes)));
+    Put32(spriteBytes + 16, UINT32_MAX);
+    assert(!BkSprite_Decode(&sprite, spriteBytes, sizeof(spriteBytes)));
 }
 
 static void BuildModel(uint8_t* out) {
@@ -131,6 +162,29 @@ static void TestAssets(void) {
     BkAssets_SetRom(NULL, 0);
 }
 
+static void TestModelReferencePoints(void) {
+    uint8_t commands[] = {
+        0, 0, 0, 10, 0, 0, 0, 24, 0, 5, 0, 0,
+        0x3f, 0x80, 0, 0, 0xc0, 0, 0, 0, 0x3f, 0, 0, 0,
+        0, 0, 0, 10, 0, 0, 0, 24, 0, 6, 0xff, 0xff,
+        0x3f, 0x80, 0, 0, 0xc0, 0, 0, 0, 0x3f, 0, 0, 0,
+        0, 0, 0, 10, 0, 0, 0, 0, 0, 7, 0, 1,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    const BkModel model = { .data = commands, .size = sizeof(commands), .boneCount = 1 };
+    const BkMatrix bones[] = { { { 0, 0, -1, 0 }, { 0, 2, 0, 0 }, { 1, 0, 0, 0 }, { 3, -5, 7, 1 } } };
+    const int16_t selectors[BK_SELECTOR_COUNT] = { 0 };
+    BkReferencePoint points[] = { { .index = 5 }, { .index = 6 }, { .index = 7, .valid = true }, { .index = 8 } };
+    BkMesh mesh = { 0 };
+    BkMesh_BuildWithReferencePoints(&mesh, &model, bones, selectors, points, sizeof(points) / sizeof(points[0]));
+    assert(points[0].valid && points[0].position[0] == 3.5f && points[0].position[1] == -9.0f &&
+           points[0].position[2] == 6.0f);
+    assert(points[1].valid && points[1].position[0] == 1.0f && points[1].position[1] == -2.0f &&
+           points[1].position[2] == 0.5f);
+    assert(!points[2].valid && !points[3].valid);
+    BkMesh_Free(&mesh);
+}
+
 static void TestMaskGi(const BkModel* model) {
     BkMesh mask = { 0 };
     assert(BanjoMask_BuildGiMesh(&mask, model));
@@ -193,7 +247,10 @@ static void TestUserRom(const char* path) {
     printf("Banjo model 0x34E: %u bones, %u textures\n", model.boneCount, model.textureCount);
     TestMaskGi(&model);
 
-    static const uint16_t ids[] = { 0x6F, 0x03, 0x0C, 0x08, 0x39, 0x57, 0xB0 };
+    static const uint16_t ids[] = {
+        0x6F, 0x03, 0x0C, 0x08, 0x39, 0x57, 0xB0, 0x4F, 0x72, 0x73, 0x11B, 0x18, 0x17, 0x4B, 0x4C, 0x61,
+        0x26, 0x38, 0x43, 0x47,
+    };
     BkMesh mesh = { 0 };
     BkBoneChannels channels[BK_BONE_MAX];
     BkMatrix bones[BK_BONE_MAX];
@@ -201,17 +258,33 @@ static void TestUserRom(const char* path) {
         BkAnimation clip;
         assert(BkAnimation_Load(&clip, ids[index]) && clip.lastFrame > clip.firstFrame);
         printf("  Clip 0x%02X, frames %d to %d, triangles:", ids[index], clip.firstFrame, clip.lastFrame);
+        const bool deployed = ids[index] == 0x17 || ids[index] == 0x18 || ids[index] == 0x4B || ids[index] == 0x4C ||
+                              ids[index] == 0x61;
         for (int sample = 0; sample <= 2; ++sample) {
             int16_t selectors[BK_SELECTOR_COUNT] = { 0 };
-            selectors[1] = selectors[9] = selectors[12] = selectors[15] = index == 0;
+            selectors[1] = selectors[9] = selectors[12] = selectors[15] = index == 0 || deployed;
             for (size_t part = 0x12; part <= 0x29; ++part) {
                 selectors[part] = (part >= 0x1A && part <= 0x21 && sample == 2) ? 8 : 1;
             }
             const float frame = clip.firstFrame + (clip.lastFrame - clip.firstFrame) * sample / 2.0f;
             BkAnimation_Sample(&clip, frame, channels);
+            if (ids[index] == 0x4B && sample == 1) {
+                // The original flip turns back through an inverted pose and deploys Kazooie.
+                assert(channels[3].values[0] < -140.0f && channels[3].values[0] > -220.0f);
+                assert(channels[107].values[3] == 1.0f);
+            }
             BkModel_ComputeBoneMatrices(&model, channels, bones);
-            BkMesh_Build(&mesh, &model, bones, selectors);
+            if (ids[index] == 0x72 || ids[index] == 0x73 || ids[index] == 0x11B) {
+                BkReferencePoint hands[] = { { .index = 5 }, { .index = 6 } };
+                BkMesh_BuildWithReferencePoints(&mesh, &model, bones, selectors, hands, 2);
+                assert(hands[0].valid && hands[1].valid && hands[0].position[0] < hands[1].position[0]);
+                const float height = .5f * (hands[0].position[1] + hands[1].position[1]);
+                assert(height > 100.0f || (ids[index] == 0x11B && sample == 2 && height < 45.0f));
+            } else {
+                BkMesh_Build(&mesh, &model, bones, selectors);
+            }
             assert(mesh.triangleCount > 0 && mesh.materialCount > 0);
+            assert(!deployed || mesh.triangleCount > 1031);
             for (uint32_t triangle = 0; triangle < mesh.triangleCount; ++triangle) {
                 const BkTriangle* face = &mesh.triangles[triangle];
                 assert(face->material < mesh.materialCount);
@@ -228,6 +301,22 @@ static void TestUserRom(const char* path) {
     }
     BkMesh_Free(&mesh);
     BkModel_Free(&model);
+
+    BkSprite sprite = { 0 };
+    assert(BkSprite_Load(&sprite, 0x708) && sprite.frameCount == 10 && sprite.bytesPerTexel == 2);
+    for (unsigned i = 0; i < sprite.frameCount; i++) {
+        const BkSpriteFrame* frame = &sprite.frames[i];
+        assert(frame->width == 32 && frame->height == 32 && frame->chunkCount == 1 && frame->chunks[0].pixels);
+    }
+    assert(memcmp(sprite.frames[8].chunks[0].pixels, sprite.frames[9].chunks[0].pixels, 64) != 0);
+    BkSprite_Free(&sprite);
+    const uint16_t sparkles[] = { 0x711, 0x716 };
+    for (unsigned i = 0; i < 2; i++) {
+        assert(BkSprite_Load(&sprite, sparkles[i]) && sprite.frameCount == 1 && sprite.bytesPerTexel == 4);
+        assert(sprite.frames[0].chunkCount == 2);
+        BkSprite_Free(&sprite);
+    }
+    puts("  Blue Egg and both sparkle sprites decoded from the player ROM");
 }
 
 int main(int argc, char** argv) {
@@ -245,6 +334,8 @@ int main(int argc, char** argv) {
         assert(BanjoRom_Get() == NULL);
     }
     TestAssets();
+    TestModelReferencePoints();
+    TestSprite();
     if (userRom != NULL) {
         TestUserRom(userRom);
     }
