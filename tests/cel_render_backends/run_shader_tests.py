@@ -207,13 +207,16 @@ int main(int argc,char** argv) {
     auto cutoutHlsl=DX::expand(current[1],f);
     auto cutoutMsl=Metal::expand(current[2],f);
     assert(irisFragment.find("if (texVal0.a < 0.035) discard;")==std::string::npos);
-    assert(cutoutFragment.find("if (texVal0.a < 0.035) discard;")!=std::string::npos);
-    assert(cutoutHlsl.find("if (texVal0.a < 0.035) discard;")!=std::string::npos);
-    assert(cutoutMsl.find("if (texVal0.w < 0.035) discard_fragment();")!=std::string::npos);
+    const auto* cutoutAlpha = f.opt_alpha ? "max(texVal0.a, flare) < 0.035" : "texVal0.a < 0.035";
+    const auto* cutoutMetalAlpha = f.opt_alpha ? "max(texVal0.w, flare) < 0.035" : "texVal0.w < 0.035";
+    assert(cutoutFragment.find(cutoutAlpha)!=std::string::npos);
+    assert(cutoutHlsl.find(cutoutAlpha)!=std::string::npos);
+    assert(cutoutMsl.find(cutoutMetalAlpha)!=std::string::npos);
     for (const auto* shader : {&cutoutFragment, &cutoutHlsl, &cutoutMsl}) {
      assert(shader->find("float flow = texVal0.b * 4.4;")!=std::string::npos);
      assert(shader->find("sin(flow + curl + 2.0 * phase)")!=std::string::npos);
      assert(shader->find("eyeLight, eyeHighlight)")!=std::string::npos);
+     assert((shader->find("float flare = plume")!=std::string::npos)==f.opt_alpha);
     }
     std::ofstream(output/(id+"-shadow-cutout.vert"))<<vertex;
     std::ofstream(output/(id+"-shadow-cutout.frag"))<<cutoutFragment;
@@ -230,6 +233,8 @@ int main(int argc,char** argv) {
      assert(shader->find("eyeHighlight = smoothstep(0.10, 0.76, aperture);")!=std::string::npos);
      assert(shader->find("eyeLight, eyeHighlight)")!=std::string::npos);
      assert(shader->find("float flow = flowHeight * 4.4;")!=std::string::npos);
+     assert(shader->find("float plume = texVal0.r * (1.0 - eyeHighlight);")!=std::string::npos);
+     assert(shader->find("float flare = plume")!=std::string::npos);
      assert(shader->find("eyeSample = texVal0.")==std::string::npos);
     }
     std::ofstream(output/(id+"-shadow-aperture.vert"))<<vertex;

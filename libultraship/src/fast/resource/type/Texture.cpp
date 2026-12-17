@@ -1,4 +1,5 @@
 #include "fast/resource/type/Texture.h"
+#include "fast/shadow_eye_flare_mask.h"
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,14 @@ constexpr std::array<EyeFlowCoordinate, 4> kYoungEyeFlow = {{
     { 0.0027f, -0.0577f, 4.6765f },
     { 0.0557f, -0.0093f, -20.2604f },
     { -0.0228f, -0.0011f, 5.1608f },
+}};
+
+// Project the same outward and upward direction onto each accepted chart.
+constexpr std::array<std::array<float, 2>, 4> kYoungFlareOffsets = {{
+    { -15.3f, 9.0f }, { 15.3f, 13.2f }, { -9.6f, 19.4f }, { 29.9f, -1.5f },
+}};
+constexpr std::array<std::array<float, 2>, 2> kAdultFlareOffsets = {{
+    { -118.2f, -137.8f }, { 115.9f, -102.4f },
 }};
 
 // Visible openings in the shipped Young seasonal and Adult Din v6 expression
@@ -214,6 +223,10 @@ void PaintBaselineOpenEye(std::span<uint8_t> pixels, int width, int height, int 
         }
     }
     PaintEyeContour(pixels, width, height, contour, 3.5f, nullptr, EyeMaskStorage::SpriteAlpha);
+    const float reach = size * 0.77f;
+    PackShadowEyeFlare(pixels, width, height,
+                       MakeShadowEyeFlareChart(std::span<const EyePoint>(contour), 4, -direction * reach, -reach),
+                       true);
 }
 
 // Reduced expressions keep their own authored extent.
@@ -334,6 +347,41 @@ constexpr ChartRegion kBaselineEyelidRegions[] = {
     { 1295, 1938, 1322, 1976 },
 };
 
+// The shared head atlases contain ear skin among the hair charts. These
+// exclusions follow the sampled ear triangles from the shipped Din meshes.
+constexpr EyePoint kYoungBaselineEar0[] = { { 680, 886 }, { 705, 894 }, { 751, 918 }, { 787, 918 }, { 786, 952 },
+                                            { 793, 956 }, { 795, 973 }, { 788, 975 }, { 772, 969 }, { 770, 980 },
+                                            { 763, 982 }, { 721, 957 }, { 680, 903 } };
+constexpr EyePoint kYoungBaselineEar1[] = { { 682, 1748 }, { 697, 1754 }, { 707, 1819 }, { 687, 1827 }, { 638, 1877 },
+                                            { 618, 1871 }, { 617, 1862 }, { 642, 1827 }, { 633, 1831 }, { 615, 1857 },
+                                            { 610, 1857 }, { 610, 1820 }, { 630, 1820 }, { 659, 1764 } };
+constexpr std::array<std::span<const EyePoint>, 2> kYoungBaselineEarCharts = {
+    kYoungBaselineEar0, kYoungBaselineEar1,
+};
+
+constexpr EyePoint kYoungSeasonalEar[] = { { 466, 88 }, { 471, 88 }, { 471, 94 }, { 460, 117 }, { 455, 117 },
+                                           { 448, 96 }, { 448, 90 } };
+constexpr std::array<std::span<const EyePoint>, 1> kYoungSeasonalEarCharts = {
+    kYoungSeasonalEar,
+};
+
+constexpr EyePoint kAdultBaselineEar0[] = { { 0, 93 }, { 29, 116 }, { 13, 147 }, { 6, 145 }, { 0, 133 } };
+constexpr EyePoint kAdultBaselineEar1[] = { { 195, 556 }, { 200, 556 }, { 217, 570 }, { 208, 609 }, { 214, 602 },
+                                            { 221, 604 }, { 221, 625 }, { 215, 649 }, { 200, 643 }, { 207, 650 },
+                                            { 205, 657 }, { 182, 660 }, { 172, 630 }, { 176, 618 }, { 172, 572 } };
+constexpr EyePoint kAdultBaselineEar2[] = { { 140, 910 }, { 147, 912 }, { 145, 938 }, { 140, 946 }, { 146, 951 },
+                                            { 141, 977 }, { 115, 1001 }, { 88, 1006 }, { 89, 976 }, { 81, 951 },
+                                            { 95, 936 }, { 107, 940 }, { 102, 978 }, { 117, 918 } };
+constexpr std::array<std::span<const EyePoint>, 3> kAdultBaselineEarCharts = {
+    kAdultBaselineEar0, kAdultBaselineEar1, kAdultBaselineEar2,
+};
+
+constexpr EyePoint kAdultSeasonalEar0[] = { { 46, 468 }, { 54, 469 }, { 50, 492 }, { 45, 492 }, { 40, 480 },
+                                            { 40, 474 } };
+constexpr std::array<std::span<const EyePoint>, 1> kAdultSeasonalEarCharts = {
+    kAdultSeasonalEar0,
+};
+
 bool IsBaselineEyelid(int x, int y) {
     return std::any_of(std::begin(kBaselineEyelidRegions), std::end(kBaselineEyelidRegions), [x, y](ChartRegion region) {
         return x >= region.left && x < region.right && y >= region.top && y < region.bottom;
@@ -383,6 +431,59 @@ void PackBaselineHairMask(std::span<uint8_t> pixels, int width, int height) {
         }
     }
 }
+std::span<const std::span<const EyePoint>> GetEarCharts(ShadowHairLayout layout) {
+    switch (layout) {
+        case ShadowHairLayout::YoungBaseline:
+            return kYoungBaselineEarCharts;
+        case ShadowHairLayout::YoungSeasonal:
+            return kYoungSeasonalEarCharts;
+        case ShadowHairLayout::AdultBaseline:
+            return kAdultBaselineEarCharts;
+        case ShadowHairLayout::AdultSeasonal:
+            return kAdultSeasonalEarCharts;
+        default:
+            return {};
+    }
+}
+
+void ClearEarChart(std::span<uint8_t> pixels, int width, std::span<const EyePoint> chart) {
+    const auto [left, right] =
+        std::minmax_element(chart.begin(), chart.end(), [](EyePoint a, EyePoint b) { return a.x < b.x; });
+    const auto [top, bottom] =
+        std::minmax_element(chart.begin(), chart.end(), [](EyePoint a, EyePoint b) { return a.y < b.y; });
+    for (int y = top->y; y < bottom->y; ++y) {
+        const float py = y + 0.5f;
+        for (int x = left->x; x < right->x; ++x) {
+            const float px = x + 0.5f;
+            bool inside = false;
+            auto previous = chart.back();
+            for (const auto point : chart) {
+                if ((previous.y > py) != (point.y > py) &&
+                    px < previous.x + (point.x - previous.x) * (py - previous.y) / (point.y - previous.y)) {
+                    inside = !inside;
+                }
+                previous = point;
+            }
+            if (inside) {
+                pixels[(static_cast<size_t>(y) * width + x) * 4 + 2] = 0;
+            }
+        }
+    }
+}
+
+void PackShadowHairMask(std::span<uint8_t> pixels, int width, int height, ShadowHairLayout layout) {
+    if (layout == ShadowHairLayout::YoungBaseline || layout == ShadowHairLayout::None) {
+        PackBaselineHairMask(pixels, width, height);
+    } else {
+        // The other head hair textures are ash apart from the ear charts.
+        for (size_t i = 2; i < pixels.size(); i += 4) {
+            pixels[i] = 255;
+        }
+    }
+    for (const auto chart : GetEarCharts(layout)) {
+        ClearEarChart(pixels, width, chart);
+    }
+}
 } // namespace
 
 ShadowEyeLayout FindShadowEyeLayout(std::span<const uint8_t> rgba, uint16_t width, uint16_t height) {
@@ -418,13 +519,18 @@ std::shared_ptr<Texture> Texture::GetShadowVariant() {
         std::memcpy(pixels.get(), ImageData, ImageDataSize);
         if (HasBaselineShadowHair || HasBaselineShadowEyes) {
             if (HasBaselineShadowHair) {
-                PackBaselineHairMask({ pixels.get(), ImageDataSize }, Width, Height);
+                const auto init = GetInitData();
+                const auto layout = init ? FindShadowHairLayout(init->Path, Width, Height) : ShadowHairLayout::None;
+                PackShadowHairMask({ pixels.get(), ImageDataSize }, Width, Height, layout);
             } else {
                 const auto init = GetInitData();
                 const std::string_view path = init ? std::string_view(init->Path) : std::string_view{};
                 const bool open = path.ends_with("/eye_open") || path.ends_with("/eye_left") ||
                                   path.ends_with("/eye_right") || path.ends_with("/eye_up") ||
                                   path.ends_with("/eye_shock");
+                for (size_t i = 0; i < ImageDataSize; i += 4) {
+                    pixels[i] = 0;
+                }
                 FillBaselineEyeCutouts({ pixels.get(), ImageDataSize }, Width, Height, open);
             }
             copy->HasBaselineShadowHair = HasBaselineShadowHair;
@@ -439,12 +545,11 @@ std::shared_ptr<Texture> Texture::GetShadowVariant() {
         // holes for the underlying pupils. Face atlases keep their skin alpha.
         copy->HasShadowEyeCutout = Width == 1024 && ImageData[3] == 0 && ImageData[ImageDataSize - 1] == 0;
         const auto storage = copy->HasShadowEyeCutout ? EyeMaskStorage::AtlasColorAndAlpha : EyeMaskStorage::AtlasColor;
-        // Reserve green minus red for coverage on the shadow-only copy.
+        // The Shadow Player lights the skin from its geometry. Clear the
+        // color channels on this copy for the aperture, scroll and flare.
         for (size_t i = 0; i < ImageDataSize; i += 4) {
             auto* pixel = pixels.get() + i;
-            if (pixel[1] - pixel[0] > 24) {
-                pixel[0] = pixel[1] = pixel[2] = (pixel[0] + static_cast<int>(pixel[1]) + pixel[2]) / 3;
-            }
+            pixel[0] = pixel[1] = pixel[2] = 0;
             if (copy->HasShadowEyeCutout) {
                 pixel[3] = 0;
             }
@@ -458,6 +563,17 @@ std::shared_ptr<Texture> Texture::GetShadowVariant() {
             const float softness = i < 2 ? (Width == 512 ? 1.8f : 3.6f) : 0.7f;
             PaintEyeContour({ pixels.get(), ImageDataSize }, Width, Height, contours[i], softness,
                             youngSeasonal ? &kYoungEyeFlow[i] : &kAdultEyeFlow[i], storage);
+        }
+        if (ShadowEyeShape == ShadowEyeLayout::YoungOpen || ShadowEyeShape == ShadowEyeLayout::AdultOpen) {
+            const std::span<const std::array<float, 2>> offsets = youngSeasonal
+                ? std::span<const std::array<float, 2>>(kYoungFlareOffsets)
+                : std::span<const std::array<float, 2>>(kAdultFlareOffsets);
+            for (size_t i = 0; i < offsets.size(); ++i) {
+                const auto [dx, dy] = offsets[i];
+                const int margin = Width == 1024 ? 4 : 2;
+                PackShadowEyeFlare({ pixels.get(), ImageDataSize }, Width, Height,
+                                   MakeShadowEyeFlareChart(contours[i], margin, dx, dy), false);
+            }
         }
         copy->ImageData = pixels.release();
         mShadowVariant = std::move(copy);

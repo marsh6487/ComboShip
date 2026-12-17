@@ -33,6 +33,28 @@ inline bool IsBaselineYoungDinHairTexture(std::string_view path) {
            path.ends_with("/YoungDinV4SoftEyesPOC1_MM/Cosmetics/Textures/Hair");
 }
 
+enum class ShadowHairLayout : uint8_t { None, YoungBaseline, AdultBaseline, YoungSeasonal, AdultSeasonal };
+
+inline ShadowHairLayout FindShadowHairLayout(std::string_view path, uint16_t width, uint16_t height) {
+    if (width == 2048 && height == 2048) {
+        if (IsBaselineYoungDinHairTexture(path)) {
+            return ShadowHairLayout::YoungBaseline;
+        }
+        if (path.ends_with("/AdultDinV6/Cosmetics/Textures/hair")) {
+            return ShadowHairLayout::AdultBaseline;
+        }
+    }
+    if (width == 1024 && height == 1024 && path.ends_with("/SeasonalHead/Textures/Hair")) {
+        if (path.find("objects/seasonal_outfits/din/child/") != std::string_view::npos) {
+            return ShadowHairLayout::YoungSeasonal;
+        }
+        if (path.find("objects/seasonal_outfits/din/adult/") != std::string_view::npos) {
+            return ShadowHairLayout::AdultSeasonal;
+        }
+    }
+    return ShadowHairLayout::None;
+}
+
 inline bool IsDedicatedDinHairTexture(std::string_view path) {
     if (path.ends_with("/AdultDinV6/Cosmetics/Textures/hair")) {
         return true;

@@ -333,10 +333,6 @@
                 new_texel = mix(new_texel, vec3(ash, ash, ash), hairCoverage);
             @end
             @if(o_shadow_eye && o_textures[0])
-                @if(o_shadow_eye_cutout)
-                    // A separate eye sprite must leave surrounding skin to the face draw.
-                    if (texVal0.a < 0.035) discard;
-                @end
                 @if(o_shadow_eye_aperture)
                     // The shadow-only atlas carries coverage in green minus red and preserves alpha.
                     float aperture = texVal0.g - texVal0.r;
@@ -352,7 +348,6 @@
                     float eyeHigh = max(eyeSample.r, max(eyeSample.g, eyeSample.b));
                     eyeHighlight = smoothstep(0.50, 0.82, eyeLow) * (1.0 - smoothstep(0.10, 0.22, eyeHigh - eyeLow));
                 @end
-                // Scroll light inside the eye aperture without moving its coverage.
                 float phase = shadow_eye_phase * 6.2831853;
                 @if(o_shadow_eye_aperture)
                     // The atlas stores a common flow coordinate across split UV islands.
@@ -368,11 +363,36 @@
                         float curl = 0.55 * sin(vTexCoordAdj0.x * 38.0 + phase);
                     @end
                 @end
+                // The packed red channel bounds a short flare past the outer lid.
+                @if((o_shadow_eye_aperture && !o_shadow_eye_cutout) || (o_shadow_eye_cutout && o_shadow_iris_alpha && o_alpha))
+                    float plume = texVal0.r * (1.0 - eyeHighlight);
+                    float drift = dot(vTexCoordAdj0, vec2(28.0, -21.0));
+                    float eddy = dot(vTexCoordAdj0, vec2(-23.0, 39.0));
+                    float wake = sin(3.2 * drift + 2.6 * eddy - 4.0 * phase + 0.9 * sin(3.8 * eddy + 2.0 * phase));
+                    float curlOut = sin(5.8 * eddy - 2.1 * drift + 7.0 * phase);
+                    float breakup = sin(11.0 * drift + 13.0 * eddy - 10.0 * phase);
+                    float surge = smoothstep(0.18, 0.79, 0.50 + 0.22 * wake + 0.19 * curlOut + 0.09 * breakup);
+                    float flare = plume * (0.36 + 0.64 * surge);
+                    @if(o_shadow_eye_cutout && o_alpha)
+                        if (max(texVal0.a, flare) < 0.035) discard;
+                        texel.a = max(min(texel.a, texVal0.a), flare);
+                        float flareColor = flare / max(texel.a, 0.035);
+                    @else
+                        float flareColor = flare;
+                    @end
+                    new_texel = mix(new_texel, vec3(0.92, 0.018, 0.055), flareColor);
+                @else
+                    @if(o_shadow_eye_cutout)
+                        // Keep the opaque eye sprite out of the skin and the flare.
+                        if (texVal0.a < 0.035) discard;
+                    @end
+                @end
+                // The two upward currents give the crimson core fire-like motion.
                 float ember = smoothstep(0.24, 0.91, 0.5 + 0.5 * sin(flow + curl + 2.0 * phase));
-                float breath = 0.77 + 0.11 * sin(phase) + 0.06 * sin(3.0 * phase + 0.8);
+                float shimmer = 0.5 + 0.5 * sin(2.7 * flow + 3.0 * curl + 6.0 * phase);
                 float core = smoothstep(0.20, 0.91, eyeHighlight);
-                vec3 eyeLight = mix(vec3(0.42, 0.008, 0.024), vec3(1.0, 0.20, 0.16),
-                                    core * (0.27 + 0.56 * ember) * breath);
+                float heat = 0.23 + 0.23 * core + 0.36 * ember + 0.13 * shimmer;
+                vec3 eyeLight = mix(vec3(0.67, 0.006, 0.033), vec3(1.0, 0.064, 0.126), heat);
                 new_texel = mix(new_texel, eyeLight, eyeHighlight);
             @end
             @if(o_shadow_surface)

@@ -49,13 +49,14 @@ ResourceFactoryBinaryTextureV1::ReadResource(std::shared_ptr<Ship::File> file,
     if (initData->IsCustom && texture->Type == TextureType::RGBA32bpp &&
         texture->ImageDataSize == rgbaSize && imageStart <= file->Buffer->size() &&
         rgbaSize <= file->Buffer->size() - imageStart) {
+        const auto hair = FindShadowHairLayout(initData->Path, texture->Width, texture->Height);
+        const auto hairFormat = hair == ShadowHairLayout::YoungBaseline ? TEX_FLAG_LOAD_AS_RAW : TEX_FLAG_LOAD_AS_IMG;
+        texture->HasBaselineShadowHair = hair != ShadowHairLayout::None && (texture->Flags & hairFormat) != 0;
         if ((texture->Flags & TEX_FLAG_LOAD_AS_IMG) != 0 && IsPlayerEyeTexture(initData->Path)) {
             const std::span<const uint8_t> rgba(texture->ImageData, rgbaSize);
             texture->HasShadowIrisAlpha = HasSparseIrisAlpha(rgba);
             texture->ShadowEyeShape = FindShadowEyeLayout(rgba, texture->Width, texture->Height);
         } else if ((texture->Flags & TEX_FLAG_LOAD_AS_RAW) != 0) {
-            texture->HasBaselineShadowHair = texture->Width == 2048 && texture->Height == 2048 &&
-                                             IsBaselineYoungDinHairTexture(initData->Path);
             texture->HasBaselineShadowEyes = texture->Width == 1024 && texture->Height == 512 &&
                                              IsYoungDinEyeCutout(initData->Path);
             texture->HasShadowIrisAlpha = texture->HasBaselineShadowEyes;

@@ -351,6 +351,10 @@ static void BuiltinShadowEyeAperture() {
     assert(coverage(*aperture, 373, 12) > 190);
     assert(coverage(*aperture, 219, 22) > 190);
     assert(coverage(*aperture, 355, 12) == 0);
+    // The flare reaches past the lid in the shadow-only material while the
+    // aperture and the original alpha still exclude that texel.
+    const auto* outer = aperture->ImageData + (37 * source.Width + 116) * 4;
+    assert(outer[0] > 30 && outer[1] - outer[0] < 24 && outer[3] == 177);
 
     const auto glowHeight = [&](int x, int y) {
         const auto* texel = aperture->ImageData + (y * aperture->Width + x) * 4;
@@ -409,6 +413,8 @@ static void BaselineShadowMasks() {
            at(open, 200, 270)[3] == 0 && at(open, 200, 303)[3] == 0);
     assert(at(*corrected, 200, 278)[2] < at(*corrected, 200, 327)[2] &&
            at(*corrected, 200, 303)[2] == at(*corrected, 720, 303)[2]);
+    assert(at(*corrected, 170, 260)[0] > 24 && at(*corrected, 170, 260)[3] == 0 &&
+           at(open, 170, 260)[0] == 0);
 
     for (uint8_t skinAlpha : { 0, 177 }) {
         Texture adult;
@@ -433,7 +439,9 @@ static void BaselineShadowMasks() {
                at(*aperture, 190, 290)[3] == (skinAlpha == 0 ? 0 : 255) && at(adult, 300, 285)[3] == skinAlpha);
     }
 
-    Texture atlas;
+    auto hairInit = std::make_shared<Ship::ResourceInitData>();
+    hairInit->Path = "objects/object_link_child/YoungDinV4SoftEyesPOC1_OOT/Cosmetics/Textures/Hair";
+    Texture atlas(hairInit);
     atlas.Type = TextureType::RGBA32bpp;
     atlas.Width = atlas.Height = 2048;
     atlas.Flags = TEX_FLAG_LOAD_AS_RAW;
@@ -445,12 +453,28 @@ static void BaselineShadowMasks() {
     at(atlas, 425, 630)[0] = 180; // unrelated red texture region
     at(atlas, 325, 1280)[3] = 180; // eyelid island on the shared baseline atlas
     at(atlas, 332, 1800)[3] = 180; // detached brow patch on the shared atlas
+    at(atlas, 720, 933)[3] = 180; // ear skin chart on the shared hair atlas
     const auto shadow = atlas.GetShadowVariant();
     assert(shadow->HasBaselineShadowHair && at(*shadow, 400, 600)[2] == 255 &&
            at(*shadow, 400, 600)[3] == 180 && at(*shadow, 411, 600)[2] > 0 &&
            at(*shadow, 425, 630)[2] == 0 && at(*shadow, 325, 1280)[2] == 0 &&
            at(*shadow, 325, 1280)[3] == 180 && at(*shadow, 332, 1800)[2] == 0 &&
-           at(atlas, 411, 600)[2] == 0);
+           at(*shadow, 720, 933)[2] == 0 && at(*shadow, 720, 933)[3] == 180 && at(atlas, 411, 600)[2] == 0);
+
+    auto seasonInit = std::make_shared<Ship::ResourceInitData>();
+    seasonInit->Path = "objects/seasonal_outfits/din/adult/summer/SeasonalHead/Textures/Hair";
+    Texture seasonal(seasonInit);
+    seasonal.Type = atlas.Type;
+    seasonal.Width = seasonal.Height = 1024;
+    seasonal.Flags = TEX_FLAG_LOAD_AS_IMG;
+    seasonal.ImageDataSize = seasonal.Width * seasonal.Height * 4;
+    seasonal.ImageData = new uint8_t[seasonal.ImageDataSize]{};
+    seasonal.HasBaselineShadowHair = true;
+    at(seasonal, 46, 476)[3] = 173; // Adult seasonal ear island
+    const auto seasonMask = seasonal.GetShadowVariant();
+    assert(FindShadowHairLayout(seasonInit->Path, seasonal.Width, seasonal.Height) == ShadowHairLayout::AdultSeasonal);
+    assert(at(*seasonMask, 46, 476)[2] == 0 && at(*seasonMask, 46, 476)[3] == 173);
+    assert(at(*seasonMask, 100, 475)[2] == 255 && at(seasonal, 100, 475)[2] == 0);
     puts("PASS baseline Young Din shadow hair coverage, filled eye aperture and closed blink");
 }
 } // namespace Fast
