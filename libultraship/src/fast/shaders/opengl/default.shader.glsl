@@ -42,6 +42,11 @@
         @{out} vec3 vNormal;
         @{update_floats(3)}
     @end
+    @if(o_medallion)
+        @{attr} vec3 aFormPosition;
+        @{out} vec3 vFormPosition;
+        @{update_floats(3)}
+    @end
 
     @for(i in 0..o_inputs)
         @if(o_alpha)
@@ -79,6 +84,9 @@
         @if(o_toon)
             vNormal = aNormal;
         @end
+        @if(o_medallion)
+            vFormPosition = aFormPosition;
+        @end
         @for(i in 0..o_inputs)
             vInput@{i + 1} = aInput@{i + 1};
         @end
@@ -111,6 +119,18 @@
     @if(o_fog) @{attr} vec4 vFog;
     @if(o_grayscale) @{attr} vec4 vGrayscaleColor;
     @if(o_toon) @{attr} vec3 vNormal;
+    @if(o_medallion)
+        @{attr} vec3 vFormPosition;
+#ifdef GL_ES
+        precision highp sampler3D;
+        precision highp float;
+#endif
+        uniform sampler3D medallionField;
+        uniform float medallion_seconds;
+        @if(o_hydromancer)
+            uniform sampler2D medallionScene;
+        @end
+    @end
 
     @for(i in 0..o_inputs)
         @if(o_alpha)
@@ -131,7 +151,7 @@
 
     uniform int frame_count;
     uniform float noise_scale;
-    @if((o_shadow_eye && o_grayscale && o_textures[0]) || o_hydromancer || o_hydromancer_eye || o_luminary || o_luminary_eye || o_soulweaver || o_zephyr || o_nightstalker || o_pyreborn)
+    @if((o_shadow_eye && o_grayscale && o_textures[0]) || o_hydromancer || o_hydromancer_eye || o_luminary || o_luminary_eye || o_soulweaver || o_zephyr || o_nightstalker || o_pyreborn || o_spiritual_caustic)
     uniform float shadow_eye_phase;
     @end
 
@@ -157,7 +177,128 @@
     #define TEX_OFFSET(off) @{texture}(tex, texCoord - off / texSize)
     #define WRAP(x, low, high) mod((x)-(low), (high)-(low)) + (low)
 
+    @if(o_medallion)
+// R3 SURFACE BEGIN
+// Position is measured in player heights, with Z up and -Y forward.
+#define MEDALLION_SAMPLE(at) textureLod(medallionField, (at), 0.0)
+float hi(float x) { return clamp(x, 0.0, 1.0); }
+float sq(float x) { return x*x; }
+float ridge(float x, float width) { return 1.0 / (1.0 + sq(x / width)); }
+vec3 livingSurface(vec3 v, vec3 n, float l, float t, float hair, vec2 pixel) {
+    n = dot(n,n) > 0.000001 ? normalize(n) : vec3(0.,0.,1.);
+    if(n.z<0.) n=-n;
+    float edge=1.-min(n.z,1.);
+    float rim=edge*edge;
+    float k=hi(dot(n,normalize(vec3(-.44,.68,.77))));
+    vec3 q=v;
     @if(o_hydromancer)
+    // Two travelling wave trains intersect. Distort the surface, the
+    // transmitted scene and the caustic independently at different depths.
+    vec3 stream=vec3(.057,.028,.163);
+    vec3 broad=MEDALLION_SAMPLE(q*1.43-t*stream).rgb-.5;
+    vec4 eddy=MEDALLION_SAMPLE(q*vec3(3.2,3.3,3.90)+broad*.205+vec3(.077,-.046,.24)*t);
+    vec3 swell=(eddy.rgb-.5)+broad*.63;
+    vec4 sheet=MEDALLION_SAMPLE(q*vec3(2.06,1.85,2.8)+swell*.11+broad*.26-.079*n-.82*stream*t);
+    vec3 wn=normalize(n+vec3(.77*swell.xy,.21*swell.z));
+    vec3 r=reflect(vec3(0.,0.,-1.),wn);
+    // A single-pixel fallback has no scene to refract.
+    vec3 back = vec3(.11, .24, .31);
+    vec2 extent = vec2(textureSize(medallionScene, 0));
+    if (extent.x > 1.0) {
+        vec2 offset = (wn.xy*.047 + swell.yz*.042) * vec2(extent.y / extent.x, 1.0);
+        vec2 sampleUV = clamp(pixel / extent - offset, .001, .999);
+        back = textureLod(medallionScene, sampleUV, 0.0).rgb;
+    }
+    float f=sq(1.-abs(wn.z));
+    float light=hi(dot(wn,normalize(vec3(-.5,.8,.62))));
+    vec3 c=vec3(.009,.089,.175)+vec3(.03,.24,.29)*(.50+.54*light+.85*broad.x+.72*swell.y);
+    c+=back*vec3(.32,.55,.63)*(.96-f*.65);
+    c+=vec3(.16,.40,.44)*f+vec3(.09,.19,.20)*rim;
+    float horizon=ridge(r.y-.43-.11*sin(r.x*7.),.103)*hi(.55+1.3*swell.z);
+    float g=pow(hi(dot(wn,normalize(vec3(-.52,.61,.86)))),45.)+pow(hi(dot(wn,normalize(vec3(.54,.24,.92)))),85.);
+    float caustic=ridge(sheet.a,.076)*hi(.66+1.1*swell.x)*(.59+.52*light);
+    float catchlight=ridge(eddy.a,.06)*hi(sheet.g*1.8-.66);
+    c+=vec3(.31,.82,.94)*(caustic*.61+.4*catchlight)+vec3(.61,.92,1.)*(g*.86+horizon*.58);
+    return c*(.83+.26*l)+vec3(.06,.24,.3)*pow(edge,4.);
+    @end
+    @if(o_luminary)
+    // Threads of light growing from the heart, wrapping around the shoulders.
+    vec3 a=MEDALLION_SAMPLE(q*1.58-vec3(0.,0.,.13*t)).rgb-.5;
+    vec3 d=q-vec3(.0,-.067,.677);
+    float pulse=.50+.50*sin(t*3.7-length(d)*35.+a.y*3.);
+    float radius=length(d+a*.035);
+    float corona=exp(-radius*17.)*(.7+.6*pulse);
+    vec4 threads=MEDALLION_SAMPLE(q*vec3(4.3,4.1,1.75)+a*.21+.09*n-vec3(.0,.05,.24)*t);
+    float strand=ridge(threads.a,.052)*(.22+.95*pulse);
+    float shimmer=ridge(sin(radius*40.+a.x*4.-3.6*t),.146)*threads.g;
+    float illum=hi(.15+.60*k+.16*l+.38*a.z+.23*pulse+corona*.37-.28);
+    vec3 c=mix(vec3(.42,.136,.022),vec3(1.,.735,.19),illum);
+    c+=vec3(.72,.67,.48)*(strand+shimmer*.7+rim*.88+corona*.92);
+    c+=vec3(1.,.84,.58)*(.48*pow(k,18.)+.18*sq(pulse));
+    return c;
+    @end
+    @if(o_soulweaver)
+    // Suspended curtains at different depths. Two colours shift in parallax.
+    vec3 a=MEDALLION_SAMPLE(q*1.64+vec3(-.09,.035,-.097)*t).rgb-.5;
+    vec3 d=q+vec3(n.xy*.032,0.);
+    vec4 b=MEDALLION_SAMPLE(d*vec3(3.65,3.2,1.5)+a*.24-vec3(.04,.0,.17)*t);
+    float veil=sin(d.z*28.-d.x*22.+5.*a.x+t*3.2+2.*b.b);
+    float arc=ridge(veil,.155)*(.25+b.r);
+    float opal=hi(.50+.50*sin(q.z*13.+a.z*4.+t*1.94+n.x*2.3));
+    float vapour=hi(1.8*b.g-.54+a.y);
+    vec3 c=mix(vec3(.15,.042,.31),vec3(.47,.195,.58),opal);
+    c+=vec3(.30,.18,.41)*(k*.73+l*.22+vapour*.75);
+    c+=mix(vec3(.17,.87,1.),vec3(.95,.46,.86),opal)*(arc*.56+rim*.75+sq(vapour)*.35);
+    c+=vec3(.4,.76,1.)*ridge(b.a,.055)*hi(3.*a.z+.1);
+    return c+vec3(.5,.45,.67)*pow(k,21.);
+    @end
+    @if(o_zephyr)
+    // Long wind ribbons on a helical path with a second fine trailing edge.
+    vec3 a=MEDALLION_SAMPLE(q*vec3(1.1,1.6,2.2)+vec3(.22,.035,-.25)*t).rgb-.5;
+    float h=q.z+.56*q.x+.59*q.y+.055*sin(q.x*17.-t*2.6+q.z*7.2)+.09*a.x;
+    float slope=sin(h*30.-t*5.1+n.y*1.2);
+    vec4 b=MEDALLION_SAMPLE(vec3(q.x*.98,q.y*1.1,h*5.6)+vec3(.45*t,0.,-.36*t)+a*.16);
+    float wisps=ridge(slope+.12*b.r,.106)*(.50+.55*b.b);
+    wisps*=smoothstep(.1,.61,b.g);
+    wisps+=ridge(slope-.31,.074)*b.g*.60;
+    float crosswind=sin(q.y*28.-q.z*16.+2.1*sin(q.x*23.-t*1.45)+t*2.9+a.z*3.);
+    wisps+=ridge(crosswind,.16)*hi(1.4*b.b-.25);
+
+    float gust=hi(.46+.24*slope+.18*crosswind+.64*a.y+.54*(b.r-.5));
+    vec3 c=mix(vec3(.018,.205,.172),vec3(.42,.88,.61),hi(.16+.68*gust+.24*k+.17*l-.15));
+    c+=vec3(.74,1.,.86)*(.79*wisps+.62*rim+.22*sq(gust));
+    return c;
+    @end
+    @if(o_nightstalker)
+    // Rolling graphite smoke and sparse, short-lived red fissures.
+    vec3 a=MEDALLION_SAMPLE(q*vec3(2.1,2.4,1.7)-vec3(.02,.06,.22)*t).rgb-.5;
+    vec4 b=MEDALLION_SAMPLE(q*vec3(4.8,4.1,3.)+.27*a-vec3(-.04,.01,.44)*t);
+    float smoke=hi(.44+1.17*a.z+.85*(b.b-.5));
+    float coal=hi(2.7*smoke-1.85);
+    float spark=ridge(b.a,.068)*coal;
+    vec3 c=vec3(.027,.021,.048)+vec3(.24,.22,.29)*(.23*l+.41*k+.65*smoke*smoke)+vec3(.29,.22,.29)*rim;
+    c+=vec3(.94,.04,.075)*(spark+.135*coal);
+    vec3 ash=vec3(.30,.28,.36)+vec3(.51,.53,.55)*(.61*k+.59*smoke+.42*rim);
+    return mix(c,ash,hair);
+    @end
+    @if(o_pyreborn)
+    // Advected heat rises in tapering plumes. Burning fronts border cooler crust.
+    vec3 a=MEDALLION_SAMPLE(q*vec3(2.44,2.44,1.43)-vec3(.0,.0,.236)*t).rgb-.5;
+    vec4 b=MEDALLION_SAMPLE(q*vec3(5.3,5.5,2.4)+a*vec3(.26,.26,.088)-vec3(.01,.06,.57)*t);
+    float flame=hi(.49+.93*a.x+.87*(b.r-.5)+.105*k+.125*rim+.11*l-.14+hair*.24);
+    float veins=ridge(b.a,.075)*hi(.35+1.55*a.y+.72*(b.g-.5));
+    float h=hi(flame+.38*veins);
+    vec3 c=mix(vec3(.118,.007,.015),vec3(.83,.076,.008),smoothstep(.09,.52,h));
+    c=mix(c,vec3(1.,.53,.04),smoothstep(.51,.79,h));
+    c=mix(c,vec3(1.,.97,.51),smoothstep(.79,1.,h));
+    return c+vec3(.50,.19,.044)*rim+veins*vec3(.65,.30,.03);
+    @end
+}
+#undef MEDALLION_SAMPLE
+// R3 SURFACE END
+@end
+
+@if(o_hydromancer)
 // HYDROMANCER WATER BEGIN: same math on every backend.
 struct HydroSurface {
     vec3 color;
@@ -620,13 +761,54 @@ float nightstalkerCoverage(vec2 screenPx) {
                 texel.rgb = clamp(texel.rgb * mix(toonShadow, toonLit, toonRamp), 0.0, 1.0);
             }
         @end
+        @if(o_medallion)
+        // R3 DRAW BEGIN
+        bool useLiving = textureSize(medallionField, 0).x > 1 && vFormPosition.z > -1000.0;
+        @if(o_soulweaver_echo)
+            useLiving = false;
+        @end
+        if (useLiving) {
+            vec3 q = vFormPosition;
+            float luma = dot(texel.rgb, vec3(.299, .587, .114));
+            float hair = 0.0;
+            @if(o_nightstalker_hair || o_pyreborn_hair)
+                @if(o_nightstalker_hair_mask || o_pyreborn_hair_mask)
+                    hair = texVal0.b;
+                    luma = texVal0.g;
+                @else
+                    hair = 1.0;
+                @end
+            @end
+            @if(!o_nightstalker && !o_pyreborn)
+                // These forms have no packed mask. Limit face toning to the front of the head.
+                hair = max(smoothstep(.025, .048, abs(q.x)),
+                           max(smoothstep(.839, .869, q.z), smoothstep(.017, .041, abs(q.y + .078))));
+            @end
+            @if(o_hydromancer_eye || o_luminary_eye || o_soulweaver_eye || o_zephyr_eye || o_nightstalker_eye || o_pyreborn_eye)
+                hair = 0.0;
+                luma = texVal0.r;
+            @end
+            vec3 living = livingSurface(q, vNormal, luma, medallion_seconds, hair, gl_FragCoord.xy);
+            float face = smoothstep(.754,.79,q.z) * (1.-smoothstep(.85,.90,q.z)) * (1.-hair);
+            living *= 1.-.30*face;
+            vec3 excess = max(living-vec3(.84,.84,.84), vec3(0.,0.,0.));
+            texel.rgb = min(living, vec3(.84,.84,.84)) + excess/(1.+excess*5.8);
+        }
+        // R3 DRAW END
+        @end
         @if(o_hydromancer)
+            @if(o_medallion)
+            if (!useLiving) {
+            @end
             @if(o_hydromancer_eye)
             HydroSurface water = hydroSurface(vec3(texVal0.r, texVal0.r, texVal0.r), vNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase);
         @else
             HydroSurface water = hydroSurface(texel.rgb, vNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase);
         @end
             texel.rgb = water.color;
+            @if(o_medallion)
+            }
+            @end
         @end
         @if(o_hydromancer_eye)
             @if(!o_hydromancer)
@@ -644,6 +826,9 @@ float nightstalkerCoverage(vec2 screenPx) {
                 vec3 luminaryAlbedo = vec3(texVal0.r, texVal0.r, texVal0.r);
             @else
                 vec3 luminaryAlbedo = texel.rgb;
+            @end
+            @if(o_medallion)
+            if (!useLiving)
             @end
             texel.rgb = luminarySurface(luminaryAlbedo, luminaryNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase);
             @if(o_luminary_eye)
@@ -666,6 +851,9 @@ float nightstalkerCoverage(vec2 screenPx) {
             @else
                 const float spiritEcho = 0.0;
             @end
+            @if(o_medallion)
+            if (!useLiving)
+            @end
             texel.rgb = soulweaverSurface(spiritAlbedo, spiritNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase, spiritEcho);
             @if(o_soulweaver_eye)
                 texel.rgb = soulweaverEye(texel.rgb, texVal0.rgb, shadow_eye_phase, spiritEcho);
@@ -681,6 +869,9 @@ float nightstalkerCoverage(vec2 screenPx) {
                 vec3 zephyrAlbedo = vec3(texVal0.r, texVal0.r, texVal0.r);
             @else
                 vec3 zephyrAlbedo = texel.rgb;
+            @end
+            @if(o_medallion)
+            if (!useLiving)
             @end
             texel.rgb = zephyrSurface(zephyrAlbedo, zephyrNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase);
             @if(o_zephyr_eye)
@@ -703,6 +894,9 @@ float nightstalkerCoverage(vec2 screenPx) {
                     vec3 fireAlbedo = texel.rgb;
                 @end
             @end
+            @if(o_medallion)
+            if (!useLiving)
+            @end
             texel.rgb = pyrebornSurface(fireAlbedo, fireNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase);
             @if(o_pyreborn_eye)
                 texel.rgb = pyrebornEye(texel.rgb, texVal0.rgb, vTexCoordAdj0, shadow_eye_phase);
@@ -712,6 +906,9 @@ float nightstalkerCoverage(vec2 screenPx) {
                     float fireHairMask = texVal0.b;
                 @else
                     float fireHairMask = 1.0;
+                @end
+                @if(o_medallion)
+                if (!useLiving)
                 @end
                 texel.rgb = pyrebornHair(texel.rgb, fireNormal,
                     dot(fireAlbedo, vec3(0.299, 0.587, 0.114)), fireHairMask);
@@ -733,6 +930,9 @@ float nightstalkerCoverage(vec2 screenPx) {
                     vec3 nightAlbedo = texel.rgb;
                 @end
             @end
+            @if(o_medallion)
+            if (!useLiving)
+            @end
             texel.rgb = nightstalkerSurface(nightAlbedo, nightNormal, gl_FragCoord.xy * noise_scale, shadow_eye_phase);
             @if(o_nightstalker_eye)
                 texel.rgb = nightstalkerEye(texel.rgb, texVal0.rgb, shadow_eye_phase);
@@ -743,6 +943,9 @@ float nightstalkerCoverage(vec2 screenPx) {
                 @else
                     float nightHairMask = 1.0;
                 @end
+                @if(o_medallion)
+                if (!useLiving)
+                @end
                 texel.rgb = nightstalkerHair(texel.rgb, nightNormal,
                     dot(nightAlbedo, vec3(0.299, 0.587, 0.114)), nightHairMask);
             @end
@@ -752,6 +955,15 @@ float nightstalkerCoverage(vec2 screenPx) {
             @if(o_nightstalker_blink)
                 if (nightstalkerCoverage(gl_FragCoord.xy * noise_scale) < 0.88) discard;
             @end
+        @end
+        @if(o_spiritual_caustic)
+            vec2 cq = (gl_FragCoord.xy * noise_scale) * 0.155;
+            float ct = shadow_eye_phase * 6.2831853;
+            float c1 = sin(cq.x + 0.72*sin(cq.y*0.78+ct) + 0.42*sin(cq.y*1.62-ct*2.0));
+            float c2 = sin(cq.y + 0.83*sin(cq.x*0.72-ct) + 0.38*sin(cq.x*1.41+ct*2.0));
+            float cf = pow(max(0.0, 1.0-abs(c1*c2)), 10.0);
+            float ce = cf*(0.44+0.56*pow(0.5+0.5*sin(cq.x*0.59+cq.y*0.41+ct),2.0));
+            texel.rgb = min(texel.rgb + vec3(0.16,0.34,0.40)*ce, vec3(1.0));
         @end
         @if(o_fog)
             @if(o_alpha)

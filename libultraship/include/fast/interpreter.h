@@ -31,9 +31,9 @@
 #define SCREEN_HEIGHT 240
 
 // SOH [Enhancement] Max floats packed per vertex into the Fast3D VBO, sized for the largest layout
-// (including toon lighting's world-space normal attribute). The interpreter packs from this and every
+// (including the lit form normal, position and up to seven RGBA combiner inputs). The interpreter packs from this and every
 // backend sizes its vertex buffers from it, so they stay in lockstep — change it in one place only.
-#define VBO_MAX_FLOATS_PER_VERTEX 40
+#define VBO_MAX_FLOATS_PER_VERTEX 54
 #define TRIANGLE_BATCH_MAX_TRIANGLES 256
 
 #include <stdint.h>
@@ -120,6 +120,7 @@ enum class ShaderOpts {
     PYREBORN_EYE,
     PYREBORN_HAIR,
     PYREBORN_HAIR_MASK,
+    SPIRITUAL_CAUSTIC,
     MAX
 };
 
@@ -181,6 +182,7 @@ struct CCFeatures {
     bool opt_pyreborn_eye;
     bool opt_pyreborn_hair;
     bool opt_pyreborn_hair_mask;
+    bool opt_spiritual_caustic;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];
@@ -800,7 +802,13 @@ class Interpreter {
     MedallionEyes::Capture mMedallionEyeCapture{};
     std::array<MedallionEyes::Capture, 8> mMedallionEyePending{};
     size_t mMedallionEyeRead = 0, mMedallionEyeWrite = 0;
+    // The 0x800 marker arms one draw scope. Never share the actor frame with echoes.
+    struct MedallionFrame {
+        float x, y, z, rightX, rightZ, inverseHeight;
+    };
+    MedallionFrame mPendingFormFrame{}, mFormFrame{};
     uint8_t mHydromancerMode = 0;
+    bool mSpiritualStoneCaustics = false;
     float mHydromancerView[3][3] = {{1,0,0}, {0,1,0}, {0,0,1}};
     float CurrentModelOpacity() const {
         return mModelOpacity.empty() ? 1.0f : mModelOpacity.back();

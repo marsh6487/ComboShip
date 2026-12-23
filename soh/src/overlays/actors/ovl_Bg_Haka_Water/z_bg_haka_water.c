@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_haka_water.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_hakach_objects/object_hakach_objects.h"
 
@@ -128,7 +129,7 @@ void BgHakaWater_Draw(Actor* thisx, PlayState* play) {
                                      (0 - play->gameplayFrames) % 128, 32, 32, 1, 1, 0, -1));
 
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-    gSPDisplayList(POLY_XLU_DISP++, gBotwWaterRingDL);
+    SceneWater_DrawSurface(play, gBotwWaterRingDL, false);
 
     Matrix_Translate(0.0f, 92.0f, -1680.0f, MTXMODE_NEW);
     Matrix_Scale(0.1f, 0.1f, 0.1f, MTXMODE_APPLY);

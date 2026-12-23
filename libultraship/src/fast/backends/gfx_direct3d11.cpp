@@ -23,6 +23,7 @@
 
 #include "fast/backends/gfx_window_manager_api.h"
 #include "fast/backends/gfx_direct3d_common.h"
+#include "fast/backends/MedallionResources.h"
 
 #define DECLARE_GFX_DXGI_FUNCTIONS
 #include "fast/backends/gfx_dxgi.h"
@@ -577,7 +578,7 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
 
     // Input Layout
 
-    D3D11_INPUT_ELEMENT_DESC ied[16];
+    D3D11_INPUT_ELEMENT_DESC ied[18];
     uint8_t ied_index = 0;
     ied[ied_index++] = {
         "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0
@@ -627,6 +628,10 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
             "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0
         };
     }
+    if (UsesMedallionField(cc_features)) {
+        ied[ied_index++] = { "FORMPOSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT,
+                             D3D11_INPUT_PER_VERTEX_DATA, 0 };
+    }
     for (unsigned int i = 0; i < cc_features.numInputs; i++) {
         DXGI_FORMAT format = cc_features.opt_alpha ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R32G32B32_FLOAT;
         ied[ied_index++] = { "INPUT", i, format, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 };
@@ -662,6 +667,8 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
     prg->shader_id1 = shader_id1;
     prg->numInputs = cc_features.numInputs;
     prg->numFloats = GetShaderVertexLayout(cc_features).numFloats;
+    prg->medallion = UsesMedallionField(cc_features);
+    prg->medallionScene = prg->medallion && cc_features.opt_hydromancer;
     prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn; // SOH [Enhancement] toon lighting
     prg->usedTextures[0] = cc_features.usedTextures[0];
     prg->usedTextures[1] = cc_features.usedTextures[1];
@@ -1042,6 +1049,80 @@ void GfxRenderingAPIDX11::DrawIndexedTriangles(float vertices[], size_t floatCou
     DrawTrianglesInternal(vertices, floatCount, indexCount / 3, indices);
 }
 
+void GfxRenderingAPIDX11::BindMedallionTextures() {
+    auto& r = mMedallion;
+    if (!r.initialized) {
+        r.initialized = true;
+        D3D11_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        sampler.MaxAnisotropy = 1;
+        sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampler.MaxLOD = D3D11_FLOAT32_MAX;
+        mDevice->CreateSamplerState(&sampler, r.wrap.GetAddressOf());
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        mDevice->CreateSamplerState(&sampler, r.clamp.GetAddressOf());
+
+        constexpr UINT size = MedallionField::Size;
+        const auto& volume = MedallionField::Data();
+        D3D11_TEXTURE3D_DESC desc{};
+        desc.Width = desc.Height = desc.Depth = size;
+        desc.MipLevels = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{ volume.data(), 4 * size, 4 * size * size };
+        ComPtr<ID3D11Texture3D> texture;
+        if (SUCCEEDED(mDevice->CreateTexture3D(&desc, &data, texture.GetAddressOf()))) {
+            mDevice->CreateShaderResourceView(texture.Get(), nullptr, r.field.GetAddressOf());
+        }
+    }
+
+    if (mShaderProgram->medallionScene && !r.captured) {
+        r.captured = true;
+        r.source = -1;
+        auto& fb = mFrameBuffers[mCurrentFramebuffer];
+        auto* src = mTextures[fb.texture_id].texture.Get();
+        if (src && fb.render_target_view) {
+            // Never write the previous frame's scene while it is still sampled.
+            ID3D11ShaderResourceView* empty = nullptr;
+            mContext->PSSetShaderResources(7, 1, &empty);
+            D3D11_TEXTURE2D_DESC desc{};
+            src->GetDesc(&desc);
+            const bool msaa = desc.SampleDesc.Count > 1;
+            if (!r.scene || r.width != desc.Width || r.height != desc.Height || r.format != desc.Format) {
+                r.scene.Reset();
+                r.color.Reset();
+                desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                desc.SampleDesc = { 1, 0 };
+                desc.MiscFlags = 0;
+                desc.Usage = D3D11_USAGE_DEFAULT;
+                desc.CPUAccessFlags = 0;
+                if (SUCCEEDED(mDevice->CreateTexture2D(&desc, nullptr, r.color.GetAddressOf())) &&
+                    SUCCEEDED(mDevice->CreateShaderResourceView(r.color.Get(), nullptr, r.scene.GetAddressOf()))) {
+                    r.width = desc.Width;
+                    r.height = desc.Height;
+                    r.format = desc.Format;
+                }
+            }
+            if (r.scene) {
+                if (msaa) {
+                    mContext->ResolveSubresource(r.color.Get(), 0, src, 0, desc.Format);
+                } else {
+                    mContext->CopyResource(r.color.Get(), src);
+                }
+                r.source = mCurrentFramebuffer;
+            }
+        }
+    }
+    // Fast3D texture/mask/blend resources occupy t0–t5 and s0–s5.
+    const bool useScene = mShaderProgram->medallionScene && r.source == mCurrentFramebuffer && r.clamp;
+    ID3D11ShaderResourceView* views[] = { r.wrap ? r.field.Get() : nullptr, useScene ? r.scene.Get() : nullptr };
+    ID3D11SamplerState* samplers[] = { r.wrap.Get(), r.clamp.Get() };
+    mContext->PSSetShaderResources(6, 2, views);
+    mContext->PSSetSamplers(6, 2, samplers);
+}
+
 void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris,
                                               const uint16_t* indices) {
 
@@ -1236,6 +1317,9 @@ void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_
     memcpy(ms.pData, buf_vbo, buf_vbo_len * sizeof(float));
     mContext->Unmap(mVertexBuffer.Get(), 0);
 
+    if (mShaderProgram->medallion) {
+        BindMedallionTextures();
+    }
     uint32_t stride = mShaderProgram->numFloats * sizeof(float);
     uint32_t offset = 0;
 
@@ -1281,6 +1365,8 @@ void GfxRenderingAPIDX11::StartFrame() {
 
     mPerFrameCbData.noise_frame++;
     mPerFrameCbData.shadow_eye_phase = GetShadowEyeGlowPhase();
+    mPerFrameCbData.medallion_seconds = MedallionSeconds();
+    mMedallion.captured = false;
     if (mPerFrameCbData.noise_frame > 150) {
         // No high values, as noise starts to look ugly
         mPerFrameCbData.noise_frame = 0;
@@ -1881,6 +1967,7 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
         { "o_grayscale", cc_features.opt_grayscale },
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
+        { "o_medallion", UsesMedallionField(cc_features) },
         { "o_model_opacity", cc_features.opt_model_opacity },
         { "o_shadow_eye", cc_features.opt_shadow_eye },
         { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
@@ -1908,6 +1995,7 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
         { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
         { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
         { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
+        { "o_spiritual_caustic", cc_features.opt_spiritual_caustic },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },

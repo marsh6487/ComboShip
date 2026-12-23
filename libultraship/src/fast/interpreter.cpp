@@ -11,6 +11,7 @@
 #include <dlfcn.h>
 #endif
 
+#include "fast/MedallionField.h"
 #include <any>
 #include <array>
 #include <map>
@@ -2131,7 +2132,8 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if (((mFieldGrass.active || mFieldWater.active) && mRsp->modelview_matrix_stack_size) || (mMedallionEyeStream && mHydromancerMode && mHydromancerMode != 9) ||
+        if (((mFieldGrass.active || mFieldWater.active || (mHydromancerMode && mHydromancerMode != 9)) &&
+             mRsp->modelview_matrix_stack_size) ||
             ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
             d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
@@ -2447,8 +2449,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     const bool useModelOpacity = !mModelOpacity.empty() && !is_rect && mShaderStack.empty() &&
                                  mModelOpacity.back() < 1.0f;
     const bool useModelTint = !mModelTint.empty() && mModelTint.back().a != 0 && !is_rect && mShaderStack.empty();
-    // Re-use the existing normal lane, never a new attribute or a custom
-    // shader override. The normal option is also the packed-layout contract.
+    // Lit form draws use the normal lane followed by a player-relative position.
     const bool useWater = mHydromancerMode == 1 && !is_rect &&
                           (mRsp->geometry_mode & G_LIGHTING) && mShaderStack.empty() &&
                           !useModelTint && !useModelOpacity;
@@ -2610,6 +2611,12 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         }
         if (useFire) {
             cc_options |= SHADER_OPT(PYREBORN);
+        }
+        // Project moving caustics on the existing lit mesh; preserve its
+        // ordinary or medallion shader, alpha, geometry and texture choices.
+        if (mSpiritualStoneCaustics && !is_rect && (mRsp->geometry_mode & G_LIGHTING) &&
+            mShaderStack.empty() && !useModelTint && !useModelOpacity) {
+            cc_options |= SHADER_OPT(SPIRITUAL_CAUSTIC);
         }
         if (useModelOpacity) {
             cc_options |= SHADER_OPT(MODEL_OPACITY);
@@ -2891,7 +2898,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             auto world=[](const LoadedVertex* v) {
                 return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
             };
-            mFieldGrass.ground.Add(world(v1),world(v2),world(v3));
+            mFieldGrass.AddGround(world(v1),world(v2),world(v3));
         }
     }
 
@@ -2934,14 +2941,15 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     if (mFieldWater.active) {
         // Keep the stock records in the same batch for unsupported backends,
         // changed packs, invalid camera state and views from underneath.
+        const auto init = primaryTexture ? primaryTexture->GetInitData() : nullptr;
         bool surface = !is_rect && mRsp->modelview_matrix_stack_size &&
-                       mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx) &&
-                       (std::abs(v1->wy + 60.f) < .5f || std::abs(v1->wy + 315.f) < .5f) &&
-                       std::abs(v1->wy - v2->wy) < .5f && std::abs(v1->wy - v3->wy) < .5f;
+                       mFieldWater.IsSurface(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
+                                             usedTextures[0] || usedTextures[1],
+                                             init ? std::string_view(init->Path) : std::string_view{});
         if (surface && mFieldWater.vertices.empty()) {
             surface = mFieldWater.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color);
         }
-        surface = surface && mFieldWater.params.eyeTime[2] * 60.f > v1->wy;
+        surface = surface && mFieldWater.params.eyeTime[2] * 60.f > (v1->wy + v2->wy + v3->wy) / 3.f;
         if (mBufVboLen && surface != !mFieldWater.vertices.empty()) Flush();
         if (surface) {
             for (auto* v : v_arr) mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1);
@@ -3078,11 +3086,22 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (use_toon) {
             if (useFormNormals) {
                 // World-space toon normals become view-space form normals.
-                // Basis computed once per material scope; no added attributes.
-                for (const auto& axis : mHydromancerView) {
-                    mBufVbo[mBufVboLen++] =
-                        v_arr[i]->nx * axis[0] + v_arr[i]->ny * axis[1] + v_arr[i]->nz * axis[2];
+                const auto* vertex = v_arr[i];
+                const auto& frame = mFormFrame;
+                const bool anchored = frame.inverseHeight > 0.0f;
+                for (int j = 0; j < 3; ++j) {
+                    const auto& axis = mHydromancerView[j];
+                    // Clip W points away from the camera. R3 uses positive Z toward it.
+                    const float dot = vertex->nx * axis[0] + vertex->ny * axis[1] + vertex->nz * axis[2];
+                    mBufVbo[mBufVboLen++] = anchored && j == 2 ? -dot : dot;
                 }
+                // The review mesh is Z-up and faces -Y. The sentinel selects the
+                // existing surface for unanchored draws such as the copper echo.
+                const float dx = anchored ? vertex->wx - frame.x : 0.0f;
+                const float dz = anchored ? vertex->wz - frame.z : 0.0f;
+                mBufVbo[mBufVboLen++] = dx * frame.rightX + dz * frame.rightZ;
+                mBufVbo[mBufVboLen++] = dx * frame.rightZ - dz * frame.rightX;
+                mBufVbo[mBufVboLen++] = anchored ? (vertex->wy - frame.y) * frame.inverseHeight : -5000.0f;
             } else {
                 mBufVbo[mBufVboLen++] = v_arr[i]->nx;
                 mBufVbo[mBufVboLen++] = v_arr[i]->ny;
@@ -5626,7 +5645,11 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
     if (field == 9) {
-        gfx->mFieldProbe.mode = w.w0 & 65535;
+        gfx->mFieldProbe.mode = (w.w0 & 65535) | (uint32_t(w.w1) << 16);
+        return false;
+    }
+    if (field >= 10 && field <= 12) {
+        gfx->mFieldWater.Bounds(field, uint16_t(w.w0), int32_t(w.w1));
         return false;
     }
     if (field == 7 || field == 8) {
@@ -5712,6 +5735,26 @@ bool gfx_hydromancer_material_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     gfx->Flush();
     gfx->mTriangleState.valid = false;
     const uint32_t encodedMode = static_cast<uint32_t>((*cmd0)->words.w1);
+    if (encodedMode == 0x400u || encodedMode == 0x401u) {
+        gfx->mSpiritualStoneCaustics = (encodedMode & 1u) != 0;
+        return false;
+    }
+    if (encodedMode == 0x800u) {
+        gfx->mPendingFormFrame = {};
+        const auto depth = gfx->mRsp->modelview_matrix_stack_size;
+        if (depth) {
+            const auto& frame = gfx->mRsp->modelview_matrix_stack[depth - 1];
+            const float height = frame[1][1];
+            const float x = frame[0][0], z = frame[0][2];
+            const float width = std::sqrt(x * x + z * z);
+            if (height > 1.0f && width > 0.001f) {
+                // Normalize yaw again after interpolation to avoid scale pulsing.
+                gfx->mPendingFormFrame = { frame[3][0], frame[3][1], frame[3][2], x / width / height,
+                                           z / width / height, 1.0f / height };
+            }
+        }
+        return false;
+    }
     gfx->MedallionEyeScope(encodedMode);
     const auto tag = encodedMode & 0x300u;
     const auto mode = ((encodedMode & ~0x3ffu) || tag==0x300u) ? 0u : (encodedMode & 0xffu);
@@ -5719,6 +5762,8 @@ bool gfx_hydromancer_material_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     if (gfx->mHydromancerMode && nextMode != gfx->mHydromancerMode) {
         RestoreShadowTextures(*gfx->mRdp);
     }
+    gfx->mFormFrame = gfx->mPendingFormFrame;
+    gfx->mPendingFormFrame = {};
     gfx->mHydromancerMode = nextMode;
     if (gfx->mHydromancerMode != 0 && gfx->mHydromancerMode != 9) {
         // The Zelda view is baked into P_matrix, while the modelview matrix is
@@ -7272,6 +7317,9 @@ void Interpreter::SpReset() {
     mModelOpacity.clear();
     mModelTint.clear();
     mHydromancerMode = 0;
+    mPendingFormFrame = {};
+    mFormFrame = {};
+    mSpiritualStoneCaustics = false;
     mMedallionEyeStream=0;
     mMedallionEyeCapture={};
     mMedallionEyeRead=mMedallionEyeWrite=0;
@@ -7310,6 +7358,7 @@ void Interpreter::GetDimensions(uint32_t* width, uint32_t* height, int32_t* posX
 
 void Interpreter::Init(class GfxWindowBackend* wapi, class GfxRenderingAPI* rapi, const char* game_name,
                        bool start_in_fullscreen, uint32_t width, uint32_t height, uint32_t posX, uint32_t posY) {
+    MedallionField::Preload();
     mWapi = wapi;
     mRapi = rapi;
     mWapi->Init(game_name, rapi->GetName(), start_in_fullscreen, width, height, posX, posY);
@@ -7630,9 +7679,9 @@ void Interpreter::EndFrame() {
     if ((test.mode || test.previous) &&
         test.Finish(RenderCostNow(), mCurDimensions.width, mCurDimensions.height, mMsaaLevel)) {
         SPDLOG_INFO("[FieldPerf] {} {}x{} msaa={} density={} distance={} water={} frames={} "
-                    "grass_drawn={} water_drawn={} fps={:.2f} median_ms={:.3f} p95_ms={:.3f}",
+                    "scene={} grass_drawn={} water_drawn={} fps={:.2f} median_ms={:.3f} p95_ms={:.3f}",
                     mRapi->GetName(), test.width, test.height, test.samples, (test.mode >> 2) & 3,
-                    (test.mode >> 4) & 31, test.mode & 3, test.Window, test.grassFrames, test.waterFrames,
+                    (test.mode >> 4) & 31, test.mode & 3, test.Window, test.mode >> 16, test.grassFrames, test.waterFrames,
                     test.fps, test.median, test.p95);
     }
 }
@@ -7875,6 +7924,7 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_pyreborn_eye = (shader_id1 & SHADER_OPT(PYREBORN_EYE)) != 0;
     cc_features->opt_pyreborn_hair = (shader_id1 & SHADER_OPT(PYREBORN_HAIR)) != 0;
     cc_features->opt_pyreborn_hair_mask = (shader_id1 & SHADER_OPT(PYREBORN_HAIR_MASK)) != 0;
+    cc_features->opt_spiritual_caustic = (shader_id1 & SHADER_OPT(SPIRITUAL_CAUSTIC)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

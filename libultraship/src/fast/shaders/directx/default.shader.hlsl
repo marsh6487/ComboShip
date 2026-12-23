@@ -40,6 +40,10 @@ float4 grayscale : GRAYSCALE;
 float3 normal : NORMAL;
 @{update_floats(3)}
 @end
+@if(o_medallion)
+float3 formPosition : FORMPOSITION;
+@{update_floats(3)}
+@end
 
 @for(i in 0..o_inputs)
     @if(o_alpha)
@@ -67,12 +71,24 @@ float3 normal : NORMAL;
 @if(o_blend[0]) Texture2D g_textureBlend0 : register(t4);
 @if(o_blend[1]) Texture2D g_textureBlend1 : register(t5);
 
+@if(o_medallion)
+Texture3D medallionField : register(t6);
+SamplerState fieldSampler : register(s6);
+    @if(o_hydromancer)
+    Texture2D medallionScene : register(t7);
+    SamplerState sceneSampler : register(s7);
+    @end
+@end
+
 
 cbuffer PerFrameCB : register(b0) {
     uint noise_frame;
     float noise_scale;
-    @if((o_shadow_eye && o_grayscale && o_textures[0]) || o_hydromancer || o_hydromancer_eye || o_luminary || o_luminary_eye || o_soulweaver || o_zephyr || o_nightstalker || o_pyreborn)
+    @if((o_shadow_eye && o_grayscale && o_textures[0]) || o_hydromancer || o_hydromancer_eye || o_luminary || o_luminary_eye || o_soulweaver || o_zephyr || o_nightstalker || o_pyreborn || o_spiritual_caustic)
     float shadow_eye_phase;
+    @end
+    @if(o_medallion)
+    float medallion_seconds;
     @end
 }
 
@@ -91,6 +107,129 @@ cbuffer PerToonCB : register(b3) {
     float toon_debug;
     float2 _toon_pad;
 }
+@end
+
+@if(o_medallion)
+// R3 SURFACE BEGIN
+// Position is measured in player heights, with Z up and -Y forward.
+#define MEDALLION_SAMPLE(at) medallionField.SampleLevel(fieldSampler, (at), 0.0)
+float hi(float x) { return clamp(x, 0.0, 1.0); }
+float sq(float x) { return x*x; }
+float ridge(float x, float width) { return 1.0 / (1.0 + sq(x / width)); }
+float3 livingSurface(float3 v, float3 n, float l, float t, float hair, float2 pixel) {
+    n = dot(n,n) > 0.000001 ? normalize(n) : float3(0.,0.,1.);
+    if(n.z<0.) n=-n;
+    float edge=1.-min(n.z,1.);
+    float rim=edge*edge;
+    float k=hi(dot(n,normalize(float3(-.44,.68,.77))));
+    float3 q=v;
+    @if(o_hydromancer)
+    // Two travelling wave trains intersect. Distort the surface, the
+    // transmitted scene and the caustic independently at different depths.
+    float3 stream=float3(.057,.028,.163);
+    float3 broad=MEDALLION_SAMPLE(q*1.43-t*stream).rgb-.5;
+    float4 eddy=MEDALLION_SAMPLE(q*float3(3.2,3.3,3.90)+broad*.205+float3(.077,-.046,.24)*t);
+    float3 swell=(eddy.rgb-.5)+broad*.63;
+    float4 sheet=MEDALLION_SAMPLE(q*float3(2.06,1.85,2.8)+swell*.11+broad*.26-.079*n-.82*stream*t);
+    float3 wn=normalize(n+float3(.77*swell.xy,.21*swell.z));
+    float3 r=reflect(float3(0.,0.,-1.),wn);
+    // A single-pixel fallback has no scene to refract.
+    float3 back = float3(.11, .24, .31);
+    uint sceneWidth, sceneHeight;
+    medallionScene.GetDimensions(sceneWidth, sceneHeight);
+    float2 extent = float2(sceneWidth, sceneHeight);
+    if (extent.x > 1.0) {
+        float2 offset = (wn.xy*.047 + swell.yz*.042) * float2(extent.y / extent.x, -1.0);
+        float2 sampleUV = clamp(pixel / extent - offset, .001, .999);
+        back = medallionScene.SampleLevel(sceneSampler, sampleUV, 0.0).rgb;
+    }
+    float f=sq(1.-abs(wn.z));
+    float light=hi(dot(wn,normalize(float3(-.5,.8,.62))));
+    float3 c=float3(.009,.089,.175)+float3(.03,.24,.29)*(.50+.54*light+.85*broad.x+.72*swell.y);
+    c+=back*float3(.32,.55,.63)*(.96-f*.65);
+    c+=float3(.16,.40,.44)*f+float3(.09,.19,.20)*rim;
+    float horizon=ridge(r.y-.43-.11*sin(r.x*7.),.103)*hi(.55+1.3*swell.z);
+    float g=pow(hi(dot(wn,normalize(float3(-.52,.61,.86)))),45.)+pow(hi(dot(wn,normalize(float3(.54,.24,.92)))),85.);
+    float caustic=ridge(sheet.a,.076)*hi(.66+1.1*swell.x)*(.59+.52*light);
+    float catchlight=ridge(eddy.a,.06)*hi(sheet.g*1.8-.66);
+    c+=float3(.31,.82,.94)*(caustic*.61+.4*catchlight)+float3(.61,.92,1.)*(g*.86+horizon*.58);
+    return c*(.83+.26*l)+float3(.06,.24,.3)*pow(edge,4.);
+    @end
+    @if(o_luminary)
+    // Threads of light growing from the heart, wrapping around the shoulders.
+    float3 a=MEDALLION_SAMPLE(q*1.58-float3(0.,0.,.13*t)).rgb-.5;
+    float3 d=q-float3(.0,-.067,.677);
+    float pulse=.50+.50*sin(t*3.7-length(d)*35.+a.y*3.);
+    float radius=length(d+a*.035);
+    float corona=exp(-radius*17.)*(.7+.6*pulse);
+    float4 threads=MEDALLION_SAMPLE(q*float3(4.3,4.1,1.75)+a*.21+.09*n-float3(.0,.05,.24)*t);
+    float strand=ridge(threads.a,.052)*(.22+.95*pulse);
+    float shimmer=ridge(sin(radius*40.+a.x*4.-3.6*t),.146)*threads.g;
+    float illum=hi(.15+.60*k+.16*l+.38*a.z+.23*pulse+corona*.37-.28);
+    float3 c=lerp(float3(.42,.136,.022),float3(1.,.735,.19),illum);
+    c+=float3(.72,.67,.48)*(strand+shimmer*.7+rim*.88+corona*.92);
+    c+=float3(1.,.84,.58)*(.48*pow(k,18.)+.18*sq(pulse));
+    return c;
+    @end
+    @if(o_soulweaver)
+    // Suspended curtains at different depths. Two colours shift in parallax.
+    float3 a=MEDALLION_SAMPLE(q*1.64+float3(-.09,.035,-.097)*t).rgb-.5;
+    float3 d=q+float3(n.xy*.032,0.);
+    float4 b=MEDALLION_SAMPLE(d*float3(3.65,3.2,1.5)+a*.24-float3(.04,.0,.17)*t);
+    float veil=sin(d.z*28.-d.x*22.+5.*a.x+t*3.2+2.*b.b);
+    float arc=ridge(veil,.155)*(.25+b.r);
+    float opal=hi(.50+.50*sin(q.z*13.+a.z*4.+t*1.94+n.x*2.3));
+    float vapour=hi(1.8*b.g-.54+a.y);
+    float3 c=lerp(float3(.15,.042,.31),float3(.47,.195,.58),opal);
+    c+=float3(.30,.18,.41)*(k*.73+l*.22+vapour*.75);
+    c+=lerp(float3(.17,.87,1.),float3(.95,.46,.86),opal)*(arc*.56+rim*.75+sq(vapour)*.35);
+    c+=float3(.4,.76,1.)*ridge(b.a,.055)*hi(3.*a.z+.1);
+    return c+float3(.5,.45,.67)*pow(k,21.);
+    @end
+    @if(o_zephyr)
+    // Long wind ribbons on a helical path with a second fine trailing edge.
+    float3 a=MEDALLION_SAMPLE(q*float3(1.1,1.6,2.2)+float3(.22,.035,-.25)*t).rgb-.5;
+    float h=q.z+.56*q.x+.59*q.y+.055*sin(q.x*17.-t*2.6+q.z*7.2)+.09*a.x;
+    float slope=sin(h*30.-t*5.1+n.y*1.2);
+    float4 b=MEDALLION_SAMPLE(float3(q.x*.98,q.y*1.1,h*5.6)+float3(.45*t,0.,-.36*t)+a*.16);
+    float wisps=ridge(slope+.12*b.r,.106)*(.50+.55*b.b);
+    wisps*=smoothstep(.1,.61,b.g);
+    wisps+=ridge(slope-.31,.074)*b.g*.60;
+    float crosswind=sin(q.y*28.-q.z*16.+2.1*sin(q.x*23.-t*1.45)+t*2.9+a.z*3.);
+    wisps+=ridge(crosswind,.16)*hi(1.4*b.b-.25);
+
+    float gust=hi(.46+.24*slope+.18*crosswind+.64*a.y+.54*(b.r-.5));
+    float3 c=lerp(float3(.018,.205,.172),float3(.42,.88,.61),hi(.16+.68*gust+.24*k+.17*l-.15));
+    c+=float3(.74,1.,.86)*(.79*wisps+.62*rim+.22*sq(gust));
+    return c;
+    @end
+    @if(o_nightstalker)
+    // Rolling graphite smoke and sparse, short-lived red fissures.
+    float3 a=MEDALLION_SAMPLE(q*float3(2.1,2.4,1.7)-float3(.02,.06,.22)*t).rgb-.5;
+    float4 b=MEDALLION_SAMPLE(q*float3(4.8,4.1,3.)+.27*a-float3(-.04,.01,.44)*t);
+    float smoke=hi(.44+1.17*a.z+.85*(b.b-.5));
+    float coal=hi(2.7*smoke-1.85);
+    float spark=ridge(b.a,.068)*coal;
+    float3 c=float3(.027,.021,.048)+float3(.24,.22,.29)*(.23*l+.41*k+.65*smoke*smoke)+float3(.29,.22,.29)*rim;
+    c+=float3(.94,.04,.075)*(spark+.135*coal);
+    float3 ash=float3(.30,.28,.36)+float3(.51,.53,.55)*(.61*k+.59*smoke+.42*rim);
+    return lerp(c,ash,hair);
+    @end
+    @if(o_pyreborn)
+    // Advected heat rises in tapering plumes. Burning fronts border cooler crust.
+    float3 a=MEDALLION_SAMPLE(q*float3(2.44,2.44,1.43)-float3(.0,.0,.236)*t).rgb-.5;
+    float4 b=MEDALLION_SAMPLE(q*float3(5.3,5.5,2.4)+a*float3(.26,.26,.088)-float3(.01,.06,.57)*t);
+    float flame=hi(.49+.93*a.x+.87*(b.r-.5)+.105*k+.125*rim+.11*l-.14+hair*.24);
+    float veins=ridge(b.a,.075)*hi(.35+1.55*a.y+.72*(b.g-.5));
+    float h=hi(flame+.38*veins);
+    float3 c=lerp(float3(.118,.007,.015),float3(.83,.076,.008),smoothstep(.09,.52,h));
+    c=lerp(c,float3(1.,.53,.04),smoothstep(.51,.79,h));
+    c=lerp(c,float3(1.,.97,.51),smoothstep(.79,1.,h));
+    return c+float3(.50,.19,.044)*rim+veins*float3(.65,.30,.03);
+    @end
+}
+#undef MEDALLION_SAMPLE
+// R3 SURFACE END
 @end
 
 @if(o_hydromancer)
@@ -489,6 +628,9 @@ PSInput VSMain(
 @if(o_toon)
     , float3 normal : NORMAL
 @end
+@if(o_medallion)
+    , float3 formPosition : FORMPOSITION
+@end
 @for(i in 0..o_inputs)
     @if(o_alpha)
         , float4 input@{i + 1} : INPUT@{i}
@@ -524,6 +666,9 @@ PSInput VSMain(
 
     @if(o_toon)
         result.normal = normal;
+    @end
+    @if(o_medallion)
+        result.formPosition = formPosition;
     @end
 
     @for(i in 0..o_inputs)
@@ -689,13 +834,56 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
         }
     @end
 
-    @if(o_hydromancer)
+    @if(o_medallion)
+        // R3 DRAW BEGIN
+        uint fieldWidth, fieldHeight, fieldDepth;
+        medallionField.GetDimensions(fieldWidth, fieldHeight, fieldDepth);
+        bool useLiving = fieldWidth > 1 && input.formPosition.z > -1000.0;
+        @if(o_soulweaver_echo)
+            useLiving = false;
+        @end
+        if (useLiving) {
+            float3 q = input.formPosition;
+            float luma = dot(texel.rgb, float3(.299, .587, .114));
+            float hair = 0.0;
+            @if(o_nightstalker_hair || o_pyreborn_hair)
+                @if(o_nightstalker_hair_mask || o_pyreborn_hair_mask)
+                    hair = texVal0.b;
+                    luma = texVal0.g;
+                @else
+                    hair = 1.0;
+                @end
+            @end
+            @if(!o_nightstalker && !o_pyreborn)
+                // These forms have no packed mask. Limit face toning to the front of the head.
+                hair = max(smoothstep(.025, .048, abs(q.x)),
+                           max(smoothstep(.839, .869, q.z), smoothstep(.017, .041, abs(q.y + .078))));
+            @end
+            @if(o_hydromancer_eye || o_luminary_eye || o_soulweaver_eye || o_zephyr_eye || o_nightstalker_eye || o_pyreborn_eye)
+                hair = 0.0;
+                luma = texVal0.r;
+            @end
+            float3 living = livingSurface(q, input.normal, luma, medallion_seconds, hair, screenSpace.xy);
+            float face = smoothstep(.754,.79,q.z) * (1.-smoothstep(.85,.90,q.z)) * (1.-hair);
+            living *= 1.-.30*face;
+            float3 excess = max(living-float3(.84,.84,.84), float3(0.,0.,0.));
+            texel.rgb = min(living, float3(.84,.84,.84)) + excess/(1.+excess*5.8);
+        }
+        // R3 DRAW END
+        @end
+        @if(o_hydromancer)
+            @if(o_medallion)
+            if (!useLiving) {
+            @end
         @if(o_hydromancer_eye)
             HydroSurface water = hydroSurface(float3(texVal0.r, texVal0.r, texVal0.r), input.normal, screenSpace.xy * noise_scale, shadow_eye_phase);
         @else
             HydroSurface water = hydroSurface(texel.rgb, input.normal, screenSpace.xy * noise_scale, shadow_eye_phase);
         @end
         texel.rgb = water.color;
+            @if(o_medallion)
+            }
+            @end
     @end
         @if(o_hydromancer_eye)
             @if(!o_hydromancer)
@@ -713,6 +901,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                 float3 luminaryAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
             @else
                 float3 luminaryAlbedo = texel.rgb;
+            @end
+            @if(o_medallion)
+            if (!useLiving)
             @end
             texel.rgb = luminarySurface(luminaryAlbedo, luminaryNormal, screenSpace.xy * noise_scale, shadow_eye_phase);
             @if(o_luminary_eye)
@@ -735,6 +926,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
             @else
                 const float spiritEcho = 0.0;
             @end
+            @if(o_medallion)
+            if (!useLiving)
+            @end
             texel.rgb = soulweaverSurface(spiritAlbedo, spiritNormal, screenSpace.xy * noise_scale, shadow_eye_phase, spiritEcho);
             @if(o_soulweaver_eye)
                 texel.rgb = soulweaverEye(texel.rgb, texVal0.rgb, shadow_eye_phase, spiritEcho);
@@ -750,6 +944,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                 float3 zephyrAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
             @else
                 float3 zephyrAlbedo = texel.rgb;
+            @end
+            @if(o_medallion)
+            if (!useLiving)
             @end
             texel.rgb = zephyrSurface(zephyrAlbedo, zephyrNormal, screenSpace.xy * noise_scale, shadow_eye_phase);
             @if(o_zephyr_eye)
@@ -772,6 +969,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                     float3 fireAlbedo = texel.rgb;
                 @end
             @end
+            @if(o_medallion)
+            if (!useLiving)
+            @end
             texel.rgb = pyrebornSurface(fireAlbedo, fireNormal, float2(screenSpace.x, -screenSpace.y) * noise_scale, shadow_eye_phase);
             @if(o_pyreborn_eye)
                 texel.rgb = pyrebornEye(texel.rgb, texVal0.rgb, tc0, shadow_eye_phase);
@@ -781,6 +981,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                     float fireHairMask = texVal0.b;
                 @else
                     float fireHairMask = 1.0;
+                @end
+                @if(o_medallion)
+                if (!useLiving)
                 @end
                 texel.rgb = pyrebornHair(texel.rgb, fireNormal,
                     dot(fireAlbedo, float3(0.299, 0.587, 0.114)), fireHairMask);
@@ -802,6 +1005,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                     float3 nightAlbedo = texel.rgb;
                 @end
             @end
+            @if(o_medallion)
+            if (!useLiving)
+            @end
             texel.rgb = nightstalkerSurface(nightAlbedo, nightNormal, screenSpace.xy * noise_scale, shadow_eye_phase);
             @if(o_nightstalker_eye)
                 texel.rgb = nightstalkerEye(texel.rgb, texVal0.rgb, shadow_eye_phase);
@@ -811,6 +1017,9 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                     float nightHairMask = texVal0.b;
                 @else
                     float nightHairMask = 1.0;
+                @end
+                @if(o_medallion)
+                if (!useLiving)
                 @end
                 texel.rgb = nightstalkerHair(texel.rgb, nightNormal,
                     dot(nightAlbedo, float3(0.299, 0.587, 0.114)), nightHairMask);
@@ -822,7 +1031,16 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
                 if (nightstalkerCoverage(screenSpace.xy * noise_scale) < 0.88) discard;
             @end
         @end
-    @if(o_fog)
+    @if(o_spiritual_caustic)
+            float2 cq = (screenSpace.xy * noise_scale) * 0.155;
+            float ct = shadow_eye_phase * 6.2831853;
+            float c1 = sin(cq.x + 0.72*sin(cq.y*0.78+ct) + 0.42*sin(cq.y*1.62-ct*2.0));
+            float c2 = sin(cq.y + 0.83*sin(cq.x*0.72-ct) + 0.38*sin(cq.x*1.41+ct*2.0));
+            float cf = pow(max(0.0, 1.0-abs(c1*c2)), 10.0);
+            float ce = cf*(0.44+0.56*pow(0.5+0.5*sin(cq.x*0.59+cq.y*0.41+ct),2.0));
+            texel.rgb = min(texel.rgb + float3(0.16,0.34,0.40)*ce, float3(1.0,1.0,1.0));
+        @end
+        @if(o_fog)
         @if(o_alpha)
             texel = float4(lerp(texel.rgb, input.fog.rgb, input.fog.a), texel.a);
         @else

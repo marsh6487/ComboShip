@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_spot07_taki.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_spot07_object/object_spot07_object.h"
 #include "mods/extended_inventory.h" // Skijer's NEI: Seasons_* — Winter freezes it, Summer thaws it
@@ -154,7 +155,7 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_XLU_DISP++, 0x0A,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * 3) & 0x1FF), 32, 128, 1,
                                           frames * 0, ((frames * 3) & 0x1FF), 32, 128, 0, 3, 0, 3));
-            gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_000460);
+            SceneWater_DrawSurface(play, object_spot07_object_DL_000460, false);
         } else {
             gSPSegment(POLY_XLU_DISP++, 0x09,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * -1) & 0x7F), 32, 32, 1,
@@ -162,7 +163,7 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_XLU_DISP++, 0x0A,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * 3) & 0x1FF), 32, 128, 1,
                                           frames * 0, ((frames * 3) & 0x1FF), 32, 128, 0, 3, 0, 3));
-            gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_000BE0);
+            SceneWater_DrawSurface(play, object_spot07_object_DL_000BE0, false);
         }
     } else if (this->dyna.actor.params == 0) {
         gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_001F68);

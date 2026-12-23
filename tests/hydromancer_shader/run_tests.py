@@ -82,4 +82,5 @@ for game,setting in [('soh','OOT'),('mm','MM')]:
 assert 'CVarGetInteger(cvar, 0)' in (ROOT/'combo/render/HydromancerPreview.h').read_text()
 for p in paths:
     assert 'hydromancer_refraction' not in p.read_text()
-print('PASS independent default-off game scopes, no refraction shader')
+print('PASS default-off game preview scopes and no legacy refraction override')
+subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('living_materials.py'))], check=True)

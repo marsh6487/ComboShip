@@ -1696,6 +1696,9 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, HYDROMANCER_PREVIEW_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(HYDROMANCER_PREVIEW_MM_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(HYDROMANCER_PREVIEW_TOOLTIP));
+    AddWidget(path, SPIRITUAL_STONE_VFX_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(SPIRITUAL_STONE_VFX_MM_CVAR)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(SPIRITUAL_STONE_VFX_TOOLTIP));
     AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(SHADOW_PLAYER_MM_CVAR)
         .Options(CheckboxOptions().DefaultValue(ShadowPlayer_GetLegacyEnabled()).Tooltip(SHADOW_PLAYER_TOOLTIP));

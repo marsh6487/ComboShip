@@ -281,6 +281,45 @@ int main(int argc,char** argv) {
    }
   }
  }
+ // Expand real form combinations including the active Sapphire overlay and packed eye variants.
+ for(int form=0;form<6;++form) for(unsigned flags=0;flags<8;++flags) {
+  CCFeatures f{};
+  f.opt_toon=true;
+  f.opt_alpha=flags&1;
+  f.opt_fog=flags&2;
+  f.opt_spiritual_caustic=flags&4;
+  f.usedTextures[0]=true;
+  f.numInputs=1;
+  f.do_single[0][0]=f.do_single[0][1]=true;
+  f.c[0][0][3]=f.c[0][1][3]=SHADER_INPUT_1;
+  bool eye=flags&2;
+  f.opt_hydromancer=form==0; f.opt_hydromancer_eye=form==0&&eye;
+  f.opt_luminary=form==1; f.opt_luminary_eye=form==1&&eye;
+  f.opt_soulweaver=form==2; f.opt_soulweaver_eye=form==2&&eye;
+  f.opt_zephyr=form==3; f.opt_zephyr_eye=form==3&&eye;
+  f.opt_nightstalker=form==4; f.opt_nightstalker_eye=form==4&&eye;
+  f.opt_pyreborn=form==5; f.opt_pyreborn_eye=form==5&&eye;
+  f.opt_nightstalker_hair_mask=form==4&&!eye;
+  f.opt_pyreborn_hair_mask=form==5&&!eye;
+  auto vertex=GL::expand(current[0],f,true);
+  const auto expected=GetShaderVertexLayout(f).numFloats;
+  assert(GL::numFloats==expected && vertex.find("aFormPosition")!=std::string::npos);
+  auto fragment=GL::expand(current[0],f);
+  auto hlsl=DX::expand(current[1],f);
+  auto msl=Metal::expand(current[2],f);
+  assert(DX::raw_numFloats==expected&&Metal::raw_numFloats==expected);
+  for(const auto* shader : {&fragment,&hlsl,&msl}) {
+   assert(shader->find("medallionField")!=std::string::npos);
+   assert((shader->find("medallionScene")!=std::string::npos)==(form==0));
+   assert(shader->find("livingSurface")!=std::string::npos);
+  }
+  std::string id="form-"+std::to_string(form)+"-"+std::to_string(flags);
+  std::ofstream(output/(id+".vert"))<<vertex;
+  std::ofstream(output/(id+".frag"))<<fragment;
+  std::ofstream(output/(id+".hlsl"))<<hlsl;
+  std::ofstream(output/(id+".metal"))<<msl;
+  ++count;
+ }
  std::cout<<"PASS "<<count<<" Prism variants per backend; neutral shader output matches host baseline\n";
 }
 '''

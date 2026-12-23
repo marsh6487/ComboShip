@@ -70,6 +70,8 @@ struct Features {
     bool usedTextures[2]{};
     bool clamp[2][2]{};
     bool opt_fog = false, opt_grayscale = false, opt_toon = false, opt_alpha = false;
+    bool opt_hydromancer = false, opt_luminary = false, opt_soulweaver = false;
+    bool opt_zephyr = false, opt_nightstalker = false, opt_pyreborn = false;
     uint8_t numInputs = 0;
 };
 struct Transport {
@@ -128,6 +130,21 @@ int main() {
         }
     }
     assert(count == 5120);
+    Features full;
+    full.usedTextures[0] = full.usedTextures[1] = true;
+    for (auto& uv : full.clamp) uv[0] = uv[1] = true;
+    full.opt_fog = full.opt_grayscale = full.opt_alpha = true;
+    full.numInputs = 7;
+    for (bool* flag : {&full.opt_hydromancer, &full.opt_luminary, &full.opt_soulweaver,
+                       &full.opt_zephyr, &full.opt_nightstalker, &full.opt_pyreborn}) {
+        *flag = true;
+        full.opt_toon = false;
+        assert(GetShaderVertexLayout(full).numFloats == 48);
+        full.opt_toon = true;
+        assert(GetShaderVertexLayout(full).numFloats == 54);
+        *flag = false;
+        assert(GetShaderVertexLayout(full).numFloats == 51);
+    }
 }
 ''')
 
@@ -177,6 +194,9 @@ struct GfxRenderingAPIOGL {
  int mLastStencilMode=-1, mLastScissorEnabled=-1;
  unsigned mFrameCount=0; size_t mCurrentFrameBuffer=0;
  float mShadowEyePhase=-1.0f;
+ float mMedallionSeconds=0;
+ float MedallionSeconds() {return 1.f;}
+ struct Resources {void BeginFrame(){}} mMedallion;
  struct FB {int height=240;}; std::vector<FB> mFrameBuffers{FB{}};
  void SetPerDrawUniforms() {}
  void DrawTriangles(float*,size_t,size_t); void StartFrame();
@@ -313,6 +333,11 @@ struct Encoder {DepthStencilState* state=nullptr; int binds=0;
 }
 struct GfxRenderingAPIMetal {
 ''' + lighting_methods+'\n'+fields+r'''
+ struct Shader {bool medallion=false;} shader;
+ Shader* mShaderProgram=&shader;
+ struct Pool {void release(){assert(false);}} pool;
+ Pool* autorelease_pool=&pool;
+ bool BindMedallionTextures(){assert(false);return false;}
  struct FB {int mLastDepthTest=-1,mLastDepthMask=-1,mLastZmodeDecal=-1,mLastStencilMode=-1;
  MTL::Encoder encoder; MTL::Encoder* mCommandEncoder=&encoder;};
  FB mFramebuffers[1]; size_t mCurrentFramebuffer=0;

@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_ydan_hasi.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_ydan_objects/object_ydan_objects.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -189,7 +190,7 @@ void BgYdanHasi_Draw(Actor* thisx, PlayState* play) {
                                          1, play->gameplayFrames % 128, play->gameplayFrames % 128, 0x20, 0x20, -1, 1,
                                          1, 1));
         gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-        gSPDisplayList(POLY_XLU_DISP++, gDTWaterPlaneDL);
+        SceneWater_DrawSurface(play, gDTWaterPlaneDL, false);
 
         CLOSE_DISPS(play->state.gfxCtx);
     }

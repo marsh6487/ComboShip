@@ -3007,6 +3007,9 @@ typedef union Gfx {
         _g->words.w1 = (mode);                                        \
     } while (0)
 
+// Independent caustic overlay using the existing extension opcode; no form or eye mode change.
+#define gSPSpiritualStoneCaustics(pkt, enabled) gSPHydromancerMaterial(pkt, 0x400u | ((enabled) ? 1u : 0u))
+
 #define gSPModelOpacityPush(pkt, alpha)                                 \
     _DW({                                                               \
         Gfx* _g = (Gfx*)(pkt);                                          \

@@ -71,6 +71,7 @@ struct ShaderProgramMetal {
     uint8_t numFloats;
     bool usedTextures[SHADER_MAX_TEXTURES];
     bool markedForDeletion = false;
+    bool medallion = false, medallionScene = false;
     bool opt_toon = false;
 
     // hashed by msaa_level
@@ -128,8 +129,10 @@ struct FrameUniforms {
     simd::int1 frameCount;
     simd::float1 noiseScale;
     simd::float1 shadowEyePhase;
+    simd::float1 medallionSeconds;
 };
 
+static_assert(offsetof(FrameUniforms, medallionSeconds) == 12, "Metal form time must match the shader");
 static_assert(offsetof(FrameUniforms, shadowEyePhase) == 8, "Metal eye phase offset must match the shader");
 
 struct DrawUniforms {
@@ -210,6 +213,16 @@ class GfxRenderingAPIMetal final : public GfxRenderingAPI {
     bool MetalInit(SDL_Renderer* renderer);
 
   private:
+    struct MedallionResources {
+        MTL::Texture* field = nullptr;
+        MTL::Texture* scene = nullptr;
+        MTL::Texture* fallback = nullptr;
+        int source = -1;
+        bool captured = false;
+    } mMedallion;
+    bool BindMedallionTextures();
+    void CopyToTexture(int fb_src_id, MTL::Texture* target_texture, int srcX0, int srcY0, int srcX1, int srcY1,
+                       int dstX0, int dstY0);
     bool NonUniformThreadGroupSupported();
     void SetupScreenFramebuffer(uint32_t width, uint32_t height);
     // Elements that only need to be setup once

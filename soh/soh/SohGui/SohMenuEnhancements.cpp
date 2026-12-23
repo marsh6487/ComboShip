@@ -933,6 +933,10 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, HYDROMANCER_PREVIEW_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(HYDROMANCER_PREVIEW_OOT_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(HYDROMANCER_PREVIEW_TOOLTIP));
+    AddWidget(path, SPIRITUAL_STONE_VFX_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(SPIRITUAL_STONE_VFX_OOT_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(SPIRITUAL_STONE_VFX_TOOLTIP));
     AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(SHADOW_PLAYER_OOT_CVAR)
         .RaceDisable(false)
@@ -1295,12 +1299,14 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("DisableLinkSpinWithGoronPot"))
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip("Link will not spin when the Goron Pot starts to spin."));
-    AddWidget(path, "Hyrule Field", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
+    AddWidget(path, "Grass and Water", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
     AddWidget(path, "Dynamic Grass", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldGrass.Enabled"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Adds windblown grass and wildflowers that bend as you pass. Decorative grass cannot be cut."));
+            "Adds windblown grass in Hyrule Field, Kokiri Forest, Sacred Forest Meadow, Lost Woods, Kakariko, "
+            "the Graveyard, Zora's River and Lon Lon Ranch. "
+            "Decorative grass cannot be cut."));
     AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("FieldGrass.Density"))
         .RaceDisable(false)
@@ -1311,12 +1317,20 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(IntSliderOptions().Min(6).Max(20).DefaultValue(14).Format("%d").Tooltip(
             "Range in adult player heights. Lower this to reduce distant grass work."));
+    AddWidget(path, "Hyrule Field Distant Grass", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Distant"))
+        .RaceDisable(false)
+        .Options(
+            ComboboxOptions()
+                .ComboMap({ { 0, "Off" }, { 1, "Light" }, { 2, "Dense" } })
+                .DefaultIndex(1)
+                .Tooltip("Adds a third grass layer beyond the usual distance. Light is recommended for performance."));
     AddWidget(path, "Dynamic Water", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Enabled"))
         .RaceDisable(false)
-        .Options(
-            CheckboxOptions().DefaultValue(false).Tooltip("Adds moving ripples, refraction, caustics and shoreline "
-                                                          "foam to Hyrule Field on D3D11 and desktop OpenGL."));
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Adds moving ripples, refraction, caustics and shoreline "
+            "foam to supported OoT water surfaces on D3D11 and desktop OpenGL."));
     AddWidget(path, "Water Reflections", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Reflections"))
         .RaceDisable(false)
@@ -1333,7 +1347,7 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(
             CheckboxOptions().DefaultValue(false).Tooltip("Write [FieldPerf] FPS, median and 95th percentile frame "
-                                                          "times to the log every 180 frames in Hyrule Field."));
+                                                          "times to the log every 180 frames in the current scene."));
     AddWidget(path, "Draw Distance", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
     AddWidget(path, "Increase Actor Draw Distance: %dx", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("DisableDrawDistance"))

@@ -13,6 +13,16 @@ with tempfile.TemporaryDirectory() as td:
                     "-I" + str(root), str(Path(__file__).with_name("test_actions.c")),
                     "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
+    for compiler, flags in (
+        (os.environ.get("CC", "cc"), ["-std=c11"]),
+        (os.environ.get("CXX", "c++"), ["-x", "c++", "-std=c++20", "-Wno-missing-field-initializers",
+                                        "-DHYDRO_HOST_MM", "-DGBI_FLOAT_MTX", "-DGBI_S32_VTX"]),
+    ):
+        liquid = Path(td) / "liquid"
+        subprocess.run([compiler, *flags, "-DF3DEX_GBI_2", "-Wall", "-Wextra", "-Werror",
+                        "-I" + str(root), "-I" + str(root / "libultraship/include"),
+                        str(Path(__file__).with_name("test_liquid.c")), "-lm", "-o", str(liquid)], check=True)
+        subprocess.run([str(liquid)], check=True)
 inc = (root / "combo/gameplay/hydromancer/HydromancerPlayer.inc").read_text()
 assert inc.count("ItemMagic_Consume(") == 1
 assert inc.count("ItemMagic_HasEnough(") == 1

@@ -64,6 +64,11 @@ void GfxRenderingAPIOGL::SetUniforms(ShaderProgram* prg) const {
 }
 
 void GfxRenderingAPIOGL::SetPerDrawUniforms() {
+    if (mCurrentShaderProgram->medallionTimeLocation >= 0) {
+        glUniform1f(mCurrentShaderProgram->medallionTimeLocation, mMedallionSeconds);
+        const auto& fb = mFrameBuffers[mCurrentFrameBuffer];
+        mMedallion.Bind(mCurrentShaderProgram->medallionScene, fb.fbo, fb.width, fb.height);
+    }
     glUniform1f(mCurrentShaderProgram->prim_depth_location, mCurrentPrimDepth);
     if (mCurrentShaderProgram->shadowEyePhaseLocation >= 0) {
         glUniform1f(mCurrentShaderProgram->shadowEyePhaseLocation, mShadowEyePhase);
@@ -272,6 +277,7 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
         { "o_grayscale", cc_features.opt_grayscale },
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
+        { "o_medallion", UsesMedallionField(cc_features) },
         { "o_model_opacity", cc_features.opt_model_opacity },
         { "o_shadow_eye", cc_features.opt_shadow_eye },
         { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
@@ -299,6 +305,7 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
         { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
         { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
         { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
+        { "o_spiritual_caustic", cc_features.opt_spiritual_caustic },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
@@ -398,6 +405,7 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
                                      { "o_fog", cc_features.opt_fog },
                                      { "o_grayscale", cc_features.opt_grayscale },
                                      { "o_toon", cc_features.opt_toon },
+                                     { "o_medallion", UsesMedallionField(cc_features) },
                                      { "o_alpha", cc_features.opt_alpha },
                                      { "o_inputs", cc_features.numInputs },
                                      { "update_floats", (InvokeFunc)UpdateFloats },
@@ -450,6 +458,7 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
 }
 
 void GfxRenderingAPIOGL::ClearShaderCache() {
+    mMedallion.Release();
 #ifndef USE_OPENGLES
     mFieldWaterPass.Release();
 #endif
@@ -543,6 +552,11 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
         ++cnt;
     }
 
+    if (UsesMedallionField(cc_features)) {
+        prg->attribLocations[cnt] = glGetAttribLocation(shader_program, "aFormPosition");
+        prg->attribSizes[cnt] = 3;
+        ++cnt;
+    }
     for (int i = 0; i < cc_features.numInputs; i++) {
         char name[16];
         snprintf(name, sizeof(name), "aInput%d", i + 1);
@@ -584,6 +598,12 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
     prg->toon_debug_location = glGetUniformLocation(shader_program, "toon_debug");
 
     LoadShader(prg);
+    if (UsesMedallionField(cc_features)) {
+        prg->medallionTimeLocation = glGetUniformLocation(shader_program, "medallion_seconds");
+        prg->medallionScene = cc_features.opt_hydromancer;
+        glUniform1i(glGetUniformLocation(shader_program, "medallionField"), 6);
+        glUniform1i(glGetUniformLocation(shader_program, "medallionScene"), 7);
+    }
 
     if (cc_features.usedTextures[0]) {
         GLint sampler_location = glGetUniformLocation(shader_program, "uTex0");
@@ -895,6 +915,8 @@ void GfxRenderingAPIOGL::StartFrame() {
     mStencilMode = (int)StencilMode::Off;
     mFrameCount++;
     mShadowEyePhase = GetShadowEyeGlowPhase();
+    mMedallionSeconds = MedallionSeconds();
+    mMedallion.BeginFrame();
     mLastStencilMode = -1; // SOH [Enhancement] re-apply stencil state on the frame's first draw
 }
 

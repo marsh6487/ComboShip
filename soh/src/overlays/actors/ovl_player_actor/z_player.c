@@ -117,6 +117,8 @@ void func_8083C0E8(Player* this, PlayState* play);
 #include "mods/pak_loader/pak_loader.h"
 #include "mods/o2r_loader/o2r_loader.h"
 #include "mods/spiritual_stones/spiritual_stones.h"
+#include "../../../../../combo/render/SpiritualStoneVfxDraw.h"
+#include "../../../../../combo/render/MedallionFrame.h"
 #include "expansions/ssbb/ssbb_spawn.h"
 #include "expansions/ssbb/ssbb_global.c"
 #include "expansions/ssbb/ssbb_spawn.c"
@@ -10776,6 +10778,7 @@ void Player_Action_80842180(Player* this, PlayState* play) {
 
         if (!func_8083C484(this, &speedTarget, &yawTarget)) {
             if (SpiritualStone_KokiriWalkActive()) {
+                SpiritualStoneVfx_Mark(this, STONE_VFX_EMERALD, fabsf(speedTarget) > 0.25f);
                 speedTarget *= 1.5f;
             }
 
@@ -14272,6 +14275,7 @@ static void Player_DispatchAction(PlayState* play, Player* player, Input* input,
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     s32 pad;
 
+    SpiritualStoneVfx_Begin(play, this, SPIRITUAL_STONE_VFX_OOT_CVAR, play->sceneNum);
     BgTokiSwd_UpdateTimePedestalFill(play, this);
     sControlInput = input;
     Seasons_FilterPlayerInput(play, this, input);
@@ -15277,6 +15281,10 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
             Player_LuminaryDrawEcho(play, this, &target);
         }
     }
+    if (pyrebornBody || nightstalkerBody || zephyrBody || soulweaverBody || luminaryBody || waterPreview ||
+        cosmeticMode) {
+        MedallionFrame_Emit(play, this, LINK_IS_ADULT ? 68.0f : 44.0f);
+    }
     if (pyrebornBody) {
         PyrebornMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     } else if (nightstalkerBody) {
@@ -15300,6 +15308,12 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     } else if (shadowPlayer) {
         ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     }
+
+    const char* stoneModel = O2rLoader_HasActiveModel() ? O2rLoader_GetForcedName() : NULL;
+    const s32 stoneVisible = localBody && (!stoneModel || strcmp(stoneModel, "garo") != 0) &&
+                             (!nightstalkerBody || NightstalkerMaterialPhase(this) == 0) && soulweaverOpacity >= 32;
+    const s32 stoneCaustics = SpiritualStoneVfx_WantsCaustics(play, this, SPIRITUAL_STONE_VFX_OOT_CVAR, stoneVisible);
+    SpiritualStoneVfx_BeginCaustics(play, stoneCaustics);
 
     // Garo form replaces Player_DrawImpl with a null-body pass — its skel is
     // a custom non-Link-compatible 19-bone rig, so Link's draw logic can't
@@ -15355,6 +15369,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
         }
     }
 
+    SpiritualStoneVfx_EndCaustics(play, stoneCaustics);
     if (pyrebornBody) {
         PyrebornMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
     } else if (nightstalkerBody) {
@@ -15383,6 +15398,8 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     NightstalkerDraw(play, this, localBody);
     PyrebornDraw(play, this, localBody);
     if (localBody) {
+        if (cullDList == gCullBackDList)
+            SpiritualStoneVfx_Draw(play, this, Gfx_SetupDL_25Xlu, SPIRITUAL_STONE_VFX_OOT_CVAR, stoneVisible);
         ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL_25Xlu, SWORD_BEAM_OOT_CVAR, shadowPlayer);
     }
 
@@ -15850,6 +15867,7 @@ void func_8084AEEC(Player* this, f32* arg1, f32 arg2, s16 arg3) {
     // inline copy of it is gone. Zora's Sapphire swim boost is ours and has no handler, and it has
     // to scale the step target as well as the cap — the old inline block multiplied both.
     if (SpiritualStone_ZoraSwimActive()) {
+        SpiritualStoneVfx_Mark(this, STONE_VFX_SAPPHIRE, fabsf(arg2) > 0.25f);
         temp2 *= 2.0f;
         arg2 *= 2.0f;
     }
@@ -16385,10 +16403,13 @@ void Player_Action_8084BF1C(Player* this, PlayState* play) {
         phi_f2 = -1.0f;
     }
 
+    const s32 rubyClimb = SpiritualStone_GoronClimbActive();
+    if (rubyClimb)
+        SpiritualStoneVfx_Mark(this, STONE_VFX_RUBY, ABS(sp84) > 8 || ABS(sp80) > 8);
     this->skelAnime.playSpeed =
         phi_f2 * phi_f0 +
         phi_f2 * (IsClimbStatActive() ? GetClimbStatValue() : CVarGetInteger(CVAR_ENHANCEMENT("ClimbSpeed"), 0)) +
-        phi_f2 * (SpiritualStone_GoronClimbActive() ? 2 : 0);
+        phi_f2 * (rubyClimb ? 2 : 0);
 
     if (this->av2.actionVar2 >= 0) {
         if ((this->actor.wallPoly != NULL) && (this->actor.wallBgId != BGCHECK_SCENE)) {

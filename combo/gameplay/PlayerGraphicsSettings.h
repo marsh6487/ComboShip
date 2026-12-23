@@ -8,6 +8,12 @@
 #define SWORD_BEAM_MM_CVAR "gEnhancements.Graphics.SwordBeamMM"
 #define SHADOW_PLAYER_OOT_CVAR "gEnhancements.Graphics.ShadowPlayerOoT"
 #define SHADOW_PLAYER_MM_CVAR "gEnhancements.Graphics.ShadowPlayerMM"
+#define SPIRITUAL_STONE_VFX_OOT_CVAR "gEnhancements.Graphics.SpiritualStoneVfxOoT"
+#define SPIRITUAL_STONE_VFX_MM_CVAR "gEnhancements.Graphics.SpiritualStoneVfxMM"
+#define SPIRITUAL_STONE_VFX_LABEL "Spiritual Stone VFX"
+#define SPIRITUAL_STONE_VFX_TOOLTIP                                                                            \
+    "Show the elemental shimmer only while an owned Spiritual Stone passive is enabled; intensifies when the " \
+    "corresponding speed bonus is used."
 #define HYDROMANCER_PREVIEW_OOT_CVAR "gEnhancements.Graphics.HydromancerPreviewOoT"
 #define HYDROMANCER_PREVIEW_MM_CVAR "gEnhancements.Graphics.HydromancerPreviewMM"
 #define HYDROMANCER_PREVIEW_LABEL "Hydromancer Material Preview"

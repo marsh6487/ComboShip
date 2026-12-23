@@ -1,5 +1,7 @@
 #pragma once
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <cstddef>
 #include <cmath>
 #include <cstdint>
@@ -27,6 +29,15 @@ struct Uniforms {
     }
 };
 static_assert(sizeof(Uniforms) == 112 && sizeof(Vertex) == 28);
+// Live room water bounds are copied into the frame. Never dereference game
+// memory from interpolated frames or retain a collision pointer across warps.
+struct Pool {
+    float x, y, z, width, depth;
+    bool Contains(float px, float pz) const {
+        return px >= x - 1.f && px <= x + width + 1.f && pz >= z - 1.f && pz <= z + depth + 1.f;
+    }
+};
+
 struct Batch {
     Uniforms params{};
     std::vector<Vertex> vertices;
@@ -34,10 +45,73 @@ struct Batch {
     bool active = false;
     bool reflect = true, lightMode = false;
     float seconds = 0, light = 1;
-    void Reset() { active = false; slots = 0; vertices.clear(); }
+    std::array<Pool, 32> pools{};
+    unsigned count = 0, next = 0;
+    bool actor = false;
+    void Reset() {
+        active = actor = false;
+        slots = count = next = 0;
+        vertices.clear();
+    }
+    void Bounds(unsigned field, uint16_t extent, int32_t value) {
+        if (!active || actor || count == pools.size()) return;
+        Pool& p = pools[count];
+        if (field == 10) {
+            p.y = float(value);
+            next = 11;
+        } else if (field == next && field == 11 && extent) {
+            p.x = float(value);
+            p.width = float(extent);
+            next = 12;
+        } else {
+            if (field == next && field == 12 && extent) {
+                p.z = float(value);
+                p.depth = float(extent);
+                ++count;
+            }
+            next = 0;
+        }
+    }
+
+    // Sloped river runs can straddle successive water boxes. Require a
+    // substantial horizontal projection and a point near the authored level.
+    // A vertical fall or bank must never get a horizontal reflection.
+    template <typename V>
+    bool IsSurface(const V& a, const V& b, const V& c, bool original, bool textured, std::string_view material) const {
+        const float lo = std::min({a.wy, b.wy, c.wy}), hi = std::max({a.wy, b.wy, c.wy});
+        if (original && hi - lo < .5f &&
+            (std::abs(a.wy + 60.f) < .5f || std::abs(a.wy + 315.f) < .5f)) return true;
+        if ((!actor && (!textured || !count)) || !std::isfinite(lo + hi)) return false;
+        // The Kokiri overlay is white foam on top of the real water.
+        if (material.ends_with("/s04_kawa_03_3DA00") || material.ends_with("/object_spot07_object_Tex_005530"))
+            return false;
+        const float ux = b.wx - a.wx, uy = b.wy - a.wy, uz = b.wz - a.wz;
+        const float vx = c.wx - a.wx, vy = c.wy - a.wy, vz = c.wz - a.wz;
+        const float nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx;
+        if (!(ny*ny > .0001f && nx*nx + nz*nz <= .16f * ny*ny)) return false;
+        if (actor) return true; // Bracketed water display list only, including moving levels.
+        const float x = (a.wx + b.wx + c.wx)/3.f, z = (a.wz + b.wz + c.wz)/3.f;
+        // The extended Lost Woods pool raises the swim boundary to +1 while
+        // retaining the stock -20 mesh. The original collision is still -20.
+        const bool woodsPool = lo == -20.f && hi == lo &&
+                               material.ends_with("/spot10_scene/spot10_room_3Tex_0052A8");
+        for (unsigned i=0; i<count; ++i) {
+            const Pool& p = pools[i];
+            if (woodsPool && p.y == 1.f && p.Contains(x,z)) return true;
+            if (p.y < lo - 3.f || p.y > hi + 3.f) continue;
+            if (p.Contains(x,z)) return true;
+            // Long shore triangles sometimes extend beyond the swimmable area.
+            auto touches = [&](const V& v) {
+                return std::abs(v.wy-p.y) <= 3.f && p.Contains(v.wx,v.wz);
+            };
+            if (touches(a) || touches(b) || touches(c)) return true;
+        }
+        return false;
+    }
     void Begin(uint32_t flags, uint32_t tick, float interpolation) {
         Reset();
         active = true;
+        actor = (flags & 4096) != 0;
         lightMode = (flags & 2048) != 0;
         reflect = !lightMode && (flags & 512) != 0;
         light = std::clamp(float(flags & 511) / 205.f, .30f, 1.06f);

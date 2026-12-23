@@ -18,6 +18,8 @@
 SaveContext gSaveContext;
 PlayState* gPlayState;
 int zoraWaterLook;
+uintptr_t gSegments[NUM_SEGMENTS];
+static int dynamicWater;
 static int alwaysThawed, legacyIce, registrations, deletions, alive[2], causticY;
 static int previewSeason = -2, waterScrolls, frozenWaterScrolls;
 static PlayState play;
@@ -32,6 +34,9 @@ static const void* registeredHeader;
 const void* sZorasDomainEntranceTextures[] = { gZorasDomainDayEntranceTex, gZorasDomainNightEntranceTex };
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (!strcmp(name, CVAR_ENHANCEMENT("FieldWater.Enabled"))) {
+        return dynamicWater;
+    }
     if (!strcmp(name, CVAR_ENHANCEMENT("AlwaysThawedZorasDomain"))) {
         return alwaysThawed;
     }
@@ -94,6 +99,10 @@ Mtx* Matrix_NewMtx(GraphicsContext* current, char* file, s32 line) {
 }
 void gSPDisplayList(Gfx* command, Gfx* list) {
     __gSPDisplayList(command, list);
+}
+void Gfx_DrawDListXlu(PlayState* current, Gfx* list) {
+    REQUIRE(current == &play);
+    gSPDisplayList(current->state.gfxCtx->polyXlu.p++, list);
 }
 void gSPSegment(void* command, int segment, uintptr_t base) {
     __gSPSegment((Gfx*)command, segment, base);
@@ -162,6 +171,18 @@ static void CheckDraw(BgSpot07Taki* actor, int frozen) {
     const void* water = type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460;
     const void* ice = type ? object_spot07_object_DL_003210 : object_spot07_object_DL_001CF0;
     REQUIRE(HasList(translucent, gfx.polyXlu.p, water) == !frozen);
+    int markers = 0;
+    for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
+        if (cmd->words.w0 >> 24 == G_FIELD_GRASS) {
+            REQUIRE(((cmd->words.w0 >> 16) & 255) == (markers ? 8 : 7));
+            if (!markers) {
+                REQUIRE(cmd->words.w0 & 4096);
+                REQUIRE(cmd[1].words.w1 == (uintptr_t)water);
+            }
+            ++markers;
+        }
+    }
+    REQUIRE(markers == (dynamicWater && !frozen ? 2 : 0));
     REQUIRE(HasList(opaque, gfx.polyOpa.p, ice) == frozen);
     REQUIRE(alive[type] == frozen);
     REQUIRE(!memcmp(&gSaveContext, &saveBefore, sizeof(gSaveContext)));
@@ -313,12 +334,47 @@ static void WideWaterRestoration(void) {
     REQUIRE(!memcmp(&nei, &neiBefore, sizeof(nei)));
 }
 
+static void RoomSurfaces(void) {
+    REQUIRE(FieldGrass_InScene(SCENE_HYRULE_FIELD) && FieldGrass_InScene(SCENE_KOKIRI_FOREST) &&
+            FieldGrass_InScene(SCENE_KAKARIKO_VILLAGE) && FieldGrass_InScene(SCENE_SACRED_FOREST_MEADOW) &&
+            FieldGrass_InScene(SCENE_LOST_WOODS) && FieldGrass_InScene(SCENE_GRAVEYARD) &&
+            FieldGrass_InScene(SCENE_ZORAS_RIVER) && FieldGrass_InScene(SCENE_LON_LON_RANCH) &&
+            !FieldGrass_InScene(SCENE_ZORAS_DOMAIN) && !FieldGrass_InScene(SCENE_STABLE));
+    Configure(0, -1, 0, 0);
+    WaterBox boxes[] = {
+        { .room = 3, .xMin = 70000, .ySurface = -115, .zMin = -73000, .xLength = 200, .zLength = 530 },
+        { .room = -1, .xLength = 80, .zLength = 80, .ySurface = -32000 },
+        { .room = 0, .xLength = 80, .zLength = 0 },
+    };
+    CollisionHeader header = { .numWaterBoxes = ARRAY_COUNT(boxes), .waterBoxes = boxes };
+    play.colCtx.colHeader = &header;
+    Gfx* cursor = translucent;
+    REQUIRE(!SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent);
+    REQUIRE(SceneWater_BeginRoom(&play, &cursor, 3) && cursor == translucent + 4);
+    REQUIRE((int32_t)translucent[1].words.w1 == -115 && (int32_t)translucent[2].words.w1 == 70000 &&
+            (int32_t)translucent[3].words.w1 == -73000);
+    REQUIRE((translucent[2].words.w0 & 65535) == 200 && (translucent[3].words.w0 & 65535) == 530);
+    boxes[0].room = 1;
+    play.sceneNum = SCENE_ZORAS_RIVER;
+    cursor = translucent;
+    REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 4);
+    play.sceneNum = SCENE_BOTTOM_OF_THE_WELL;
+    cursor = translucent;
+    REQUIRE(!SceneWater_BeginRoom(&play, &cursor, 2) && cursor == translucent);
+    REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 4);
+    play.colCtx.colHeader = NULL;
+}
+
 int main(void) {
     gPlayState = &play;
     play.state.gfxCtx = &gfx;
     play.colCtx.dyna.bgActorMax = ARRAY_COUNT(alive);
     ActorMatrix();
+    dynamicWater = 1;
+    ActorMatrix();
     LiveToggle();
+    RoomSurfaces();
+    dynamicWater = 0;
     WaterAndCaustics();
     WinterWaterScroll();
     WideWaterRestoration();

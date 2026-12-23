@@ -1318,6 +1318,52 @@ static void shadowEyeTest() {
 #endif
 
 #ifdef GFX_HAS_HYDROMANCER
+static void medallionFrameTest() {
+    Fixture f;
+    configure(f, 1);
+    auto& rsp = *f.gfx.mRsp;
+    rsp.geometry_mode |= G_LIGHTING;
+    rsp.modelview_matrix_stack_size = 1;
+    auto& mat = rsp.modelview_matrix_stack[0];
+    mat[0][2] = -64;
+    mat[1][1] = 64;
+    mat[3][0] = 10;
+    mat[3][1] = 12;
+    mat[3][2] = 14;
+    rsp.P_matrix[0][0] = rsp.P_matrix[1][1] = 1;
+    rsp.P_matrix[2][3] = -1;
+    auto& v = rsp.loaded_vertices[0];
+    v.wx = 2;
+    v.wy = 44;
+    v.wz = -2;
+    v.nx = .25f;
+    v.ny = .5f;
+    v.nz = .75f;
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto mode = [&](unsigned value) {
+        cmd.words.w1 = value;
+        gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    };
+    auto draw = [&] {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, false);
+        const auto layout = GetShaderVertexLayout(f.backend.active->features);
+        require(f.gfx.mBufVboLen == 3 * layout.numFloats, "medallion stream stride matches the backend");
+        return f.gfx.mBufVbo + layout.normalOffset;
+    };
+    mode(0x800);
+    mode(1);
+    const auto* data = draw();
+    require(data[0] == .25f && data[1] == .5f && data[2] == .75f, "R3 normal faces the camera");
+    require(data[3] == .25f && data[4] == .125f && data[5] == .5f, "actor yaw, height and origin define R3 position");
+    f.gfx.Flush();
+    mode(0);
+    mode(2);
+    require(draw()[5] == -5000.f, "a following echo cannot inherit the player frame");
+    std::cout << "PASS medallion body frame, view normal, vertex stride and echo isolation\n";
+}
+
 static void hydromancerTest() {
     Fixture f;
     configure(f, 1);
@@ -1335,6 +1381,19 @@ static void hydromancerTest() {
     auto features = draw();
     require(features.opt_hydromancer && features.opt_toon && !features.opt_hydromancer_eye,
             "lit water draws reuse the normal lane");
+    cmd.words.w1 = 0x401;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    features=draw();
+    require(features.opt_spiritual_caustic && features.opt_hydromancer,
+            "sapphire caustic and existing water form must coexist");
+    f.gfx.mRsp->geometry_mode &= ~G_LIGHTING;
+    require(!draw().opt_spiritual_caustic, "unlit effect geometry cannot inherit sapphire caustics");
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    cmd.words.w1 = 0x400;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    features=draw();
+    require(!features.opt_spiritual_caustic && features.opt_hydromancer,
+            "sapphire pop restores material without changing the form");
     auto& eye = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
     auto native = std::make_shared<Texture>();
     auto packedEye = std::make_shared<Texture>();
@@ -2041,6 +2100,68 @@ static void fieldWaterTest() {
         g.SpReset();
         require(!w.active && !g.mFieldProbe.mode,"frame reset");
     }
+    for (unsigned test=0; test<10; ++test) {
+        Fixture f;
+        configure(f, test==4 ? 0 : 1);
+        auto& g=f.gfx;
+        auto& rsp=*g.mRsp;
+        g.mCurDimensions.width=1280; g.mCurDimensions.height=720;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f;
+        rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1;
+        rsp.P_matrix[3][1]=test==6 ? 100 : -104;
+        rsp.P_matrix[3][2]=-12;
+        F3DGfx cmd{};
+        auto cursor=&cmd;
+        auto command=[&](unsigned slot, unsigned flags, unsigned value) {
+            cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(slot<<16)|flags;
+            cmd.words.w1=value;
+            gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        const bool actor = test==5 || test==7;
+        command(7,205+(actor?4096:0),1);
+        if (!actor) {
+            // The Kokiri Forest pool, with a second offscreen box and a malformed packet.
+            command(12,100,0);
+            command(10,0,-120);
+            command(11,500,-100000);
+            command(12,500,84000);
+            command(10,0,-12);
+            command(11,1400,73);
+            if (test!=8) command(12,1040,-588);
+        }
+        for (int i=0;i<3;++i) {
+            auto& v=rsp.loaded_vertices[i];
+            v.wx=(test==1 ? 1900.f : 200.f)+(i==1 ? 60.f : 0.f);
+            v.wz=-435.f+(i==2 ? 60.f : 0.f);
+            v.wy=actor ? -1313.f : (test==2 ? 0.f : -12.f);
+            if ((test==3 || test==7) && i==1) v.wy+=125.f;
+            if (test==9 && i==1) v.wy+=6.f;
+        }
+        if (test==9) g.SetIndexedTrianglesEnabled(true);
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        command(8,0,0);
+        const bool expected=test==0 || test==5 || test==9;
+        require(f.backend.waterVertices==(expected?3u:0u),"water level, extent, slope, texture and camera guards");
+        require(f.backend.triangles==(expected?0u:1u),"stock fallback outside the water surface");
+        require(!g.mFieldWater.actor && !g.mFieldWater.count && !g.mFieldWater.next,"bounded room/actor packet reset");
+    }
+    {
+        FieldWater::Batch w;
+        w.Begin(205, 0, 0.f);
+        w.Bounds(10, 0, 1);
+        w.Bounds(11, 507, 1864);
+        w.Bounds(12, 597, -1127);
+        struct P { float wx, wy, wz; };
+        const P a{1896,-20,-1069}, b{1896,-20,-630}, c{2341,-20,-630};
+        constexpr auto pool = "scenes/shared/spot10_scene/spot10_room_3Tex_0052A8";
+        require(w.IsSurface(a,b,c,false,true,pool) && !w.IsSurface(a,b,c,false,true,"other"),
+                "Lost Woods replacement pool retains a separate swim level");
+        w.pools[0].x = 0;
+        require(!w.IsSurface(a,b,c,false,true,pool), "Lost Woods still requires the pool bounds");
+    }
     FieldWater::FrameProbe probe;
     for (int i=0;i<=180;++i) {
         probe.Start(); probe.mode=512; probe.water=i%2;
@@ -2063,6 +2184,34 @@ static void fieldGrassTest() {
     require(!IsGround("scenes/shared/spot00_scene/s00_road_01_41180") &&
             !IsGround("scenes/shared/spot00_scene/s00_kabe_01_11300") &&
             !IsGround("@mm:scenes/shared/spot00_scene/spot00_sceneTex_01B398"), "exclude roads, walls and MM");
+    require(IsGround("__OTR__alt/scenes/shared/spot04_scene/s04_yuka_01r_46800") &&
+            IsGround("scenes/shared/spot05_scene/sp5_yuka_01_62180") &&
+            IsGround("scenes/shared/spot10_scene/s10_yuka_01r_AD00") &&
+            IsGround("scenes/shared/spot04_scene/spot04_sceneTex_010618") &&
+            IsGround("scenes/shared/spot10_scene/spot10_sceneTex_00FC30") &&
+            IsGround("custom/prelude/spot01_scene/recipe8_tex0"), "four additional turf materials");
+    require(IsGround("scenes/shared/spot02_scene/s2_yuka_01_58B00") &&
+            IsGround("scenes/shared/spot02_scene/spot02_room_1Tex_00E308") &&
+            IsGround("@oot:alt/scenes/shared/spot03_scene/s03_yuka_01_24A80") &&
+            IsGround("scenes/shared/spot03_scene/spot03_sceneTex_009D58") &&
+            IsGround("__OTR__alt/scenes/shared/spot20_scene/s20_yuka_01_67300") &&
+            IsGround("scenes/shared/spot20_scene/s20_yuka_02_71B00") &&
+            IsGround("scenes/shared/spot20_scene/spot20_sceneTex_00D1E0"),
+            "Graveyard, Zora's River and Lon Lon Ranch turf");
+    require(!IsGround("scenes/shared/spot02_scene/s02_yuka_05_11100") &&
+            !IsGround("scenes/shared/spot02_scene/spot02_room_1Tex_016D88") &&
+            !IsGround("scenes/shared/spot02_scene/s2_tsuchi_01_4C300") &&
+            !IsGround("scenes/shared/spot03_scene/s03_yuka_02_2BD80") &&
+            !IsGround("scenes/shared/spot03_scene/s03_yuka_03_2F280") &&
+            !IsGround("scenes/shared/spot03_scene/spot03_sceneTex_008D58") &&
+            !IsGround("scenes/shared/spot20_scene/s20_road_01_45100") &&
+            !IsGround("scenes/shared/spot20_scene/s20_road_02_4F900") &&
+            !IsGround("@mm:scenes/shared/spot20_scene/s20_yuka_01_67300"),
+            "exclude grave paths, river stone, water, ranch track and MM");
+    require(!IsGround("scenes/shared/spot10_scene/sp10_yuka_02_45380") &&
+            !IsGround("scenes/shared/spot01_scene/s01_yuka_02_83100") &&
+            !IsGround("scenes/shared/spot05_scene/spot05_sceneTex_011360") &&
+            !IsGround("scenes/shared/spot04_scene/s04_kawa_01_3C500"), "exclude dirt, mixed edges and water");
     for (int tier=1; tier<=3; ++tier) {
         Fixture f;
         configure(f,1);
@@ -2086,19 +2235,19 @@ static void fieldGrassTest() {
             cmd.words.w1=value;
             gfx_field_grass_handler_custom(&g,&cursor);
         };
-        auto frame=[&](const char* path,uint32_t tick, bool paused=false) {
+        auto frame=[&](const char* path,uint32_t tick, bool paused=false, unsigned distant=0) {
             command(0,tier|(14<<2)|(unsigned(paused)<<9),tick);
             command(1,0,60<<16);
             for (int j=2;j<=4;++j) command(j,-12,65536-150);
-            command(5,205,0);
+            command(5,205,distant);
             require(g.mFieldGrass.active && g.mFieldGrass.input.player.z<0, "signed world packet");
             texture->init->Path="redirected/field.png";
             g.GfxDpSetTextureImage(G_IM_FMT_RGBA,G_IM_SIZ_32b,64,path,0,loaded.raw_tex_metadata,nullptr);
             loaded.raw_tex_metadata=r.texture_to_load.raw_tex_metadata;
             auto v=rsp.loaded_vertices;
-            v[0].wx=-1920; v[0].wy=0; v[0].wz=0;
-            v[1].wx=1920; v[1].wy=0; v[1].wz=0;
-            v[2].wx=0; v[2].wy=0; v[2].wz=-1920;
+            v[0].wx=-3600; v[0].wy=0; v[0].wz=0;
+            v[1].wx=3600; v[1].wy=0; v[1].wz=0;
+            v[2].wx=0; v[2].wy=0; v[2].wz=-3600;
             beginRun(g,true);
             g.GfxSpTri1(0,1,2,false);
             g.Flush();
@@ -2131,12 +2280,19 @@ static void fieldGrassTest() {
                 "packed RGB shader matches the submitted vertex format");
 #endif
         require(frame(path,21)==grass, "same tick is deterministic");
+        auto light=frame(path,21,false,1);
+        auto dense=frame(path,21,false,2);
+        require(light.size()>grass.size() && dense.size()>light.size(), "both distant layers increase coverage");
+        require(std::equal(grass.begin(),grass.end(),light.begin()) &&
+                std::equal(grass.begin(),grass.end(),dense.begin()), "whole R2 vertex stream stays byte-identical");
+        require(light==frame(path,21,false,1), "distant layer is deterministic");
+        require(frame(path,21)==grass, "R2 restored when distant layer is disabled");
         require(frame(path,22)!=grass, "wind advances");
         g.mInterpolationT=.1f;
         auto paused=frame(path,23,true);
         g.mInterpolationT=.7f;
         require(frame(path,23,true)==paused,"paused wind and player");
-        require(frame("unrelated",24).empty(), "no stale geometry");
+        require(frame("unrelated",24,false,1).empty(), "no stale near or distant geometry");
         command(0,0,0);
         command(5,0,0);
         require(!g.mFieldGrass.active,"interrupted field command");
@@ -2191,6 +2347,7 @@ int main(int argc, char** argv) {
     if (!reference) shadowEyeTest();
 #endif
 #ifdef GFX_HAS_HYDROMANCER
+    if (!reference) medallionFrameTest();
     if (!reference) hydromancerTest();
 #endif
 #ifdef GFX_HAS_LUMINARY

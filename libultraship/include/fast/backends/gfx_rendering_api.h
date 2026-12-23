@@ -29,6 +29,13 @@ struct ShaderVertexLayout {
     size_t numFloats;
 };
 
+// A lit form carries the camera normal followed by its player-relative position.
+template <typename Features> constexpr bool UsesMedallionField(const Features& features) {
+    return features.opt_toon &&
+           (features.opt_hydromancer || features.opt_luminary || features.opt_soulweaver || features.opt_zephyr ||
+            features.opt_nightstalker || features.opt_pyreborn);
+}
+
 template <typename Features> constexpr ShaderVertexLayout GetShaderVertexLayout(const Features& features) {
     size_t offset = 4; // clip-space position
     for (size_t texture = 0; texture < 2; ++texture) {
@@ -37,7 +44,8 @@ template <typename Features> constexpr ShaderVertexLayout GetShaderVertexLayout(
         }
     }
     offset += (features.opt_fog ? 4 : 0) + (features.opt_grayscale ? 4 : 0);
-    return { offset, offset + (features.opt_toon ? 3 : 0) + features.numInputs * (features.opt_alpha ? 4 : 3) };
+    const size_t vectors = (features.opt_toon ? 3 : 0) + (UsesMedallionField(features) ? 3 : 0);
+    return { offset, offset + vectors + features.numInputs * (features.opt_alpha ? 4 : 3) };
 }
 
 // A legacy Metal template has no normal attribute, so input indices remain unchanged while

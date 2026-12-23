@@ -42,6 +42,7 @@
  */
 
 #include "spiritual_stones.h"
+#include "mods/nei_save.h"
 
 #include "gameplay/FaroresWindLocation.h"
 #include <libultraship/bridge.h> // CVarGetInteger
@@ -103,6 +104,11 @@ inline SpiritualStonesSaveData& State() {
 // without a restart.
 inline bool StonesEnabled() {
     return CVarGetInteger("gMods.SpiritualStones.Enabled", 1) != 0;
+}
+
+inline bool StoneOwned(int stone) {
+    return stone >= 0 && stone < SPIRITUAL_STONE_COUNT &&
+           (Nei_Save()->ootQuestItems & (1u << (OOT_QUEST_KOKIRI_EMERALD + stone))) != 0;
 }
 
 // ============================================================================
@@ -380,7 +386,7 @@ extern "C" void SpiritualStone_TogglePassive(s32 stone) {
     if (!StonesEnabled()) {
         return;
     }
-    if (stone < 0 || stone >= SPIRITUAL_STONE_COUNT) {
+    if (!StoneOwned(stone)) {
         return;
     }
     State().passive[stone] = !State().passive[stone];
@@ -390,19 +396,19 @@ extern "C" s32 SpiritualStone_KokiriWalkActive(void) {
     if (!StonesEnabled()) {
         return 0;
     }
-    return State().passive[SPIRITUAL_STONE_KOKIRI];
+    return State().passive[SPIRITUAL_STONE_KOKIRI] && StoneOwned(SPIRITUAL_STONE_KOKIRI);
 }
 
 extern "C" s32 SpiritualStone_GoronClimbActive(void) {
     if (!StonesEnabled()) {
         return 0;
     }
-    return State().passive[SPIRITUAL_STONE_GORON];
+    return State().passive[SPIRITUAL_STONE_GORON] && StoneOwned(SPIRITUAL_STONE_GORON);
 }
 
 extern "C" s32 SpiritualStone_ZoraSwimActive(void) {
     if (!StonesEnabled()) {
         return 0;
     }
-    return State().passive[SPIRITUAL_STONE_ZORA];
+    return State().passive[SPIRITUAL_STONE_ZORA] && StoneOwned(SPIRITUAL_STONE_ZORA);
 }

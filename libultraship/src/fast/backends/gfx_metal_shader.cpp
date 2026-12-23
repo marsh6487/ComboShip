@@ -21,6 +21,7 @@
 #include <ship/resource/ResourceManager.h>
 #include "spdlog/spdlog.h"
 #include "fast/interpreter.h"
+using Fast::UsesMedallionField;
 // MARK: - String Helpers
 
 #define RAND_NOISE                                                                                                  \
@@ -236,6 +237,7 @@ MTL::VertexDescriptor* gfx_metal_build_shader(std::string& result, size_t& numFl
         { "o_grayscale", cc_features.opt_grayscale },
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
+        { "o_medallion", UsesMedallionField(cc_features) },
         { "o_model_opacity", cc_features.opt_model_opacity },
         { "o_shadow_eye", cc_features.opt_shadow_eye },
         { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
@@ -263,6 +265,7 @@ MTL::VertexDescriptor* gfx_metal_build_shader(std::string& result, size_t& numFl
         { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
         { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
         { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
+        { "o_spiritual_caustic", cc_features.opt_spiritual_caustic },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
@@ -305,12 +308,16 @@ MTL::VertexDescriptor* gfx_metal_build_shader(std::string& result, size_t& numFl
     // SPDLOG_INFO(result);
     // SPDLOG_INFO("====================================");
     const auto layout = Fast::GetShaderVertexLayout(cc_features);
-    const bool missingNormal = cc_features.opt_toon && raw_numFloats + 3 == layout.numFloats;
-    if (missingNormal) {
+    // Older templates can omit either the new position or both vectors.
+    const size_t vectors = UsesMedallionField(cc_features) ? 6 : cc_features.opt_toon ? 3 : 0;
+    const size_t skipped = layout.numFloats - raw_numFloats;
+    if (skipped != 0 && skipped <= vectors) {
+        const size_t firstInput = layout.normalOffset + vectors - skipped;
         for (size_t index = 0; index < vertex_index; ++index) {
             auto* attribute = vertex_descriptor->attributes()->object(index);
-            attribute->setOffset(Fast::GetShaderVertexAttributeOffset(attribute->offset() / sizeof(float), layout,
-                                                                     true) * sizeof(float));
+            if (attribute->offset() >= firstInput * sizeof(float)) {
+                attribute->setOffset(attribute->offset() + skipped * sizeof(float));
+            }
         }
     }
     vertex_descriptor->layouts()->object(0)->setStride(layout.numFloats * sizeof(float));

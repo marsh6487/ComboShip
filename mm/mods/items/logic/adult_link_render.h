@@ -63,6 +63,8 @@ typedef struct {
     u8 echoOpacity;
     u8 eligible;
     u8 localBody;
+    u8 stoneVisible;
+    u8 stoneCaustics;
 } AdultMedallionDrawScope;
 
 void Player_AdultMedallionResolve(PlayState* play, Player* player, s32 thirdPerson, AdultMedallionDrawScope* scope);

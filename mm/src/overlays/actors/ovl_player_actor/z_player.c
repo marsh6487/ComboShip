@@ -120,6 +120,10 @@ static void Player_BanjoMoveWithGravity(PlayState* play, Player* player, void (*
 #include "mods/o2r_loader/o2r_loader.h"
 #include "mods/oot_asset_loader/oot_asset_loader.h"
 #include "mods/spiritual_stones/spiritual_stones.h"
+#define STONE_VFX_HOST_MM
+#include "../../../../../combo/render/SpiritualStoneVfxDraw.h"
+#undef STONE_VFX_HOST_MM
+#include "../../../../../combo/render/MedallionFrame.h"
 #include "mods/boss_remains/boss_remains.h"
 #include "overlays/actors/ovl_En_M_Thunder/z_en_m_thunder.h"
 #include "mods/forms/custom_forms.h"
@@ -8348,6 +8352,7 @@ void func_808379C0(PlayState* play, Player* this) {
 
         // Spiritual Stone: Goron's Ruby — lift carryable actors 2x faster (same accessor as climb)
         if (SpiritualStone_GoronClimbActive()) {
+            SpiritualStoneVfx_MarkLift(this);
             PlayerAnimation_PlayOnceSetSpeed(play, &this->skelAnime, anim, 2.0f);
         } else {
             Player_Anim_PlayOnce(play, this, anim);
@@ -14208,6 +14213,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     f32 temp_fv0;
     f32 temp_fv1;
 
+    SpiritualStoneVfx_Begin(play, this, SPIRITUAL_STONE_VFX_MM_CVAR, play->sceneId);
     sPlayerControlInput = input;
     Player_BanjoFilterTargetInput(play, this, input);
 
@@ -15248,12 +15254,18 @@ void Player_AdultMedallionResolve(PlayState* play, Player* p, s32 thirdPerson, A
         if (scope->bodyMaterial)
             scope->cosmeticFlags = Nei_Save()->medallionCosmeticFlags;
     }
+    scope->stoneVisible = scope->bodyOpacity >= 32 && scope->bodyMaterial != NIGHTSTALKER_MATERIAL_VEIL &&
+                          scope->bodyMaterial != NIGHTSTALKER_MATERIAL_BLINK &&
+                          scope->bodyMaterial != NIGHTSTALKER_MATERIAL_HIDDEN;
+    scope->stoneCaustics = SpiritualStoneVfx_WantsCaustics(play, p, SPIRITUAL_STONE_VFX_MM_CVAR, scope->stoneVisible);
 }
 
 void Player_AdultMedallionPush(PlayState* play, const AdultMedallionDrawScope* scope) {
+    SpiritualStoneVfx_BeginCaustics(play, scope->stoneCaustics);
     if (!scope->bodyMaterial)
         return;
     OPEN_DISPS(play->state.gfxCtx);
+    MedallionFrame_Emit(play, GET_PLAYER(play), AdultLink_GetItemPresentationHeight());
     // All six existing body IDs use exactly these paired eye/material commands.
     MedallionCosmetic_Push(POLY_OPA_DISP, POLY_XLU_DISP, scope->bodyMaterial, scope->cosmeticFlags);
     if (scope->bodyOpacity < 255) {
@@ -15266,6 +15278,7 @@ void Player_AdultMedallionPush(PlayState* play, const AdultMedallionDrawScope* s
 void Player_AdultMedallionFinish(PlayState* play, Player* p, const AdultMedallionDrawScope* scope) {
     if (!scope->eligible)
         return;
+    SpiritualStoneVfx_EndCaustics(play, scope->stoneCaustics);
     if (scope->bodyMaterial) {
         OPEN_DISPS(play->state.gfxCtx);
         if (scope->bodyOpacity < 255) {
@@ -15284,6 +15297,8 @@ void Player_AdultMedallionFinish(PlayState* play, Player* p, const AdultMedallio
     ZephyrDraw(play, p, scope->localBody);
     NightstalkerDraw(play, p, scope->localBody);
     PyrebornDraw(play, p, scope->localBody);
+    SpiritualStoneVfx_Draw(play, p, Gfx_SetupDL25_Xlu, SPIRITUAL_STONE_VFX_MM_CVAR,
+                           scope->localBody && scope->stoneVisible);
 }
 
 void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
@@ -15333,6 +15348,10 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
             Player_LuminaryDrawEcho(play, this, &target);
         }
     }
+    if (pyrebornBody || nightstalkerBody || zephyrBody || soulweaverBody || luminaryBody || waterPreview ||
+        cosmeticMode) {
+        MedallionFrame_Emit(play, this, 44.0f);
+    }
     if (pyrebornBody) {
         PyrebornMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     } else if (nightstalkerBody) {
@@ -15357,6 +15376,11 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
         ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
     }
 
+    const s32 stoneVisible =
+        localBody && (!nightstalkerBody || NightstalkerMaterialPhase(this) == 0) && soulweaverOpacity >= 32;
+    const s32 stoneCaustics = SpiritualStoneVfx_WantsCaustics(play, this, SPIRITUAL_STONE_VFX_MM_CVAR, stoneVisible);
+    SpiritualStoneVfx_BeginCaustics(play, stoneCaustics);
+
     OverrideLimbDrawFlex bodyOverride = overrideLimbDraw;
     if (overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault && this->transformation == PLAYER_FORM_HUMAN &&
         !TransformMasks_IsTransformedAny() &&
@@ -15367,6 +15391,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
                     this->transformation, 0, this->actor.shape.face, bodyOverride, Player_PostLimbDrawGameplay,
                     &this->actor);
 
+    SpiritualStoneVfx_EndCaustics(play, stoneCaustics);
     if (pyrebornBody) {
         PyrebornMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
     } else if (nightstalkerBody) {
@@ -15395,6 +15420,8 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     NightstalkerDraw(play, this, localBody);
     PyrebornDraw(play, this, localBody);
     if (localBody) {
+        if (cullDList == gCullBackDList)
+            SpiritualStoneVfx_Draw(play, this, Gfx_SetupDL25_Xlu, SPIRITUAL_STONE_VFX_MM_CVAR, stoneVisible);
         ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL25_Xlu, SWORD_BEAM_MM_CVAR, shadowPlayer);
     }
 
@@ -16061,6 +16088,7 @@ void func_8084748C(Player* this, f32* speed, f32 speedTarget, s16 yawTarget) {
 
     // Spiritual Stone: Zora's Sapphire — swim 2x (scale both the speed cap and the target)
     if (SpiritualStone_ZoraSwimActive()) {
+        SpiritualStoneVfx_Mark(this, STONE_VFX_SAPPHIRE, fabsf(speedTarget) > 0.25f);
         maxSpeed *= 2.0f;
         speedTarget *= 2.0f;
     }
@@ -17571,6 +17599,7 @@ void Player_Action_13(Player* this, PlayState* play) {
 
         // Spiritual Stone: Kokiri's Emerald — walk/run 1.5x
         if (SpiritualStone_KokiriWalkActive()) {
+            SpiritualStoneVfx_Mark(this, STONE_VFX_EMERALD, fabsf(speedTarget) > 0.25f);
             speedTarget *= 1.5f;
         }
 
@@ -19221,8 +19250,10 @@ void Player_Action_50(Player* this, PlayState* play) {
 
     if (GameInteractor_Should(VB_SET_CLIMB_SPEED, true, &var_fv1)) {
         // Spiritual Stone: Goron's Ruby — climb +2 (var_fv1 is the ±1 direction sign)
-        this->skelAnime.playSpeed =
-            var_fv1 * (var_fv0 + (SpiritualStone_GoronClimbActive() ? 2 : 0) + ComboRpg_ClimbBonus());
+        const s32 rubyClimb = SpiritualStone_GoronClimbActive();
+        if (rubyClimb)
+            SpiritualStoneVfx_Mark(this, STONE_VFX_RUBY, ABS_ALT(yStick) > 8 || ABS_ALT(xStick) > 8);
+        this->skelAnime.playSpeed = var_fv1 * (var_fv0 + (rubyClimb ? 2 : 0) + ComboRpg_ClimbBonus());
     }
 
     if (this->av2.actionVar2 >= 0) {

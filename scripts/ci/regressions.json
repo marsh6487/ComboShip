@@ -521,6 +521,12 @@
   {
     "suite": "render",
     "origin": "gate",
+    "name": "Spiritual Stone VFX ownership, activity, visibility and caustics",
+    "run": "python3 -B tests/spiritual_stone_vfx/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
     "name": "MM adult and seasonal medallion body scopes, local ability effects and actual-rig echoes",
     "run": "python3 -B tests/medallion_adult_mm/run_tests.py"
   },

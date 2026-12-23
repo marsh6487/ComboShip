@@ -15,7 +15,7 @@ using Gfx = int;
 struct Vec3f { f32 x, y, z; };
 struct Vec3s { s16 x, y, z; };
 struct Mtx { int bytes[16]; };
-struct MtxF { float xx,xy,xz,xw,yx,yy,yz,yw,zx,zy,zz,zw; };
+struct MtxF { float xx,xy,xz,xw,yx,yy,yz,yw,zx,zy,zz,zw,ww; };
 struct List { Gfx* p; Gfx* d; };
 struct GraphicsContext { List polyOpa, polyXlu; };
 struct PlayState;
@@ -134,6 +134,22 @@ static void SkelAnime_DrawFlexLodWithXlu(PlayState* play, void** skel, Vec3s* jo
     joints[0].x=123; // test only: real player joint table must remain untouched
     ++draws;
 }
+static int stoneEnabled, stoneBegins, stoneEnds, stoneDraws;
+#define SPIRITUAL_STONE_VFX_MM_CVAR "stone_mm"
+static int SpiritualStoneVfx_WantsCaustics(PlayState*, Player*, const char*, int visible) { return stoneEnabled && visible; }
+static void SpiritualStoneVfx_BeginCaustics(PlayState*, int enabled) { stoneBegins += !!enabled; }
+static void SpiritualStoneVfx_EndCaustics(PlayState*, int enabled) { stoneEnds += !!enabled; }
+static void SpiritualStoneVfx_Draw(PlayState*, Player*, void (*)(GraphicsContext*), const char*, int visible) { stoneDraws += !!(visible && stoneEnabled); }
+static f32 AdultLink_GetItemPresentationHeight() { return 68.f; }
+static Mtx* SkinMatrix_MtxFToNewMtx(GraphicsContext*, MtxF* src) {
+    static Mtx root;
+    assert(src->xx==68 && src->yy==68 && src->zz==68 && src->ww==1);
+    assert(src->xw==1 && src->yw==2 && src->zw==3);
+    return &root;
+}
+#define gSPMatrix(pkt, root, flags) (*(pkt)=0x810)
+#define gSPPopMatrix(pkt, flags) (*(pkt)=0x811)
+#include "combo/render/MedallionFrame.h"
 #include "native_extracted.inc"
 #include "adult_callbacks.inc"
 #include "echo_extracted.inc"
@@ -176,9 +192,11 @@ int main() {
         int opaTag=(cosmeticFlags&1)?0:0x100;
         int xluTag=(cosmeticFlags&1)?0:0x200;
         if(appearance) {
-            assert(gfx.polyOpa.p==opaBuf+2 && gfx.polyXlu.p==xluBuf+2);
-            assert(opaBuf[0]==(opaTag|materials[appearance]) && opaBuf[1]==opaTag);
-            assert(xluBuf[0]==(xluTag|materials[appearance]) && xluBuf[1]==xluTag);
+            assert(gfx.polyOpa.p==opaBuf+5 && gfx.polyXlu.p==xluBuf+5);
+            assert(opaBuf[0]==0x810 && opaBuf[1]==0x800 && opaBuf[2]==0x811);
+            assert(xluBuf[0]==0x810 && xluBuf[1]==0x800 && xluBuf[2]==0x811);
+            assert(opaBuf[3]==(opaTag|materials[appearance]) && opaBuf[4]==opaTag);
+            assert(xluBuf[3]==(xluTag|materials[appearance]) && xluBuf[4]==xluTag);
         } else assert(gfx.polyOpa.p==opaBuf && gfx.polyXlu.p==xluBuf);
         for(int i=0;i<6;++i) assert(calls[i]==1 && localBodySeen[i]==1);
     }
@@ -198,8 +216,8 @@ int main() {
     gfx.polyOpa.p=opaBuf;gfx.polyXlu.p=xluBuf;
     Player_AdultMedallionPush(&play,&scope);
     Player_AdultMedallionFinish(&play,&local,&scope);
-    assert(opaBuf[0]==0x103 && opaBuf[1]==(0x400|87) && opaBuf[2]==0x500 && opaBuf[3]==0x100);
-    assert(xluBuf[0]==0x203 && xluBuf[1]==(0x400|87) && xluBuf[2]==0x500 && xluBuf[3]==0x200);
+    assert(opaBuf[3]==0x103 && opaBuf[4]==(0x400|87) && opaBuf[5]==0x500 && opaBuf[6]==0x100);
+    assert(xluBuf[3]==0x203 && xluBuf[4]==(0x400|87) && xluBuf[5]==0x500 && xluBuf[6]==0x200);
     gfx.polyOpa.p=opaBuf;gfx.polyXlu.p=xluBuf;
     memset(calls,0,sizeof(calls));
     Player_AdultMedallionResolve(&play,&local,0,&scope);
@@ -207,6 +225,21 @@ int main() {
     Player_AdultMedallionFinish(&play,&local,&scope);
     assert(gfx.polyOpa.p==opaBuf && gfx.polyXlu.p==xluBuf);
     for(int i=0;i<6;++i) assert(calls[i]==1 && !localBodySeen[i]);
+
+    // Stone caustic scope does not replace the active form. Hidden and first-person bodies cannot draw it.
+    stoneEnabled=1;
+    active=ready=1;
+    gfx.polyOpa.p=opaBuf; gfx.polyXlu.p=xluBuf;
+    Player_AdultMedallionResolve(&play,&local,1,&scope);
+    assert(scope.stoneVisible && scope.stoneCaustics && scope.bodyMaterial==1);
+    Player_AdultMedallionPush(&play,&scope);
+    Player_AdultMedallionFinish(&play,&local,&scope);
+    assert(stoneBegins==1 && stoneEnds==1 && stoneDraws==1);
+    Player_AdultMedallionResolve(&play,&local,0,&scope);
+    Player_AdultMedallionPush(&play,&scope);
+    Player_AdultMedallionFinish(&play,&local,&scope);
+    assert(stoneBegins==1 && stoneEnds==1 && stoneDraws==1);
+    stoneEnabled=0;
 
     void* selectedRig[21]{};
     void* childRig[21]{};
