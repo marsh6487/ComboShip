@@ -1,5 +1,6 @@
 // Real mode/input/magic bodies; heap, object, collider registration and drawing are boundaries.
 #include "global.h"
+#include "tests/fixtures/medallion_item_inactive.h"
 #include "mods/items/custom_items.h"
 #include "mods/items/helpers/equip_helper.h"
 #include "gameplay/OcarinaItemInput.h"

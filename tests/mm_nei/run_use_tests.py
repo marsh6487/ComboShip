@@ -382,6 +382,7 @@ caller_prefix=r'''
 #include "variables.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
+#include "tests/fixtures/medallion_item_inactive.h"
 #include <assert.h>
 #include <stdio.h>
 SaveContext gSaveContext;

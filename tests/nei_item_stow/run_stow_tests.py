@@ -28,7 +28,7 @@ def player_functions(negative=False, test_deity_button=False):
     source = extract.functions(raw)
     use = source["Player_UseItem"]
     end = use.index("            if ((play->bombchuBowlingStatus == 0)")
-    body = use[:end] + "\n}\n}\n}\n"
+    body = '#include "tests/fixtures/medallion_item_inactive.h"\n' + use[:end] + "\n}\n}\n}\n"
     body += "\n".join(source[name] for name in
                       ("Player_PutAwayHeldItem", "Player_ActionHandler_Roll", "Player_InitItemAction"))
     if test_deity_button:
@@ -61,7 +61,7 @@ if __name__ == "__main__":
         (folder / "stow_player.inc").write_text(player_functions(negative, test_deity_button))
         binary = str(folder / "stow")
         defines = ["-DTEST_FIERCE_DEITY_BUTTON"] if test_deity_button else []
-        subprocess.run([os.environ.get("CC", "cc"), *flags(), *defines, "-I" + str(folder),
+        subprocess.run([os.environ.get("CC", "cc"), *flags(), *defines, "-I" + str(folder), "-I" + str(ROOT),
                         "-Werror=implicit-function-declaration", "-ffunction-sections", "-fdata-sections",
                         str(ROOT / "tests/nei_item_stow/stow_contract_test.c"),
                         "-Wl,--gc-sections", "-o", binary], check=True)

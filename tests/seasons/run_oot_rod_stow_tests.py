@@ -145,6 +145,6 @@ with tempfile.TemporaryDirectory(prefix='oot-rod-stow-') as directory:
     sanitize = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie'] if '--sanitize' in sys.argv else []
     combined = ['-DCOMBO_BUILD'] if '--combo' in sys.argv else []
     subprocess.run([os.environ.get('CC', 'cc'), *flags(), *combined, '-O1', '-w', '-Werror=implicit-function-declaration',
-                    '-I'+str(folder), '-I'+str(ROOT/'combo/menu'), '-ffunction-sections', '-fdata-sections',
+                    '-I'+str(folder), '-I'+str(ROOT), '-I'+str(ROOT/'combo/menu'), '-ffunction-sections', '-fdata-sections',
                     *sanitize, str(path), '-Wl,--gc-sections', '-lm','-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, env={**os.environ, 'ASAN_OPTIONS':'detect_leaks=0'})
