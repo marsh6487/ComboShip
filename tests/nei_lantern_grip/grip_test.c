@@ -1,5 +1,6 @@
 // Execute the real final player hand-override order with resource/PAK boundaries.
 #include "global.h"
+#include "../fixtures/medallion_pose_inactive.h"
 #include "din_fire_sword.h"
 #include "mods/items/custom_items.h"
 #include "mods/pak_loader/pak_loader.h"

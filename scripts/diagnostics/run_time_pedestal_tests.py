@@ -321,6 +321,7 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
             buttons_source[buttons_source.index('extern "C" {'):])
         # No MM transformation or sword hand-model registration is active in these cases.
         (build / "render_boundaries.cpp").write_text('#include "time_pedestal_fixture.h"\n'
+            '#include "tests/fixtures/medallion_pose_inactive.h"\n'
             'extern "C" {\n'
             'Gfx *gPlayerLeftHandOpenDLs[4]{}, *sPlayerRightHandOpenDLs[4]{};\n'
             'void DinFireSword_CopyHandModel(Player*, void*, void*) {}\n'
