@@ -21,6 +21,7 @@ enum {
     SEASON_SUMMER = 1, SEASON_WINTER = 3, PLAYER_BOOTS_KOKIRI = 0, PLAYER_BOOTS_IRON = 1,
     PLAYER_STATE2_IDLE_FIDGET = 1, PLAYER_STATE2_CRAWLING = 2, PLAYER_STATE2_FOOTSTEP = 4,
     NA_SE_PL_WALK_GROUND = 0x0800, NA_SE_PL_WALK_SAND = 0x0801,
+    NA_SE_PL_WALK_WATER0 = 0x0804, NA_SE_PL_JUMP_WATER0 = 0x0814, NA_SE_PL_LAND_WATER0 = 0x0824,
     NA_SE_PL_WALK_HEAVYBOOTS = 0x08B0, NA_SE_PL_JUMP = 0x0810, NA_SE_PL_LAND = 0x0820,
     NA_SE_PL_JUMP_HEAVYBOOTS = 0x08B1, NA_SE_PL_LAND_HEAVYBOOTS = 0x08B2,
     NA_SE_PL_HOBBERBOOTS_LV = 0x08C9, SFX_FLAG = 0x0800, COUNT_STEPS = 0, R_UPDATE_RATE = 3,
@@ -79,6 +80,10 @@ s32 MmSfx_PlayEx(u16 id, Vec3f* pos, u8 token, f32* freq, f32* vol, s8* reverb) 
     captureMm(id, pos, freq, vol);
     return mmAvailable && acceptMm;
 }
+// Deku fixture never enables either alternate water-step mode.
+u8 Hydromancer_IsActive(Player* self) { return 0; }
+static inline int MedallionCosmeticWaterSteps(Player* self) { return 0; }
+static inline void HydroFootstep(Player* self, int heavy) { require(0, "inactive water step emitted a ripple"); }
 s32 RocBoots_OnWater(void) { return 0; }
 s32 SeasonWeather_ParticleSeasonForPlay(void* play) { return winter ? SEASON_WINTER : SEASON_SUMMER; }
 void func_800F4010(Vec3f* pos, u16 id, f32 param) {

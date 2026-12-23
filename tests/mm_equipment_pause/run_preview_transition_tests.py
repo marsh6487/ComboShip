@@ -25,6 +25,8 @@ FOLDER = ROOT / "mm/src/overlays/kaleido_scope/ovl_kaleido_scope"
 def gpu_fixture():
     source = (ROOT / "libultraship/src/fast/interpreter.cpp").read_text()
     code = r'''
+#include "fast/FieldGrass.h"
+namespace FieldGrass = Fast::FieldGrass;
 #define G_IM_SIZ_4b 0
 #define G_IM_SIZ_8b 1
 #undef G_IM_SIZ_16b
@@ -39,9 +41,14 @@ def gpu_fixture():
 struct ResourceStub {
     struct Init { std::string Path; } init;
     uint8_t* ImageData = nullptr;
+    bool HasBaselineShadowHair = false;
     Init* GetInitData() { return &init; }
     std::shared_ptr<ResourceStub> GetShadowVariant() {
         check(false, "equipment preview must not prepare a world-player shadow variant");
+        return {};
+    }
+    std::shared_ptr<ResourceStub> GetHydromancerEyeVariant() {
+        check(false, "equipment preview must not prepare a medallion eye variant");
         return {};
     }
 };
@@ -49,6 +56,7 @@ struct RawTexMetadata {
     float h_byte_scale = 1, v_pixel_scale = 1;
     std::shared_ptr<ResourceStub> resource, shadowOriginal;
     uint8_t autumnForestLayer = 0, zoraCosmeticLayer = 0;
+    bool fieldGrass = false;
 };
 struct TextureTile { uint32_t palette=0,fmt=0,siz=2,cms=0,cmt=0,masks=0,maskt=0,shifts=0,shiftt=0,line_size_bytes=64,tmem=0,tmem_index=0,uls=0,ult=0,lrs=124,lrt=124; };
 struct LoadedTexture { uint32_t line_size_bytes=64,size_bytes=2048,full_image_line_size_bytes=64,orig_size_bytes=2048,tex_flags=0;RawTexMetadata raw_tex_metadata;const uint8_t* addr=nullptr;bool masked=false,blended=false; };
@@ -59,6 +67,8 @@ struct MaskedTexture { const void* replacementData=nullptr; };
 class Interpreter {
   public:
     Rdp state;Rdp* mRdp=&state;Backend backend;Backend* mRapi=&backend;
+    FieldGrass::Meadow mFieldGrass;
+    uint8_t mHydromancerMode = 0;
     const ResourceStub* mPreludeMaterialBoundResources[2]={};
     std::map<std::string_view,MaskedTexture> mMaskedTextures;
     struct ModelTint { uint8_t a; };
@@ -467,7 +477,7 @@ def main():
         cpp, exe = Path(folder) / "preview.cpp", Path(folder) / "preview"
         cpp.write_text(fixture())
         command = [os.environ.get("CXX", "c++"), "-std=c++20", "-I" + str(ROOT), "-I" + str(ROOT / "mm"),
-                   "-I" + str(ROOT / "combo"), "-I" + str(ROOT / "combo/menu"), "-I" + str(ROOT / "mm/assets"), str(cpp), "-o", str(exe)]
+                   "-I" + str(ROOT / "combo"), "-I" + str(ROOT / "combo/menu"), "-I" + str(ROOT / "mm/assets"), "-I" + str(ROOT / "libultraship/include"), str(cpp), "-o", str(exe)]
         if args.sanitize:
             command += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
         subprocess.run(command, check=True)

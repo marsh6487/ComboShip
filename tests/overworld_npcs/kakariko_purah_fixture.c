@@ -5,6 +5,10 @@
 #include "din_fire_sword.h"
 #include "soh/src/overlays/actors/ovl_En_Viewer/kakariko_purah.c"
 
+#define MEDALLION_COLLISION_FIXTURE_EXTERNAL
+#include "tests/fixtures/medallion_collision_inactive.h"
+#undef MEDALLION_COLLISION_FIXTURE_EXTERNAL
+
 SaveContext gSaveContext;
 static PlayState sPlay;
 static Player sPlayer;
