@@ -450,6 +450,9 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
 }
 
 void GfxRenderingAPIOGL::ClearShaderCache() {
+#ifndef USE_OPENGLES
+    mFieldWaterPass.Release();
+#endif
     mShaderProgramPool.clear();
 }
 
@@ -730,6 +733,13 @@ void GfxRenderingAPIOGL::SubmitIndexedTriangles(const uint16_t* indices, size_t 
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexCount * sizeof(uint16_t), indices, GL_STREAM_DRAW);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_SHORT, nullptr);
 }
+
+#ifndef USE_OPENGLES
+bool GfxRenderingAPIOGL::DrawFieldWater(const FieldWater::Batch& batch) {
+    const auto& fb = mFrameBuffers[mCurrentFrameBuffer];
+    return fb.has_depth_buffer && mFieldWaterPass.Draw(batch, fb.width, fb.height, fb.invertY);
+}
+#endif
 
 void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
     DrawTrianglesInternal(buf_vbo, buf_vbo_len, buf_vbo_num_tris, nullptr);

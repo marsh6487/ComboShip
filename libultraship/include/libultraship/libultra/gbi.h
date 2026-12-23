@@ -175,6 +175,16 @@
 #define G_MODEL_OPACITY_PUSH 0x2c
 #define G_MODEL_OPACITY_POP 0x2d
 #define G_HYDROMANCER_MATERIAL 0x2e
+#define G_FIELD_GRASS 0x2f
+
+// Inline data only. Replayed display lists never dereference a player or scene pointer.
+#define gSPFieldGrass(pkt, field, lo, value)                               \
+    do {                                                                    \
+        Gfx* _g = (Gfx*)(pkt);                                              \
+        _g->words.w0 = _SHIFTL(G_FIELD_GRASS, 24, 8) |                       \
+                       _SHIFTL(field, 16, 8) | _SHIFTL(lo, 0, 16);          \
+        _g->words.w1 = (uint32_t)(value);                                    \
+    } while (0)
 #define G_DL_OTR_HASH 0x31
 #define G_VTX_OTR_HASH 0x32
 #define G_MARKER 0x33

@@ -196,9 +196,14 @@ void Interpreter::Flush() {
         mRapi->SetToonLighting(mRsp->toon_light_dir, mRsp->toon_light_color, mRsp->toon_ambient);
         // With no reused vertices the records already form the exact expanded
         // stream. Avoid an extra index upload/map when it cannot save anything.
-        if (mBufUsesIndices && mBufIndexedVertices < mBufIndexLen) {
+        const bool waterDrawn = !mFieldWater.vertices.empty() &&
+                                mFieldWater.vertices.size() == 3 * mBufVboNumTris &&
+                                mRapi->DrawFieldWater(mFieldWater);
+        if (waterDrawn) mFieldProbe.water = true;
+        mFieldWater.vertices.clear();
+        if (!waterDrawn && mBufUsesIndices && mBufIndexedVertices < mBufIndexLen) {
             mRapi->DrawIndexedTriangles(mBufVbo, mBufVboLen, mBufIndices, mBufIndexLen, mBufVertexStride);
-        } else {
+        } else if (!waterDrawn) {
             mRapi->DrawTriangles(mBufVbo, mBufVboLen, mBufVboNumTris);
         }
         mBufVboLen = 0;
@@ -1958,6 +1963,7 @@ void Interpreter::AdjustWidthHeightForScale(uint32_t& width, uint32_t& height, u
 }
 
 void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx* vertices) {
+    if (mFieldWater.active) mFieldWater.Mark(dest_index, n_vertices, false);
     if (!mVertexInterpolation.empty()) {
         vertices = static_cast<const F3DVtx*>(ResolveInterpolatedVertices(vertices, mVertexInterpolation));
     }
@@ -2125,7 +2131,7 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if ((mMedallionEyeStream && mHydromancerMode && mHydromancerMode != 9) ||
+        if (((mFieldGrass.active || mFieldWater.active) && mRsp->modelview_matrix_stack_size) || (mMedallionEyeStream && mHydromancerMode && mHydromancerMode != 9) ||
             ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
             d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
@@ -2878,6 +2884,17 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                               use_grayscale, comb->shader_id0, comb->shader_id1 | tm * SHADER_OPT(TEXEL0_CLAMP_S), tile);
     }
 
+    if (mFieldGrass.active && mRsp->modelview_matrix_stack_size && !is_rect && usedTextures[0] && primaryTexture) {
+        const auto& metadata=mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
+        const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
+        if (metadata.fieldGrass || (init && FieldGrass::IsGround(init->Path))) {
+            auto world=[](const LoadedVertex* v) {
+                return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
+            };
+            mFieldGrass.ground.Add(world(v1),world(v2),world(v3));
+        }
+    }
+
     // Capture ONLY recognized aperture triangles with the same UV coordinates
     // as the normal shader. This does not substitute eye geometry or textures.
     if (mMedallionEyeStream && !is_rect && usedTextures[0] && primaryTexture &&
@@ -2914,6 +2931,22 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                          !(usedTextures[0] && usedTextures[1] &&
                            mRenderingState.mTextures[0] == mRenderingState.mTextures[1]);
     if (mBufVboLen != 0 && indexable != mBufIndexable) Flush();
+    if (mFieldWater.active) {
+        // Keep the stock records in the same batch for unsupported backends,
+        // changed packs, invalid camera state and views from underneath.
+        bool surface = !is_rect && mRsp->modelview_matrix_stack_size &&
+                       mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx) &&
+                       (std::abs(v1->wy + 60.f) < .5f || std::abs(v1->wy + 315.f) < .5f) &&
+                       std::abs(v1->wy - v2->wy) < .5f && std::abs(v1->wy - v3->wy) < .5f;
+        if (surface && mFieldWater.vertices.empty()) {
+            surface = mFieldWater.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color);
+        }
+        surface = surface && mFieldWater.params.eyeTime[2] * 60.f > v1->wy;
+        if (mBufVboLen && surface != !mFieldWater.vertices.empty()) Flush();
+        if (surface) {
+            for (auto* v : v_arr) mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1);
+        }
+    }
     mBufIndexable = indexable;
     const uint64_t triangleMask = indexable ? (uint64_t{1} << vtx1_idx) | (uint64_t{1} << vtx2_idx) |
                                                 (uint64_t{1} << vtx3_idx) : 0;
@@ -3390,6 +3423,7 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
     mRdp->texture_to_load.siz = size;
     mRdp->texture_to_load.width = width;
     mRdp->texture_to_load.tex_flags = texFlags;
+    rawTexMetdata.fieldGrass = mFieldGrass.active && rawTexMetdata.resource && texPath && FieldGrass::IsGround(texPath);
     rawTexMetdata.autumnForestLayer = rawTexMetdata.resource && texPath ? AutumnForestLayer(texPath) : 0;
     rawTexMetdata.zoraCosmeticLayer = rawTexMetdata.resource && texPath ? ZoraCosmeticLayer(texPath) : 0;
     mRdp->texture_to_load.raw_tex_metadata = rawTexMetdata;
@@ -5251,6 +5285,7 @@ bool gfx_vtx_hash_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
         return false;
     }
     gfx->GfxSpVertex(count, end - count, vertices + index);
+    if (hash == FieldWater::SurfaceHash) gfx->mFieldWater.Mark(end - count, count, true);
     return false;
 }
 
@@ -5510,6 +5545,99 @@ void Interpreter::MedallionEyeScope(uint32_t encodedMode) {
         mMedallionEyeStream=0;
         mMedallionEyeCapture={};
     }
+}
+
+void Interpreter::DrawFieldGrass() {
+    using FieldGrass::V;
+    const auto& p=mRsp->P_matrix;
+    auto axis=[&](int i) { return V{p[0][i],p[1][i],p[2][i]}; };
+    const float aspect=AdjXForAspectRatio(1.f);
+    const float sx=std::sqrt(FieldGrass::Sq(axis(0)))*aspect;
+    const float sy=std::sqrt(FieldGrass::Sq(axis(1)));
+    const float sw=std::sqrt(FieldGrass::Sq(axis(3)));
+    if (!(sx>0 && sy>0 && sw>0 && std::isfinite(sx+sy+sw))) return;
+    const FieldGrass::Camera camera{Unit(axis(0)),Unit(axis(1)),Unit(axis(3)),sw/sx,sw/sy};
+    const auto clip=mRapi->GetClipParameters();
+    // One RGB input, no textures. Reuse the existing float allocation after
+    // flushing, including on D3D11 where the dynamic VB has a fixed byte limit.
+    constexpr size_t stride=7;
+    constexpr size_t capacity=MAX_TRI_BUFFER*3*VBO_MAX_FLOATS_PER_VERTEX;
+    size_t len=0;
+    bool started=false;
+    auto submit=[&]() {
+        if (!len) return;
+        if (!started) {
+            auto* program=LookupOrCreateShaderProgram(uint64_t(SHADER_INPUT_1)<<12,0);
+            if (program!=mRenderingState.mShaderProgram) {
+                mRapi->UnloadShader(mRenderingState.mShaderProgram);
+                mRapi->LoadShader(program);
+                mRenderingState.mShaderProgram=program;
+            }
+            mRapi->SetDepthTestAndMask(true,true);
+            mRenderingState.depth_test_and_mask=3;
+            mRapi->SetZmodeDecal(false);
+            mRenderingState.decal_mode=false;
+            mRapi->SetUseAlpha(false);
+            mRenderingState.alpha_blend=false;
+            if (mRdp->viewport_or_scissor_changed) {
+                const auto& v=mRdp->viewport;
+                const auto& r=mRdp->scissor;
+                mRapi->SetViewport(v.x,v.y,v.width,v.height);
+                mRapi->SetScissor(r.x,r.y,r.width,r.height);
+                mRenderingState.viewport=v;
+                mRenderingState.scissor=r;
+                mRdp->viewport_or_scissor_changed=false;
+            }
+            started=true;
+        }
+        size_t count=len/(3*stride);
+        if (mRenderCost.Active()) mRenderCost.MutableReport().submittedTriangles+=count;
+        mRapi->DrawTriangles(mBufVbo,len,count);
+        len=0;
+    };
+    auto pack=[&](const FieldGrass::Vertex& v) {
+        V pos=v.p*60.f;
+        auto transform=[&](int i) { return Dot(pos,axis(i))+p[3][i]; };
+        float x=transform(0), y=transform(1), z=transform(2), w=transform(3);
+        float fog=w>0 ? FieldGrass::Sat((z/w*mRsp->fog_mul+mRsp->fog_offset)/255.f) : 0.f;
+        const auto& fc=mRdp->fog_color;
+        V color=Mix(v.color,V{float(fc.r),float(fc.g),float(fc.b)}*(1.f/255),fog);
+        mBufVbo[len++]=x*aspect;
+        mBufVbo[len++]=clip.invertY ? -y : y;
+        mBufVbo[len++]=clip.z_is_from_0_to_1 ? (z+w)*.5f : z;
+        mBufVbo[len++]=w;
+        mBufVbo[len++]=color.x;
+        mBufVbo[len++]=color.y;
+        mBufVbo[len++]=color.z;
+    };
+    Flush();
+    mTriangleState.valid=false;
+    mFieldGrass.Draw(camera,mInterpolationT,[&](const auto& a,const auto& b,const auto& c) {
+        if (len+3*stride>capacity) submit();
+        pack(a);
+        pack(b);
+        pack(c);
+    });
+    submit();
+    if (started) mFieldProbe.grass = true;
+}
+
+bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
+    const auto& w=(*cmd0)->words;
+    const unsigned field = (w.w0 >> 16) & 255;
+    if (field == 9) {
+        gfx->mFieldProbe.mode = w.w0 & 65535;
+        return false;
+    }
+    if (field == 7 || field == 8) {
+        gfx->Flush();
+        gfx->mTriangleState.valid = false;
+        if (field == 7) gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
+        else gfx->mFieldWater.Reset();
+        return false;
+    }
+    if (gfx->mFieldGrass.Command(uint32_t(w.w0),uint32_t(w.w1))) gfx->DrawFieldGrass();
+    return false;
 }
 
 void Interpreter::DrawMedallionEyeFlames() {
@@ -6879,6 +7007,7 @@ static constexpr UcodeHandler otrHandlers = {
     { OTR_G_COMBO_RM_POP, { "G_COMBO_RM_POP", gfx_combo_rm_pop_handler_custom } }, // G_COMBO_RM_POP (0x2b)
     { OTR_G_MODEL_OPACITY_PUSH, { "G_MODEL_OPACITY_PUSH", gfx_model_opacity_push_handler_custom } },
     { OTR_G_MODEL_OPACITY_POP, { "G_MODEL_OPACITY_POP", gfx_model_opacity_pop_handler_custom } },
+    { OTR_G_FIELD_GRASS, { "G_FIELD_GRASS", gfx_field_grass_handler_custom } },
     { OTR_G_HYDROMANCER_MATERIAL, { "G_HYDROMANCER_MATERIAL", gfx_hydromancer_material_handler_custom } },
     { OTR_G_DL_OTR_HASH, { "G_DL_OTR_HASH", gfx_dl_otr_hash_handler_custom } }, // G_DL_OTR_HASH (0x31)
     { OTR_G_VTX_OTR_HASH, { "G_VTX_OTR_HASH", gfx_vtx_hash_handler_custom } },  // G_VTX_OTR_HASH (0x32)
@@ -7134,6 +7263,9 @@ static void gfx_step(Interpreter* gfx) {
 }
 
 void Interpreter::SpReset() {
+    mFieldGrass.ResetScope();
+    mFieldWater.Reset();
+    mFieldProbe.Start();
     mTriangleState.valid = false;
     mIndexedVertexMask = 0;
     mTriangleStateReuseAllowed = false;
@@ -7494,6 +7626,15 @@ void Interpreter::EndFrame() {
     mWapi->SwapBuffersBegin();
     mRapi->FinishRender();
     mWapi->SwapBuffersEnd();
+    auto& test = mFieldProbe;
+    if ((test.mode || test.previous) &&
+        test.Finish(RenderCostNow(), mCurDimensions.width, mCurDimensions.height, mMsaaLevel)) {
+        SPDLOG_INFO("[FieldPerf] {} {}x{} msaa={} density={} distance={} water={} frames={} "
+                    "grass_drawn={} water_drawn={} fps={:.2f} median_ms={:.3f} p95_ms={:.3f}",
+                    mRapi->GetName(), test.width, test.height, test.samples, (test.mode >> 2) & 3,
+                    (test.mode >> 4) & 31, test.mode & 3, test.Window, test.grassFrames, test.waterFrames,
+                    test.fps, test.median, test.p95);
+    }
 }
 
 void gfx_set_target_ucode(UcodeHandlers ucode) {

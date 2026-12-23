@@ -37,6 +37,7 @@
 #include "fast/backends/gfx_rendering_api.h"
 #include "fast/interpreter.h"
 #include "fast/shadow_eye_glow.h"
+#include "fast/FieldWaterShader.h"
 
 #include <prism/processor.h>
 #include "ship/config/ConsoleVariable.h"
@@ -315,6 +316,7 @@ static bool CreateDeviceFunc(class GfxRenderingAPIDX11* self, bool SoftwareRende
 };
 
 void GfxRenderingAPIDX11::Init() {
+    mFieldWaterPass = {};
     ResetGpuTiming();
     for (auto& state : mDepthStencilStates) state.Reset();
     mStencilMode = (int)StencilMode::Off;
@@ -829,6 +831,199 @@ void GfxRenderingAPIDX11::SubmitIndexedTriangles(const uint16_t* indices, size_t
     mContext->Unmap(mIndexBuffer.Get(), 0);
     mContext->IASetIndexBuffer(mIndexBuffer.Get(), DXGI_FORMAT_R16_UINT, 0);
     mContext->DrawIndexed(static_cast<UINT>(indexCount), 0, 0);
+}
+
+// A single GPU color snapshot plus the existing scene depth SRV. The
+// read-only DSV allows hardware occlusion during the same draw. No CPU
+// readback, scene replay or collision/waterbox substitution.
+bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
+    auto& fb = mFrameBuffers[mCurrentFramebuffer];
+    auto& dst = mTextures[fb.texture_id];
+    auto& w = mFieldWaterPass;
+    if (!fb.render_target_view || (!batch.lightMode && !fb.depth_stencil_srv) || !fb.depth_stencil_view || !dst.texture ||
+        !mD3dCompile || batch.vertices.empty() || batch.vertices.size() > TRIANGLE_BATCH_MAX_TRIANGLES * 3)
+        return false;
+    const bool ms = fb.msaa_level > 1;
+    if (w.failed && ms == w.msaa) return false;
+    if (!w.vs || ms != w.msaa) {
+        w = {};
+        w.msaa = ms;
+        w.failed = true;
+        std::string source = FieldWater::Source(true, ms);
+        auto compile = [&](const char* entry, const char* target, ID3DBlob** blob) {
+            ComPtr<ID3DBlob> error;
+            HRESULT hr = mD3dCompile(source.data(), source.size(), nullptr, nullptr, nullptr, entry, target,
+                                     D3DCOMPILE_OPTIMIZATION_LEVEL2, 0, blob, error.GetAddressOf());
+            if (FAILED(hr)) {
+                SPDLOG_WARN("Field water shader {} unavailable: {}", entry,
+                            error ? static_cast<const char*>(error->GetBufferPointer()) : "unknown compiler error");
+            }
+            return SUCCEEDED(hr);
+        };
+        ComPtr<ID3DBlob> vs, ps;
+        if (!compile("WaterVS", ms ? "vs_4_1" : "vs_4_0", vs.GetAddressOf()) ||
+            !compile("WaterPS", ms ? "ps_4_1" : "ps_4_0", ps.GetAddressOf())) return false;
+        if (FAILED(mDevice->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, w.vs.GetAddressOf())) ||
+            FAILED(mDevice->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, w.ps.GetAddressOf())))
+            return false;
+        D3D11_INPUT_ELEMENT_DESC attrs[] = {
+            { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+        };
+        if (FAILED(mDevice->CreateInputLayout(attrs, 2, vs->GetBufferPointer(), vs->GetBufferSize(),
+                                              w.layout.GetAddressOf()))) return false;
+        D3D11_BUFFER_DESC bd{};
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * TRIANGLE_BATCH_MAX_TRIANGLES;
+        bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.vb.GetAddressOf()))) return false;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        bd.ByteWidth = sizeof(FieldWater::Uniforms);
+        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.cb.GetAddressOf()))) return false;
+        D3D11_SAMPLER_DESC sd{};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
+        sd.MaxAnisotropy = 1;
+        if (FAILED(mDevice->CreateSamplerState(&sd, w.border.GetAddressOf()))) return false;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        if (FAILED(mDevice->CreateSamplerState(&sd, w.wrap.GetAddressOf()))) return false;
+        D3D11_BLEND_DESC blendDesc{};
+        auto& target = blendDesc.RenderTarget[0];
+        target.BlendEnable = TRUE;
+        target.SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        target.DestBlend = target.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        target.SrcBlendAlpha = D3D11_BLEND_ONE;
+        target.BlendOp = target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (FAILED(mDevice->CreateBlendState(&blendDesc, w.alpha.GetAddressOf()))) return false;
+        D3D11_DEPTH_STENCIL_DESC ds{};
+        ds.DepthEnable = TRUE;
+        ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        ds.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+        if (FAILED(mDevice->CreateDepthStencilState(&ds, w.depth.GetAddressOf()))) return false;
+        D3D11_RASTERIZER_DESC rs{};
+        rs.FillMode = D3D11_FILL_SOLID;
+        rs.CullMode = D3D11_CULL_NONE;
+        rs.ScissorEnable = TRUE;
+        rs.MultisampleEnable = ms;
+        if (FAILED(mDevice->CreateRasterizerState(&rs, w.raster.GetAddressOf()))) return false;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = td.Height = FieldWater::Tile;
+        td.ArraySize = td.SampleDesc.Count = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        ComPtr<ID3D11Texture2D> tile;
+        if (FAILED(mDevice->CreateTexture2D(&td, nullptr, tile.GetAddressOf())) ||
+            FAILED(mDevice->CreateShaderResourceView(tile.Get(), nullptr, w.waves.GetAddressOf()))) return false;
+        mContext->UpdateSubresource(tile.Get(), 0, nullptr, FieldWater::Waves().data(), 4 * FieldWater::Tile, 0);
+        mContext->GenerateMips(w.waves.Get());
+        w.failed = false;
+    }
+    D3D11_TEXTURE2D_DESC desc{};
+    dst.texture->GetDesc(&desc);
+    if (!batch.lightMode && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
+        w.scene.Reset();
+        w.color.Reset();
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        desc.SampleDesc = { 1, 0 };
+        desc.MiscFlags = 0;
+        if (FAILED(mDevice->CreateTexture2D(&desc, nullptr, w.color.GetAddressOf())) ||
+            FAILED(mDevice->CreateShaderResourceView(w.color.Get(), nullptr, w.scene.GetAddressOf()))) return false;
+        w.width = desc.Width;
+        w.height = desc.Height;
+        w.format = desc.Format;
+    }
+    if (!batch.lightMode && w.sourceDepth.Get() != fb.depth_stencil_view.Get()) {
+        w.readDepth.Reset();
+        w.sourceDepth.Reset();
+        D3D11_DEPTH_STENCIL_VIEW_DESC view{};
+        fb.depth_stencil_view->GetDesc(&view);
+        view.Flags |= D3D11_DSV_READ_ONLY_DEPTH;
+        ComPtr<ID3D11Resource> depth;
+        fb.depth_stencil_view->GetResource(depth.GetAddressOf());
+        if (FAILED(mDevice->CreateDepthStencilView(depth.Get(), &view, w.readDepth.GetAddressOf()))) return false;
+        w.sourceDepth = fb.depth_stencil_view;
+    }
+    auto upload = [&](ID3D11Buffer* buffer, const void* data, size_t size) {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(mContext->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+        memcpy(mapped.pData, data, size);
+        mContext->Unmap(buffer, 0);
+        return true;
+    };
+    auto u = batch.params;
+    u.Target(float(desc.Width), float(desc.Height), true);
+    if (!upload(w.vb.Get(), batch.vertices.data(), sizeof(FieldWater::Vertex)*batch.vertices.size()) ||
+        !upload(w.cb.Get(), &u, sizeof(u))) return false;
+
+    // Preserve the actual bindings. The regular path caches them across
+    // indexed and non-indexed draws and may skip redundant state changes.
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11Buffer> vb, cb;
+    ComPtr<ID3D11BlendState> blend;
+    ComPtr<ID3D11DepthStencilState> depth;
+    ComPtr<ID3D11RasterizerState> raster;
+    UINT stride, offset, mask, ref;
+    FLOAT factor[4];
+    D3D11_PRIMITIVE_TOPOLOGY topo;
+    ID3D11ShaderResourceView* oldViews[3]{};
+    ID3D11SamplerState* oldSamplers[2]{};
+    mContext->VSGetShader(vs.GetAddressOf(), nullptr, nullptr);
+    mContext->PSGetShader(ps.GetAddressOf(), nullptr, nullptr);
+    mContext->IAGetInputLayout(layout.GetAddressOf());
+    mContext->IAGetPrimitiveTopology(&topo);
+    mContext->IAGetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+    mContext->PSGetConstantBuffers(0, 1, cb.GetAddressOf());
+    mContext->PSGetShaderResources(0, 3, oldViews);
+    mContext->PSGetSamplers(0, 2, oldSamplers);
+    mContext->OMGetDepthStencilState(depth.GetAddressOf(), &ref);
+    mContext->OMGetBlendState(blend.GetAddressOf(), factor, &mask);
+    mContext->RSGetState(raster.GetAddressOf());
+
+    if (!batch.lightMode) {
+        mContext->OMSetRenderTargets(0, nullptr, nullptr);
+        if (ms) mContext->ResolveSubresource(w.color.Get(), 0, dst.texture.Get(), 0, w.format);
+        else mContext->CopyResource(w.color.Get(), dst.texture.Get());
+        mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), w.readDepth.Get());
+    }
+    mContext->OMSetDepthStencilState(w.depth.Get(), 0);
+    mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
+    mContext->RSSetState(w.raster.Get());
+    mContext->VSSetShader(w.vs.Get(), nullptr, 0);
+    mContext->PSSetShader(w.ps.Get(), nullptr, 0);
+    mContext->IASetInputLayout(w.layout.Get());
+    mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    UINT vertexSize = sizeof(FieldWater::Vertex), zero = 0;
+    mContext->IASetVertexBuffers(0, 1, w.vb.GetAddressOf(), &vertexSize, &zero);
+    mContext->PSSetConstantBuffers(0, 1, w.cb.GetAddressOf());
+    ID3D11ShaderResourceView* views[] = { batch.lightMode ? nullptr : w.scene.Get(),
+                                          batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get() };
+    ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };
+    mContext->PSSetShaderResources(0, 3, views);
+    mContext->PSSetSamplers(0, 2, samplers);
+    mContext->Draw(UINT(batch.vertices.size()), 0);
+
+    mContext->PSSetShaderResources(0, 3, oldViews);
+    mContext->PSSetSamplers(0, 2, oldSamplers);
+    for (auto* v : oldViews) if (v) v->Release();
+    for (auto* s : oldSamplers) if (s) s->Release();
+    mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), fb.depth_stencil_view.Get());
+    mContext->OMSetDepthStencilState(depth.Get(), ref);
+    mContext->OMSetBlendState(blend.Get(), factor, mask);
+    mContext->RSSetState(raster.Get());
+    mContext->VSSetShader(vs.Get(), nullptr, 0);
+    mContext->PSSetShader(ps.Get(), nullptr, 0);
+    mContext->IASetInputLayout(layout.Get());
+    mContext->IASetPrimitiveTopology(topo);
+    mContext->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+    mContext->PSSetConstantBuffers(0, 1, cb.GetAddressOf());
+    return true;
 }
 
 void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {

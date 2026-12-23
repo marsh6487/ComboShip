@@ -25,7 +25,7 @@ def run(sanitize):
     flush=block(source,'void Interpreter::Flush()')
     model_commands='\n'.join(block(source, 'bool gfx_model_opacity_' + operation + '_handler_custom(')
                              for operation in ('push', 'pop'))
-    model_commands=block(source, 'static void RestoreShadowTextures(')+'\n'+model_commands
+    model_commands=block(source, 'static void RestoreShadowTextures(RDP& rdp) {')+'\n'+model_commands
     fixture=r'''
 #include <algorithm>
 #include <cassert>
@@ -39,6 +39,7 @@ def run(sanitize):
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "fast/FieldWater.h"
 namespace Ship {
 struct ConsoleVariables {
  std::unordered_map<std::string,int> saved;
@@ -61,12 +62,13 @@ struct Probe {struct {size_t submittedTriangles=0;} report;bool Active(){return 
 struct RenderOperationScope {RenderOperationScope(Probe*,RenderCostOperation){}};
 constexpr float N64_PRIM_DEPTH_MAX=32767.0f;
 struct Backend {
- bool supported=true;int draws=0,indexedDraws=0;
+ bool supported=true,waterSupported=true;int draws=0,indexedDraws=0,waterDraws=0;
  float opacity=1.0f;
  bool SupportsIndexedTriangles(){return supported;}
  void SetCurrentPrimDepth(float){}
  void SetCurrentModelOpacity(float value){opacity=value;}
  void SetToonLighting(float*,float*,float*){}
+ bool DrawFieldWater(const FieldWater::Batch&){if(!waterSupported)return false;++waterDraws;return true;}
  void DrawTriangles(float*,size_t,size_t){++draws;}
  void DrawIndexedTriangles(float*,size_t,const uint16_t*,size_t,size_t){++indexedDraws;}
 };
@@ -84,6 +86,7 @@ struct RDP {
 };
 struct Interpreter {
  Backend backend;Backend* mRapi=&backend;Probe mRenderCost;
+ FieldWater::Batch mFieldWater;FieldWater::FrameProbe mFieldProbe;
  struct {uint64_t packedVertexMask=0;bool valid=false;} mTriangleState;
  RDP rdp;RDP* mRdp=&rdp;
  struct {float toon_light_dir[3]{},toon_light_color[3]{},toon_ambient[3]{};} rsp;decltype(rsp)* mRsp=&rsp;
@@ -221,6 +224,22 @@ int main(int argc,char** argv) {
  vars.saved["gEnhancements.IndexedTriangles"]=1;unsupported.BeginRun();
  assert(!unsupported.mIndexedTrianglesEnabled && unsupported.backend.indexedDraws==0 && unsupported.mBufVboLen==12);
  unsupported.Flush();assert(unsupported.backend.draws==1 && unsupported.backend.indexedDraws==0);
+ // Use the real field-water batch and interpreter Flush in both modes.
+ for(bool indexed:{false,true}) {
+  Fast::Interpreter water;
+  water.Pending(indexed);water.mFieldWater.vertices.resize(6);water.Flush();
+  assert(water.backend.waterDraws==1 && water.mFieldProbe.water && water.mFieldWater.vertices.empty());
+  assert(water.backend.draws==0 && water.backend.indexedDraws==0);
+  water.mFieldProbe.Start();water.backend.waterSupported=false;
+  water.Pending(indexed);water.mFieldWater.vertices.resize(6);water.Flush();
+  assert(water.backend.waterDraws==1 && !water.mFieldProbe.water && water.mFieldWater.vertices.empty());
+  assert(water.backend.draws==!indexed && water.backend.indexedDraws==indexed);
+  water.backend.waterSupported=true;
+  water.Pending(indexed);water.mFieldWater.vertices.resize(3);water.Flush();
+  assert(water.backend.waterDraws==1 && !water.mFieldProbe.water && water.mFieldWater.vertices.empty());
+  assert(water.backend.draws==2*!indexed && water.backend.indexedDraws==2*indexed);
+ }
+ puts("PASS water Flush: custom batch only when complete/supported, otherwise native indexed or expanded fallback");
  puts("PASS indexed native Run: absent/existing config OFF, explicit opt-in, toggle batch flush, unsupported backend fallback");
 }
 '''
@@ -255,7 +274,7 @@ int main(int argc,char** argv) {
     fixture=fixture.replace('/* CVAR_BRIDGE */',cvars).replace('/* NATIVE_CHECKBOXES */','\n'.join(native)).replace('/* SHARED_CHECKBOX */',shared)
     with tempfile.TemporaryDirectory(prefix='indexed-setting-') as td:
         cpp=Path(td)/'test.cpp';binary=Path(td)/'test';cpp.write_text(fixture)
-        flags=['-std=c++20','-O1','-g','-Wall','-Wextra','-Werror']
+        flags=['-std=c++20','-O1','-g','-Wall','-Wextra','-Werror','-I'+str(ROOT/'libultraship/include')]
         if sanitize:flags+=['-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie']
         subprocess.run([os.environ.get('CXX','c++'),*flags,str(cpp),'-o',str(binary)],check=True)
         failed=False

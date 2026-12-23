@@ -123,6 +123,8 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             names += ["Interpreter::GetBaseTexturePath", "Interpreter::TryReusePreludeMaterialBinding"]
         if "Interpreter::MedallionEyeScope(" in source:
             names += ["Interpreter::MedallionEyeScope", "Interpreter::DrawMedallionEyeFlames", "Interpreter::AdjXForAspectRatio"]
+        if "Interpreter::DrawFieldGrass(" in source:
+            names += ["Interpreter::DrawFieldGrass", "gfx_field_grass_handler_custom"]
         if "gfx_hydromancer_material_handler_custom(" in source:
             names.append("gfx_hydromancer_material_handler_custom")
         if "gfx_model_opacity_push_handler_custom(" in source:
@@ -155,6 +157,10 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
         (build / "triangle_production.inc").write_text(generated)
         binary = build / "triangle-test"
         flags = shlex.split(os.environ.get("GFX_TRIANGLE_TEST_CXXFLAGS", "-O3"))
+        if "mFieldWater" in header:
+            flags += ["-DGFX_HAS_FIELD_WATER=1"]
+        if "mFieldGrass" in header:
+            flags += ["-DGFX_HAS_FIELD_GRASS=1"]
         if "mIndexedTrianglesEnabled" in header:
             flags += ["-DGFX_HAS_INDEXED_TRIANGLES=1"]
         if "CurrentModelOpacity()" in header:

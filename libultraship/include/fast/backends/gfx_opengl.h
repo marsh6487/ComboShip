@@ -24,6 +24,9 @@
 #define GL_GLEXT_PROTOTYPES 1
 #include <SDL2/SDL_opengl.h>
 #endif
+#ifndef USE_OPENGLES
+#include "fast/backends/FieldWaterGL.h"
+#endif
 namespace Fast {
 struct ShaderProgram {
     GLuint openglProgramId;
@@ -90,6 +93,10 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     void SetViewport(int x, int y, int width, int height) override;
     void SetScissor(int x, int y, int width, int height) override;
     void SetUseAlpha(bool useAlpha) override;
+#ifndef USE_OPENGLES
+    FieldWater::GLPass mFieldWaterPass;
+    bool DrawFieldWater(const FieldWater::Batch& batch) override;
+#endif
     void DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) override;
     bool SupportsIndexedTriangles() const override { return true; }
     void DrawIndexedTriangles(float vertices[], size_t floatCount, const uint16_t* indices,

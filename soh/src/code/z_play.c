@@ -23,6 +23,7 @@
 #include "soh/OTRGlobals.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/Graphics/PreludeNativeMaterialScroll.h"
+#include "soh/Enhancements/audio/SeasonWeather.h"
 #include "soh/SaveManager.h"
 #include "soh/framebuffer_effects.h"
 #include "mods/items/custom_items.h"
@@ -1530,6 +1531,38 @@ void Play_DrawOverlayElements(PlayState* play) {
     OotUi_EndDraw(play->state.gfxCtx, uiScope);
 }
 
+// Field grass uses signed 16-bit world coordinates. Keep bad or unloaded pose
+// data out of the display list, including on the first frame after a warp.
+static s16 FieldGrass_Coord(f32 x) {
+    return (x >= -32767.0f && x <= 32767.0f) ? (s16)x : 0;
+}
+
+static void FieldGrass_Point(Gfx* cmd, u8 slot, Vec3f p) {
+    gSPFieldGrass(cmd, slot, (u16)FieldGrass_Coord(p.x),
+                  ((u32)(u16)FieldGrass_Coord(p.y) << 16) | (u16)FieldGrass_Coord(p.z));
+}
+
+static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
+    Player* player = GET_PLAYER(play);
+    const EnvLightSettings* light = &play->envCtx.lightSettings;
+    s32 density = CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Density"), 2);
+    s32 distance = CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distance"), 14);
+    s32 season = SeasonWeather_SeasonForPlay(play);
+    u32 brightness = light->ambientColor[1] + light->light1Color[1];
+    u32 flags = (density >= 1 && density <= 3 ? density : 2) |
+                ((distance >= 6 && distance <= 20 ? distance : 14) << 2) |
+                ((season == 2 ? 1 : season == 3 ? 2 : season == 0 ? 3 : 0) << 7) |
+                ((play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0) << 9);
+    OPEN_DISPS(gfxCtx);
+    gSPFieldGrass(POLY_OPA_DISP++, 0, flags, play->gameplayFrames);
+    FieldGrass_Point(POLY_OPA_DISP++, 1, play->view.eye);
+    FieldGrass_Point(POLY_OPA_DISP++, 2, player->actor.world.pos);
+    FieldGrass_Point(POLY_OPA_DISP++, 3, player->bodyPartsPos[PLAYER_BODYPART_L_FOOT]);
+    FieldGrass_Point(POLY_OPA_DISP++, 4, player->bodyPartsPos[PLAYER_BODYPART_R_FOOT]);
+    gSPFieldGrass(POLY_OPA_DISP++, 5, brightness, 0);
+    CLOSE_DISPS(gfxCtx);
+}
+
 void Play_Draw(PlayState* play) {
     // Sequential phases partition draw work; nested detail/actor/weather spans are inclusive.
     // Each early goto closes its current phase before entering the shared tail.
@@ -1775,7 +1808,43 @@ void Play_Draw(PlayState* play) {
                 }
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
+                    const bool meadow = play->sceneNum == SCENE_HYRULE_FIELD && (roomDrawFlags & 1) &&
+                                        GET_PLAYER(play) != NULL &&
+                                        CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Enabled"), 0);
+                    // The field command's last two slots bracket only the room's XLU list.
+                    const bool water = play->sceneNum == SCENE_HYRULE_FIELD && (roomDrawFlags & 2) &&
+                                       CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Enabled"), 0);
+                    if (water) {
+                        const EnvLightSettings* lights = &play->envCtx.lightSettings;
+                        u32 flags = lights->ambientColor[1] + lights->light1Color[1];
+                        if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1)) flags |= 512;
+                        if (play->pauseCtx.state || play->pauseCtx.debugState) flags |= 1024;
+                        if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0)) flags |= 2048;
+                        gSPFieldGrass(POLY_XLU_DISP++, 7, flags, play->gameplayFrames);
+                    }
+                    if (meadow) {
+                        FieldGrass_Begin(play, gfxCtx);
+                    }
                     Room_Draw(play, &play->roomCtx.curRoom, roomDrawFlags & 3);
+                    if (water) {
+                        gSPFieldGrass(POLY_XLU_DISP++, 8, 0, 0);
+                    }
+                    if (play->sceneNum == SCENE_HYRULE_FIELD && !play->pauseCtx.state && !play->pauseCtx.debugState &&
+                        CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Measure"), 0)) {
+                        u32 mode = 512; // Keeps the all-off baseline distinct from no measurement.
+                        if (water) {
+                            mode |= CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0) ? 3 :
+                                    CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1) ? 2 : 1;
+                        }
+                        if (meadow) {
+                            mode |= (CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Density"), 2) & 3) << 2;
+                            mode |= (CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distance"), 14) & 31) << 4;
+                        }
+                        gSPFieldGrass(POLY_XLU_DISP++, 9, mode, 0);
+                    }
+                    if (meadow) {
+                        gSPFieldGrass(POLY_OPA_DISP++, 6, 0, 0);
+                    }
                     FrameTiming_EndNamedSpan("play_draw_detail", "room_current", roomSpan);
                 }
                 {

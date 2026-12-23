@@ -10,6 +10,7 @@
 #include <vector>
 #include "imconfig.h"
 #include "fast/toon_shading.h"
+#include "fast/FieldWater.h"
 
 namespace Fast {
 struct ShaderProgram;
@@ -79,6 +80,8 @@ class GfxRenderingAPI {
     virtual void SetScissor(int x, int y, int width, int height) = 0;
     virtual void SetUseAlpha(bool useAlpha) = 0;
     virtual void DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) = 0;
+    // Returning false leaves the original translucent draw intact.
+    virtual bool DrawFieldWater(const FieldWater::Batch&) { return false; }
     virtual bool SupportsIndexedTriangles() const { return false; }
     // Full packed vertex records plus ordered uint16 triangle indices. Unsupported
     // backends keep DrawTriangles; expansion is a correctness fallback for callers.

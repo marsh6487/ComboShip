@@ -34,6 +34,14 @@ class RecordingBackend : public BackendDefaults {
     size_t lastIndexedStride = 0;
     bool supportsIndexed = true;
     bool recording = true;
+#ifdef GFX_HAS_FIELD_WATER
+    bool acceptWater = true;
+    size_t waterVertices = 0;
+    bool DrawFieldWater(const FieldWater::Batch& batch) override {
+        waterVertices += batch.vertices.size();
+        return acceptWater;
+    }
+#endif
 #ifdef GFX_HAS_MODEL_OPACITY
     struct OpacityDraw {
         float opacity;
@@ -1980,6 +1988,180 @@ static void medallionEyeFlamesTest() {
 }
 #endif
 
+#ifdef GFX_HAS_FIELD_WATER
+static void fieldWaterTest() {
+    for (unsigned test=0; test<10; ++test) {
+        Fixture f;
+        configure(f, test==8 ? 1024 : 1);
+        auto& g=f.gfx;
+        g.mCurDimensions.width=1280; g.mCurDimensions.height=720;
+        auto& rsp=*g.mRsp;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f;
+        rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1;
+        rsp.P_matrix[3][1]=test==2 ? 200 : -104;
+        rsp.P_matrix[3][2]=test==4 ? 0 : -12;
+        F3DGfx cmd{};
+        auto cursor=&cmd;
+        auto command=[&](unsigned slot, unsigned flags, unsigned tick) {
+            cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(slot<<16)|flags;
+            cmd.words.w1=tick;
+            gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        command(7,205+512+(test==7?2048:0),40);
+        auto& w=g.mFieldWater;
+        require(w.active && !g.mFieldGrass.active && w.lightMode==(test==7) && w.reflect==(test!=7),
+                "water controls independent from grass");
+        w.Mark(0,64,true);
+        require(w.Match(63,62,0),"water source upper slot");
+        if (test==1) w.Mark(2,1,false);
+        if (test==3) f.backend.acceptWater=false;
+        if (test==8) g.SetIndexedTrianglesEnabled(true);
+        for (int i=0; i<3; ++i) rsp.loaded_vertices[i].wy=test==6 ? -315.f : -60.f;
+        if (test==5) rsp.loaded_vertices[2].wy=-45;
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        g.GfxSpTri1(1,2,0,false);
+        if (test==9) {
+            w.Mark(0,1,false);
+            g.GfxSpTri1(0,1,2,false);
+        }
+        command(8,0,0);
+        bool matched=test!=1 && test!=2 && test!=4 && test!=5;
+        require(f.backend.waterVertices==(matched?6u:0u),"only the two field surfaces viewed from above");
+        require(f.backend.triangles==(test==9?1u:(!matched||test==3)?2u:0u),"exact original fallback or replacement");
+        require(g.mFieldProbe.water==(matched && test!=3),"record actual water draws");
+        require(!w.active && w.vertices.empty() && !w.slots,"no XLU scope leak");
+        float seconds=w.seconds;
+        command(7,1024,200);
+        require(w.seconds==seconds,"pause freezes ripples");
+        command(9,512,0);
+        require(g.mFieldProbe.mode==512,"performance control baseline");
+        g.SpReset();
+        require(!w.active && !g.mFieldProbe.mode,"frame reset");
+    }
+    FieldWater::FrameProbe probe;
+    for (int i=0;i<=180;++i) {
+        probe.Start(); probe.mode=512; probe.water=i%2;
+        bool ready=probe.Finish(100+i*10000000ULL,1280,720,1);
+        require(ready==(i==180),"exact timing window");
+    }
+    require(probe.fps==100 && probe.median==10 && probe.p95==10 && probe.waterFrames==90,"field timing units");
+    probe.mode=514;
+    require(!probe.Finish(1810000100ULL,1280,720,1) && !probe.count,"changing effect settings resets timing");
+    std::cout << "PASS field water draw, fallback, pause, viewport, mixed geometry, depth, timing and reset\n";
+}
+#endif
+
+#ifdef GFX_HAS_FIELD_GRASS
+static void fieldGrassTest() {
+    using namespace Fast::FieldGrass;
+    require(IsGround("__OTR__alt/scenes/shared/spot00_scene/s00_yuka_01_78B00___Copie") &&
+            IsGround("custom/prelude/spot00_scene/s00_yuka_04_85D00") &&
+            IsGround("scenes/shared/spot00_scene/spot00_sceneTex_01B398"), "field materials");
+    require(!IsGround("scenes/shared/spot00_scene/s00_road_01_41180") &&
+            !IsGround("scenes/shared/spot00_scene/s00_kabe_01_11300") &&
+            !IsGround("@mm:scenes/shared/spot00_scene/spot00_sceneTex_01B398"), "exclude roads, walls and MM");
+    for (int tier=1; tier<=3; ++tier) {
+        Fixture f;
+        configure(f,1);
+        auto& g=f.gfx;
+        auto& rsp=*g.mRsp;
+        auto& r=*g.mRdp;
+        g.mCurDimensions.width=1280;
+        g.mCurDimensions.height=720;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f;
+        rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1;
+        rsp.P_matrix[3][1]=-104;
+        auto& loaded=r.loaded_texture[0];
+        auto texture=std::make_shared<Texture>();
+        loaded.raw_tex_metadata.resource=texture;
+        F3DGfx cmd{};
+        auto cursor=&cmd;
+        auto command=[&](unsigned slot, unsigned lo, unsigned value) {
+            cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(slot<<16)|(lo&65535);
+            cmd.words.w1=value;
+            gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        auto frame=[&](const char* path,uint32_t tick, bool paused=false) {
+            command(0,tier|(14<<2)|(unsigned(paused)<<9),tick);
+            command(1,0,60<<16);
+            for (int j=2;j<=4;++j) command(j,-12,65536-150);
+            command(5,205,0);
+            require(g.mFieldGrass.active && g.mFieldGrass.input.player.z<0, "signed world packet");
+            texture->init->Path="redirected/field.png";
+            g.GfxDpSetTextureImage(G_IM_FMT_RGBA,G_IM_SIZ_32b,64,path,0,loaded.raw_tex_metadata,nullptr);
+            loaded.raw_tex_metadata=r.texture_to_load.raw_tex_metadata;
+            auto v=rsp.loaded_vertices;
+            v[0].wx=-1920; v[0].wy=0; v[0].wz=0;
+            v[1].wx=1920; v[1].wy=0; v[1].wz=0;
+            v[2].wx=0; v[2].wy=0; v[2].wz=-1920;
+            beginRun(g,true);
+            g.GfxSpTri1(0,1,2,false);
+            g.Flush();
+            f.backend.output.clear();
+            f.backend.events.clear();
+            f.backend.triangles=0;
+            command(6,0,0);
+            require(!g.mFieldGrass.active && !g.mTriangleState.valid, "no prepared state leaks");
+            require(f.backend.output.size()==f.backend.triangles*21, "RGB-only stride");
+            require(f.backend.triangles<=size_t(g.mFieldGrass.Budget()), "bounded submissions");
+            for (size_t j=0; j<f.backend.events.size(); j+=2)
+                if (f.backend.events[j]==12)
+                    require(f.backend.events[j+1]<=TRIANGLE_BATCH_MAX_TRIANGLES*3*VBO_MAX_FLOATS_PER_VERTEX,
+                            "device float allocation");
+            return f.backend.output;
+        };
+        auto path="alt/scenes/shared/spot00_scene/s00_yuka_01_78B00___Copie";
+        require(frame("scenes/shared/spot00_scene/s00_road_01_41180",20).empty(), "road stays clear");
+        auto grass=frame(path,21);
+        require(!grass.empty() && g.mRenderingState.depth_test_and_mask==3 && !g.mRenderingState.alpha_blend,
+                "grass emits opaque, depth-writing geometry");
+        require(std::all_of(grass.begin(),grass.end(),[](uint32_t bits) {
+            float value;
+            std::memcpy(&value,&bits,sizeof(value));
+            return std::isfinite(value);
+        }), "finite clip coordinates");
+#ifdef GFX_HAS_MODEL_OPACITY
+        require(f.backend.active && f.backend.active->features.numInputs==1 &&
+                !f.backend.active->features.opt_alpha && !f.backend.active->features.usedTextures[0],
+                "packed RGB shader matches the submitted vertex format");
+#endif
+        require(frame(path,21)==grass, "same tick is deterministic");
+        require(frame(path,22)!=grass, "wind advances");
+        g.mInterpolationT=.1f;
+        auto paused=frame(path,23,true);
+        g.mInterpolationT=.7f;
+        require(frame(path,23,true)==paused,"paused wind and player");
+        require(frame("unrelated",24).empty(), "no stale geometry");
+        command(0,0,0);
+        command(5,0,0);
+        require(!g.mFieldGrass.active,"interrupted field command");
+        g.SpReset();
+        require(!g.mFieldGrass.active,"scene reset");
+    }
+    Trail trail;
+    Sample s{};
+    s.feet[0]=s.feet[1]={10,10,10};
+    for (unsigned i=0;i<=32;++i) {
+        s.tick=i;
+        s.player.x=(float(i)-8)*.12f;
+        trail.Push(s);
+        V bend=trail.Bend({0,0,.10f},s,1);
+        if (i==8) require(bend.y>.9f && bend.z>0,"outward footpath pressure");
+        if (i==32) require(std::abs(bend.y)<.1f,"damped recovery");
+    }
+    s.tick++;
+    s.player.z=9;
+    trail.Push(s);
+    require(trail.count==1,"no streak from a warp");
+    std::cout<<"PASS field grass materials, draw packet, tier budgets, replay, trail and reset\n";
+}
+#endif
+
 int main(int argc, char** argv) {
     bool reference = false, bench = false, indexBench = false;
     for (int i = 1; i < argc; ++i) {
@@ -1989,6 +2171,12 @@ int main(int argc, char** argv) {
     }
     if (bench) { benchmark(); commandBenchmark(); return 0; }
     if (indexBench) { indexedBenchmark(); return 0; }
+#ifdef GFX_HAS_FIELD_GRASS
+    if (!reference) fieldGrassTest();
+#ifdef GFX_HAS_FIELD_WATER
+    if (!reference) fieldWaterTest();
+#endif
+#endif
     if (!reference) indexedSubmissionTest();
 #ifdef GFX_HAS_MEDALLION_EYES
     if (!reference) medallionEyeFlamesTest();

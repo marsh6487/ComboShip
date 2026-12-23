@@ -1295,6 +1295,42 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("DisableLinkSpinWithGoronPot"))
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip("Link will not spin when the Goron Pot starts to spin."));
+    AddWidget(path, "Hyrule Field", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
+    AddWidget(path, "Dynamic Grass", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Enabled"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Adds windblown grass and wildflowers that bend as you pass. Decorative grass cannot be cut."));
+    AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Density"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(1).Max(3).DefaultValue(2).Format("%d").Tooltip(
+            "1 favors performance, 2 balances detail and speed, 3 gives the densest coverage."));
+    AddWidget(path, "Grass Draw Distance", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Distance"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(6).Max(20).DefaultValue(14).Format("%d").Tooltip(
+            "Range in adult player heights. Lower this to reduce distant grass work."));
+    AddWidget(path, "Dynamic Water", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Enabled"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Adds moving ripples, refraction, caustics and shoreline foam to Hyrule Field on D3D11 and desktop OpenGL."));
+    AddWidget(path, "Water Reflections", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Reflections"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Reflects visible scenery when Dynamic Water is enabled. Turn off to reduce GPU cost."));
+    AddWidget(path, "Lightweight Water", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Light"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Keep animated water and sun glints. Skips reflections, refraction and shoreline foam for better performance."));
+    AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Measure"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Write [FieldPerf] FPS, median and 95th percentile frame times to the log every 180 frames in Hyrule Field."));
     AddWidget(path, "Draw Distance", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
     AddWidget(path, "Increase Actor Draw Distance: %dx", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("DisableDrawDistance"))
