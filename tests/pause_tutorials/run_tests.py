@@ -68,6 +68,14 @@ u8 ExtEquip_CapeOwned(void) {return capeOwned;} u8 ExtEquip_CapeVisible(void) {r
 u8 ExtEquip_PendantOwned(void) {return 1;}
 u8 Sw97_IsBowItem(u16) {return 0;} u8 Sw97_IsSlingItem(u16) {return 0;} u8 Sw97_EffectiveElement(u8) {return 0;}
 #define SW97_MEDALLIONS_ENABLED() true
+static int32_t alternativeSpells;
+extern "C" int32_t CVarGetInteger(const char* name, int32_t defaultValue) {
+    if (std::strcmp(name, "gEnhancements.SkijerNEI.AlternativeSW97Spells") == 0) {
+        check(defaultValue == 0, "alternative SW97 spells default to off");
+        return alternativeSpells;
+    }
+    return defaultValue;
+}
 static std::string shown;
 '''
 
@@ -270,6 +278,22 @@ shown.clear(); table=true; OnOpenTextDescHook(&snapshot,&table); check(shown.emp
 state.pauseCtx.cursorX[PAUSE_EQUIP]=1;
 '''
     code += r'''
+// Exercise the actual quest-page lookup and display hooks in both games.
+static const struct { u16 id; const char* spell; const char* form; } medallions[] = {
+    {ITEM_MEDALLION_FOREST, "Wind spell", "Zephyr form"},
+    {ITEM_MEDALLION_FIRE, "Fire spell", "Pyreborn form"},
+    {ITEM_MEDALLION_SHADOW, "Dark spell", "Nightstalker form"},
+};
+for (const auto& medallion : medallions) {
+    const auto original = describe(medallion.id, PAUSE_QUEST);
+    contains(original, medallion.spell, "quest page shows the original spell by default");
+    alternativeSpells = 1;
+    const auto alternate = describe(medallion.id, PAUSE_QUEST);
+    contains(alternate, medallion.form, "quest page follows the alternative spell setting");
+    check(alternate.find(medallion.spell) == std::string::npos, "form help replaces the original spell help");
+    alternativeSpells = 0;
+    check(describe(medallion.id, PAUSE_QUEST) == original, "turning off alternative spells restores the original help");
+}
 for(const auto language:{ComboPauseTutorialText::Language::English,ComboPauseTutorialText::Language::German,ComboPauseTutorialText::Language::French}) {
     for(const char* name:{"Phantom Hourglass","Shadow Crystal"}) {
         const auto* receipt=ComboToolReceiptText::Find(name);

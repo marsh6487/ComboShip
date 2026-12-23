@@ -53,6 +53,8 @@ with tempfile.TemporaryDirectory(prefix='winter-terrain-') as tmp:
     header = (ROOT / 'libultraship/include/fast/interpreter.h').read_text()
     primary = engine[engine.index('    const auto& primaryTexture ='):engine.index(
         '    // Keep the disabled specialization')]
+    material_start = engine.index('    const bool useModelOpacity =')
+    materials = engine[material_start:engine.index('    const bool useFormNormals =', material_start)]
     choice = engine[engine.index('        comb = LookupOrCreateColorCombiner(key);'):engine.index(
         '        for (int i = 0; i < 2; i++) {', engine.index('        comb = LookupOrCreateColorCombiner(key);'))]
     triangle_output = engine.index('    const size_t triangleStart =')
@@ -68,6 +70,7 @@ with tempfile.TemporaryDirectory(prefix='winter-terrain-') as tmp:
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include "fast/lus_gbi.h"
 #include "fast/resource/type/Texture.h"
 #include "fast/shadow_eye_material.h"
 ''' + enum + rgba + r'''
@@ -110,17 +113,22 @@ int main() {
         Key key; if (use_grayscale) key.options |= SHADER_OPT(GRAYSCALE);
         const auto cc_options = key.options;
         Comb* comb;
-        // Terrain has no player model tint scope.
-        const bool useModelTint = false;
+        // Lit terrain draws outside all player material and custom shader scopes.
+        const struct { unsigned geometry_mode = G_LIGHTING; } rsp;
+        const auto* mRsp = &rsp;
+        const std::vector<RGBA> mModelTint;
+        const std::vector<float> mModelOpacity;
+        const std::vector<int> mShaderStack;
+        constexpr uint8_t mHydromancerMode = 0;
         const bool use_alpha = false;
-''' + primary + choice + r'''
+''' + primary + materials + choice + r'''
         assert(neutralizeShading == (!is_rect && marked && actualUse && !(bits & 128)));
         assert(use_grayscale == (state.grayscale || neutralizeShading));
         assert(bool(key.options & SHADER_OPT(GRAYSCALE)) == use_grayscale);
         assert(state.grayscale == bool(bits & 8));
         assert(state.grayscale_color.r == 70 && state.grayscale_color.g == 120 && state.grayscale_color.b == 180);
         assert(!(key.options & SHADER_OPT(SHADOW_EYE)));
-        const std::vector<RGBA> mModelTint;
+        assert(key.options == (use_grayscale ? SHADER_OPT(GRAYSCALE) : 0));
         struct Vertex { float shadowLight = 0.5f; };
         const Vertex vertex;
         const Vertex* v_arr[] = {&vertex};
