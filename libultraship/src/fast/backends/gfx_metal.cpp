@@ -293,7 +293,7 @@ struct ShaderProgram* GfxRenderingAPIMetal::CreateAndLoadNewShader(uint64_t shad
     prg->usedTextures[5] = cc_features.used_blend[1];
     prg->numInputs = cc_features.numInputs;
     prg->numFloats = numFloats;
-    prg->opt_toon = cc_features.opt_toon; // SOH [Enhancement] toon lighting
+    prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn; // SOH [Enhancement] toon lighting
 
     // Prepoluate pipeline state cache with program and available msaa levels
     for (int i = 0; i < ARRAY_COUNT(mMsaaNumQualityLevels); i++) {

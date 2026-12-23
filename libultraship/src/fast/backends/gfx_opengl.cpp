@@ -280,6 +280,25 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
         { "o_shadow_hair", cc_features.opt_shadow_hair },
         { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
         { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
+        { "o_hydromancer", cc_features.opt_hydromancer },
+        { "o_hydromancer_eye", cc_features.opt_hydromancer_eye },
+        { "o_luminary", cc_features.opt_luminary },
+        { "o_luminary_eye", cc_features.opt_luminary_eye },
+        { "o_soulweaver", cc_features.opt_soulweaver },
+        { "o_soulweaver_echo", cc_features.opt_soulweaver_echo },
+        { "o_soulweaver_eye", cc_features.opt_soulweaver_eye },
+        { "o_zephyr", cc_features.opt_zephyr },
+        { "o_zephyr_eye", cc_features.opt_zephyr_eye },
+        { "o_nightstalker", cc_features.opt_nightstalker },
+        { "o_nightstalker_eye", cc_features.opt_nightstalker_eye },
+        { "o_nightstalker_hair", cc_features.opt_nightstalker_hair },
+        { "o_nightstalker_hair_mask", cc_features.opt_nightstalker_hair_mask },
+        { "o_nightstalker_veil", cc_features.opt_nightstalker_veil },
+        { "o_nightstalker_blink", cc_features.opt_nightstalker_blink },
+        { "o_pyreborn", cc_features.opt_pyreborn },
+        { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
+        { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
+        { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
@@ -551,7 +570,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
     prg->texture_filtering_location = glGetUniformLocation(shader_program, "texture_filtering");
 
     // SOH [Enhancement] Toon lighting uniforms
-    prg->opt_toon = cc_features.opt_toon;
+    prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn;
     prg->toon_light_dir_location = glGetUniformLocation(shader_program, "toon_light_dir");
     prg->toon_light_color_location = glGetUniformLocation(shader_program, "toon_light_color");
     prg->toon_ambient_location = glGetUniformLocation(shader_program, "toon_ambient");

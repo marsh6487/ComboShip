@@ -1,4 +1,5 @@
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "global.h"
 #include "ComboExport.h"
 #include "vanilla/ComboVanillaMode.h"
@@ -555,11 +556,15 @@ bool Transact(const Reward& reward, int slot) {
     if (Host(alreadyOwned ? RewardAction::BeginOwned : RewardAction::Begin, reward, slot) != 1)
         return false;
     bool success = false;
+    int walletBeforePayment = 0;
+    int walletAfterPayment = 0;
     try {
         if (alreadyOwned || Grant(reward)) {
+            walletBeforePayment = gSaveContext.save.saveInfo.playerData.rupees;
             if (!RandoCapacity_InfiniteWallet()) {
                 gSaveContext.save.saveInfo.playerData.rupees -= price;
             }
+            walletAfterPayment = gSaveContext.save.saveInfo.playerData.rupees;
             if (Host(RewardAction::PrepareCapture, reward, slot) == 1) {
                 SaveManager_SaveCurrentForCombo(true);
                 success = Host(RewardAction::Commit, reward, slot) == 1;
@@ -572,6 +577,8 @@ bool Transact(const Reward& reward, int slot) {
         gSaveContext = *backup;
         ExtEquip_ResyncFromSave();
         Host(RewardAction::Abort, reward, slot);
+    } else if (walletAfterPayment < walletBeforePayment) {
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
     }
     return success;
 }

@@ -82,9 +82,7 @@ assert 'if (shouldRegister && RANDO_SAVE_OPTIONS[RO_SHUFFLE_TYCOON_WALLET] == RO
 services += '\nint NativeWalletFourDigits(void) { return '+hud_checks[0]+'; }\n'
 
 # Native accumulator paths and exact synchronous purchase charge guards.
-a = parameter.index('    // Imported or pending debits cannot consume an owned Infinite Wallet.')
-b = parameter.index('    // Update perfect letters',a)
-services += '\nvoid NativeRupeeTick(void) { '+parameter[a:b]+' }\n'
+services += '\n'+function(parameter,'Interface_UpdateRupees')+'\nvoid NativeRupeeTick(void) { Interface_UpdateRupees(); }\n'
 faster = (ROOT/'mm/2s2h/Enhancements/Timesavers/FasterRupeeAccumulator.cpp').read_text()
 a = faster.index('[]() {') + len('[]() {')
 b = faster.index('    });',a)
@@ -99,7 +97,11 @@ services = '''#include "global.h"
 #include "variables.h"
 #include "functions.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "audio/PickupSfx.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#ifdef COMBO_BUILD
+bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity) {return false;}
+#endif
 void GameInteractor_ExecuteOnFlagSet(FlagType,u32) {}
 void GameInteractor_ExecuteOnFlagUnset(FlagType,u32) {}
 bool GameInteractor_Should(GIVanillaBehavior,uint32_t result,...) {return result;}

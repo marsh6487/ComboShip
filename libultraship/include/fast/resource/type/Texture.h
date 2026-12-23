@@ -42,8 +42,10 @@ class Texture final : public Ship::Resource<uint8_t> {
     bool HasBaselineShadowHair = false;
     bool HasBaselineShadowEyes = false;
     bool HasShadowEyeCutout = false;
+    bool HasHydromancerEyeMask = false;
     ShadowEyeLayout ShadowEyeShape = ShadowEyeLayout::None;
     std::shared_ptr<Texture> GetShadowVariant();
+    std::shared_ptr<Texture> GetHydromancerEyeVariant();
     float HByteScale = 1.0;
     float VPixelScale = 1.0;
     uint32_t ImageDataSize;
@@ -56,5 +58,7 @@ class Texture final : public Ship::Resource<uint8_t> {
   private:
     std::once_flag mShadowInit;
     std::shared_ptr<Texture> mShadowVariant;
+    std::once_flag mHydromancerEyeInit;
+    std::shared_ptr<Texture> mHydromancerEyeVariant;
 };
 } // namespace Fast

@@ -1,4 +1,5 @@
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
+#include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "mods/pak_loader/pak_loader.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
 #include "../../../combo/hud/CurrentSeasonHud.h"
@@ -128,6 +129,7 @@ static void ComboInlineWindow(const char* windowName, bool requiresForeground) {
 extern "C" {
 #include "z64.h"
 #include "functions.h"
+#include "mods/nei_save.h"
 #include "assets/archives/icon_item_24_static/icon_item_24_static_yar.h"
 extern PlayState* gPlayState;
 extern SaveContext gSaveContext;
@@ -1691,9 +1693,36 @@ void BenMenu::AddEnhancements() {
                      .ComboVec(&swordBeamOptions)
                      .DefaultIndex(SwordBeam_GetLegacyStyle())
                      .Tooltip(SWORD_BEAM_TOOLTIP));
+    AddWidget(path, HYDROMANCER_PREVIEW_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(HYDROMANCER_PREVIEW_MM_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(HYDROMANCER_PREVIEW_TOOLTIP));
     AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(SHADOW_PLAYER_MM_CVAR)
         .Options(CheckboxOptions().DefaultValue(ShadowPlayer_GetLegacyEnabled()).Tooltip(SHADOW_PLAYER_TOOLTIP));
+    AddWidget(path, "Medallion Appearance", WIDGET_CUSTOM).CustomFunction([](WidgetInfo&) {
+#ifdef COMBO_BUILD
+        if (!Combo_MmIsForeground()) {
+            MedallionAppearanceMenu::DrawUnavailable("Available while Majora's Mask is running.");
+            return;
+        }
+#endif
+        if (!gPlayState || gGameState != &gPlayState->state || !gPlayState->state.running ||
+            gSaveContext.gameMode != GAMEMODE_NORMAL || gSaveContext.fileNum < 0 || gSaveContext.fileNum > 2 ||
+            !GET_PLAYER(gPlayState)) {
+            MedallionAppearanceMenu::DrawUnavailable("Load a save file to choose a medallion appearance.");
+            return;
+        }
+        auto* nei = Nei_Save();
+        const uint32_t quest = nei->ootQuestItems;
+        const unsigned ownershipMask =
+            ((quest & (1u << OOT_QUEST_MEDALLION_WATER)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WATER) : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_LIGHT)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_LIGHT) : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_SPIRIT)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SPIRIT) : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_FOREST)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WIND) : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_SHADOW)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SHADOW) : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_FIRE)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_FIRE) : 0);
+        MedallionAppearanceMenu::Draw(nei->medallionAppearance, nei->medallionCosmeticFlags, ownershipMask);
+    });
     AddWidget(path, "Spin Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CW_SPIN_STYLE_CVAR)
         .Options(ComboboxOptions()
@@ -3724,6 +3753,22 @@ void BenMenu::AddNEI() {
             "Equip quest medallions to C-buttons from Quest Status.\n"
             "C = cast elemental spell, L+C = set elemental arrow/slingshot bullet.\n\n"
             "Credit: z64proto/sw97 team (spell/arrow actors)"));
+    AddWidget(spellsPath, "Alternative SW97 Spells", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.SkijerNEI.AlternativeSW97Spells")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Requires SW97 Medallion Spells. Equip the Forest Medallion, Fire Medallion, Water Medallion, Light Medallion, Spirit Medallion or Shadow Medallion to enter/exit its form.\n"
+            "Entry: 4 magic (respects magic-cost modifiers); no upkeep or casting costs.\n"
+            "Zephyr — B tap: Gale Sweep; B hold/release: Vortex. R hold/release on ground: Windvault.\n"
+            "Airborne R tap: directional air dash (once); A hold: glide. Landing restores air actions. Zephyr is third-person only.\n"
+            "Hydromancer — B tap: waterbolt; B hold: torrent; R hold: barrier; R+B: wave.\n"
+            "Luminary — hold B until fully charged, then release for Radiant Lance; hold R to preview Lightshift, release to travel.\n"
+            "Soulweaver — B tap: strike; B hold/release: charged strike. R hold/release: station echo; R tap: recall.\n"
+            "R+B: swap with stationed echo (safe landing required). Soulweaver is third-person only.\n"
+            "Nightstalker — B tap: Shadow Claw; B hold/release: Umbral Rupture. R tap: Shadowstep; R hold: Veil.\n"
+            "Z+R: Ambush behind a targeted enemy (single-room scenes; safe destination required). Nightstalker is third-person only.\n"
+            "Pyreborn — B tap: Flame Lash; B hold/release: Eruption. R tap: Cinderwake; R hold/release: Firewall.\n"
+            "Pyreborn is third-person only; Cinderwake leaves temporary fire along the path.\n"
+            "First person: waterbolt/torrent or Radiant Lance only. OFF restores original SW97 spells."));
     AddWidget(spellsPath, "Enable Spiritual Stones", WIDGET_CVAR_CHECKBOX)
         .CVar("gMods.SpiritualStones.Enabled")
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(

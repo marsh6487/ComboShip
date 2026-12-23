@@ -6,6 +6,8 @@ typedef struct PlayState { CollisionCheckContext colChkCtx; } PlayState;
 /* Queue ownership/contact tests assume damage is allowed. The actual saved
  * soul-policy bridge and immunity path are covered by shuffle_parity/souls. */
 static bool Randomizer_SoulCanDamageActor(PlayState* play, Actor* actor) { return true; }
+/* Queue fixtures own every AT collider; none is a Zephyr strike. */
+static int Zephyr_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target) { return 1; }
 typedef s32 (*ColChkResetFunc)(PlayState*, Collider*);
 typedef void (*ColChkVsFunc)(PlayState*, CollisionCheckContext*, Collider*, Collider*);
 typedef void (*ColChkApplyFunc)(PlayState*, CollisionCheckContext*, Collider*);

@@ -7714,6 +7714,52 @@ void Interface_DrawTotalGameplayTimer(PlayState* play) {
     }
 }
 
+static bool Interface_UpdateRupees(void) {
+#ifdef COMBO_BUILD
+    // ComboShip: repair any latent unclamped rupee value.
+    if (gSaveContext.rupees > OotWallet_PlayCapacity()) {
+        gSaveContext.rupees = OotWallet_PlayCapacity();
+    }
+#endif
+
+    const int before = gSaveContext.rupees;
+    const bool pending = gSaveContext.rupeeAccumulator != 0;
+    if (pending) {
+        if (gSaveContext.rupeeAccumulator > 0) {
+            if (gSaveContext.rupees < OotWallet_PlayCapacity()) {
+                gSaveContext.rupeeAccumulator--;
+                gSaveContext.rupees++;
+            } else {
+                // "Rupee Amount MAX = %d"
+                osSyncPrintf("ルピー数ＭＡＸ = %d\n", OotWallet_PlayCapacity());
+                gSaveContext.rupees = OotWallet_PlayCapacity();
+                gSaveContext.rupeeAccumulator = 0;
+            }
+        } else if (gSaveContext.rupees != 0) {
+            if (gSaveContext.rupeeAccumulator <= -50) {
+                gSaveContext.rupeeAccumulator += 10;
+                gSaveContext.rupees -= 10;
+
+                if (gSaveContext.rupees < 0) {
+                    gSaveContext.rupees = 0;
+                }
+            } else {
+                gSaveContext.rupeeAccumulator++;
+                gSaveContext.rupees--;
+            }
+        } else {
+            gSaveContext.rupeeAccumulator = 0;
+        }
+    }
+    const int after = gSaveContext.rupees;
+    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, OotWallet_PlayCapacity()) &&
+        after != before) {
+        Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    }
+    return pending;
+}
+
 void Interface_Update(PlayState* play) {
     static u8 D_80125B60 = 0;
     static s16 sPrevTimeSpeed = 0;
@@ -7936,46 +7982,7 @@ void Interface_Update(PlayState* play) {
         (play->transitionTrigger == TRANS_TRIGGER_OFF) && (play->transitionMode == TRANS_MODE_OFF) &&
         !Play_InCsMode(play)) {}
 
-#ifdef COMBO_BUILD
-    // ComboShip: repair any latent unclamped rupee value.
-    if (gSaveContext.rupees > OotWallet_PlayCapacity()) {
-        gSaveContext.rupees = OotWallet_PlayCapacity();
-    }
-#endif
-
-    if (gSaveContext.rupeeAccumulator != 0) {
-        if (gSaveContext.rupeeAccumulator > 0) {
-            if (gSaveContext.rupees < OotWallet_PlayCapacity()) {
-                gSaveContext.rupeeAccumulator--;
-                gSaveContext.rupees++;
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            } else {
-                // "Rupee Amount MAX = %d"
-                osSyncPrintf("ルピー数ＭＡＸ = %d\n", OotWallet_PlayCapacity());
-                gSaveContext.rupees = OotWallet_PlayCapacity();
-                gSaveContext.rupeeAccumulator = 0;
-            }
-        } else if (gSaveContext.rupees != 0) {
-            if (gSaveContext.rupeeAccumulator <= -50) {
-                gSaveContext.rupeeAccumulator += 10;
-                gSaveContext.rupees -= 10;
-
-                if (gSaveContext.rupees < 0) {
-                    gSaveContext.rupees = 0;
-                }
-
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            } else {
-                gSaveContext.rupeeAccumulator++;
-                gSaveContext.rupees--;
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            }
-        } else {
-            gSaveContext.rupeeAccumulator = 0;
-        }
+    if (Interface_UpdateRupees()) {
         if (gSaveContext.rupeeAccumulator == 0 && gSaveContext.ship.pendingSale != ITEM_NONE) {
             u16 tempSaleItem = gSaveContext.ship.pendingSale;
             u16 tempSaleMod = gSaveContext.ship.pendingSaleMod;

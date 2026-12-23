@@ -406,6 +406,24 @@ static void OnOpenTextDescHook(uint16_t* textId, bool* loadFromMessageTable) {
         sPendingTutorial.clear();
         return;
     }
+    if (*textId == TEXT_DESC_MEDALLION_FOREST && SW97_MEDALLIONS_ENABLED() &&
+        CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+        BuildDescMessage("Zephyr form, 4 MP to enter.&B: gale. R: vault or air dash.&Hold A to glide. C here equips it.",
+                         textId, loadFromMessageTable);
+        return;
+    }
+    if (*textId == TEXT_DESC_MEDALLION_FIRE && SW97_MEDALLIONS_ENABLED() &&
+        CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+        BuildDescMessage("Pyreborn form, 4 MP to enter.&B: lash; hold for eruption.&R: trail; hold for firewall.",
+                         textId, loadFromMessageTable);
+        return;
+    }
+    if (*textId == TEXT_DESC_MEDALLION_SHADOW && SW97_MEDALLIONS_ENABLED() &&
+        CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+        BuildDescMessage("Nightstalker form, 4 MP to enter.&B: claw or charged rupture.&R: step/veil; Z+R: ambush.",
+                         textId, loadFromMessageTable);
+        return;
+    }
     for (size_t t = 0; t < ARRAY_COUNT(sAllDescs); t++) {
         for (size_t i = 0; i < sAllDescCounts[t]; i++) {
             if (sAllDescs[t][i].textId == *textId) {

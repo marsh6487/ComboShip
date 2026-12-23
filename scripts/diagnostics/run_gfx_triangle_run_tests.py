@@ -63,12 +63,15 @@ class Texture : public Ship::IResource {
     uint32_t Flags = 0;
     float HByteScale = 1, VPixelScale = 1;
     std::shared_ptr<Texture> shadowVariant;
+    std::shared_ptr<Texture> hydromancerEyeVariant;
+    std::shared_ptr<Texture> GetHydromancerEyeVariant() { return hydromancerEyeVariant; }
     std::shared_ptr<Texture> GetShadowVariant() { return shadowVariant; }
     std::shared_ptr<Texture> GetShadowEyeAperture() { return shadowVariant; }
     bool NeutralizeShading = false; // Match the production transient material default.
     bool HasShadowIrisAlpha = false;
     bool HasBaselineShadowHair = false;
     bool HasShadowEyeCutout = false;
+    bool HasHydromancerEyeMask = false;
     std::shared_ptr<Ship::ResourceInitData> init = std::make_shared<Ship::ResourceInitData>();
     std::shared_ptr<Ship::ResourceInitData> GetInitData() { return init; }
 };
@@ -118,6 +121,10 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             names.insert(names.index("Interpreter::GfxSpTri1"), "Interpreter::GfxSpTri1Impl")
         if "Interpreter::TryReusePreludeMaterialBinding(" in source:
             names += ["Interpreter::GetBaseTexturePath", "Interpreter::TryReusePreludeMaterialBinding"]
+        if "Interpreter::MedallionEyeScope(" in source:
+            names += ["Interpreter::MedallionEyeScope", "Interpreter::DrawMedallionEyeFlames", "Interpreter::AdjXForAspectRatio"]
+        if "gfx_hydromancer_material_handler_custom(" in source:
+            names.append("gfx_hydromancer_material_handler_custom")
         if "gfx_model_opacity_push_handler_custom(" in source:
             names += ["gfx_model_opacity_push_handler_custom", "gfx_model_opacity_pop_handler_custom"]
         if "TraceAutumnForestDraw(" in source:
@@ -152,6 +159,20 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             flags += ["-DGFX_HAS_INDEXED_TRIANGLES=1"]
         if "CurrentModelOpacity()" in header:
             flags += ["-DGFX_HAS_MODEL_OPACITY=1"]
+        if "mMedallionEyeCapture" in header:
+            flags += ["-DGFX_HAS_MEDALLION_EYES=1"]
+        if "opt_hydromancer_eye" in header:
+            flags += ["-DGFX_HAS_HYDROMANCER=1"]
+        if "opt_luminary_eye" in header:
+            flags += ["-DGFX_HAS_LUMINARY=1"]
+        if "opt_soulweaver_eye" in header:
+            flags += ["-DGFX_HAS_SOULWEAVER=1"]
+        if "opt_zephyr_eye" in header:
+            flags += ["-DGFX_HAS_ZEPHYR=1"]
+        if "opt_nightstalker_eye" in header:
+            flags += ["-DGFX_HAS_NIGHTSTALKER=1"]
+        if "opt_pyreborn_eye" in header:
+            flags += ["-DGFX_HAS_PYREBORN=1"]
         if "opt_shadow_eye" in header:
             flags += ["-DGFX_HAS_SHADOW_EYE=1"]
         if "opt_shadow_iris_alpha" in header:

@@ -28,7 +28,9 @@
 
 #define FLAGS (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_FRIENDLY | ACTOR_FLAG_UPDATE_CULLING_DISABLED)
 #define NAYRU_BOMBCHU_PATH "objects/object_rs/NayruShopkeeper/"
-#define NAYRU_BOMBCHU_LIMB_COUNT 9
+#define NAYRU_BOMBCHU_LEGACY_LIMB_COUNT 9
+#define NAYRU_BOMBCHU_SWAY_LIMB_COUNT 20
+#define NAYRU_BOMBCHU_SWAY_FRAME_COUNT 144
 #define FITTED_SHOPKEEPER_MAX_JOINTS 18
 #define FITTED_SHOPKEEPER_NOTICE_BLEND 4
 
@@ -2187,6 +2189,24 @@ void EnOssan_InitHappyMaskShopkeeper(EnOssan* this, PlayState* play) {
     this->obj3ToSeg6Func = NULL;
 }
 
+// Private rigs are loaded by path rather than the stock object's header. Reject
+// malformed child/sibling tables before the recursive Flex renderer sees them.
+static bool EnOssan_VisitNayruLimb(const FlexSkeletonHeader* skeleton, u8 index, u32* seen) {
+    if (index == LIMB_DONE) {
+        return true;
+    }
+    if (index >= skeleton->sh.limbCount || (*seen & (1u << index)) != 0) {
+        return false;
+    }
+    const StandardLimb* limb = skeleton->sh.segment[index];
+    if (!limb || !limb->dList) {
+        return false;
+    }
+    *seen |= 1u << index;
+    return EnOssan_VisitNayruLimb(skeleton, limb->child, seen) &&
+           EnOssan_VisitNayruLimb(skeleton, limb->sibling, seen);
+}
+
 static bool EnOssan_NayruBombchuAssetsReady(void) {
     static const char* const drawResources[] = {
         NAYRU_BOMBCHU_PATH "BodyDL",   NAYRU_BOMBCHU_PATH "BodyVertices",
@@ -2210,17 +2230,21 @@ static bool EnOssan_NayruBombchuAssetsReady(void) {
     const FlexSkeletonHeader* skeleton = ResourceGetDataByName(sNayruBombchuSkel);
     const AnimationHeader* idle = ResourceGetDataByName(sNayruBombchuIdle);
     if (!skeleton || skeleton->sh.skeletonType != SKELANIME_TYPE_FLEX ||
-        skeleton->sh.limbCount != NAYRU_BOMBCHU_LIMB_COUNT || skeleton->dListCount != NAYRU_BOMBCHU_LIMB_COUNT ||
         !skeleton->sh.segment || !idle || idle->common.frameCount <= 0 || !idle->frameData || !idle->jointIndices) {
         return false;
     }
-    for (size_t i = 0; i < NAYRU_BOMBCHU_LIMB_COUNT; i++) {
-        const StandardLimb* limb = skeleton->sh.segment[i];
-        if (!limb || !limb->dList) {
-            return false;
-        }
+    const u8 count = skeleton->sh.limbCount;
+    // Keep the earlier breathing-only archive working. The approved sway
+    // archive has real pelvis/leg/arm joints and a matching 144-frame loop.
+    if (skeleton->dListCount != count ||
+        (count != NAYRU_BOMBCHU_LEGACY_LIMB_COUNT &&
+         (count != NAYRU_BOMBCHU_SWAY_LIMB_COUNT || idle->common.frameCount != NAYRU_BOMBCHU_SWAY_FRAME_COUNT))) {
+        return false;
     }
-    return true;
+    const StandardLimb* root = skeleton->sh.segment[0];
+    u32 seen = 0;
+    return root && root->sibling == LIMB_DONE && EnOssan_VisitNayruLimb(skeleton, 0, &seen) &&
+           seen == ((1u << count) - 1u);
 }
 
 void EnOssan_InitBombchuShopkeeper(EnOssan* this, PlayState* play) {
@@ -2602,8 +2626,8 @@ static bool EnOssan_DrawFittedShopkeeper(EnOssan* this, PlayState* play) {
         }
         return false;
     }
+    const bool irene = EnOssan_IsIreneRole(this, play);
     if (!this->fittedModelChecked) {
-        const bool irene = EnOssan_IsIreneRole(this, play);
         if (irene || EnOssan_IsPurahRole(this, play)) {
             this->fittedShopkeeper = SOHFittedShopkeeper_Load(irene);
         }
@@ -2623,9 +2647,18 @@ static bool EnOssan_DrawFittedShopkeeper(EnOssan* this, PlayState* play) {
     const f32 scale = 0.01f / sShopkeeperScale[this->actor.params];
     Matrix_Push();
     Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
-    if (EnOssan_IsPurahRole(this, play)) {
+    if (irene) {
+        // Both potion counters are 40 units tall and start eight units in front
+        // of the stock draw origin. Raise Irene's silhouette and clear the lip
+        // through her idle and notice poses without moving the interaction.
+        Matrix_Translate(0.0f, 0.0f, -3800.0f, MTXMODE_APPLY);
+        Matrix_Scale(1.35f, 1.35f, 1.35f, MTXMODE_APPLY);
+    } else if (EnOssan_IsPurahRole(this, play)) {
         // The Trading Post pose faces local -Z, opposite the Bazaar actor's counter-facing +Z.
         Matrix_RotateY(M_PI, MTXMODE_APPLY);
+        // The fitted body was only 56 world units tall against the 40-unit Bazaar counter.
+        // A 150% render-only fit retains shelf clearance and leaves shop logic at the native position.
+        Matrix_Scale(1.50f, 1.50f, 1.50f, MTXMODE_APPLY);
     }
     SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, NULL, NULL, &this->actor,
                                      visual->skeletonPath);
@@ -2809,8 +2842,16 @@ static void EnOssan_DrawBombchuShopkeeperModel(EnOssan* this, PlayState* play, c
 
     gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)SEGMENTED_TO_VIRTUAL(eyeTextures[this->eyeTextureIdx]));
     if (skinPath) {
+        // The private Nayru model is slightly undersized behind the stock counter.
+        // At the Bombchu keeper's native .0105 scale the 2000-unit local
+        // setback is 21 world units, leaving clearance for the larger idle.
+        // Fit only the model; do not move the actor, interaction or shop UI.
+        Matrix_Push();
+        Matrix_Translate(0.0f, 0.0f, -2000.0f, MTXMODE_APPLY);
+        Matrix_Scale(1.35f, 1.35f, 1.35f, MTXMODE_APPLY);
         SkelAnime_DrawFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
                                          this->skelAnime.dListCount, NULL, NULL, &this->actor, skinPath);
+        Matrix_Pop();
     } else {
         SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, NULL, NULL, this);
     }

@@ -2950,6 +2950,11 @@ static ColChkVsFunc sACVsFuncs[4][4] = {
       CollisionCheck_AC_QuadVsQuad },
 };
 
+extern int Zephyr_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target);
+extern int Pyreborn_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionOverlapAllowed(PlayState* play, Actor* left, Actor* right);
+
 /**
  * Iterates through all AC colliders, performing AC collisions with the AT collider.
  */
@@ -2971,6 +2976,15 @@ void CollisionCheck_AC(PlayState* play, CollisionCheckContext* colChkCtx, Collid
             }
             if ((colAC->acFlags & colAT->atFlags & AC_TYPE_ALL) && (colAT != colAC)) {
                 if (!(colAT->atFlags & AT_SELF) && colAT->actor != NULL && colAC->actor == colAT->actor) {
+                    continue;
+                }
+                if (!Zephyr_CollisionTargetAllowed(play, colAT, colAC->actor)) {
+                    continue;
+                }
+                if (!Nightstalker_CollisionTargetAllowed(play, colAT, colAC->actor)) {
+                    continue;
+                }
+                if (!Pyreborn_CollisionTargetAllowed(play, colAT, colAC->actor)) {
                     continue;
                 }
                 sACVsFuncs[colAT->shape][colAC->shape](play, colChkCtx, colAT, colAC);
@@ -3263,6 +3277,9 @@ void CollisionCheck_OC(PlayState* play, CollisionCheckContext* colChkCtx) {
         for (right = left + 1; right < colChkCtx->colOC + colChkCtx->colOCCount; right++) {
             if (*right == NULL || CollisionCheck_SkipOC(*right) == 1 ||
                 CollisionCheck_Incompatible(*left, *right) == 1) {
+                continue;
+            }
+            if (!Nightstalker_CollisionOverlapAllowed(play, (*left)->actor, (*right)->actor)) {
                 continue;
             }
             vsFunc = sOCVsFuncs[(*left)->shape][(*right)->shape];

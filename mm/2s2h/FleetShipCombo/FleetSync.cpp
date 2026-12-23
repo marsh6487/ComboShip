@@ -1,6 +1,7 @@
 #include <thread>
 #include "../../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../../combo/gameplay/MagicMirrorItem.h"
+#include "../../../combo/MedallionCosmeticAnchor.h"
 // FleetSync.cpp (MM side) — cross-game save cache + shared player-state overlay.
 //
 // Mirror of the OoT implementation (soh/soh/FleetShipCombo/FleetSync.cpp) with MM accessors:
@@ -2469,6 +2470,7 @@ void FleetSync_WriteDeparture(int slot) {
     try {
         FS_TRACE("1b. serializing anchor (whole save -> json)");
         temp["mm"] = gSaveContext; // full anchor via BenJsonConversions to_json
+        temp[MedallionCosmeticAnchor::MmSlot] = slot;
         FS_TRACE("1c. anchor done — ExtractShared next");
         nlohmann::json sh = temp.contains("shared") ? temp["shared"] : nlohmann::json::object();
         ExtractShared(sh);
@@ -2478,10 +2480,12 @@ void FleetSync_WriteDeparture(int slot) {
         FS_TRACE("1e. shared block built");
     } catch (const std::exception& e) {
         temp.erase("mm"); // never persist a half-serialized anchor
+        temp.erase(MedallionCosmeticAnchor::MmSlot);
         SPDLOG_ERROR("[FleetSync] departure serialization threw: {} (slot {}) — wrote without mm/shared", e.what(),
                      slot);
     } catch (...) {
         temp.erase("mm");
+        temp.erase(MedallionCosmeticAnchor::MmSlot);
         SPDLOG_ERROR("[FleetSync] departure serialization threw a non-std exception (slot {})", slot);
     }
     FS_TRACE("1f. WriteTemp (json -> disk)");
@@ -2527,6 +2531,8 @@ void FleetSync_ApplyArrival(int slot) {
     // (part of the "MM loaded a different seed" bug). If unsure (no slot field), keep the old behavior.
     int anchorSlot = (temp.contains("slot") && temp["slot"].is_number_integer()) ? temp["slot"].get<int>() : slot;
     if (temp.contains("mm")) {
+        const MedallionCosmeticAnchor::Local localCosmetics(*Nei_Save());
+        bool anchorRestored = false;
         if (anchorSlot == slot) {
             try {
                 // ZERO first: BenJson's SaveContext from_json only fills the serialized fields — a raw
@@ -2537,6 +2543,7 @@ void FleetSync_ApplyArrival(int slot) {
                 from_json(temp["mm"], restored);
                 // Persistent region only (same limit the SaveManager flashrom reader uses).
                 memcpy(&gSaveContext, &restored, offsetof(SaveContext, fileNum));
+                anchorRestored = true;
                 SPDLOG_INFO("[FleetSync] MM anchor restored (slot {})", slot);
                 NetPoisonDump("arrival:after anchor memcpy");
             } catch (...) { SPDLOG_WARN("[FleetSync] MM anchor unreadable — skipped"); }
@@ -2544,7 +2551,9 @@ void FleetSync_ApplyArrival(int slot) {
             SPDLOG_WARN("[FleetSync] MM anchor is for slot {} but arriving at {} — kept the loaded save's seed",
                         anchorSlot, slot);
         }
+        localCosmetics.PreserveUnlessMatched(*Nei_Save(), temp, MedallionCosmeticAnchor::MmSlot, slot, anchorRestored);
         temp.erase("mm");
+        temp.erase(MedallionCosmeticAnchor::MmSlot);
         dirty = true;
     }
     if (temp.contains("shared")) {

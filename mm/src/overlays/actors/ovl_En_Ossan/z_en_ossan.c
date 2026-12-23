@@ -254,6 +254,22 @@ static bool EnOssan_UsesTradingPostPose(const EnOssan* this) {
     return true;
 }
 
+static void EnOssan_EnsureTradingPostModel(EnOssan* this, PlayState* play) {
+    if (!EnOssan_UsesTradingPostModel(this, play)) {
+        if (this->tradingPostModel == NULL) {
+            this->tradingPostModelChecked = false;
+        }
+        return;
+    }
+    if (!this->tradingPostModelChecked && this->tradingPostModel == NULL) {
+        this->tradingPostModel = TradingPostShopkeeper_LoadModel(this->actor.params == ENOSSAN_PART_TIME_WORKER);
+        this->tradingPostModelChecked = true;
+        if (this->tradingPostModel != NULL && EnOssan_UsesTradingPostPose(this)) {
+            this->tradingPostPoseBlend = TRADING_POST_BLEND_TICKS;
+        }
+    }
+}
+
 static void EnOssan_UpdateTradingPostMotion(EnOssan* this, PlayState* play, bool blinkStarted) {
     const TradingPostShopkeeperModel* model = this->tradingPostModel;
     if (model == NULL || !EnOssan_UsesTradingPostModel(this, play)) {
@@ -1893,6 +1909,8 @@ void EnOssan_Update(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
 
     if (this->actionFunc != EnOssan_InitShop) {
+        // Talk can be accepted before the actor's first draw; resolve the fitted role first.
+        EnOssan_EnsureTradingPostModel(this, play);
         const s16 previousEye = this->eyeTexIndex;
         this->blinkFunc(this);
         EnOssan_UpdateJoystickInputState(play, this);
@@ -2144,13 +2162,7 @@ static s32 EnOssan_TradingPostPoseOverride(PlayState* play, s32 limbIndex, Gfx**
 static void EnOssan_DrawShopkeeperModel(EnOssan* this, PlayState* play, EnOssanWorker worker,
                                         OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw) {
     if (this->actor.params == worker && EnOssan_UsesTradingPostModel(this, play)) {
-        if (!this->tradingPostModelChecked) {
-            this->tradingPostModel = TradingPostShopkeeper_LoadModel(worker == ENOSSAN_PART_TIME_WORKER);
-            this->tradingPostModelChecked = true;
-            if (this->tradingPostModel != NULL && EnOssan_UsesTradingPostPose(this)) {
-                this->tradingPostPoseBlend = TRADING_POST_BLEND_TICKS;
-            }
-        }
+        EnOssan_EnsureTradingPostModel(this, play);
         const TradingPostShopkeeperModel* model = this->tradingPostModel;
         if (model != NULL) {
             const TradingPostShopkeeperVisual* visual = &model->eyes[EnOssan_GetTradingPostEye(this)];

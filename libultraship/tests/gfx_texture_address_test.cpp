@@ -437,6 +437,22 @@ static void BaselineShadowMasks() {
         assert(at(*aperture, 300, 285)[3] == (skinAlpha == 0 ? 255 : skinAlpha) &&
                at(*aperture, 750, 223)[3] == (skinAlpha == 0 ? 255 : skinAlpha) &&
                at(*aperture, 190, 290)[3] == (skinAlpha == 0 ? 0 : 255) && at(adult, 300, 285)[3] == skinAlpha);
+        at(adult, 20, 20)[0] = 100;
+        at(adult, 20, 20)[1] = 150;
+        at(adult, 20, 20)[2] = 200;
+        const auto water = adult.GetHydromancerEyeVariant();
+        assert(water && water != aperture && water->HasHydromancerEyeMask);
+        assert(water == adult.GetHydromancerEyeVariant() && aperture == adult.GetShadowVariant());
+        assert(at(*water, 300, 285)[1] == 255 && at(*water, 750, 223)[1] == 255);
+        assert(at(*water, 20, 20)[0] == 141 && at(*water, 20, 20)[1] == 0 &&
+               at(*water, 20, 20)[2] == 0 && at(*water, 20, 20)[3] == skinAlpha);
+        assert(at(adult, 20, 20)[0] == 100 && at(*water, 300, 285)[3] == (skinAlpha == 0 ? 255 : skinAlpha));
+    }
+
+    const auto waterClosed = eyes.GetHydromancerEyeVariant();
+    assert(waterClosed && waterClosed->HasHydromancerEyeMask);
+    for (size_t i = 0; i < waterClosed->ImageDataSize; i += 4) {
+        assert(waterClosed->ImageData[i + 1] == 0 && waterClosed->ImageData[i + 2] == 0);
     }
 
     auto hairInit = std::make_shared<Ship::ResourceInitData>();

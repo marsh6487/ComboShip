@@ -174,6 +174,7 @@
 #define G_COMBO_RM_POP 0x2b
 #define G_MODEL_OPACITY_PUSH 0x2c
 #define G_MODEL_OPACITY_POP 0x2d
+#define G_HYDROMANCER_MATERIAL 0x2e
 #define G_DL_OTR_HASH 0x31
 #define G_VTX_OTR_HASH 0x32
 #define G_MARKER 0x33
@@ -2985,6 +2986,17 @@ typedef union Gfx {
 
 // Multiply default-shader model opacity by an unsigned 8-bit factor. Pair the
 // commands around the complete model, including child material display lists.
+// 0=ordinary, 1=flowing water, 2=living light. Both use only the current material and normals.
+// Paired form draw scopes defer captured eye flames to the translucent pop.
+#define MEDALLION_EYES_OPA 0x100
+#define MEDALLION_EYES_XLU 0x200
+#define gSPHydromancerMaterial(pkt, mode)                              \
+    do {                                                              \
+        Gfx* _g = (Gfx*)(pkt);                                        \
+        _g->words.w0 = _SHIFTL(G_HYDROMANCER_MATERIAL, 24, 8);          \
+        _g->words.w1 = (mode);                                        \
+    } while (0)
+
 #define gSPModelOpacityPush(pkt, alpha)                                 \
     _DW({                                                               \
         Gfx* _g = (Gfx*)(pkt);                                          \

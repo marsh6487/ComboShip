@@ -36,6 +36,13 @@ def main():
         for key, resolved in settings.items():
             value = value.replace('${' + key + '}', resolved)
         common.append('-D' + name + '="' + value + '"')
+    # libultraship contributes additional cache defaults to its consumers.
+    # Host overrides above take precedence (e.g. the settings namespace).
+    existing = {flag.split('=', 1)[0] for flag in common if flag.startswith('-DCVAR_')}
+    for name, value in re.findall(r'set\((CVAR_\w+) "([^"]+)" CACHE STRING',
+                                  (root / 'libultraship/cmake/cvars.cmake').read_text()):
+        if '-D' + name not in existing:
+            common.append('-D' + name + '="' + value + '"')
     paths = ('.', host + '/include', host + '/include/PR', host + '/src', host, host + '/assets',
              host + ('/soh' if host == 'soh' else '/2s2h'), host + '/mods', 'libultraship/include',
              'libultraship/src', 'combo', 'combo/menu', 'libultraship/extern')

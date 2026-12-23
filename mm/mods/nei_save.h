@@ -350,6 +350,9 @@ typedef struct NeiSaveData {
     // ownership cannot resurrect a handed-in item. Append to preserve offsets.
     uint32_t tradeAdultRevision[23];
     uint8_t banjoMaskOwned; // Crossover equipment unlock
+    // Per-host, per-file appearance only; never synced as progression or gameplay form state.
+    uint8_t medallionAppearance;    // 0 None, 1 Water, 2 Light, 3 Spirit, 4 Wind, 5 Shadow, 6 Fire
+    uint8_t medallionCosmeticFlags; // bit 0 disables eye flames, bit 1 disables themed footsteps
 } NeiSaveData;
 
 // Hookshot-cell variant ids (which item currently fires from SLOT_HOOKSHOT). Returned by

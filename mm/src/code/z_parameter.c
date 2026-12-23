@@ -10616,6 +10616,50 @@ void Interface_AllocStory(PlayState* play) {
     Interface_LoadStory(play, OS_MESG_NOBLOCK);
 }
 
+static void Interface_UpdateRupees(void) {
+    // Imported or pending debits cannot consume an owned Infinite Wallet.
+    if (RandoCapacity_InfiniteWallet() && gSaveContext.rupeeAccumulator < 0) {
+        gSaveContext.rupeeAccumulator = 0;
+    }
+
+    int before = gSaveContext.save.saveInfo.playerData.rupees;
+
+    // Update rupees
+    if (gSaveContext.rupeeAccumulator != 0) {
+        if (gSaveContext.rupeeAccumulator > 0) {
+            if (gSaveContext.save.saveInfo.playerData.rupees < CUR_CAPACITY(UPG_WALLET)) {
+                gSaveContext.rupeeAccumulator--;
+                gSaveContext.save.saveInfo.playerData.rupees++;
+            } else {
+                // Max rupees
+                if (!GameInteractor_Should(VB_DISCARD_EXCESS_RUPEES, false)) {
+                    gSaveContext.save.saveInfo.playerData.rupees = CUR_CAPACITY(UPG_WALLET);
+                    before = gSaveContext.save.saveInfo.playerData.rupees;
+                    gSaveContext.rupeeAccumulator = 0;
+                }
+            }
+        } else if (gSaveContext.save.saveInfo.playerData.rupees != 0) {
+            if (gSaveContext.rupeeAccumulator <= -50) {
+                gSaveContext.rupeeAccumulator += 10;
+                gSaveContext.save.saveInfo.playerData.rupees -= 10;
+                if (gSaveContext.save.saveInfo.playerData.rupees < 0) {
+                    gSaveContext.save.saveInfo.playerData.rupees = 0;
+                }
+            } else {
+                gSaveContext.rupeeAccumulator++;
+                gSaveContext.save.saveInfo.playerData.rupees--;
+            }
+        } else {
+            gSaveContext.rupeeAccumulator = 0;
+        }
+    }
+    const int after = gSaveContext.save.saveInfo.playerData.rupees;
+    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, CUR_CAPACITY(UPG_WALLET)) &&
+        after != before) {
+        Audio_PlaySfx(NA_SE_SY_RUPY_COUNT);
+    }
+}
+
 void Interface_Update(PlayState* play) {
     static u8 sIsSunsPlayedAtDay = false;
     static s16 sPrevTimeSpeed = 0;
@@ -10785,42 +10829,7 @@ void Interface_Update(PlayState* play) {
 
     LifeMeter_UpdateColors(play);
 
-    // Imported or pending debits cannot consume an owned Infinite Wallet.
-    if (RandoCapacity_InfiniteWallet() && gSaveContext.rupeeAccumulator < 0) {
-        gSaveContext.rupeeAccumulator = 0;
-    }
-
-    // Update rupees
-    if (gSaveContext.rupeeAccumulator != 0) {
-        if (gSaveContext.rupeeAccumulator > 0) {
-            if (gSaveContext.save.saveInfo.playerData.rupees < CUR_CAPACITY(UPG_WALLET)) {
-                gSaveContext.rupeeAccumulator--;
-                gSaveContext.save.saveInfo.playerData.rupees++;
-                Audio_PlaySfx(NA_SE_SY_RUPY_COUNT);
-            } else {
-                // Max rupees
-                if (!GameInteractor_Should(VB_DISCARD_EXCESS_RUPEES, false)) {
-                    gSaveContext.save.saveInfo.playerData.rupees = CUR_CAPACITY(UPG_WALLET);
-                    gSaveContext.rupeeAccumulator = 0;
-                }
-            }
-        } else if (gSaveContext.save.saveInfo.playerData.rupees != 0) {
-            if (gSaveContext.rupeeAccumulator <= -50) {
-                gSaveContext.rupeeAccumulator += 10;
-                gSaveContext.save.saveInfo.playerData.rupees -= 10;
-                if (gSaveContext.save.saveInfo.playerData.rupees < 0) {
-                    gSaveContext.save.saveInfo.playerData.rupees = 0;
-                }
-                Audio_PlaySfx(NA_SE_SY_RUPY_COUNT);
-            } else {
-                gSaveContext.rupeeAccumulator++;
-                gSaveContext.save.saveInfo.playerData.rupees--;
-                Audio_PlaySfx(NA_SE_SY_RUPY_COUNT);
-            }
-        } else {
-            gSaveContext.rupeeAccumulator = 0;
-        }
-    }
+    Interface_UpdateRupees();
 
     // Update perfect letters
     if (!IS_PAUSED(&play->pauseCtx)) {

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Cosmetic policy, actual helper/macro fixtures, and host call-site checks.
+
+The fixtures exercise native shared code without the renderer or a live save
+session. Actual save JSON round trips and the native game TUs have separate
+coverage; this is not a full in-game test.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+here = Path(__file__).resolve().parent
+
+
+def body(source, signature):
+    start = source.index(signature)
+    start = source.index("{", start)
+    depth = 0
+    for pos in range(start, len(source)):
+        if source[pos] == "{":
+            depth += 1
+        elif source[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:pos + 1]
+    raise AssertionError(f"Unclosed function: {signature}")
+
+
+with tempfile.TemporaryDirectory() as td:
+    for fixture in ("test_appearance", "test_host_helper", "test_draw"):
+        binary = Path(td) / fixture
+        subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-pedantic", "-fsanitize=undefined", "-fno-sanitize-recover=all",
+                        "-I" + str(root), str(here / (fixture + ".c")), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+
+gbi = (root / "libultraship/include/libultraship/libultra/gbi.h").read_text()
+assert re.search(r"#define\s+MEDALLION_EYES_OPA\s+0x100\b", gbi)
+assert re.search(r"#define\s+MEDALLION_EYES_XLU\s+0x200\b", gbi)
+
+helper_include = '#include "combo/gameplay/medallion/MedallionCosmeticPlayer.inc"'
+helper = (root / "combo/gameplay/medallion/MedallionCosmeticPlayer.inc").read_text()
+resolver = body(helper, "static int MedallionCosmeticAppearance(")
+assert "p != GET_PLAYER(play)" in resolver and "!HydroHuman(p)" in resolver
+assert "gSaveContext.gameMode != GAMEMODE_NORMAL" in resolver
+assert "gSaveContext.fileNum" in resolver
+# No dependency on game feature flags or spell lifecycle entry/update functions.
+for illegal in ("CVarGet", "HydroEnabled(", "SW97_MEDALLIONS_ENABLED", "ItemMagic_", "UseItem(",
+                "BeginInput(", "EndInput(", "WalksOnWater(", "CollisionCheck_", "Actor_Spawn("):
+    assert illegal not in helper, illegal
+assert not re.search(r"Nei_Save\(\)->medallion(?:Appearance|CosmeticFlags)\s*=(?!=)", helper)
+hydro = (root / "combo/gameplay/hydromancer/HydromancerPlayer.inc").read_text()
+ripple = body(hydro, "static void HydroFootstep(")
+assert "!Hydromancer_IsActive(p)" in ripple, "Cosmetic sound must not spawn gameplay ripples"
+
+names = (("WATER", "HydroOwned", "Hydromancer_IsActive", "hydromancer", "WATER"),
+         ("LIGHT", "LuminaryOwned", "LuminaryActive", "luminary", "LIGHT"),
+         ("SPIRIT", "SoulweaverOwned", "SoulweaverActive", "soulweaver", "SPIRIT"),
+         ("WIND", "ZephyrOwned", "ZephyrActive", "zephyr", "FOREST"),
+         ("SHADOW", "NightstalkerOwned", "NightstalkerActive", "nightstalker", "SHADOW"),
+         ("FIRE", "PyrebornOwned", "PyrebornActive", "pyreborn", "FIRE"))
+for appearance, owned_fn, active_fn, form, item in names:
+    assert "case MEDALLION_APPEARANCE_" + appearance in resolver
+    assert "if (" + owned_fn + "())" in resolver
+    assert active_fn + "(p)" in resolver
+    gameplay_src = next((root / "combo/gameplay" / form).glob("*Player.inc")).read_text()
+    ownership = body(gameplay_src, "static int " + owned_fn + "(void)")
+    assert "CHECK_QUEST_ITEM(QUEST_MEDALLION_" + item in ownership
+    assert "OOT_QUEST_MEDALLION_" + item in ownership
+    assert "ootQuestItems" in ownership
+
+hooks = {
+    "soh": (("Player_PlayFloorSfx", "WALK"), ("Player_PlaySteppingSfx", "WALK"),
+            ("Player_PlayJumpingSfx", "JUMP"), ("Player_PlayLandingSfx", "LAND")),
+    "mm": (("Player_AnimSfx_PlayFloor", "WALK"), ("Player_AnimSfx_PlayFloorWalk", "WALK"),
+           ("Player_AnimSfx_PlayFloorJump", "JUMP"), ("Player_AnimSfx_PlayFloorLand", "LAND")),
+}
+for host in ("soh", "mm"):
+    native = (root / host / "src/overlays/actors/ovl_player_actor/z_player.c").read_text()
+    assert native.count(helper_include) == 1
+    assert native.index(helper_include) > native.index('#include "combo/gameplay/pyreborn/PyrebornPlayer.inc"')
+    draw = body(native, "void Player_DrawGameplay(PlayState* play, Player* this,")
+    assert "localBody ? MedallionCosmeticAppearance(play, this)" in draw
+    assert "MedallionAppearance_Material(cosmeticAppearance)" in draw
+    assert "Nei_Save()->medallionCosmeticFlags" in draw
+    for material in ("pyrebornBody", "nightstalkerBody", "zephyrBody", "soulweaverBody", "luminaryBody", "waterPreview"):
+        assert draw.index("if (" + material + ")") < draw.index("else if (cosmeticMode)")
+    assert draw.count("MedallionCosmetic_Push(") == draw.count("MedallionCosmetic_Pop(") == 1
+    assert draw.index("MedallionCosmetic_Push(") < draw.index("Player_DrawImpl(") < draw.index("MedallionCosmetic_Pop(")
+    assert draw.index("MedallionCosmetic_Pop(") < draw.index("HydroDraw(")
+    assert "!cosmeticMode" in re.search(r"const s32 waterPreview\s*=\s*([^;]+);", draw)[1]
+    assert "!cosmeticMode" in re.search(r"const s32 shadowPlayer\s*=\s*([^;]+);", draw)[1]
+    # Cosmetic sound hooks are limited to these native routes: never a water
+    # movement, action, animation-control or item-use call site.
+    assert native.count("MedallionCosmeticWaterSteps(this)") == len(hooks[host])
+    for route, cue in hooks[host]:
+        route_src = body(native, "void " + route + "(Player* this")
+        assert "Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)" in route_src
+        assert "NA_SE_PL_" + cue + "_WATER0" in route_src
+    assert native.count("MedallionCosmeticAppearance(play, this)") == 1
+    boots = (root / host / "mods/equipment/behaviors/equip_roc_boots.c").read_text()
+    assert "Hydromancer_WalksOnWater(p)" in boots
+    assert "MedallionCosmetic" not in boots
+    menu = root / ("soh/soh/SohGui/SohMenuEnhancements.cpp" if host == "soh" else "mm/2s2h/BenGui/BenMenu.cpp")
+    menu_src = menu.read_text()
+    menu_start = menu_src.index('AddWidget(path, "Medallion Appearance"')
+    menu_end = menu_src.index("MedallionAppearanceMenu::Draw(", menu_start)
+    menu_scope = menu_src[menu_start:menu_end]
+    assert "AlternativeSW97Spells" not in menu_scope and "SW97Medallions" not in menu_scope
+    assert "ownershipMask" in menu_scope
+    assert "medallionAppearance" in (root / host / "mods/nei_save.h").read_text()
+    assert "medallionCosmeticFlags" in (root / host / "mods/nei_save.h").read_text()
+    print(f"PASS {host}: scoped local body, native material priority, all four sound routes, graphics menu and save fields")

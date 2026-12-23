@@ -1,6 +1,7 @@
 #include <thread>
 #include "../../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../../combo/gameplay/MagicMirrorItem.h"
+#include "../../../combo/MedallionCosmeticAnchor.h"
 // FleetSync.cpp (OoT side) — cross-game save cache + shared player-state overlay.
 //
 // Temp file: <ShipDir>/fleet_temp_flags.json — { "version", "slot", "oot", "mm", "shared" }.
@@ -2122,6 +2123,7 @@ void FleetSync_WriteDeparture(int slot) {
         temp["version"] = 1;
         temp["slot"] = slot;
         temp["oot"] = SaveManager::Instance->SaveToJsonObject(); // full anchor, live state, no disk IO
+        temp[MedallionCosmeticAnchor::OotSlot] = slot;
         sh = temp.contains("shared") ? temp["shared"] : nlohmann::json::object();
         ExtractShared(sh);
         ExtractEquips(sh); // game-change payload: the ONLY moment button equips are published
@@ -2131,10 +2133,12 @@ void FleetSync_WriteDeparture(int slot) {
         // Drop the anchor rather than write a half-serialised one: MM prefers "no anchor" (it keeps
         // the save it loaded) over a truncated one it would splat over a good save.
         temp.erase("oot");
+        temp.erase(MedallionCosmeticAnchor::OotSlot);
         SPDLOG_ERROR("[FleetSync] departure serialization threw: {} (slot {}) — departure still committed", e.what(),
                      slot);
     } catch (...) {
         temp.erase("oot");
+        temp.erase(MedallionCosmeticAnchor::OotSlot);
         SPDLOG_ERROR("[FleetSync] departure serialization threw a non-std exception (slot {})", slot);
     }
     // We are about to freeze: hand the peer everything, so whatever it does while we are asleep is
@@ -2151,7 +2155,6 @@ void FleetSync_WriteDeparture(int slot) {
 }
 
 void FleetSync_ApplyArrival(int slot) {
-    (void)slot;
     if (FleetShipCombo_GetActiveGame() < 0) {
         return;
     }
@@ -2161,13 +2164,18 @@ void FleetSync_ApplyArrival(int slot) {
     }
     bool dirty = false;
     if (temp.contains("oot")) {
+        const MedallionCosmeticAnchor::Local localCosmetics(*Nei_Save());
+        bool restored = false;
         try {
             SaveManager::Instance->LoadFromJsonObject(temp["oot"]); // full state restore (anchor wins over disk)
+            restored = true;
             SPDLOG_INFO("[FleetSync] OoT anchor restored");
         } catch (const std::exception& e) {
             SPDLOG_ERROR("[FleetSync] OoT anchor restore threw: {} — kept the loaded save", e.what());
         } catch (...) { SPDLOG_ERROR("[FleetSync] OoT anchor restore threw a non-std exception"); }
+        localCosmetics.PreserveUnlessMatched(*Nei_Save(), temp, MedallionCosmeticAnchor::OotSlot, slot, restored);
         temp.erase("oot");
+        temp.erase(MedallionCosmeticAnchor::OotSlot);
         dirty = true;
     }
     if (temp.contains("shared")) {

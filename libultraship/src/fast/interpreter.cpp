@@ -2125,13 +2125,15 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow || shadowLit)) {
+        if ((mMedallionEyeStream && mHydromancerMode && mHydromancerMode != 9) ||
+            ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
-            if (mRdp->toon || mRdp->toon_shadow) {
-                d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
-                d->wy = v->ob[0] * mv[0][1] + v->ob[1] * mv[1][1] + v->ob[2] * mv[2][1] + mv[3][1];
-                d->wz = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
-            }
+            d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
+            d->wy = v->ob[0] * mv[0][1] + v->ob[1] * mv[1][1] + v->ob[2] * mv[2][1] + mv[3][1];
+            d->wz = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
+        }
+        if ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow || shadowLit || mHydromancerMode)) {
+            const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
             d->nx = vn->n[0] * mv[0][0] + vn->n[1] * mv[1][0] + vn->n[2] * mv[2][0];
             d->ny = vn->n[0] * mv[0][1] + vn->n[1] * mv[1][1] + vn->n[2] * mv[2][1];
             d->nz = vn->n[0] * mv[0][2] + vn->n[1] * mv[1][2] + vn->n[2] * mv[2][2];
@@ -2352,6 +2354,12 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
 
 template <bool ReuseState, bool PackVertices>
 void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bool is_rect) {
+    // Nightstalker's exact Ambush transfer frame submits no local model
+    // triangles. This also covers custom sub-materials and shadow capture:
+    // no hidden fragments can write color or depth on any graphics backend.
+    // The paired material pop restores ordinary submission; UI rectangles
+    // remain outside this world-geometry effect.
+    if (mHydromancerMode == 9 && !is_rect) return;
     if (mRenderCost.Active()) {
         ++mRenderCost.MutableReport().triangles;
     }
@@ -2433,6 +2441,29 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     const bool useModelOpacity = !mModelOpacity.empty() && !is_rect && mShaderStack.empty() &&
                                  mModelOpacity.back() < 1.0f;
     const bool useModelTint = !mModelTint.empty() && mModelTint.back().a != 0 && !is_rect && mShaderStack.empty();
+    // Re-use the existing normal lane, never a new attribute or a custom
+    // shader override. The normal option is also the packed-layout contract.
+    const bool useWater = mHydromancerMode == 1 && !is_rect &&
+                          (mRsp->geometry_mode & G_LIGHTING) && mShaderStack.empty() &&
+                          !useModelTint && !useModelOpacity;
+    // Luminary's echo uses the same gold material with plain model opacity
+    // (never shadow tint). Non-lit details still receive the gold palette.
+    const bool useLight = mHydromancerMode == 2 && !is_rect && mShaderStack.empty() && !useModelTint;
+    // Soulweaver uses the same view-normal lane and packed eye aperture. The
+    // echo selects a distinct copper palette, not a separate shader override.
+    const bool useSoul = (mHydromancerMode == 3 || mHydromancerMode == 4) &&
+                         !is_rect && mShaderStack.empty() && !useModelTint;
+    // Zephyr's mint wind highlights reuse the same material/normal lane.
+    // Protect explicit shaders, tinted passes and rectangles as for the other forms.
+    const bool useWind = mHydromancerMode == 5 && !is_rect && mShaderStack.empty() && !useModelTint;
+    // Independent shadow form; never inherit the older graphics-only tint.
+    const bool useNight = mHydromancerMode >= 6 && mHydromancerMode <= 8 &&
+                          !is_rect && mShaderStack.empty() && !useModelTint;
+    // Pyreborn's molten outfit uses existing transformed mesh normals,
+    // preserving native materials, depth and custom sub-material boundaries.
+    const bool useFire = mHydromancerMode == 10 && !is_rect && mShaderStack.empty() && !useModelTint;
+    const bool useFormNormals =
+        useWater || ((useLight || useSoul || useWind || useNight || useFire) && (mRsp->geometry_mode & G_LIGHTING));
     uint32_t tm = 0;
     uint32_t tex_width[2]{}, tex_height[2]{}, tex_width2[2]{}, tex_height2[2]{}, effective_tile[2];
     uint8_t numInputs;
@@ -2508,11 +2539,11 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         bool alpha_threshold = (mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) == G_AC_THRESHOLD;
         bool invisible =
             (mRdp->other_mode_l & (3 << 24)) == (G_BL_0 << 24) && (mRdp->other_mode_l & (3 << 20)) == (G_BL_CLR_MEM << 20);
-        use_grayscale = useModelTint || mRdp->grayscale;
+        use_grayscale = !useWater && !useLight && !useSoul && !useWind && !useNight && !useFire && (useModelTint || mRdp->grayscale);
         bool use_prim_depth = (mRdp->other_mode_l & G_ZS_PRIM) != 0;
         // Existing explicit Prism materials retain their original shaded inputs.
         // Their templates may not implement cel relighting.
-        use_toon = mRdp->toon && (mRsp->geometry_mode & G_LIGHTING) && !is_rect && mShaderStack.empty();
+        use_toon = useFormNormals || (mRdp->toon && (mRsp->geometry_mode & G_LIGHTING) && !is_rect && mShaderStack.empty());
 
         if (texture_edge) {
             if (use_alpha) {
@@ -2553,6 +2584,27 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (use_toon) {
             cc_options |= SHADER_OPT(TOON);
         }
+        if (useWater) {
+            cc_options |= SHADER_OPT(HYDROMANCER);
+        }
+        if (useLight) {
+            cc_options |= SHADER_OPT(LUMINARY);
+        }
+        if (useSoul) {
+            cc_options |= SHADER_OPT(SOULWEAVER);
+            if (mHydromancerMode == 4) cc_options |= SHADER_OPT(SOULWEAVER_ECHO);
+        }
+        if (useWind) {
+            cc_options |= SHADER_OPT(ZEPHYR);
+        }
+        if (useNight) {
+            cc_options |= SHADER_OPT(NIGHTSTALKER);
+            if (mHydromancerMode == 7) cc_options |= SHADER_OPT(NIGHTSTALKER_VEIL);
+            if (mHydromancerMode == 8) cc_options |= SHADER_OPT(NIGHTSTALKER_BLINK);
+        }
+        if (useFire) {
+            cc_options |= SHADER_OPT(PYREBORN);
+        }
         if (useModelOpacity) {
             cc_options |= SHADER_OPT(MODEL_OPACITY);
         }
@@ -2579,7 +2631,43 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         key.options = cc_options;
 
         comb = LookupOrCreateColorCombiner(key);
-        neutralizeShading = !useModelTint && neutralizeShading && comb->usedTextures[0];
+        neutralizeShading = !useWater && !useLight && !useSoul && !useWind && !useNight && !useFire && !useModelTint && neutralizeShading && comb->usedTextures[0];
+        if (mHydromancerMode && !is_rect && !useModelTint && (!useModelOpacity || useLight || useSoul || useWind || useNight || useFire) &&
+            mShaderStack.empty() && comb->usedTextures[0] && primaryTexture && primaryTexture->HasHydromancerEyeMask) {
+            if (useFire) {
+                key.options |= SHADER_OPT(PYREBORN_EYE);
+            } else if (useNight) {
+                key.options |= SHADER_OPT(NIGHTSTALKER_EYE);
+            } else if (useWind) {
+                key.options |= SHADER_OPT(ZEPHYR_EYE);
+            } else if (useSoul) {
+                key.options |= SHADER_OPT(SOULWEAVER_EYE);
+            } else {
+                key.options |= useLight ? SHADER_OPT(LUMINARY_EYE) : SHADER_OPT(HYDROMANCER_EYE);
+            }
+            // Eye overlays can be unlit. Only the body path needs normals.
+            neutralizeShading = false;
+            if (use_grayscale) {
+                use_grayscale = false;
+                key.options &= ~SHADER_OPT(GRAYSCALE);
+            }
+            comb = LookupOrCreateColorCombiner(key);
+        }
+        if ((useNight || useFire) && comb->usedTextures[0]) {
+            const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index]
+                                      .raw_tex_metadata;
+            const std::string_view path =
+                texture.resource ? std::string_view(texture.resource->GetInitData()->Path) : std::string_view{};
+            if (texture.shadowOriginal && texture.resource->HasBaselineShadowHair) {
+                key.options |= useFire ? (SHADER_OPT(PYREBORN_HAIR) | SHADER_OPT(PYREBORN_HAIR_MASK)) :
+                                         (SHADER_OPT(NIGHTSTALKER_HAIR) | SHADER_OPT(NIGHTSTALKER_HAIR_MASK));
+            } else if (texture.resource && !texture.resource->HasBaselineShadowHair &&
+                       !texture.resource->HasHydromancerEyeMask && IsDedicatedDinHairTexture(path)) {
+                key.options |= useFire ? SHADER_OPT(PYREBORN_HAIR) : SHADER_OPT(NIGHTSTALKER_HAIR);
+            }
+            // Unknown shared head atlases retain the base form material; never infer coverage from color.
+            if (key.options != cc_options) comb = LookupOrCreateColorCombiner(key);
+        }
         if (useModelTint && comb->usedTextures[0]) {
             const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index]
                                       .raw_tex_metadata;
@@ -2790,6 +2878,32 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                               use_grayscale, comb->shader_id0, comb->shader_id1 | tm * SHADER_OPT(TEXEL0_CLAMP_S), tile);
     }
 
+    // Capture ONLY recognized aperture triangles with the same UV coordinates
+    // as the normal shader. This does not substitute eye geometry or textures.
+    if (mMedallionEyeStream && !is_rect && usedTextures[0] && primaryTexture &&
+        primaryTexture->HasHydromancerEyeMask &&
+        (comb->shader_id1 & (SHADER_OPT(HYDROMANCER_EYE) | SHADER_OPT(LUMINARY_EYE) |
+            SHADER_OPT(SOULWEAVER_EYE) | SHADER_OPT(ZEPHYR_EYE) | SHADER_OPT(NIGHTSTALKER_EYE) |
+            SHADER_OPT(PYREBORN_EYE))) && mShaderStack.empty() && !useModelTint &&
+        tex_width[0] && tex_height[0]) {
+        const auto& tile = mRdp->texture_tile[effective_tile[0]];
+        std::array<MedallionEyes::SampleVertex,3> samples{};
+        auto coord = [](float raw, unsigned shift, unsigned start, unsigned width, bool linear) {
+            float f=raw/32.0f;
+            if (shift && shift<=10) f/=1<<shift;
+            else if (shift>10 && shift<16) f*=1<<(16-shift);
+            return (f-start/4.0f+(linear?0.5f:0.0f))/width;
+        };
+        const bool linear = (mRdp->other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT;
+        for (int i=0;i<3;++i) {
+            samples[i]={{v_arr[i]->wx,v_arr[i]->wy,v_arr[i]->wz},
+                        coord(v_arr[i]->u,tile.shifts,tile.uls,tex_width[0],linear),
+                        coord(v_arr[i]->v,tile.shiftt,tile.ult,tex_height[0],linear)};
+        }
+        MedallionEyes::CaptureTriangle(mMedallionEyeCapture,samples, primaryTexture->ImageData,
+            primaryTexture->ImageDataSize,primaryTexture->Width,primaryTexture->Height,CurrentModelOpacity());
+    }
+
     // Within a pure triangle run a loaded vertex's expanded attributes are
     // unchanged. LOD fraction can depend on this triangle's FIRST vertex, so
     // conservatively retain the original packing whenever that mode is enabled.
@@ -2929,9 +3043,18 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         // SOH [Enhancement] Toon lighting: world-space normal (aNormal). The dominant light/ambient
         // are sent as uniforms (per draw), not per-vertex, to stay within the vertex-attribute limit.
         if (use_toon) {
-            mBufVbo[mBufVboLen++] = v_arr[i]->nx;
-            mBufVbo[mBufVboLen++] = v_arr[i]->ny;
-            mBufVbo[mBufVboLen++] = v_arr[i]->nz;
+            if (useFormNormals) {
+                // World-space toon normals become view-space form normals.
+                // Basis computed once per material scope; no added attributes.
+                for (const auto& axis : mHydromancerView) {
+                    mBufVbo[mBufVboLen++] =
+                        v_arr[i]->nx * axis[0] + v_arr[i]->ny * axis[1] + v_arr[i]->nz * axis[2];
+                }
+            } else {
+                mBufVbo[mBufVboLen++] = v_arr[i]->nx;
+                mBufVbo[mBufVboLen++] = v_arr[i]->ny;
+                mBufVbo[mBufVboLen++] = v_arr[i]->nz;
+            }
         }
 
         for (int j = 0; j < numInputs; j++) {
@@ -3244,11 +3367,19 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
                                        uint32_t texFlags, RawTexMetadata rawTexMetdata, const void* addr) {
     // fprintf(stderr, "GfxDpSetTextureImage: %s (width=%d; size=0x%X)\n",
     //         rawTexMetdata.resource ? rawTexMetdata.resource->GetInitData()->Path.c_str() : nullptr, width, size);
-    if (!mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() && rawTexMetdata.resource &&
+    const bool shadowMaterial = !mModelTint.empty() && mModelTint.back().a != 0;
+    if (mHydromancerMode != 9 && (mHydromancerMode || shadowMaterial) && mShaderStack.empty() && rawTexMetdata.resource &&
         !rawTexMetdata.shadowOriginal) {
         auto& original = *rawTexMetdata.resource;
         if (!mMaskedTextures.contains(GetBaseTexturePath(original.GetInitData()->Path))) {
-            if (auto variant = original.GetShadowVariant()) {
+            // Known shared hair atlases use the approved packed coverage and
+            // ear charts; Nightstalker and Pyreborn recolor the same mask
+            // independently. Do not replace externally masked/cosmetic maps.
+            const bool formHair = ((mHydromancerMode >= 6 && mHydromancerMode <= 8) ||
+                                   mHydromancerMode == 10) && original.HasBaselineShadowHair;
+            auto variant = mHydromancerMode && !formHair ? original.GetHydromancerEyeVariant() :
+                                                          original.GetShadowVariant();
+            if (variant) {
                 addr = variant->ImageData;
                 rawTexMetdata.shadowOriginal = rawTexMetdata.resource;
                 rawTexMetdata.resource = std::move(variant);
@@ -5351,6 +5482,135 @@ bool gfx_dl_index_handler(Interpreter* gfx, F3DGfx** cmd0) {
     return false;
 }
 
+static void RestoreShadowTextures(RDP& rdp);
+
+// Paired native OPA/XLU material scopes. Opaque eye triangles can be
+// collected without blend or draw-order changes; draw once after the
+// corresponding translucent model scope, when hair/scene depth is ready.
+void Interpreter::MedallionEyeScope(uint32_t encodedMode) {
+    const uint32_t tag=encodedMode&0x300u;
+    const uint8_t next=encodedMode&0xffu;
+    if ((encodedMode&~0x3ffu) || (tag!=0x100u && tag!=0x200u) || next>10) {
+        mMedallionEyeStream=0; mMedallionEyeCapture={}; return;
+    }
+    if (next) {
+        mMedallionEyeStream=static_cast<uint16_t>(tag);
+        mMedallionEyeCapture={};
+        mMedallionEyeCapture.mode=next;
+        if (tag==0x200u && mMedallionEyeRead<mMedallionEyeWrite) {
+            const auto& pending=mMedallionEyePending[mMedallionEyeRead++];
+            if (pending.mode==next) mMedallionEyeCapture=pending;
+        }
+    } else {
+        if (mMedallionEyeStream==tag && mMedallionEyeCapture.mode) {
+            if (tag==0x100u && mMedallionEyeWrite<mMedallionEyePending.size()) {
+                mMedallionEyePending[mMedallionEyeWrite++]=mMedallionEyeCapture;
+            } else if (tag==0x200u) DrawMedallionEyeFlames();
+        }
+        mMedallionEyeStream=0;
+        mMedallionEyeCapture={};
+    }
+}
+
+void Interpreter::DrawMedallionEyeFlames() {
+    using namespace MedallionEyes;
+    std::array<float,MaxTriangles*3*8> buffer{};
+    size_t len=0;
+    const auto clip=mRapi->GetClipParameters();
+    auto project=[&](const MedallionEyes::Vertex& v, float* dst) {
+        const auto& p=mRsp->P_matrix;
+        const auto [x,y,z]=v.pos;
+        const float w=x*p[0][3]+y*p[1][3]+z*p[2][3]+p[3][3];
+        if (!std::isfinite(w) || w<=0.0001f) return false;
+        dst[0]=AdjXForAspectRatio(x*p[0][0]+y*p[1][0]+z*p[2][0]+p[3][0]);
+        const float cy=x*p[0][1]+y*p[1][1]+z*p[2][1]+p[3][1];
+        const float cz=x*p[0][2]+y*p[1][2]+z*p[2][2]+p[3][2];
+        dst[1]=clip.invertY?-cy:cy; dst[2]=clip.z_is_from_0_to_1?(cz+w)*0.5f:cz; dst[3]=w;
+        dst[4]=v.color.r; dst[5]=v.color.g; dst[6]=v.color.b; dst[7]=v.color.a;
+        return std::isfinite(dst[0]) && std::isfinite(dst[1]) && std::isfinite(dst[2]);
+    };
+    const float t=(float(mGameTick%1200)+std::clamp(mInterpolationT,0.0f,1.0f))/20.0f;
+    BuildFlames(mMedallionEyeCapture,
+        {mHydromancerView[0][0],mHydromancerView[0][1],mHydromancerView[0][2]},
+        {mHydromancerView[1][0],mHydromancerView[1][1],mHydromancerView[1][2]},
+        {-mHydromancerView[2][0],-mHydromancerView[2][1],-mHydromancerView[2][2]},t,
+        [&](const MedallionEyes::Vertex& a,const MedallionEyes::Vertex& b,const MedallionEyes::Vertex& c) {
+            if (len+24>buffer.size()) return;
+            // Keep near-plane triangles conservative. The game never needs a
+            // first-person or hidden-form eye overlay behind the camera.
+            if (project(a,buffer.data()+len) && project(b,buffer.data()+len+8) &&
+                project(c,buffer.data()+len+16)) len+=24;
+        });
+    if (!len) return;
+    Flush();
+    // Existing cross-backend untextured shade RGBA program (one input lane),
+    // no new native shader options, resources, vertex format or texture binds.
+    constexpr uint64_t shader0=(uint64_t(SHADER_INPUT_1)<<12)|(uint64_t(SHADER_INPUT_1)<<28);
+    auto* prg=LookupOrCreateShaderProgram(shader0,SHADER_OPT(ALPHA));
+    if (prg!=mRenderingState.mShaderProgram) {
+        mRapi->UnloadShader(mRenderingState.mShaderProgram);
+        mRapi->LoadShader(prg);
+        mRenderingState.mShaderProgram=prg;
+    }
+    if (mRenderingState.depth_test_and_mask!=1) {
+        mRapi->SetDepthTestAndMask(true,false);
+        mRenderingState.depth_test_and_mask=1;
+    }
+    if (mRenderingState.decal_mode) {
+        mRapi->SetZmodeDecal(false);
+        mRenderingState.decal_mode=false;
+    }
+    if (!mRenderingState.alpha_blend) {
+        mRapi->SetUseAlpha(true);
+        mRenderingState.alpha_blend=true;
+    }
+    if (mRdp->viewport_or_scissor_changed) {
+        mRapi->SetViewport(mRdp->viewport.x,mRdp->viewport.y,mRdp->viewport.width,mRdp->viewport.height);
+        mRapi->SetScissor(mRdp->scissor.x,mRdp->scissor.y,mRdp->scissor.width,mRdp->scissor.height);
+        mRenderingState.viewport=mRdp->viewport;
+        mRenderingState.scissor=mRdp->scissor;
+        mRdp->viewport_or_scissor_changed=false;
+    }
+    const size_t triangles=len/24;
+    if (mRenderCost.Active()) mRenderCost.MutableReport().submittedTriangles+=triangles;
+    mRapi->DrawTriangles(buffer.data(),len,triangles);
+    // Cache mirrors real device state so the next ordinary triangle restores
+    // its own pipeline. No mutation of RDP material/texture or mesh state.
+    mTriangleState.valid=false;
+}
+
+// Water/light/spirit/wind/shadow/fire form material scope; flush the previous batch before switching.
+bool gfx_hydromancer_material_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
+    gfx->Flush();
+    gfx->mTriangleState.valid = false;
+    const uint32_t encodedMode = static_cast<uint32_t>((*cmd0)->words.w1);
+    gfx->MedallionEyeScope(encodedMode);
+    const auto tag = encodedMode & 0x300u;
+    const auto mode = ((encodedMode & ~0x3ffu) || tag==0x300u) ? 0u : (encodedMode & 0xffu);
+    const uint8_t nextMode = mode >= 1 && mode <= 10 ? static_cast<uint8_t>(mode) : 0;
+    if (gfx->mHydromancerMode && nextMode != gfx->mHydromancerMode) {
+        RestoreShadowTextures(*gfx->mRdp);
+    }
+    gfx->mHydromancerMode = nextMode;
+    if (gfx->mHydromancerMode != 0 && gfx->mHydromancerMode != 9) {
+        // The Zelda view is baked into P_matrix, while the modelview matrix is
+        // object-to-world. Normalize the clip x/y/w basis; orthographic uses z.
+        const auto& p = gfx->mRsp->P_matrix;
+        for (int i = 0; i < 3; ++i) {
+            int col = i == 2 ? 3 : i;
+            float len = std::sqrt(p[0][col]*p[0][col] + p[1][col]*p[1][col] + p[2][col]*p[2][col]);
+            if (len < 1e-6f && i == 2) {
+                col = 2;
+                len = std::sqrt(p[0][col]*p[0][col] + p[1][col]*p[1][col] + p[2][col]*p[2][col]);
+            }
+            for (int j = 0; j < 3; ++j) {
+                gfx->mHydromancerView[i][j] = len > 1e-6f ? p[j][col] / len : (i == j ? 1.0f : 0.0f);
+            }
+        }
+    }
+    return false;
+}
+
 // TODO handle special OTR opcodes later...
 bool gfx_pushcd_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     gfx_push_current_dir((char*)(*cmd0)->words.w1);
@@ -6619,6 +6879,7 @@ static constexpr UcodeHandler otrHandlers = {
     { OTR_G_COMBO_RM_POP, { "G_COMBO_RM_POP", gfx_combo_rm_pop_handler_custom } }, // G_COMBO_RM_POP (0x2b)
     { OTR_G_MODEL_OPACITY_PUSH, { "G_MODEL_OPACITY_PUSH", gfx_model_opacity_push_handler_custom } },
     { OTR_G_MODEL_OPACITY_POP, { "G_MODEL_OPACITY_POP", gfx_model_opacity_pop_handler_custom } },
+    { OTR_G_HYDROMANCER_MATERIAL, { "G_HYDROMANCER_MATERIAL", gfx_hydromancer_material_handler_custom } },
     { OTR_G_DL_OTR_HASH, { "G_DL_OTR_HASH", gfx_dl_otr_hash_handler_custom } }, // G_DL_OTR_HASH (0x31)
     { OTR_G_VTX_OTR_HASH, { "G_VTX_OTR_HASH", gfx_vtx_hash_handler_custom } },  // G_VTX_OTR_HASH (0x32)
     { OTR_G_MARKER, { "G_MARKER", gfx_marker_handler_otr } },                   // G_MARKER (0X33)
@@ -6878,6 +7139,10 @@ void Interpreter::SpReset() {
     mTriangleStateReuseAllowed = false;
     mModelOpacity.clear();
     mModelTint.clear();
+    mHydromancerMode = 0;
+    mMedallionEyeStream=0;
+    mMedallionEyeCapture={};
+    mMedallionEyeRead=mMedallionEyeWrite=0;
     RestoreShadowTextures(*mRdp);
     mRdp->toon = false;
     mRdp->toon_shadow = false;
@@ -7450,6 +7715,25 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_shadow_hair = (shader_id1 & SHADER_OPT(SHADOW_HAIR)) != 0;
     cc_features->opt_shadow_hair_mask = (shader_id1 & SHADER_OPT(SHADOW_HAIR_MASK)) != 0;
     cc_features->opt_shadow_eye_cutout = (shader_id1 & SHADER_OPT(SHADOW_EYE_CUTOUT)) != 0;
+    cc_features->opt_hydromancer = (shader_id1 & SHADER_OPT(HYDROMANCER)) != 0;
+    cc_features->opt_hydromancer_eye = (shader_id1 & SHADER_OPT(HYDROMANCER_EYE)) != 0;
+    cc_features->opt_luminary = (shader_id1 & SHADER_OPT(LUMINARY)) != 0;
+    cc_features->opt_luminary_eye = (shader_id1 & SHADER_OPT(LUMINARY_EYE)) != 0;
+    cc_features->opt_soulweaver = (shader_id1 & SHADER_OPT(SOULWEAVER)) != 0;
+    cc_features->opt_soulweaver_echo = (shader_id1 & SHADER_OPT(SOULWEAVER_ECHO)) != 0;
+    cc_features->opt_soulweaver_eye = (shader_id1 & SHADER_OPT(SOULWEAVER_EYE)) != 0;
+    cc_features->opt_zephyr = (shader_id1 & SHADER_OPT(ZEPHYR)) != 0;
+    cc_features->opt_zephyr_eye = (shader_id1 & SHADER_OPT(ZEPHYR_EYE)) != 0;
+    cc_features->opt_nightstalker = (shader_id1 & SHADER_OPT(NIGHTSTALKER)) != 0;
+    cc_features->opt_nightstalker_eye = (shader_id1 & SHADER_OPT(NIGHTSTALKER_EYE)) != 0;
+    cc_features->opt_nightstalker_hair = (shader_id1 & SHADER_OPT(NIGHTSTALKER_HAIR)) != 0;
+    cc_features->opt_nightstalker_hair_mask = (shader_id1 & SHADER_OPT(NIGHTSTALKER_HAIR_MASK)) != 0;
+    cc_features->opt_nightstalker_veil = (shader_id1 & SHADER_OPT(NIGHTSTALKER_VEIL)) != 0;
+    cc_features->opt_nightstalker_blink = (shader_id1 & SHADER_OPT(NIGHTSTALKER_BLINK)) != 0;
+    cc_features->opt_pyreborn = (shader_id1 & SHADER_OPT(PYREBORN)) != 0;
+    cc_features->opt_pyreborn_eye = (shader_id1 & SHADER_OPT(PYREBORN_EYE)) != 0;
+    cc_features->opt_pyreborn_hair = (shader_id1 & SHADER_OPT(PYREBORN_HAIR)) != 0;
+    cc_features->opt_pyreborn_hair_mask = (shader_id1 & SHADER_OPT(PYREBORN_HAIR_MASK)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

@@ -1818,9 +1818,12 @@ static void EnFsn_DrawShopkeeper(EnFsn* this, PlayState* play) {
         }
         // Purah uses her own pose through the whole interaction. The stock frame clock still drives haggling.
         Vec3s counterPose[ENFSN_LIMB_MAX];
-        Vec3s* joints = EnFsn_SamplePurahCounterPose(this, counterPose) ? counterPose : this->skelAnime.jointTable;
-        SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount, EnFsn_OverrideLimbDraw,
-                                         EnFsn_PostLimbDraw, &this->actor, visual->skeletonPath);
+        const bool fitted = EnFsn_SamplePurahCounterPose(this, counterPose);
+        Vec3s* joints = fitted ? counterPose : this->skelAnime.jointTable;
+        // The authored counter pose already includes head motion. Do not add the stock shopkeeper's head turn.
+        SkelAnime_DrawFlexOpaWithNpcSkin(play, visual->skeleton, joints, model->dListCount,
+                                         fitted ? NULL : EnFsn_OverrideLimbDraw, EnFsn_PostLimbDraw, &this->actor,
+                                         visual->skeletonPath);
         return;
     }
 

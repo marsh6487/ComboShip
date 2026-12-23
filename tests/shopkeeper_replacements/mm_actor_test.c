@@ -192,8 +192,9 @@ void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* j
                                      const char* skeletonPath) {
     if (sCuriosity != NULL) {
         assert(actor == &sCuriosity->actor && count == sPurahModel.dListCount);
-        assert(override == EnFsn_OverrideLimbDraw && post == EnFsn_PostLimbDraw);
         sPurahDrawnWithNativeJoints = jointTable == sCuriosity->jointTable;
+        assert(override == (sPurahDrawnWithNativeJoints ? EnFsn_OverrideLimbDraw : NULL));
+        assert(post == EnFsn_PostLimbDraw);
         sPurahDrawnHand = jointTable[FSN_LIMB_LEFT_HAND];
         sDrawPath = skeletonPath;
         return;

@@ -660,7 +660,7 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
     prg->shader_id1 = shader_id1;
     prg->numInputs = cc_features.numInputs;
     prg->numFloats = GetShaderVertexLayout(cc_features).numFloats;
-    prg->opt_toon = cc_features.opt_toon; // SOH [Enhancement] toon lighting
+    prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn; // SOH [Enhancement] toon lighting
     prg->usedTextures[0] = cc_features.usedTextures[0];
     prg->usedTextures[1] = cc_features.usedTextures[1];
     prg->usedTextures[2] = cc_features.used_masks[0];
@@ -1694,6 +1694,25 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
         { "o_shadow_hair", cc_features.opt_shadow_hair },
         { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
         { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
+        { "o_hydromancer", cc_features.opt_hydromancer },
+        { "o_hydromancer_eye", cc_features.opt_hydromancer_eye },
+        { "o_luminary", cc_features.opt_luminary },
+        { "o_luminary_eye", cc_features.opt_luminary_eye },
+        { "o_soulweaver", cc_features.opt_soulweaver },
+        { "o_soulweaver_echo", cc_features.opt_soulweaver_echo },
+        { "o_soulweaver_eye", cc_features.opt_soulweaver_eye },
+        { "o_zephyr", cc_features.opt_zephyr },
+        { "o_zephyr_eye", cc_features.opt_zephyr_eye },
+        { "o_nightstalker", cc_features.opt_nightstalker },
+        { "o_nightstalker_eye", cc_features.opt_nightstalker_eye },
+        { "o_nightstalker_hair", cc_features.opt_nightstalker_hair },
+        { "o_nightstalker_hair_mask", cc_features.opt_nightstalker_hair_mask },
+        { "o_nightstalker_veil", cc_features.opt_nightstalker_veil },
+        { "o_nightstalker_blink", cc_features.opt_nightstalker_blink },
+        { "o_pyreborn", cc_features.opt_pyreborn },
+        { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
+        { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
+        { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },

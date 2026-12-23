@@ -19,9 +19,11 @@ from run_time_pedestal_tests import functions
 def production_source(host):
     if host == "soh":
         path = "ovl_En_Ossan/z_en_ossan.c"
-        names = ("EnOssan_NayruBombchuAssetsReady", "EnOssan_InitBombchuShopkeeper", "EnOssan_IsPurahRole",
+        names = ("EnOssan_VisitNayruLimb", "EnOssan_NayruBombchuAssetsReady", "EnOssan_InitBombchuShopkeeper", "EnOssan_IsPurahRole",
                  "EnOssan_IsIreneRole", "EnOssan_BlendFittedJoint", "EnOssan_SampleFittedPose",
-                 "EnOssan_DrawFittedShopkeeper")
+                 "EnOssan_DrawFittedShopkeeper", "EnOssan_WaitForBlink", "EnOssan_Blink",
+                 "EnOssan_MainActionFunc", "EnOssan_DrawBombchuShopkeeperModel",
+                 "EnOssan_DrawBombchuShopkeeper", "EnOssan_DrawNayruBombchuShopkeeper")
         pattern = r"^#define (?:NAYRU_BOMBCHU|FITTED_SHOPKEEPER)_\w+ [^\n]+|^static const ALIGN_ASSET\(2\) char sNayruBombchu[^;]+;"
     else:
         path = "ovl_En_Sob1/z_en_sob1.c"
@@ -40,6 +42,14 @@ def production_source(host):
         declarations.append(source[start:source.index("ActorProfile En_Sob1_Profile")])
     bodies = functions(source, names)
     return "\n".join(declarations) + "\n", "\n\n".join(bodies[name] for name in names) + "\n"
+
+
+def oot_native_motion_source():
+    source = (ROOT / "soh/src/code/z_skelanime.c").read_text()
+    names = ("SkelAnime_GetFrameData", "SkelAnime_InterpFrameTable", "SkelAnime_AnimateFrame",
+             "SkelAnime_LoopFull", "SkelAnime_Update")
+    bodies = functions(source, names)
+    return "\n\n".join(bodies[name] for name in names) + "\n"
 
 
 def native_motion_source():
@@ -85,6 +95,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="shopkeeper-actors-") as temporary:
         build = Path(temporary)
         (build / "shopkeeper_native_motion.inc").write_text(native_motion_source())
+        (build / "shopkeeper_oot_native_motion.inc").write_text(oot_native_motion_source())
         (build / "curiosity_purah.inc").write_text(curiosity_purah_source())
         for host, fixture in (("soh", "oot"), ("mm", "mm")):
             declarations, bodies = production_source(host)

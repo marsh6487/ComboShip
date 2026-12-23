@@ -1,4 +1,6 @@
 #include "global.h"
+#include "../../../combo/render/LuminaryMaterial.h"
+#include "../../../combo/render/SoulweaverMaterial.h"
 #include "ui_visibility.h"
 #include "din_fire_shield.h"
 #include "din_fire_sword.h"
@@ -14,6 +16,7 @@
 
 #include <libultraship/bridge/resourcebridge.h>
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/frame_interpolation.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/Enhancements/randomizer/draw.h"
 #include "soh/Enhancements/randomizer/NeiGiPresentation.h"
@@ -1239,6 +1242,191 @@ Gfx* sBootDListGroups[][2] = {
 // Player_DrawImpl, re-applied by the held-sword compound DL so the GFS's own env doesn't leak).
 static Color_RGB8 sPlayerBodyEnvColor = { 255, 255, 255 };
 
+/* No normal gameplay limb override or post callback: neither body-part hit
+ * positions nor held equipment, foot IK, sparks, or sword trails are updated. */
+static s32 Player_LuminaryEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, void* arg) {
+    Player* p = (Player*)arg;
+    if (limb == PLAYER_LIMB_ROOT) {
+        f32 sxz = LINK_IS_ADULT || ((p->skelAnime.movementFlags & 4) && !(p->skelAnime.movementFlags & 1)) ? 1.0f : 0.64f;
+        f32 sy = LINK_IS_ADULT || ((p->skelAnime.movementFlags & 4) && !(p->skelAnime.movementFlags & 2)) ? 1.0f : 0.64f;
+        pos->x *= sxz;
+        pos->y = pos->y * sy - p->unk_6C4;
+        pos->z *= sxz;
+        Vec3f anchor;
+        if (PlayerFlexSkin_LoadSeasonalRoot(play, p, p->skelAnime.skeleton, p->skelAnime.jointTable, &anchor)) {
+            pos->x += anchor.x - p->skelAnime.baseTransl.x * sxz;
+            pos->y += anchor.y - p->skelAnime.baseTransl.y * sy;
+            pos->z += anchor.z - p->skelAnime.baseTransl.z * sxz;
+        }
+    }
+    return false;
+}
+
+void Player_LuminaryDrawEcho(PlayState* play, Player* p, const Vec3f* target) {
+    if (GameInteractor_InvisibleLinkActive() || !GameInteractor_Should(VB_PLAYER_DRAW, true, play, p)) return;
+    // This is a visual prediction, never a spawned actor. Use the actual mounted
+    // skeleton but a private snapshot of its joints. That identity mismatch
+    // intentionally bypasses live source-vertex interpolation/spring history.
+    if (p != GET_PLAYER(play) || !p->skelAnime.skeleton || !p->skelAnime.jointTable ||
+        p->skelAnime.limbCount != PLAYER_LIMB_MAX || !p->skelAnime.dListCount ||
+        p->skelAnime.dListCount > 32 || p->actor.scale.y <= 0.0f) {
+        return;
+    }
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
+    const void* plan = PlayerFlexSkin_GetPlan(p->skelAnime.skeleton, p->skelAnime.dListCount);
+    s32 extraMatrices = PlayerFlexSkin_MatrixCount(plan);
+    if (extraMatrices < 0) return;
+    size_t matrices = (size_t)p->skelAnime.dListCount + (size_t)extraMatrices;
+    uintptr_t opaHead = (uintptr_t)gfxCtx->polyOpa.p;
+    uintptr_t opaTail = (uintptr_t)gfxCtx->polyOpa.d;
+    uintptr_t xluHead = (uintptr_t)gfxCtx->polyXlu.p;
+    uintptr_t xluTail = (uintptr_t)gfxCtx->polyXlu.d;
+    // Reserve room for BOTH the echo and the subsequent normal body.
+    if (!opaHead || opaTail < opaHead || opaTail - opaHead < 2 * matrices * sizeof(Mtx) + 8192 ||
+        !xluHead || xluTail < xluHead || xluTail - xluHead < 1024) return;
+    Vec3s joints[PLAYER_LIMB_MAX];
+    memcpy(joints, p->skelAnime.jointTable, sizeof(joints));
+    MtxF transform;
+    Matrix_Get(&transform);
+    transform.xw += target->x - p->actor.world.pos.x;
+    transform.yw += target->y - p->actor.world.pos.y;
+    transform.zw += target->z - p->actor.world.pos.z;
+    static const u8 echoDrawKey;
+    FrameInterpolation_RecordOpenChild(&echoDrawKey, 0);
+    Matrix_Push();
+    Matrix_Put(&transform);
+    Mtx** previousOverride = play->flexLimbOverrideMTX;
+    OPEN_DISPS(gfxCtx);
+    // Bind face-only data before the normal body; Player_DrawImpl will restore
+    // its own face, colors, skeleton and segment-D bindings afterward.
+    s32 face = p->actor.shape.face;
+    if (face < 0 || face >= ARRAY_COUNT(sEyeMouthIndexes)) face = 0;
+    s32 eye = (p->skelAnime.jointTable[22].x & 0xF) - 1;
+    s32 mouth = (p->skelAnime.jointTable[22].x >> 4) - 1;
+    if (eye < 0) eye = sEyeMouthIndexes[face][0];
+    if (mouth < 0) mouth = sEyeMouthIndexes[face][1];
+    if (eye > 7) eye = 7;
+    if (mouth > 3) mouth = 3;
+    void* eyeTex = PakLoader_GetEyeTexture(eye);
+    void* mouthTex = PakLoader_GetMouthTexture(mouth);
+    if (!eyeTex) eyeTex = SEGMENTED_TO_VIRTUAL(sEyeTextures[gSaveContext.linkAge][eye]);
+    if (!mouthTex) mouthTex = SEGMENTED_TO_VIRTUAL(sMouthTextures[gSaveContext.linkAge][mouth]);
+    gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)eyeTex);
+    gSPSegment(POLY_OPA_DISP++, 0x09, (uintptr_t)mouthTex);
+    LuminaryMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    gSPModelOpacityPush(POLY_OPA_DISP++, 75);
+    gSPModelOpacityPush(POLY_XLU_DISP++, 75);
+    SkelAnime_DrawFlexLodWithXlu(play, p->skelAnime.skeleton, joints, p->skelAnime.dListCount,
+                               Player_LuminaryEchoLimb, NULL, p, 0);
+    play->flexLimbOverrideMTX = previousOverride;
+    gSPModelOpacityPop(POLY_OPA_DISP++);
+    gSPModelOpacityPop(POLY_XLU_DISP++);
+    LuminaryMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    CLOSE_DISPS(gfxCtx);
+    Matrix_Pop();
+    FrameInterpolation_RecordCloseChild();
+    // Keep the native body's regular render baseline after the extra mesh pass.
+    func_80093C80(play);
+    Gfx_SetupDL_25Xlu(gfxCtx);
+    OPEN_DISPS(gfxCtx);
+    gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BOTH);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_CULL_BOTH);
+    CLOSE_DISPS(gfxCtx);
+}
+
+/* Mirror only the pure shoulder/forearm pose. Root adjustment is shared with
+ * the harmless Luminary prediction; no gameplay-side limb or post callbacks. */
+static s32 Player_SoulweaverEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, void* arg) {
+    extern void Soulweaver_PoseArm(Player* p, int limb, Vec3s* rot);
+    Soulweaver_PoseArm((Player*)arg, limb, rot);
+    return Player_LuminaryEchoLimb(play, limb, dl, pos, rot, arg);
+}
+
+void Player_SoulweaverDrawEcho(PlayState* play, Player* p, const Vec3f* target, s16 yaw, u8 opacity) {
+    if (opacity == 0) return;
+    if (GameInteractor_InvisibleLinkActive() || !GameInteractor_Should(VB_PLAYER_DRAW, true, play, p)) return;
+    // This is a visual companion, never a spawned actor. Use the actual mounted
+    // skeleton but a private snapshot of its joints. That identity mismatch
+    // intentionally bypasses live source-vertex interpolation/spring history.
+    if (p != GET_PLAYER(play) || !p->skelAnime.skeleton || !p->skelAnime.jointTable ||
+        p->skelAnime.limbCount != PLAYER_LIMB_MAX || !p->skelAnime.dListCount ||
+        p->skelAnime.dListCount > 32 || p->actor.scale.y <= 0.0f) {
+        return;
+    }
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
+    const void* plan = PlayerFlexSkin_GetPlan(p->skelAnime.skeleton, p->skelAnime.dListCount);
+    s32 extraMatrices = PlayerFlexSkin_MatrixCount(plan);
+    if (extraMatrices < 0) return;
+    size_t matrices = (size_t)p->skelAnime.dListCount + (size_t)extraMatrices;
+    uintptr_t opaHead = (uintptr_t)gfxCtx->polyOpa.p;
+    uintptr_t opaTail = (uintptr_t)gfxCtx->polyOpa.d;
+    uintptr_t xluHead = (uintptr_t)gfxCtx->polyXlu.p;
+    uintptr_t xluTail = (uintptr_t)gfxCtx->polyXlu.d;
+    // Reserve room for BOTH the echo and the subsequent normal body.
+    if (!opaHead || opaTail < opaHead || opaTail - opaHead < 2 * matrices * sizeof(Mtx) + 8192 ||
+        !xluHead || xluTail < xluHead || xluTail - xluHead < 1024) return;
+    Vec3s joints[PLAYER_LIMB_MAX];
+    memcpy(joints, p->skelAnime.jointTable, sizeof(joints));
+    MtxF transform;
+    Matrix_Get(&transform);
+    // Pre-rotate the mounted body's basis about world Y, without rotating
+    // its translation or scaling its yaw by the model/seasonal skin scale.
+    const s16 deltaYaw = (s16)(yaw - p->actor.shape.rot.y);
+    const f32 c = Math_CosS(deltaYaw);
+    const f32 sn = Math_SinS(deltaYaw);
+    const MtxF original = transform;
+    transform.xx = c * original.xx + sn * original.zx;
+    transform.zx = c * original.zx - sn * original.xx;
+    transform.xy = c * original.xy + sn * original.zy;
+    transform.zy = c * original.zy - sn * original.xy;
+    transform.xz = c * original.xz + sn * original.zz;
+    transform.zz = c * original.zz - sn * original.xz;
+    transform.xw += target->x - p->actor.world.pos.x;
+    transform.yw += target->y - p->actor.world.pos.y;
+    transform.zw += target->z - p->actor.world.pos.z;
+    static const u8 echoDrawKey;
+    FrameInterpolation_RecordOpenChild(&echoDrawKey, 0);
+    Matrix_Push();
+    Matrix_Put(&transform);
+    Mtx** previousOverride = play->flexLimbOverrideMTX;
+    OPEN_DISPS(gfxCtx);
+    // Bind face-only data before the normal body; Player_DrawImpl will restore
+    // its own face, colors, skeleton and segment-D bindings afterward.
+    s32 face = p->actor.shape.face;
+    if (face < 0 || face >= ARRAY_COUNT(sEyeMouthIndexes)) face = 0;
+    s32 eye = (p->skelAnime.jointTable[22].x & 0xF) - 1;
+    s32 mouth = (p->skelAnime.jointTable[22].x >> 4) - 1;
+    if (eye < 0) eye = sEyeMouthIndexes[face][0];
+    if (mouth < 0) mouth = sEyeMouthIndexes[face][1];
+    if (eye > 7) eye = 7;
+    if (mouth > 3) mouth = 3;
+    void* eyeTex = PakLoader_GetEyeTexture(eye);
+    void* mouthTex = PakLoader_GetMouthTexture(mouth);
+    if (!eyeTex) eyeTex = SEGMENTED_TO_VIRTUAL(sEyeTextures[gSaveContext.linkAge][eye]);
+    if (!mouthTex) mouthTex = SEGMENTED_TO_VIRTUAL(sMouthTextures[gSaveContext.linkAge][mouth]);
+    gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)eyeTex);
+    gSPSegment(POLY_OPA_DISP++, 0x09, (uintptr_t)mouthTex);
+    SoulweaverMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP, SOULWEAVER_MATERIAL_ECHO);
+    gSPModelOpacityPush(POLY_OPA_DISP++, opacity);
+    gSPModelOpacityPush(POLY_XLU_DISP++, opacity);
+    SkelAnime_DrawFlexLodWithXlu(play, p->skelAnime.skeleton, joints, p->skelAnime.dListCount,
+                               Player_SoulweaverEchoLimb, NULL, p, 0);
+    play->flexLimbOverrideMTX = previousOverride;
+    gSPModelOpacityPop(POLY_OPA_DISP++);
+    gSPModelOpacityPop(POLY_XLU_DISP++);
+    SoulweaverMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    CLOSE_DISPS(gfxCtx);
+    Matrix_Pop();
+    FrameInterpolation_RecordCloseChild();
+    // Keep the native body's regular render baseline after the extra mesh pass.
+    func_80093C80(play);
+    Gfx_SetupDL_25Xlu(gfxCtx);
+    OPEN_DISPS(gfxCtx);
+    gSPClearGeometryMode(POLY_OPA_DISP++, G_CULL_BOTH);
+    gSPClearGeometryMode(POLY_XLU_DISP++, G_CULL_BOTH);
+    CLOSE_DISPS(gfxCtx);
+}
+
 void Player_DrawImpl(PlayState* play, void** skeleton, Vec3s* jointTable, s32 dListCount, s32 lod, s32 tunic, s32 boots,
                      s32 face, OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw, void* data) {
     Color_RGB8* color;
@@ -1852,6 +2040,13 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
     Player* this = (Player*)thisx;
     u8 mayDrawProgressiveFire = false;
 
+    extern void Hydromancer_PoseArm(Player* p, int limb, Vec3s* rot);
+    Hydromancer_PoseArm(this, limbIndex, rot);
+    extern void Luminary_PoseArm(Player* p, int limb, Vec3s* rot);
+    Luminary_PoseArm(this, limbIndex, rot);
+    extern void Soulweaver_PoseArm(Player* p, int limb, Vec3s* rot);
+    Soulweaver_PoseArm(this, limbIndex, rot);
+
     if (!Player_OverrideLimbDrawGameplayCommon(play, limbIndex, dList, pos, rot, thisx)) {
         // Gerudo Form dual-wield (hand = scimitar DL, sheath hidden). Skijer's NEI
         u8 gerudoHandled = GerudoForm_ResolveLimbDL(limbIndex, dList);
@@ -2129,6 +2324,17 @@ s32 Player_OverrideLimbDrawGameplayDefault(PlayState* play, s32 limbIndex, Gfx**
     if (GameInteractor_InvisibleLinkActive()) {
         this->actor.shape.shadowDraw = NULL;
         *dList = NULL;
+    }
+
+    // The Zephyr pose blends after the native joint adjustments, only for
+    // the local third-person body. First-person and echo overrides stay native.
+    if (this == GET_PLAYER(play)) {
+        extern void Zephyr_PoseLimb(Player* p, int limb, Vec3s* rot);
+        Zephyr_PoseLimb(this, limbIndex, rot);
+        extern void Nightstalker_PoseLimb(Player* p, int limb, Vec3s* rot);
+        Nightstalker_PoseLimb(this, limbIndex, rot);
+        extern void Pyreborn_PoseLimb(Player* p, int limb, Vec3s* rot);
+        Pyreborn_PoseLimb(this, limbIndex, rot);
     }
 
     return false;

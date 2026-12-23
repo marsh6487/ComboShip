@@ -22,6 +22,7 @@
 #include "fast/resource/type/Texture.h"
 #include "fast/RenderCostProbe.h"
 #include "fast/VertexInterpolation.h"
+#include "fast/medallion_eye_flames.h"
 #include "ship/resource/Resource.h"
 
 // TODO figure out why changing these to 640x480 makes the game only render in a quarter of the window
@@ -99,9 +100,29 @@ enum class ShaderOpts {
     SHADOW_HAIR,
     SHADOW_HAIR_MASK,
     SHADOW_EYE_CUTOUT,
+    HYDROMANCER,
+    HYDROMANCER_EYE,
+    LUMINARY,
+    LUMINARY_EYE,
+    SOULWEAVER,
+    SOULWEAVER_ECHO,
+    SOULWEAVER_EYE,
+    ZEPHYR,
+    ZEPHYR_EYE,
+    NIGHTSTALKER,
+    NIGHTSTALKER_EYE,
+    NIGHTSTALKER_HAIR,
+    NIGHTSTALKER_HAIR_MASK,
+    NIGHTSTALKER_VEIL,
+    NIGHTSTALKER_BLINK,
+    PYREBORN,
+    PYREBORN_EYE,
+    PYREBORN_HAIR,
+    PYREBORN_HAIR_MASK,
     MAX
 };
 
+static_assert(static_cast<int>(ShaderOpts::MAX) <= 64, "Shader option bits must fit the combiner key");
 #define SHADER_OPT(opt) (uint64_t{1} << static_cast<int>(ShaderOpts::opt))
 #endif
 
@@ -140,6 +161,25 @@ struct CCFeatures {
     bool opt_shadow_hair;
     bool opt_shadow_hair_mask;
     bool opt_shadow_eye_cutout;
+    bool opt_hydromancer;
+    bool opt_hydromancer_eye;
+    bool opt_luminary;
+    bool opt_luminary_eye;
+    bool opt_soulweaver;
+    bool opt_soulweaver_echo;
+    bool opt_soulweaver_eye;
+    bool opt_zephyr;
+    bool opt_zephyr_eye;
+    bool opt_nightstalker;
+    bool opt_nightstalker_eye;
+    bool opt_nightstalker_hair;
+    bool opt_nightstalker_hair_mask;
+    bool opt_nightstalker_veil;
+    bool opt_nightstalker_blink;
+    bool opt_pyreborn;
+    bool opt_pyreborn_eye;
+    bool opt_pyreborn_hair;
+    bool opt_pyreborn_hair_mask;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];
@@ -582,6 +622,8 @@ class Interpreter {
     // world-space triangles (projected along the toon key direction) and accumulate it for the frame —
     // nothing draws here. Called at each per-object boundary; RenderShadowVolumes draws the batch.
     void FlushToonShadow();
+    void MedallionEyeScope(uint32_t encodedMode);
+    void DrawMedallionEyeFlames();
     // SOH [Enhancement] Actor shadow: draw all volumes accumulated this frame (batched z-fail stencil +
     // composite), then clear them. Called once per frame at the pre-actor hook so shadows fall only on the
     // environment (no self-shadow / no shadowing other actors).
@@ -746,6 +788,14 @@ class Interpreter {
     std::stack<ShaderId> mShaderStack;
     std::vector<float> mModelOpacity;
     std::vector<RGBA> mModelTint;
+    // Native opaque/XLU material pairs. Deferred effect captures cannot
+    // cross graphics runs or an unbounded number of models.
+    uint16_t mMedallionEyeStream = 0;
+    MedallionEyes::Capture mMedallionEyeCapture{};
+    std::array<MedallionEyes::Capture, 8> mMedallionEyePending{};
+    size_t mMedallionEyeRead = 0, mMedallionEyeWrite = 0;
+    uint8_t mHydromancerMode = 0;
+    float mHydromancerView[3][3] = {{1,0,0}, {0,1,0}, {0,0,1}};
     float CurrentModelOpacity() const {
         return mModelOpacity.empty() ? 1.0f : mModelOpacity.back();
     }

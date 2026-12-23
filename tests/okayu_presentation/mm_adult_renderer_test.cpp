@@ -16,11 +16,13 @@ extern "C" {
 #include "din_fire_shield.h"
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/weapon_upgrades.h"
+#include "mods/items/logic/adult_link_render.h"
 #include "mods/extended_equipment.h"
 #include "mods/nei_oot_compat.h"
 }
 #include "combo/NeiHeldSword.h"
 #include "combo/render/sword_element_aura_identity.h"
+#include "combo/render/SoulweaverMaterial.h"
 #include "libultraship/bridge/resourcebridge.h"
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x); ++failures; } } while (0)
@@ -191,6 +193,23 @@ void Player_DrawImpl(PlayState* play,void**,Vec3s*,s32,s32,PlayerTransformation,
 bool NeiArticulated_ApplySwitchHookHand(PlayState*,Player*,Gfx**,Gfx*) { return false; }
 bool NeiLantern_UsesGrip(const Player*) { return false; }
 static void AdultLink_PostLimb(PlayState*,s32,Gfx**,Gfx**,Vec3s*,Actor*) {}
+// These grip/first-person cases do not activate any medallion spell.
+// The actual presentation resolver, echo callbacks and body scope have
+// separate executing coverage in tests/medallion_adult_mm.
+extern "C" void Player_AdultMedallionResolve(PlayState*, Player*, s32, AdultMedallionDrawScope* scope) {
+    *scope = {};
+}
+extern "C" void Player_AdultMedallionPush(PlayState*, const AdultMedallionDrawScope* scope) {
+    CHECK(!scope->bodyMaterial);
+}
+extern "C" void Player_AdultMedallionFinish(PlayState*, Player*, const AdultMedallionDrawScope* scope) {
+    CHECK(!scope->eligible);
+}
+extern "C" void Player_AdultMedallionDrawEcho(PlayState*, Player*, const FlexSkeletonHeader*,
+                                             const AdultMedallionDrawScope*, OverrideLimbDrawFlex) { CHECK(false); }
+static s32 AdultLink_MedallionEchoLimb(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, Actor*) { CHECK(false); return 0; }
+static s32 AdultLink_SoulweaverEchoLimb(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, Actor*) { CHECK(false); return 0; }
+static void AdultLink_BindRenderState(PlayState*) { CHECK(false); }
 /* NATIVE_FIRST_PERSON */
 /* PRODUCTION */
 

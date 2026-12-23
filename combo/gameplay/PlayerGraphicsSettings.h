@@ -8,6 +8,10 @@
 #define SWORD_BEAM_MM_CVAR "gEnhancements.Graphics.SwordBeamMM"
 #define SHADOW_PLAYER_OOT_CVAR "gEnhancements.Graphics.ShadowPlayerOoT"
 #define SHADOW_PLAYER_MM_CVAR "gEnhancements.Graphics.ShadowPlayerMM"
+#define HYDROMANCER_PREVIEW_OOT_CVAR "gEnhancements.Graphics.HydromancerPreviewOoT"
+#define HYDROMANCER_PREVIEW_MM_CVAR "gEnhancements.Graphics.HydromancerPreviewMM"
+#define HYDROMANCER_PREVIEW_LABEL "Hydromancer Material Preview"
+#define HYDROMANCER_PREVIEW_TOOLTIP "Visual-only flowing water material with luminous aqua eyes. No scene copy or extra draw pass. Does not change SW97 spells."
 
 #define SWORD_BEAM_LABEL "Sword Beam"
 #define SWORD_BEAM_TOOLTIP                                                                                         \

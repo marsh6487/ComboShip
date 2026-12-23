@@ -16,6 +16,8 @@
 #include "2s2h/Rando/ItemReceiptText.h"
 #include "ComboPauseTutorialText.h"
 #include "ComboItemReceiptText.h"
+#include "expansions/sw97/sw97_config.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 
 extern "C" {
 #include "z64item.h"
@@ -247,6 +249,18 @@ extern "C" const char* PauseItemDesc_Get(u16 itemId, s32 pageIndex) {
         const char* remains = PauseItemDesc_Find(sBossRemainsDescs, ARRAY_COUNT(sBossRemainsDescs), itemId);
         if (remains != NULL) {
             return remains;
+        }
+        if (itemId == ITEM_MEDALLION_FOREST && SW97_MEDALLIONS_ENABLED() &&
+            CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+            return "Zephyr form, 4 MP to enter.\nB: gale. R: vault or air dash.\nHold A to glide. C here equips it.";
+        }
+        if (itemId == ITEM_MEDALLION_FIRE && SW97_MEDALLIONS_ENABLED() &&
+            CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+            return "Pyreborn form, 4 MP to enter.\nB: lash; hold for eruption.\nR: trail; hold for firewall.";
+        }
+        if (itemId == ITEM_MEDALLION_SHADOW && SW97_MEDALLIONS_ENABLED() &&
+            CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+            return "Nightstalker form, 4 MP to enter.\nB: claw or charged rupture.\nR: step/veil; Z+R: ambush.";
         }
         return PauseItemDesc_Find(sMedallionDescs, ARRAY_COUNT(sMedallionDescs), itemId);
     }

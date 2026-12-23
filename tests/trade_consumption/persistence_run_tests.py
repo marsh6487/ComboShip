@@ -72,7 +72,7 @@ def main():
             tree = 'soh' if game == 'oot' else 'mm'
             source = out / (game + '.cpp')
             source.write_text(fixture.replace('// PRODUCTION_SERIALIZERS', production(game, args.source_ref)))
-            includes = [tree, tree + '/include', tree + '/include/PR', tree + '/src', tree + '/assets',
+            includes = ['.', tree, tree + '/include', tree + '/include/PR', tree + '/src', tree + '/assets',
                         tree + '/mods', tree + ('/soh' if game == 'oot' else '/2s2h'), 'libultraship/include']
             flags = ['-DF3DEX_GBI_2', '-DGBI_FLOAT_MTX', '-DGBI_S32_VTX',
                      '-DSOH_BUILD_DLL' if game == 'oot' else '-DMM_BUILD_DLL']

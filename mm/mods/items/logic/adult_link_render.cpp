@@ -20,6 +20,8 @@
  */
 
 #include "adult_link_render.h"
+#include "../../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../../combo/render/SoulweaverMaterial.h"
 #include "../../../../combo/render/sword_element_aura_identity.h"
 #include "weapon_upgrades.h"
 #include "mods/pak_loader/pak_loader.h"
@@ -680,6 +682,42 @@ static void AdultLink_ApplyRootTransform(s32 limbIndex, Vec3f* pos) {
     }
 }
 
+/* Pure skeletal echo callbacks. Mirror the selected rig's actual root
+ * calibration without touching live body positions, colliders or equipment. */
+static s32 AdultLink_MedallionEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot,
+                                     Actor* actor) {
+    (void)dl;
+    (void)rot;
+    Player* p = (Player*)actor;
+    if (limb == PLAYER_LIMB_ROOT) {
+        f32 sxz = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_1)) ?
+            p->ageProperties->unk_08 : 1.0f;
+        f32 sy = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_UPDATE_Y)) ?
+            p->ageProperties->unk_08 : 1.0f;
+        pos->x *= sxz;
+        pos->y = pos->y * sy - p->unk_AB8;
+        pos->z *= sxz;
+        Vec3f anchor;
+        // The copied joint array intentionally bypasses continuous skin/spring
+        // state; resolve the accepted seasonal root using the real selected rig.
+        if (PlayerFlexSkin_LoadSeasonalRoot(play, p, sSkel->sh.segment, p->skelAnime.jointTable, &anchor)) {
+            pos->x += anchor.x - p->skelAnime.baseTransl.x * sxz;
+            pos->y += anchor.y - p->skelAnime.baseTransl.y * sy;
+            pos->z += anchor.z - p->skelAnime.baseTransl.z * sxz;
+        }
+        AdultLink_ApplyRootTransform(limb, pos);
+    }
+    return false;
+}
+
+extern "C" void Soulweaver_PoseArm(Player* p, int limb, Vec3s* rot);
+
+static s32 AdultLink_SoulweaverEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot,
+                                     Actor* actor) {
+    Soulweaver_PoseArm((Player*)actor, limb, rot);
+    return AdultLink_MedallionEchoLimb(play, limb, dl, pos, rot, actor);
+}
+
 static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, Actor* actor) {
     // Snapshot the skeleton's OWN limb DL BEFORE the vanilla override runs. For a mod skeleton these are
     // the mod's meshes (waist / hands / sword+sheath); for the base they're the deep-patched adult DLs.
@@ -1105,23 +1143,7 @@ extern "C" s32 AdultLink_ShouldHide(void) {
     return AdultLink_Setup();
 }
 
-extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
-    if (!sReady || sSkel == NULL) {
-        return;
-    }
-
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_GARO) {
-        AdultLink_DrawGaro(play, player);
-        return;
-    }
-
-    static u8 loggedDraw = 0;
-    if (!loggedDraw) {
-        loggedDraw = 1;
-        SPDLOG_INFO("[AdultLink] first AdultLink_Draw (engine path) at pos ({},{},{})", player->actor.world.pos.x,
-                    player->actor.world.pos.y, player->actor.world.pos.z);
-    }
-
+static void AdultLink_BindRenderState(PlayState* play) {
     // Render-state + tunic ENV color. OoT adult Link's tunic/cap/collar material is grayscale, TINTED by
     // the ENV color (a mod that exports OoT adult Link keeps this — its tunic goes BLACK without a green
     // ENV, confirmed). So set the Kokiri-green ENV for both vanilla and mod. Player_DrawImpl opens its own
@@ -1144,6 +1166,27 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
         }
         CLOSE_DISPS(play->state.gfxCtx);
     }
+
+}
+
+extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
+    if (!sReady || sSkel == NULL) {
+        return;
+    }
+
+    if (CustomForms_ActiveForm() == CUSTOM_FORM_GARO) {
+        AdultLink_DrawGaro(play, player);
+        return;
+    }
+
+    static u8 loggedDraw = 0;
+    if (!loggedDraw) {
+        loggedDraw = 1;
+        SPDLOG_INFO("[AdultLink] first AdultLink_Draw (engine path) at pos ({},{},{})", player->actor.world.pos.x,
+                    player->actor.world.pos.y, player->actor.world.pos.z);
+    }
+
+    AdultLink_BindRenderState(play);
 
     f32 scale = CVarGetFloat("gAdultLink.Scale", ADULT_LINK_SCALE_DEFAULT);
     f32 yOff = CVarGetFloat("gAdultLink.YOffset", 0.0f);
@@ -1227,9 +1270,19 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
         if (focus.z < -4.0f)
             overrideLimbDraw = AdultLink_OverrideFirstPerson;
     }
+    AdultMedallionDrawScope medallion;
+    Player_AdultMedallionResolve(play, player, overrideLimbDraw == AdultLink_OverrideLimb, &medallion);
+    if (medallion.echoMaterial && medallion.echoOpacity) {
+        Player_AdultMedallionDrawEcho(play, player, sSkel, &medallion,
+            medallion.echoMaterial == SOULWEAVER_MATERIAL_ECHO ? AdultLink_SoulweaverEchoLimb :
+                                                               AdultLink_MedallionEchoLimb);
+        AdultLink_BindRenderState(play);
+    }
+    Player_AdultMedallionPush(play, &medallion);
     Player_DrawImpl(play, sSkel->sh.segment, player->skelAnime.jointTable, sSkel->dListCount, 0, PLAYER_FORM_HUMAN,
                     player->currentBoots, player->actor.shape.face, overrideLimbDraw, AdultLink_PostLimb,
                     &player->actor);
+    Player_AdultMedallionFinish(play, player, &medallion);
 
     for (int i = 0; i < PLAYER_EYES_MAX; i++) {
         sPlayerEyesTextures[PLAYER_FORM_HUMAN][i] = savedEyes[i];

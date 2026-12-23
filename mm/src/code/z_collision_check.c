@@ -3020,6 +3020,11 @@ ColChkVsFunc sACVsFuncs[COLSHAPE_MAX][COLSHAPE_MAX] = {
     },
 };
 
+extern int Zephyr_CollisionTargetAllowed(struct PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionTargetAllowed(struct PlayState* play, Collider* at, Actor* target);
+extern int Pyreborn_CollisionTargetAllowed(struct PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionOverlapAllowed(struct PlayState* play, Actor* left, Actor* right);
+
 /**
  * Iterates through all AC colliders, performing AC collisions with the AT collider.
  */
@@ -3035,6 +3040,15 @@ void CollisionCheck_AC(struct PlayState* play, CollisionCheckContext* colChkCtx,
             }
             if ((acCol->acFlags & atCol->atFlags & AC_TYPE_ALL) && (atCol != acCol)) {
                 if (!(atCol->atFlags & AT_SELF) && (atCol->actor != NULL) && (acCol->actor == atCol->actor)) {
+                    continue;
+                }
+                if (!Zephyr_CollisionTargetAllowed(play, atCol, acCol->actor)) {
+                    continue;
+                }
+                if (!Nightstalker_CollisionTargetAllowed(play, atCol, acCol->actor)) {
+                    continue;
+                }
+                if (!Pyreborn_CollisionTargetAllowed(play, atCol, acCol->actor)) {
                     continue;
                 }
                 sACVsFuncs[atCol->shape][acCol->shape](play, colChkCtx, atCol, acCol);
@@ -3472,6 +3486,9 @@ void CollisionCheck_OC(struct PlayState* play, CollisionCheckContext* colChkCtx)
         for (rightColP = leftColP + 1; rightColP < colChkCtx->colOC + colChkCtx->colOCCount; rightColP++) {
             if ((*rightColP == NULL) || CollisionCheck_SkipOC(*rightColP) ||
                 CollisionCheck_Incompatible(*leftColP, *rightColP)) {
+                continue;
+            }
+            if (!Nightstalker_CollisionOverlapAllowed(play, (*leftColP)->actor, (*rightColP)->actor)) {
                 continue;
             }
             vsFunc = sOCVsFuncs[(*leftColP)->shape][(*rightColP)->shape];

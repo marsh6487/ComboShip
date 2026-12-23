@@ -5,6 +5,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -28,6 +29,19 @@ template <size_t ClipCount, size_t VoiceCount, bool TrackOutput = false, bool Va
             return false;
         }
         mVoices[voice] = { &mBank[clip], 0, TrackOutput && reportOutput, pitchMilli };
+        return true;
+    }
+
+    // Keep an in-progress clip playing when the game requests it again on the
+    // next frame. A different cue replaces it, and a finished clip can repeat.
+    bool PlayIfIdleOrDifferent(size_t clip, size_t voice) {
+        std::lock_guard lock(mMutex);
+        if (mBank[clip].empty()) {
+            return false;
+        }
+        if (mVoices[voice].clip != &mBank[clip]) {
+            mVoices[voice] = { &mBank[clip], 0, false, 1000 };
+        }
         return true;
     }
 
@@ -60,6 +74,16 @@ template <size_t ClipCount, size_t VoiceCount, bool TrackOutput = false, bool Va
     void Stop(size_t voice) {
         std::lock_guard lock(mMutex);
         mVoices[voice] = {};
+    }
+
+    void StopIfPlaying(size_t voice, std::initializer_list<size_t> clips) {
+        std::lock_guard lock(mMutex);
+        for (size_t clip : clips) {
+            if (mVoices[voice].clip == &mBank[clip]) {
+                mVoices[voice] = {};
+                break;
+            }
+        }
     }
 
     void Reset() {

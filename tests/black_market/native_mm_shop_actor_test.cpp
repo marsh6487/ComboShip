@@ -790,11 +790,14 @@ static void CheckTradingPostVoices() {
     Reset(false, ENOSSAN_CURIOSITY_SHOP_MAN);
     play.sceneId = SCENE_8ITEMSHOP;
     tradingPostAltEnabled = true;
-    shop.tradingPostModel = &tradingPostModels[ENOSSAN_CURIOSITY_SHOP_MAN];
+    tradingPostModelAvailable[ENOSSAN_CURIOSITY_SHOP_MAN] = true;
+    assert(shop.tradingPostModel == nullptr && tradingPostModelLoads[ENOSSAN_CURIOSITY_SHOP_MAN] == 0);
     shop.skelAnime.curFrame = 5; // Midway through the hidden native scratch loop.
     talkAccepted = true;
     Frame();
     assert(play.msgCtx.currentTextId == 0x06A4 && messageState == TEXT_STATE_EVENT);
+    assert(shop.tradingPostModel == &tradingPostModels[ENOSSAN_CURIOSITY_SHOP_MAN]);
+    assert(tradingPostModelLoads[ENOSSAN_CURIOSITY_SHOP_MAN] == 1);
     assert(tradingPostCues == std::vector{MM_TRADING_POST_PURAH_GREETING});
     assert(shop.actionFunc == EnOssan_BeginInteraction && CutsceneManager_GetCurrentCsId() == CS_ID_NONE);
     Until(EnOssan_Hello);

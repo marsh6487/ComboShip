@@ -30,6 +30,7 @@ jobs:
           bash scripts/ci/install_ubuntu_dependencies.sh \
             cmake ninja-build nlohmann-json3-dev libtinyxml2-dev libspdlog-dev libimgui-dev \
             libsdl2-dev libsdl2-net-dev libzip-dev libogg-dev libvorbis-dev pkg-config \
+            libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri \
             python3-numpy python3-pycparser python3-venv
 
       - name: Install pinned UI rasterizer

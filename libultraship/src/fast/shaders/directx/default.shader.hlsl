@@ -67,10 +67,11 @@ float3 normal : NORMAL;
 @if(o_blend[0]) Texture2D g_textureBlend0 : register(t4);
 @if(o_blend[1]) Texture2D g_textureBlend1 : register(t5);
 
+
 cbuffer PerFrameCB : register(b0) {
     uint noise_frame;
     float noise_scale;
-    @if(o_shadow_eye && o_grayscale && o_textures[0])
+    @if((o_shadow_eye && o_grayscale && o_textures[0]) || o_hydromancer || o_hydromancer_eye || o_luminary || o_luminary_eye || o_soulweaver || o_zephyr || o_nightstalker || o_pyreborn)
     float shadow_eye_phase;
     @end
 }
@@ -78,7 +79,7 @@ cbuffer PerFrameCB : register(b0) {
 // SOH [Enhancement] Toon lighting. Its own cbuffer (b3; b2 is reserved for primitive depth) so
 // PerFrameCB stays frame-global; only the toon pixel shader declares/reads it. Layout matches the
 // PerToonCB C++ struct; each float3 followed by a float fills a 16-byte register per HLSL packing.
-@if(o_toon)
+@if(o_toon && !o_hydromancer && !o_luminary && !o_soulweaver && !o_zephyr && !o_nightstalker && !o_pyreborn)
 cbuffer PerToonCB : register(b3) {
     float3 toon_light_dir;
     float toon_ramp_center;
@@ -91,6 +92,335 @@ cbuffer PerToonCB : register(b3) {
     float2 _toon_pad;
 }
 @end
+
+@if(o_hydromancer)
+// HYDROMANCER WATER BEGIN: same math on every backend.
+struct HydroSurface {
+    float3 color;
+};
+
+HydroSurface hydroSurface(float3 albedo, float3 rawNormal, float2 screenPx, float phase) {
+    // View-space two-layer flow: smooth normal-space currents and a small
+    // screen-space phase variation avoid sourcing patterns from atlas UV seams.
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float t = phase * 6.2831853;
+    float flowA = sin(n.y * 3.0 + n.x * 2.0 + screenPx.y * 0.095 + t * 3.0);
+    float flowB = sin(n.x * 4.0 - n.y * 2.0 + screenPx.x * 0.083 - t * 2.0 + flowA * 0.8);
+    float3 rn = n + float3(flowA * 0.09, flowB * 0.10, 0.025 * flowA * flowB);
+    rn *= rsqrt(max(dot(rn, rn), 0.000001));
+    float face = clamp(abs(rn.z), 0.0, 1.0);
+    float edge = 1.0 - face;
+    float fresnel = edge * edge * (0.45 + 0.55 * edge);
+    float detail = sqrt(clamp(dot(albedo, float3(0.299, 0.587, 0.114)), 0.0, 1.0));
+    // Respect original atlas luminance (outfit trim, hair and facial detail)
+    // rather than swapping UVs or flattening the entire body to one blue.
+    float3 tint = lerp(float3(0.035, 0.20, 0.29), float3(0.19, 0.55, 0.68), detail);
+    float key = clamp(dot(rn, float3(-0.36, 0.58, 0.73)), 0.0, 1.0);
+    float s1 = clamp(dot(rn, float3(-0.39, 0.59, 0.707)), 0.0, 1.0);
+    float s2 = clamp(dot(rn, float3(0.65, 0.18, 0.738)), 0.0, 1.0);
+    // x^32 and x^64: no general pow, no per-fragment loops.
+    s1 *= s1; s1 *= s1; s1 *= s1; s1 *= s1; s1 *= s1;
+    s2 *= s2; s2 *= s2; s2 *= s2; s2 *= s2; s2 *= s2; s2 *= s2;
+    float current = 0.5 + 0.5 * sin(screenPx.y * 0.16 + screenPx.x * 0.065 + flowB * 2.3 + flowA * 1.5 + t * 4.0);
+    current *= current; current *= current;
+    float3 color = tint * (0.54 + 0.48 * key);
+    color = lerp(color, float3(0.35, 0.72, 0.83), fresnel * 0.72);
+    color += float3(0.68, 0.89, 0.97) * (s1 * 0.55 + s2 * 0.45);
+    color += float3(0.042, 0.13, 0.16) * current;
+    HydroSurface result;
+    result.color = clamp(color, 0.0, 1.0);
+    return result;
+}
+
+// HYDROMANCER WATER END
+@end
+@if(o_hydromancer_eye)
+// HYDROMANCER EYE BEGIN
+float3 hydroEye(float3 base, float3 eyeMask, float phase) {
+    float aperture = smoothstep(0.02, 0.85, eyeMask.g);
+    float core = smoothstep(0.45, 0.96, min(eyeMask.g, eyeMask.b));
+    float halo = eyeMask.b * (1.0 - aperture);
+    float pulse = 0.94 + 0.06 * sin(phase * 6.2831853);
+    float3 glow = lerp(float3(0.05, 0.66, 1.0), float3(0.94, 1.0, 1.0), core);
+    base = lerp(base, float3(0.025, 0.38, 0.92), halo * 0.85);
+    return clamp(lerp(base, glow * pulse, aperture), 0.0, 1.0);
+}
+// HYDROMANCER EYE END
+@end
+
+@if(o_luminary)
+// LUMINARY LIGHT BEGIN: identical math on every backend.
+float3 luminarySurface(float3 albedo, float3 rawNormal, float2 screenPx, float phase) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float lum = dot(albedo, float3(0.299, 0.587, 0.114));
+    float light = 0.30 + 0.70 * max(dot(n, normalize(float3(-0.40, 0.70, 0.80))), 0.0);
+    float edge = 1.0 - clamp(abs(n.z), 0.0, 1.0);
+    float rim = edge * edge * (0.30 + 0.70 * edge);
+    float t = phase * 6.2831853;
+    // Flow relative to the view normal and low-resolution screen position:
+    // avoid atlas borders and extra model attributes. Integral six-second
+    // cycles ensure the loop's phase wraps without a discontinuity.
+    float filament = 0.5 + 0.5 * sin(screenPx.y * 0.25 + screenPx.x * 0.065 +
+        2.5 * sin(n.x * 3.0 + n.y * 2.0 + screenPx.x * 0.11 + t * 2.0) - t * 5.0);
+    float f2 = filament * filament;
+    float f4 = f2 * f2;
+    float f8 = f4 * f4;
+    filament = f8 * f4 * filament;
+    float gate = 0.5 + 0.5 * sin(screenPx.x * 0.17 + screenPx.y * 0.11 + n.z * 2.0 + t * 2.0);
+    gate = 0.30 + 0.70 * gate * gate * gate;
+    float spark = max(dot(n, normalize(float3(0.36, 0.42, 0.86))), 0.0);
+    float s2 = spark * spark;
+    float s4 = s2 * s2;
+    float s8 = s4 * s4;
+    float s16 = s8 * s8;
+    spark = s16 * s16 * s16;
+    float l = (0.44 + 0.56 * light) * (0.75 + 0.25 * lum);
+    float3 inner = lerp(float3(0.38, 0.205, 0.085), float3(1.0, 0.88, 0.55), l);
+    inner += float3(0.44, 0.40, 0.28) * rim + float3(0.28, 0.24, 0.14) * filament * gate
+             + float3(0.13, 0.12, 0.09) * spark;
+    float white = clamp(rim * 0.74 + filament * 0.32 + spark * 0.11, 0.0, 0.90);
+    return clamp(lerp(inner, float3(1.0, 0.975, 0.87), white), 0.0, 1.0);
+}
+// LUMINARY LIGHT END
+@end
+@if(o_luminary_eye)
+// LUMINARY EYE BEGIN
+float3 luminaryEye(float3 base, float3 eyeMask, float phase) {
+    float aperture = smoothstep(0.02, 0.85, eyeMask.g);
+    float core = smoothstep(0.45, 0.96, min(eyeMask.g, eyeMask.b));
+    float halo = eyeMask.b * (1.0 - aperture);
+    float pulse = 0.97 + 0.03 * sin(phase * 6.2831853);
+    float3 glow = lerp(float3(1.0, 0.76, 0.26), float3(1.0, 0.98, 0.79), core);
+    base = lerp(base, float3(1.0, 0.75, 0.25), halo * 0.62);
+    return clamp(lerp(base, glow * pulse, aperture), 0.0, 1.0);
+}
+// LUMINARY EYE END
+@end
+
+@if(o_soulweaver)
+// SOULWEAVER BODY BEGIN: identical math on every backend.
+float3 soulweaverSurface(float3 albedo, float3 rawNormal, float2 screenPx, float phase, float copper) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float lum = dot(albedo, float3(0.299, 0.587, 0.114));
+    float diffuse = 0.30 + 0.70 * max(dot(n, normalize(float3(-0.40, 0.65, 0.78))), 0.0);
+    float edge = 1.0 - clamp(abs(n.z), 0.0, 1.0);
+    float rim = edge * edge * (0.30 + 0.70 * edge);
+    float t = phase * 6.2831853;
+    // Screen-relative flowing veins and opalescent tint approximate the
+    // offline mesh shader without a new vertex lane or texture sample.
+    float opal = 0.5 + 0.5 * sin(screenPx.y * 0.075 + screenPx.x * 0.045 + n.x * 2.3 - n.y * 1.9 + t);
+    float tide = 0.5 + 0.5 * sin(screenPx.y * 0.20 + screenPx.x * 0.07 +
+        2.4 * sin(n.y * 3.0 + screenPx.x * 0.13 + t * 2.0) - t * 3.0);
+    float tide2 = tide * tide;
+    float tide4 = tide2 * tide2;
+    float tide8 = tide4 * tide4;
+    float gate = 0.5 + 0.5 * sin(screenPx.x * 0.16 + screenPx.y * 0.12 + n.z * 3.0 + t * 2.0);
+    float veins = tide8 * tide2 * (0.25 + 0.75 * gate * gate);
+    float pearl = max(dot(n, normalize(float3(0.29, 0.44, 0.85))), 0.0);
+    float p2 = pearl * pearl;
+    float p4 = p2 * p2;
+    float p8 = p4 * p4;
+    pearl = p8 * p8 * p4;
+    float3 low = lerp(lerp(float3(0.21, 0.11, 0.39), float3(0.47, 0.22, 0.43), opal),
+                   lerp(float3(0.36, 0.075, 0.035), float3(0.66, 0.24, 0.065), opal), copper);
+    float3 high = lerp(lerp(float3(0.68, 0.62, 0.94), float3(0.91, 0.61, 0.81), opal),
+                    lerp(float3(0.98, 0.43, 0.12), float3(1.0, 0.70, 0.36), opal), copper);
+    float light = (0.34 + 0.66 * diffuse) * (0.66 + 0.34 * lum);
+    float3 inner = lerp(low, high, light);
+    inner += lerp(float3(0.30, 0.19, 0.36), float3(0.38, 0.22, 0.07), copper) * rim
+           + lerp(float3(0.32, 0.16, 0.35), float3(0.39, 0.23, 0.10), copper) * veins
+           + lerp(float3(0.22, 0.18, 0.29), float3(0.25, 0.13, 0.04), copper) * pearl;
+    float gleam = clamp(rim * 0.56 + veins * 0.26 + pearl * 0.18, 0.0, 0.83);
+    float3 core = lerp(float3(0.97, 0.90, 1.0), float3(1.0, 0.72, 0.38), copper);
+    return clamp(lerp(inner, core, gleam), 0.0, 1.0);
+}
+// SOULWEAVER BODY END
+@end
+@if(o_soulweaver_eye)
+// SOULWEAVER EYE BEGIN
+float3 soulweaverEye(float3 base, float3 eyeMask, float phase, float copper) {
+    float aperture = smoothstep(0.02, 0.85, eyeMask.g);
+    float core = smoothstep(0.45, 0.96, min(eyeMask.g, eyeMask.b));
+    float halo = eyeMask.b * (1.0 - aperture);
+    float pulse = 0.96 + 0.04 * sin(phase * 6.2831853);
+    float3 outer = lerp(float3(0.76, 0.44, 1.0), float3(1.0, 0.47, 0.12), copper);
+    float3 inner = lerp(float3(0.99, 0.92, 1.0), float3(1.0, 0.82, 0.47), copper);
+    float3 glow = lerp(outer, inner, core);
+    base = lerp(base, outer, halo * 0.70);
+    return clamp(lerp(base, glow * pulse, aperture), 0.0, 1.0);
+}
+// SOULWEAVER EYE END
+@end
+
+@if(o_zephyr)
+// ZEPHYR AIR BEGIN: identical math on every backend.
+float3 zephyrSurface(float3 albedo, float3 rawNormal, float2 screenPx, float phase) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float lum = dot(albedo, float3(0.299, 0.587, 0.114));
+    float diffuse = 0.28 + 0.72 * max(dot(n, normalize(float3(-0.40, 0.64, 0.83))), 0.0);
+    float edge = 1.0 - clamp(abs(n.z), 0.0, 1.0);
+    float rim = edge * edge * (0.35 + 0.65 * edge);
+    float t = phase * 6.2831853;
+    // Rising currents with curved cross-stream bands. Use only existing view
+    // normals and screen coordinates; native texture/geometry stay untouched.
+    // Integer phase frequencies make the six-second loop continuous.
+    float flow = 0.5 + 0.5 * sin(screenPx.y * 0.23 + screenPx.x * 0.12 +
+        2.8 * sin(n.y * 3.0 + screenPx.x * 0.10 + t * 2.0) - t * 4.0);
+    float swirl = 0.5 + 0.5 * sin(screenPx.x * 0.18 - screenPx.y * 0.14 +
+        2.1 * sin(n.x * 3.0 + screenPx.y * 0.09 - t) + t * 3.0);
+    float flow2 = flow * flow;
+    float flow4 = flow2 * flow2;
+    float flow8 = flow4 * flow4;
+    float strand = flow8 * flow * (0.30 + 0.70 * swirl * swirl);
+    float cloud = sqrt(max(flow, 0.0)) * (0.45 + 0.55 * swirl);
+    float3 low = lerp(float3(0.045, 0.27, 0.20), float3(0.15, 0.49, 0.33), cloud);
+    float3 high = lerp(float3(0.29, 0.73, 0.52), float3(0.74, 0.98, 0.82), cloud);
+    float3 air = lerp(low, high, (0.35 + 0.65 * diffuse) * (0.71 + 0.29 * lum));
+    air += float3(0.30, 0.38, 0.31) * rim + float3(0.43, 0.44, 0.36) * strand;
+    return clamp(lerp(air, float3(0.96, 1.0, 0.93), clamp(rim * 0.65 + strand * 0.32, 0.0, 0.83)), 0.0, 1.0);
+}
+// ZEPHYR AIR END
+@end
+@if(o_zephyr_eye)
+// ZEPHYR EYE BEGIN
+float3 zephyrEye(float3 base, float3 eyeMask, float phase) {
+    float aperture = smoothstep(0.02, 0.85, eyeMask.g);
+    float core = smoothstep(0.45, 0.96, min(eyeMask.g, eyeMask.b));
+    float halo = eyeMask.b * (1.0 - aperture);
+    float pulse = 0.96 + 0.04 * sin(phase * 6.2831853);
+    float3 glow = lerp(float3(0.55, 1.0, 0.73), float3(0.94, 1.0, 0.92), core);
+    base = lerp(base, float3(0.30, 0.83, 0.46), halo * 0.70);
+    return clamp(lerp(base, glow * pulse, aperture), 0.0, 1.0);
+}
+// ZEPHYR EYE END
+@end
+@if(o_pyreborn)
+// PYREBORN SURFACE BEGIN: identical math on every backend.
+float3 pyrebornSurface(float3 albedo, float3 rawNormal, float2 screenPx, float phase) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float lum = clamp(dot(albedo, float3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    float diffuse = 0.18 + 0.82 * max(dot(n, normalize(float3(-0.40, 0.64, 0.83))), 0.0);
+    float edge = 1.0 - clamp(abs(n.z), 0.0, 1.0);
+    float rim = edge * edge * sqrt(edge);
+    float t = phase * 6.2831853;
+    // Integer phase harmonics wrap continuously at the shared six-second period.
+    // The denser fine modulator breaks up bands into moving orange hot pockets.
+    float wave = 0.5 + 0.5 * sin(screenPx.y * 0.17 + screenPx.x * 0.11 +
+        2.6 * sin(n.y * 4.2 + screenPx.x * 0.065 + t * 3.0) - t * 10.0);
+    float fine = 0.5 + 0.5 * sin(screenPx.y * 0.31 - screenPx.x * 0.19 +
+        2.0 * sin(n.x * 6.0 + screenPx.x * 0.14 - t * 3.0) - t * 13.0);
+    float w2 = wave * wave;
+    float w4 = w2 * w2;
+    float f2 = fine * fine;
+    float f4 = f2 * f2;
+    float filament = w4 * w2 * 0.70 + f4 * f4 * f2 * 0.30;
+    float heat = clamp(0.07 + 0.27 * wave + 0.17 * lum + 0.30 * diffuse +
+        0.18 * rim + 0.15 * filament, 0.0, 1.0);
+    float3 color = lerp(float3(0.19, 0.018, 0.009), float3(0.97, 0.20, 0.024),
+        smoothstep(0.16, 0.67, heat));
+    color = lerp(color, float3(1.0, 0.80, 0.31), smoothstep(0.60, 1.0, heat));
+    // Retain the near-black pigmentation sculpting lashes and outfit detail.
+    float pigment = lerp(0.44, 1.0, smoothstep(0.025, 0.28, lum));
+    return clamp((color + filament * float3(0.22, 0.08, 0.006)) * pigment, 0.0, 1.0);
+}
+// PYREBORN SURFACE END
+@end
+@if(o_pyreborn_eye)
+// PYREBORN EYE BEGIN
+float3 pyrebornEye(float3 base, float3 eyeMask, float2 uv, float phase) {
+    // G is the accepted eye aperture. B is only a soft core weighting;
+    // even a fully blurred B sample outside G must never glow.
+    float aperture = smoothstep(0.02, 0.85, eyeMask.g);
+    if (aperture <= 0.0) return base;
+    float core = smoothstep(0.40, 0.96, min(eyeMask.g, eyeMask.b));
+    float t = phase * 6.2831853;
+    // Texture-local upward flame fronts; keep the iris bright at every phase
+    // and color only the true aperture, never treating an entire UV atlas as eye.
+    float wave = 0.5 + 0.5 * sin(uv.y * 170.0 + uv.x * 40.0 +
+        1.4 * sin(uv.x * 180.0 + t * 3.0) + t * 10.0);
+    float flame = smoothstep(0.23, 0.84, wave);
+    float pulse = 0.96 + 0.04 * sin(t * 4.0);
+    float3 amber = lerp(float3(1.0, 0.68, 0.10), float3(1.0, 0.89, 0.30), flame);
+    float3 whiteHot = lerp(float3(1.0, 0.91, 0.38), float3(1.0, 0.99, 0.78), flame);
+    float3 glow = lerp(amber, whiteHot, 0.50 + 0.50 * core);
+    return clamp(lerp(base, glow * pulse, aperture), 0.0, 1.0);
+}
+// PYREBORN EYE END
+@end
+@if(o_pyreborn_hair)
+// PYREBORN HAIR BEGIN
+float3 pyrebornHair(float3 base, float3 rawNormal, float albedo, float mask) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float diffuse = 0.18 + 0.82 * max(dot(n, normalize(float3(-0.40, 0.64, 0.83))), 0.0);
+    float edge = 1.0 - clamp(abs(n.z), 0.0, 1.0);
+    // Preserve the moving molten surface inside the known hair chart and
+    // raise it to the brighter golden flame seen in the accepted preview.
+    float heat = 0.45 * base.r + 0.28 * diffuse + 0.20 * edge * edge + 0.18 * clamp(albedo, 0.0, 1.0);
+    float3 hair = lerp(float3(0.50, 0.045, 0.008), float3(1.0, 0.70, 0.18), smoothstep(0.18, 0.80, heat));
+    return lerp(base, hair, smoothstep(0.05, 0.60, mask));
+}
+// PYREBORN HAIR END
+@end
+@if(o_nightstalker)
+// NIGHTSTALKER SURFACE BEGIN: identical math on every backend.
+float3 nightstalkerSurface(float3 albedo, float3 rawNormal, float2 screenPx, float phase) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float lum = dot(albedo, float3(0.299, 0.587, 0.114));
+    float diffuse = 0.30 + 0.70 * max(dot(n, normalize(float3(-0.40, 0.64, 0.83))), 0.0);
+    float edge = 1.0 - clamp(abs(n.z), 0.0, 1.0);
+    float rim = edge * edge;
+    float t = phase * 6.2831853;
+    // Muted graphite ripple, never color-key on skin or unknown outfit maps.
+    float flow = 0.5 + 0.5 * sin(screenPx.y * 0.16 + screenPx.x * 0.09 +
+        2.1 * sin(n.y * 5.0 + screenPx.x * 0.06 + t) - t * 3.0);
+    float ripple = flow * flow * flow * flow;
+    float grey = 0.075 + 0.15 * lum + diffuse * 0.04 + 0.13 * rim + ripple * 0.045;
+    return clamp(float3(grey * 0.92, grey * 0.96, grey), 0.0, 1.0);
+}
+// NIGHTSTALKER SURFACE END
+@end
+@if(o_nightstalker_eye)
+// NIGHTSTALKER EYE BEGIN
+float3 nightstalkerEye(float3 base, float3 eyeMask, float phase) {
+    float aperture = smoothstep(0.02, 0.85, eyeMask.g);
+    float core = smoothstep(0.40, 0.96, min(eyeMask.g, eyeMask.b));
+    float halo = eyeMask.b * (1.0 - aperture);
+    float pulse = 0.94 + 0.06 * sin(phase * 6.2831853);
+    float3 glow = lerp(float3(0.65, 0.006, 0.025), float3(1.0, 0.08, 0.14), core);
+    base = lerp(base, float3(0.29, 0.012, 0.04), halo * 0.64);
+    return clamp(lerp(base, glow * pulse, aperture), 0.0, 1.0);
+}
+// NIGHTSTALKER EYE END
+@end
+@if(o_nightstalker_hair)
+// NIGHTSTALKER HAIR BEGIN
+float3 nightstalkerHair(float3 base, float3 rawNormal, float albedo, float mask) {
+    float3 n = rawNormal * rsqrt(max(dot(rawNormal, rawNormal), 0.000001));
+    if (n.z < 0.0) n = -n;
+    float diffuse = 0.28 + 0.72 * max(dot(n, normalize(float3(-0.40, 0.64, 0.83))), 0.0);
+    float ash = 0.40 + 0.32 * diffuse + 0.13 * clamp(albedo, 0.0, 1.0);
+    return lerp(base, float3(ash, ash, ash * 0.99), smoothstep(0.05, 0.60, mask));
+}
+// NIGHTSTALKER HAIR END
+@end
+@if(o_nightstalker_veil || o_nightstalker_blink)
+// NIGHTSTALKER COVERAGE BEGIN
+float nightstalkerCoverage(float2 screenPx) {
+    // Stable screen-door coverage preserves depth at surviving fragments;
+    // an identical pixel cannot reveal an internal/rear surface in the shell.
+    return frac(dot(floor(screenPx), float2(0.75487766, 0.56984029)));
+}
+// NIGHTSTALKER COVERAGE END
+@end
+
+
 
 float random(in float3 value) {
     float random = dot(value, float3(12.9898, 78.233, 37.719));
@@ -344,7 +674,7 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
 
     // SOH [Enhancement] Toon lighting: re-light the (white-shaded) albedo with the single dominant
     // light through a soft half-Lambert ramp.
-    @if(o_toon)
+    @if(o_toon && !o_hydromancer && !o_luminary && !o_soulweaver && !o_zephyr && !o_nightstalker && !o_pyreborn)
         float3 toonN = normalize(input.normal);
         float toonNL = dot(toonN, normalize(toon_light_dir)) * 0.5 + 0.5;
         float toonRamp = smoothstep(toon_ramp_center - toon_ramp_softness, toon_ramp_center + toon_ramp_softness, toonNL);
@@ -359,6 +689,139 @@ PSOutput PSMain(PSInput input, float4 screenSpace : SV_Position) {
         }
     @end
 
+    @if(o_hydromancer)
+        @if(o_hydromancer_eye)
+            HydroSurface water = hydroSurface(float3(texVal0.r, texVal0.r, texVal0.r), input.normal, screenSpace.xy * noise_scale, shadow_eye_phase);
+        @else
+            HydroSurface water = hydroSurface(texel.rgb, input.normal, screenSpace.xy * noise_scale, shadow_eye_phase);
+        @end
+        texel.rgb = water.color;
+    @end
+        @if(o_hydromancer_eye)
+            @if(!o_hydromancer)
+                texel.rgb = lerp(float3(0.035, 0.20, 0.29), float3(0.19, 0.55, 0.68), sqrt(clamp(texVal0.r, 0.0, 1.0)));
+            @end
+            texel.rgb = hydroEye(texel.rgb, texVal0.rgb, shadow_eye_phase);
+        @end
+        @if(o_luminary)
+            @if(o_toon)
+                float3 luminaryNormal = input.normal;
+            @else
+                float3 luminaryNormal = float3(0.0, 0.0, 1.0);
+            @end
+            @if(o_luminary_eye)
+                float3 luminaryAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
+            @else
+                float3 luminaryAlbedo = texel.rgb;
+            @end
+            texel.rgb = luminarySurface(luminaryAlbedo, luminaryNormal, screenSpace.xy * noise_scale, shadow_eye_phase);
+            @if(o_luminary_eye)
+                texel.rgb = luminaryEye(texel.rgb, texVal0.rgb, shadow_eye_phase);
+            @end
+        @end
+        @if(o_soulweaver)
+            @if(o_toon)
+                float3 spiritNormal = input.normal;
+            @else
+                float3 spiritNormal = float3(0.0, 0.0, 1.0);
+            @end
+            @if(o_soulweaver_eye)
+                float3 spiritAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
+            @else
+                float3 spiritAlbedo = texel.rgb;
+            @end
+            @if(o_soulweaver_echo)
+                const float spiritEcho = 1.0;
+            @else
+                const float spiritEcho = 0.0;
+            @end
+            texel.rgb = soulweaverSurface(spiritAlbedo, spiritNormal, screenSpace.xy * noise_scale, shadow_eye_phase, spiritEcho);
+            @if(o_soulweaver_eye)
+                texel.rgb = soulweaverEye(texel.rgb, texVal0.rgb, shadow_eye_phase, spiritEcho);
+            @end
+        @end
+        @if(o_zephyr)
+            @if(o_toon)
+                float3 zephyrNormal = input.normal;
+            @else
+                float3 zephyrNormal = float3(0.0, 0.0, 1.0);
+            @end
+            @if(o_zephyr_eye)
+                float3 zephyrAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
+            @else
+                float3 zephyrAlbedo = texel.rgb;
+            @end
+            texel.rgb = zephyrSurface(zephyrAlbedo, zephyrNormal, screenSpace.xy * noise_scale, shadow_eye_phase);
+            @if(o_zephyr_eye)
+                texel.rgb = zephyrEye(texel.rgb, texVal0.rgb, shadow_eye_phase);
+            @end
+        @end
+        @if(o_pyreborn)
+            @if(o_toon)
+                float3 fireNormal = input.normal;
+            @else
+                float3 fireNormal = float3(0.0, 0.0, 1.0);
+            @end
+            @if(o_pyreborn_eye)
+                float3 fireAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
+            @else
+                @if(o_pyreborn_hair_mask)
+                    // The vetted packed hair texture keeps luminance in green and coverage in blue.
+                    float3 fireAlbedo = float3(texVal0.g, texVal0.g, texVal0.g);
+                @else
+                    float3 fireAlbedo = texel.rgb;
+                @end
+            @end
+            texel.rgb = pyrebornSurface(fireAlbedo, fireNormal, float2(screenSpace.x, -screenSpace.y) * noise_scale, shadow_eye_phase);
+            @if(o_pyreborn_eye)
+                texel.rgb = pyrebornEye(texel.rgb, texVal0.rgb, tc0, shadow_eye_phase);
+            @end
+            @if(o_pyreborn_hair)
+                @if(o_pyreborn_hair_mask)
+                    float fireHairMask = texVal0.b;
+                @else
+                    float fireHairMask = 1.0;
+                @end
+                texel.rgb = pyrebornHair(texel.rgb, fireNormal,
+                    dot(fireAlbedo, float3(0.299, 0.587, 0.114)), fireHairMask);
+            @end
+        @end
+        @if(o_nightstalker)
+            @if(o_toon)
+                float3 nightNormal = input.normal;
+            @else
+                float3 nightNormal = float3(0.0, 0.0, 1.0);
+            @end
+            @if(o_nightstalker_eye)
+                float3 nightAlbedo = float3(texVal0.r, texVal0.r, texVal0.r);
+            @else
+                @if(o_nightstalker_hair_mask)
+                    // Reuse the native ash atlas; blue stores hair coverage.
+                    float3 nightAlbedo = float3(texVal0.g, texVal0.g, texVal0.g);
+                @else
+                    float3 nightAlbedo = texel.rgb;
+                @end
+            @end
+            texel.rgb = nightstalkerSurface(nightAlbedo, nightNormal, screenSpace.xy * noise_scale, shadow_eye_phase);
+            @if(o_nightstalker_eye)
+                texel.rgb = nightstalkerEye(texel.rgb, texVal0.rgb, shadow_eye_phase);
+            @end
+            @if(o_nightstalker_hair)
+                @if(o_nightstalker_hair_mask)
+                    float nightHairMask = texVal0.b;
+                @else
+                    float nightHairMask = 1.0;
+                @end
+                texel.rgb = nightstalkerHair(texel.rgb, nightNormal,
+                    dot(nightAlbedo, float3(0.299, 0.587, 0.114)), nightHairMask);
+            @end
+            @if(o_nightstalker_veil)
+                if (nightstalkerCoverage(screenSpace.xy * noise_scale) < 0.12) discard;
+            @end
+            @if(o_nightstalker_blink)
+                if (nightstalkerCoverage(screenSpace.xy * noise_scale) < 0.88) discard;
+            @end
+        @end
     @if(o_fog)
         @if(o_alpha)
             texel = float4(lerp(texel.rgb, input.fog.rgb, input.fog.a), texel.a);

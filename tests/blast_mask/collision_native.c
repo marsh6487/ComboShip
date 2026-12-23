@@ -34,6 +34,8 @@ bool GameInteractor_Should(GIVanillaBehavior behavior, uint32_t result, ...) { r
 void GameInteractor_ExecuteOnPlayerHoldUpShield(void) {}
 void osSyncPrintfUnused(const char* format, ...) {}
 u8 Randomizer_SoulCanDamageActor(PlayState* play, Actor* actor) { return 1; }
+/* This fixture registers only native blast and shield colliders (no Zephyr AT slots). */
+int Zephyr_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target) { return 1; }
 u8 DinFireSword_DamageEntry(PlayState* play, Actor* actor, ColliderInfo* attack, u32 flags, u8 value) { return value; }
 void DinFireSword_FinishAcceptedHit(PlayState* play, Collider* collider, ColliderInfo* attack, u32 flags, u8 damage) {}
 static u8 NEI_PlayerDamageBoostActive(void) { return 0; }

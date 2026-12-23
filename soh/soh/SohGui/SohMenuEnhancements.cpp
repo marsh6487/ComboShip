@@ -5,6 +5,7 @@
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
+#include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
 #include "combo/gui/ContainerColorsMenu.h"
@@ -43,6 +44,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "macros.h"
+#include "mods/nei_save.h"
 extern PlayState* gPlayState;
 }
 
@@ -928,10 +930,35 @@ void SohMenu::AddMenuEnhancements() {
                                  { SWORD_BEAM_SHADOW, "Shadow" } })
                      .DefaultIndex(SwordBeam_GetLegacyStyle())
                      .Tooltip(SWORD_BEAM_TOOLTIP));
+    AddWidget(path, HYDROMANCER_PREVIEW_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(HYDROMANCER_PREVIEW_OOT_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(HYDROMANCER_PREVIEW_TOOLTIP));
     AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
         .CVar(SHADOW_PLAYER_OOT_CVAR)
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(ShadowPlayer_GetLegacyEnabled()).Tooltip(SHADOW_PLAYER_TOOLTIP));
+    AddWidget(path, "Medallion Appearance", WIDGET_CUSTOM).RaceDisable(false).CustomFunction([](WidgetInfo&) {
+#ifdef COMBO_BUILD
+        if (!::Combo_OotIsForeground()) {
+            MedallionAppearanceMenu::DrawUnavailable("Available while Ocarina of Time is running.");
+            return;
+        }
+#endif
+        if (!gPlayState || !GameInteractor::IsSaveLoaded(false) || gGameState != &gPlayState->state ||
+            !gPlayState->state.running) {
+            MedallionAppearanceMenu::DrawUnavailable("Load a save file to choose a medallion appearance.");
+            return;
+        }
+        const unsigned ownershipMask =
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_WATER) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WATER) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_LIGHT) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_SPIRIT) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SPIRIT) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_FOREST) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WIND) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_SHADOW) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SHADOW) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_FIRE) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_FIRE) : 0);
+        auto* nei = Nei_Save();
+        MedallionAppearanceMenu::Draw(nei->medallionAppearance, nei->medallionCosmeticFlags, ownershipMask);
+    });
     AddWidget(path, "Spin Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CW_SPIN_STYLE_CVAR)
         .Options(ComboboxOptions()

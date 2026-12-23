@@ -1,4 +1,5 @@
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "audio/PickupSfx.h"
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
@@ -18,6 +19,7 @@ void RegisterFasterRupeeAccumulator() {
             return;
         }
 
+        const int before = gSaveContext.rupees;
         // Gaining rupees
         if (gSaveContext.rupeeAccumulator > 0) {
             // Wallet is full
@@ -40,6 +42,13 @@ void RegisterFasterRupeeAccumulator() {
                 gSaveContext.rupeeAccumulator += 10;
                 gSaveContext.rupees -= 10;
             }
+        }
+
+        // Accelerated counting can consume the final delta before the native
+        // interface sees it. Share the wallet voice so its end/max cue is not lost.
+        if (gSaveContext.rupees != before) {
+            PickupSfx_UpdateWallet(before, gSaveContext.rupees, gSaveContext.rupeeAccumulator,
+                                   OotWallet_PlayCapacity());
         }
     });
 }

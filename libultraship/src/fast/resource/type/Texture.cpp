@@ -1,5 +1,6 @@
 #include "fast/resource/type/Texture.h"
 #include "fast/shadow_eye_flare_mask.h"
+#include "fast/hydromancer_eye_mask.h"
 
 #include <algorithm>
 #include <array>
@@ -579,6 +580,41 @@ std::shared_ptr<Texture> Texture::GetShadowVariant() {
         mShadowVariant = std::move(copy);
     });
     return mShadowVariant;
+}
+
+std::shared_ptr<Texture> Texture::GetHydromancerEyeVariant() {
+    // Only accepted eye charts or authored iris coverage. Unknown face maps
+    // intentionally get the body water shader instead of a guessed eye mask.
+    if (Type != TextureType::RGBA32bpp || !ImageData ||
+        ImageDataSize != size_t(Width) * Height * 4 ||
+        (ShadowEyeShape == ShadowEyeLayout::None && !HasBaselineShadowEyes && !HasShadowIrisAlpha)) {
+        return {};
+    }
+    std::call_once(mHydromancerEyeInit, [this] {
+        auto chart = ShadowEyeShape != ShadowEyeLayout::None || HasBaselineShadowEyes ? GetShadowVariant() : nullptr;
+        if ((ShadowEyeShape != ShadowEyeLayout::None || HasBaselineShadowEyes) && !chart) return;
+        auto copy = std::make_shared<Texture>(GetInitData());
+        copy->Type = Type;
+        copy->Width = Width;
+        copy->Height = Height;
+        copy->Flags = Flags;
+        copy->HByteScale = HByteScale;
+        copy->VPixelScale = VPixelScale;
+        copy->ImageDataSize = ImageDataSize;
+        auto pixels = std::make_unique<uint8_t[]>(ImageDataSize);
+        const auto* mask = chart ? chart->ImageData : ImageData;
+        if (!PackHydromancerEyes({pixels.get(), ImageDataSize}, {ImageData, ImageDataSize},
+                                 {mask, ImageDataSize}, Width, Height,
+                                 !chart || HasBaselineShadowEyes,
+                                 chart && chart->HasShadowEyeCutout,
+                                 ShadowEyeShape == ShadowEyeLayout::AdultOpen ||
+                                     ShadowEyeShape == ShadowEyeLayout::AdultHalf ||
+                                     ShadowEyeShape == ShadowEyeLayout::AdultSquint ? 18 : 0)) return;
+        copy->HasHydromancerEyeMask = true;
+        copy->ImageData = pixels.release();
+        mHydromancerEyeVariant = std::move(copy);
+    });
+    return mHydromancerEyeVariant;
 }
 
 Texture::Texture() : Resource(std::shared_ptr<Ship::ResourceInitData>()) {

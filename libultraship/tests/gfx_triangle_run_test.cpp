@@ -1309,6 +1309,677 @@ static void shadowEyeTest() {
 }
 #endif
 
+#ifdef GFX_HAS_HYDROMANCER
+static void hydromancerTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto draw = [&] {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, false);
+        return f.backend.active->features;
+    };
+    require(!draw().opt_hydromancer, "water material must default off");
+    cmd.words.w1 = 1;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    auto features = draw();
+    require(features.opt_hydromancer && features.opt_toon && !features.opt_hydromancer_eye,
+            "lit water draws reuse the normal lane");
+    auto& eye = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto native = std::make_shared<Texture>();
+    auto packedEye = std::make_shared<Texture>();
+    std::array<uint8_t,4> original{}, packed{};
+    native->ImageData = original.data();
+    packedEye->ImageData = packed.data();
+    packedEye->HasHydromancerEyeMask = true;
+    native->hydromancerEyeVariant = packedEye;
+    eye.resource = native;
+    f.gfx.GfxDpSetTextureImage(0,0,1,nullptr,0,eye,original.data());
+    require(f.gfx.mRdp->texture_to_load.raw_tex_metadata.resource == packedEye,
+            "water uses its own packed aperture variant");
+    eye = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = packed.data();
+    features=draw();
+    require(features.opt_hydromancer_eye && features.opt_hydromancer,
+            "packed eye and body options coexist");
+    f.gfx.mRsp->geometry_mode &= ~G_LIGHTING;
+    features=draw();
+    require(features.opt_hydromancer_eye && !features.opt_hydromancer,
+            "unlit eye overlay must glow without normals");
+    cmd.words.w1 = 0;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    require(f.gfx.mRdp->loaded_texture[0].raw_tex_metadata.resource == native,
+            "water exit restores original eye texture");
+    require(!draw().opt_hydromancer_eye && !draw().opt_hydromancer,
+            "water scope cannot leak to following actors");
+    std::cout << "PASS Hydromancer body, lit and unlit eye scope, normal lane and original resource restore\n";
+}
+#endif
+
+#ifdef GFX_HAS_LUMINARY
+static void luminaryTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto draw = [&] {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, false);
+        return f.backend.active->features;
+    };
+    require(!draw().opt_luminary, "light material must default off");
+    cmd.words.w1 = 2;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    auto features = draw();
+    require(features.opt_luminary && features.opt_toon && !features.opt_hydromancer &&
+                !features.opt_hydromancer_eye && !features.opt_luminary_eye,
+            "gold and water feature bits must be mutually exclusive");
+    auto& eye = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto native = std::make_shared<Texture>();
+    auto packedEye = std::make_shared<Texture>();
+    std::array<uint8_t,4> original{}, packed{};
+    native->ImageData = original.data();
+    packedEye->ImageData = packed.data();
+    packedEye->HasHydromancerEyeMask = true;
+    native->hydromancerEyeVariant = packedEye;
+    eye.resource = native;
+    f.gfx.GfxDpSetTextureImage(0,0,1,nullptr,0,eye,original.data());
+    require(f.gfx.mRdp->texture_to_load.raw_tex_metadata.resource == packedEye,
+            "gold uses the shared packed eyelid aperture");
+    eye = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = packed.data();
+    features=draw();
+    require(features.opt_luminary_eye && features.opt_luminary && !features.opt_hydromancer_eye,
+            "gold eye and body options coexist");
+    f.gfx.mRsp->geometry_mode &= ~G_LIGHTING;
+    features=draw();
+    require(features.opt_luminary_eye && features.opt_luminary && !features.opt_toon,
+            "unlit gold eye requires no normal attribute");
+    // Destination echo: native model-opacity blends without a depth write.
+    F3DGfx fade{};
+    F3DGfx* fadeCursor = &fade;
+    fade.words.w1 = 70;
+    gfx_model_opacity_push_handler_custom(&f.gfx, &fadeCursor);
+    features=draw();
+    require(features.opt_luminary_eye && features.opt_luminary && features.opt_model_opacity &&
+                f.backend.depthFlags == 1,
+            "gold echo supports native plain opacity and never writes depth");
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    require(draw().opt_luminary && !f.backend.active->features.opt_model_opacity,
+            "echo opacity pop must restore gold body coverage");
+    // Mode transitions restore original packed textures and shader features.
+    cmd.words.w1 = 1;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    require(f.gfx.mRdp->loaded_texture[0].raw_tex_metadata.resource == native,
+            "switching to water restores original texture");
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    features=draw();
+    require(features.opt_hydromancer && !features.opt_luminary && !features.opt_luminary_eye,
+            "switching to water restores water shader feature");
+    cmd.words.w1 = 0;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    features=draw();
+    require(!features.opt_luminary && !features.opt_hydromancer && !features.opt_luminary_eye,
+            "form material must default back to ordinary on exit");
+    cmd.words.w1 = 2;
+    gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    f.gfx.SpReset();
+    require(!draw().opt_luminary, "frame reset must discard a leaked material scope");
+    std::cout << "PASS Luminary gold/eye/echo shader selection, opacity and mode transitions\n";
+}
+#endif
+
+#ifdef GFX_HAS_SOULWEAVER
+static void soulweaverTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto mode = [&](unsigned m) {
+        cmd.words.w1 = m;
+        gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    };
+    auto draw = [&](bool rect = false) {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, rect);
+        return f.backend.active->features;
+    };
+    require(!draw().opt_soulweaver, "Spirit material is off by default");
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    mode(3);
+    auto features = draw();
+    require(features.opt_soulweaver && !features.opt_soulweaver_echo && features.opt_toon &&
+                !features.opt_soulweaver_eye && !features.opt_luminary && !features.opt_hydromancer,
+            "active Spirit body uses the normal lane and lilac role only");
+
+    auto& eye = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto native = std::make_shared<Texture>();
+    auto packedEye = std::make_shared<Texture>();
+    std::array<uint8_t, 4> original{}, packed{};
+    native->ImageData = original.data();
+    packedEye->ImageData = packed.data();
+    packedEye->HasHydromancerEyeMask = true;
+    native->hydromancerEyeVariant = packedEye;
+    auto loadEye = [&] {
+        eye.resource = native;
+        f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eye, original.data());
+        require(f.gfx.mRdp->texture_to_load.raw_tex_metadata.resource == packedEye,
+                "Spirit uses the shared iris aperture and native alpha");
+        eye = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+        f.gfx.mRdp->loaded_texture[0].addr = packed.data();
+    };
+    loadEye();
+    features = draw();
+    require(features.opt_soulweaver_eye && features.opt_soulweaver && !features.opt_soulweaver_echo &&
+                !features.opt_luminary_eye && !features.opt_hydromancer_eye,
+            "active Spirit eye and active body options coexist");
+
+    mode(4);
+    require(f.gfx.mRdp->loaded_texture[0].raw_tex_metadata.resource == native,
+            "active to echo transition must restore source eye texture");
+    loadEye();
+    f.gfx.mRsp->geometry_mode &= ~G_LIGHTING;
+    F3DGfx fade{};
+    F3DGfx* fadeCursor = &fade;
+    fade.words.w1 = 160;
+    gfx_model_opacity_push_handler_custom(&f.gfx, &fadeCursor);
+    features = draw();
+    require(features.opt_soulweaver && features.opt_soulweaver_echo && features.opt_soulweaver_eye &&
+                !features.opt_toon && features.opt_model_opacity && f.backend.depthFlags == 1,
+            "copper echo supports ordinary model opacity, unlit eye and no depth writes");
+    auto rectFeatures = draw(true);
+    require(!rectFeatures.opt_soulweaver && !rectFeatures.opt_soulweaver_echo && !rectFeatures.opt_soulweaver_eye,
+            "screen rectangles cannot inherit Spirit shaders");
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    mode(3);
+    require(!draw().opt_soulweaver_echo && !f.backend.active->features.opt_model_opacity,
+            "roles swap back without leaking echo palette or alpha scope");
+    mode(1);
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    features = draw();
+    require(features.opt_hydromancer && !features.opt_soulweaver && !features.opt_soulweaver_echo,
+            "Hydromancer remains independent");
+    mode(2);
+    features = draw();
+    require(features.opt_luminary && !features.opt_soulweaver && !features.opt_soulweaver_eye,
+            "Luminary remains independent");
+    mode(4);
+    mode(99);
+    features = draw();
+    require(!features.opt_soulweaver && !features.opt_soulweaver_echo &&
+                !features.opt_hydromancer && !features.opt_luminary,
+            "invalid material mode fails closed");
+    mode(3);
+    f.gfx.SpReset();
+    require(!draw().opt_soulweaver, "frame reset clears leaked Spirit scope");
+    std::cout << "PASS Soulweaver independent active/echo colors, eyes, opacity, rectangles and mode restoration\n";
+}
+#endif
+
+#ifdef GFX_HAS_ZEPHYR
+static void zephyrTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto mode = [&](unsigned m) {
+        cmd.words.w1 = m;
+        gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    };
+    auto draw = [&](bool rect = false) {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, rect);
+        return f.backend.active->features;
+    };
+    require(!draw().opt_zephyr && !f.backend.active->features.opt_zephyr_eye,
+            "Zephyr material defaults off");
+    mode(5);
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    auto features = draw();
+    require(features.opt_zephyr && features.opt_toon && !features.opt_zephyr_eye &&
+                !features.opt_hydromancer && !features.opt_luminary && !features.opt_soulweaver,
+            "Zephyr uses the existing normal lane and independent emerald palette");
+
+    auto& eye = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto native = std::make_shared<Texture>();
+    auto packedEye = std::make_shared<Texture>();
+    std::array<uint8_t, 4> original{}, packed{};
+    native->ImageData = original.data();
+    packedEye->ImageData = packed.data();
+    packedEye->HasHydromancerEyeMask = true;
+    native->hydromancerEyeVariant = packedEye;
+    eye.resource = native;
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, eye, original.data());
+    require(f.gfx.mRdp->texture_to_load.raw_tex_metadata.resource == packedEye,
+            "Zephyr uses the shared packed iris aperture and native alpha");
+    eye = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = packed.data();
+    features = draw();
+    require(features.opt_zephyr_eye && features.opt_zephyr && features.opt_toon &&
+                !features.opt_hydromancer_eye && !features.opt_luminary_eye && !features.opt_soulweaver_eye,
+            "Zephyr eye and body coexist without other form shaders");
+
+    f.gfx.mRsp->geometry_mode &= ~G_LIGHTING;
+    F3DGfx fade{};
+    F3DGfx* fadeCursor = &fade;
+    fade.words.w1 = 170;
+    gfx_model_opacity_push_handler_custom(&f.gfx, &fadeCursor);
+    features = draw();
+    require(features.opt_zephyr && features.opt_zephyr_eye && !features.opt_toon &&
+                features.opt_model_opacity && f.backend.depthFlags == 1,
+            "unlit Zephyr eyes and body support native opacity fades with no depth writes");
+    auto rectFeatures = draw(true);
+    require(!rectFeatures.opt_zephyr && !rectFeatures.opt_zephyr_eye,
+            "screen rectangles cannot inherit Zephyr shaders");
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    require(draw().opt_zephyr && !f.backend.active->features.opt_model_opacity,
+            "fade pop restores normal coverage");
+
+    mode(1);
+    require(f.gfx.mRdp->loaded_texture[0].raw_tex_metadata.resource == native,
+            "Zephyr exit restores original source eye texture");
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    features = draw();
+    require(features.opt_hydromancer && !features.opt_zephyr && !features.opt_zephyr_eye,
+            "Hydromancer remains independent");
+    mode(2);
+    features = draw();
+    require(features.opt_luminary && !features.opt_zephyr && !features.opt_zephyr_eye,
+            "Luminary remains independent");
+    mode(3);
+    features = draw();
+    require(features.opt_soulweaver && !features.opt_soulweaver_echo && !features.opt_zephyr,
+            "Soulweaver active material remains independent");
+    mode(4);
+    features = draw();
+    require(features.opt_soulweaver && features.opt_soulweaver_echo && !features.opt_zephyr,
+            "Soulweaver echo material remains independent");
+    mode(5);
+    require(draw().opt_zephyr && !f.backend.active->features.opt_soulweaver_echo,
+            "echo-to-Zephyr transition clears the detached role");
+    mode(99);
+    require(!draw().opt_zephyr, "invalid mode fails closed");
+    mode(5);
+    f.gfx.SpReset();
+    require(!draw().opt_zephyr, "frame reset clears any leaked Zephyr material scope");
+    std::cout << "PASS Zephyr scoped emerald material, iris, opacity, rectangle/room-frame isolation and prior modes\n";
+}
+#endif
+
+#ifdef GFX_HAS_NIGHTSTALKER
+static void nightstalkerTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto mode = [&](unsigned m) {
+        cmd.words.w1 = m;
+        gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    };
+    auto draw = [&](bool rect = false) {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, rect);
+        return f.backend.active->features;
+    };
+    require(!draw().opt_nightstalker, "Nightstalker scope defaults off");
+    mode(6);
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    auto features = draw();
+    require(features.opt_nightstalker && features.opt_toon && !features.opt_nightstalker_eye &&
+                !features.opt_grayscale && !features.opt_shadow_surface && !features.opt_zephyr &&
+                !features.opt_hydromancer && !features.opt_luminary && !features.opt_soulweaver,
+            "Nightstalker uses independent charcoal and existing normal lane; no legacy tint");
+    // Coverage variants must retain the native depth flags and avoid
+    // forcing translucent blending or model opacity.
+    const auto depth = f.backend.depthFlags;
+    mode(7);
+    features = draw();
+    require(features.opt_nightstalker && features.opt_nightstalker_veil && !features.opt_nightstalker_blink &&
+                !features.opt_model_opacity && f.backend.depthFlags == depth,
+            "Veil preserves native depth for covered fragments");
+    mode(8);
+    features = draw();
+    require(features.opt_nightstalker && features.opt_nightstalker_blink && !features.opt_nightstalker_veil &&
+                !features.opt_model_opacity && f.backend.depthFlags == depth,
+            "Blink preserves depth on surviving wisps");
+    features = draw(true);
+    require(!features.opt_nightstalker && !features.opt_nightstalker_blink && !features.opt_nightstalker_veil,
+            "rectangles never inherit Nightstalker coverage");
+
+    // At the exact Ambush transfer frame, even a custom material cannot
+    // emit world triangles or contribute to the local toon-shadow capture.
+    mode(9);
+    const auto hiddenTriangles = f.backend.triangles;
+    const auto hiddenEvents = f.backend.events.size();
+    const auto hiddenShadowVertices = f.gfx.mShadowVerts.size();
+    for (bool reused : {false, true}) {
+        f.gfx.mRdp->toon_shadow = true;
+        f.gfx.mShaderStack.push(1);
+        beginRun(f.gfx, reused);
+        f.gfx.GfxSpTri1(0, 1, 2, false);
+        f.gfx.Flush();
+        f.gfx.mShaderStack.pop();
+        require(f.backend.triangles == hiddenTriangles && f.backend.events.size() == hiddenEvents &&
+                    f.gfx.mShadowVerts.size() == hiddenShadowVertices,
+                "Ambush transfer completely suppresses model triangles including custom shaders");
+    }
+    f.gfx.mRdp->toon_shadow = false;
+    features = draw(true);
+    f.gfx.Flush();
+    require(f.backend.triangles > hiddenTriangles && !features.opt_nightstalker,
+            "Ambush transfer does not obscure unrelated rectangles");
+    const auto revealTriangles = f.backend.triangles;
+    mode(8);
+    features = draw();
+    f.gfx.Flush();
+    require(f.backend.triangles > revealTriangles && features.opt_nightstalker_blink,
+            "post-transfer blink restores model submission");
+
+    // Ash hair uses only the known chart; the restored original remains
+    // the sole owner of ordinary texture data when switching material roles.
+    auto& tex = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto hair = std::make_shared<Texture>();
+    auto mask = std::make_shared<Texture>();
+    std::array<uint8_t, 4> hOrig{}, hPacked{};
+    hair->ImageData = hOrig.data();
+    mask->ImageData = hPacked.data();
+    hair->HasBaselineShadowHair = mask->HasBaselineShadowHair = true;
+    hair->shadowVariant = mask;
+    tex.resource = hair;
+    mode(6);
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, tex, hOrig.data());
+    require(f.gfx.mRdp->texture_to_load.raw_tex_metadata.resource == mask,
+            "Nightstalker selects the vetted shared hair chart and ear mask");
+    tex = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = hPacked.data();
+    features = draw();
+    require(features.opt_nightstalker_hair && features.opt_nightstalker_hair_mask &&
+                !features.opt_shadow_hair && !features.opt_nightstalker_eye,
+            "Nightstalker uses its own ash-hair flags");
+    mode(0);
+    require(tex.resource == hair && f.gfx.mRdp->loaded_texture[0].addr == hOrig.data(),
+            "hair texture is restored outside its local scope");
+    require(!draw().opt_nightstalker_hair && !f.backend.active->features.opt_nightstalker,
+            "ordinary actors receive neither the ash mask nor charcoal material");
+
+    // Native packed iris aperture, not heuristics on unknown face textures.
+    auto eye = std::make_shared<Texture>();
+    auto iris = std::make_shared<Texture>();
+    std::array<uint8_t, 4> eOrig{}, ePacked{};
+    eye->ImageData = eOrig.data();
+    iris->ImageData = ePacked.data();
+    iris->HasHydromancerEyeMask = true;
+    eye->hydromancerEyeVariant = iris;
+    tex.resource = eye;
+    mode(6);
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, tex, eOrig.data());
+    tex = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = ePacked.data();
+    require(tex.resource == iris && draw().opt_nightstalker_eye &&
+                !f.backend.active->features.opt_hydromancer_eye && !f.backend.active->features.opt_shadow_eye,
+            "Nightstalker crimson eye receives packed aperture only");
+    mode(5);
+    require(tex.resource == eye && draw().opt_zephyr && !f.backend.active->features.opt_nightstalker,
+            "Zephyr remains independent and restores packed eyes");
+    mode(8);
+    mode(255);
+    require(!draw().opt_nightstalker, "unknown material modes fail closed");
+    mode(7);
+    f.gfx.SpReset();
+    require(!draw().opt_nightstalker, "frame reset clears leaked Nightstalker scope");
+    std::cout << "PASS Nightstalker body, veil/blink depth, Ambush transfer suppression, ash hair, crimson iris and restoration\n";
+}
+#endif
+
+#ifdef GFX_HAS_PYREBORN
+static void pyrebornTest() {
+    Fixture f;
+    configure(f, 1);
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    auto mode = [&](unsigned m) {
+        cmd.words.w1 = m;
+        gfx_hydromancer_material_handler_custom(&f.gfx, &cursor);
+    };
+    auto draw = [&](bool rect = false) {
+        beginRun(f.gfx, true);
+        f.gfx.GfxSpTri1(0, 1, 2, rect);
+        return f.backend.active->features;
+    };
+    require(!draw().opt_pyreborn, "Pyreborn defaults off");
+    mode(10);
+    f.gfx.mRsp->geometry_mode |= G_LIGHTING;
+    auto fire = draw();
+    require(fire.opt_pyreborn && fire.opt_toon && !fire.opt_pyreborn_eye &&
+                !fire.opt_grayscale && !fire.opt_shadow_surface && !fire.opt_nightstalker &&
+                !fire.opt_hydromancer && !fire.opt_luminary && !fire.opt_soulweaver && !fire.opt_zephyr,
+            "Pyreborn owns the fire palette on the shared normal lane independently");
+    const auto depth = f.backend.depthFlags;
+    require(!fire.opt_model_opacity, "body material retains native coverage");
+    require(!draw(true).opt_pyreborn, "rectangles never inherit Pyreborn");
+    f.gfx.mShaderStack.push(1);
+    require(!draw().opt_pyreborn, "custom Prism shader keeps original contract");
+    f.gfx.mShaderStack.pop();
+    require(draw().opt_pyreborn && f.backend.depthFlags == depth, "regular model draw resumes native depth");
+
+    auto& tex = f.gfx.mRdp->loaded_texture[0].raw_tex_metadata;
+    auto unknown = std::make_shared<Texture>();
+    unknown->GetInitData()->Path = "objects/unknown/accessoryEyes";
+    std::array<uint8_t, 4> rawUnknown{255, 255, 255, 255};
+    unknown->ImageData = rawUnknown.data();
+    tex.resource = unknown;
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, tex, rawUnknown.data());
+    tex = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = rawUnknown.data();
+    require(tex.resource == unknown && !tex.shadowOriginal,
+            "unknown eye named material does not receive a guessed aperture variant");
+    fire = draw();
+    require(fire.opt_pyreborn && !fire.opt_pyreborn_eye && !fire.opt_pyreborn_hair,
+            "unknown eye remains base fire shading, never whole-atlas emissive");
+
+    auto hair = std::make_shared<Texture>();
+    auto hairMask = std::make_shared<Texture>();
+    std::array<uint8_t, 4> hOrig{}, hPacked{};
+    hair->ImageData = hOrig.data();
+    hairMask->ImageData = hPacked.data();
+    hair->HasBaselineShadowHair = hairMask->HasBaselineShadowHair = true;
+    hair->shadowVariant = hairMask;
+    tex.resource = hair;
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, tex, hOrig.data());
+    require(f.gfx.mRdp->texture_to_load.raw_tex_metadata.resource == hairMask,
+            "Pyreborn selects the vetted hair mask and ear chart");
+    tex = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = hPacked.data();
+    fire = draw();
+    require(fire.opt_pyreborn && fire.opt_pyreborn_hair && fire.opt_pyreborn_hair_mask &&
+                !fire.opt_nightstalker_hair && !fire.opt_shadow_hair && !fire.opt_pyreborn_eye,
+            "golden hair only uses recognized coverage");
+    mode(0);
+    require(tex.resource == hair && f.gfx.mRdp->loaded_texture[0].addr == hOrig.data(),
+            "Pyreborn hair variant must restore original texture on release");
+    require(!draw().opt_pyreborn_hair && !f.backend.active->features.opt_pyreborn,
+            "following actors cannot inherit any golden hair");
+
+    auto eye = std::make_shared<Texture>();
+    auto iris = std::make_shared<Texture>();
+    std::array<uint8_t, 4> eOrig{}, ePacked{};
+    eye->ImageData = eOrig.data();
+    iris->ImageData = ePacked.data();
+    iris->HasHydromancerEyeMask = true;
+    eye->hydromancerEyeVariant = iris;
+    tex.resource = eye;
+    mode(10);
+    f.gfx.GfxDpSetTextureImage(0, 0, 1, nullptr, 0, tex, eOrig.data());
+    tex = f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+    f.gfx.mRdp->loaded_texture[0].addr = ePacked.data();
+    fire = draw();
+    require(tex.resource == iris && fire.opt_pyreborn_eye && fire.opt_pyreborn &&
+                !fire.opt_hydromancer_eye && !fire.opt_shadow_eye && !fire.opt_nightstalker_eye &&
+                !fire.opt_pyreborn_hair,
+            "Pyreborn uses only the recognized native iris aperture");
+    f.gfx.mRsp->geometry_mode &= ~G_LIGHTING;
+    require(draw().opt_pyreborn_eye && !f.backend.active->features.opt_toon,
+            "unlit aperture uses the same recognized mask without a normal lane");
+    F3DGfx fade{};
+    F3DGfx* fadeCursor = &fade;
+    fade.words.w1 = 170;
+    gfx_model_opacity_push_handler_custom(&f.gfx, &fadeCursor);
+    fire = draw();
+    require(fire.opt_pyreborn && fire.opt_pyreborn_eye && fire.opt_model_opacity && f.backend.depthFlags == 1,
+            "native model opacity keeps the flame aperture and disables depth writes while fading");
+    require(!draw(true).opt_pyreborn_eye, "eye flags cannot leak to UI rectangles");
+    gfx_model_opacity_pop_handler_custom(&f.gfx, nullptr);
+    mode(6);
+    require(tex.resource == eye && f.gfx.mRdp->loaded_texture[0].addr == eOrig.data(),
+            "switch to another form restores source eye texture");
+    require(draw().opt_nightstalker && !f.backend.active->features.opt_pyreborn,
+            "Nightstalker remains independent");
+    mode(255);
+    require(!draw().opt_pyreborn && !f.backend.active->features.opt_nightstalker,
+            "unknown material modes fail closed");
+    mode(10);
+    f.gfx.SpReset();
+    require(!draw().opt_pyreborn, "frame reset clears leaked Pyreborn scope");
+    std::cout << "PASS Pyreborn molten body, recognized aperture, no guess for unknown eyes, depth and texture restoration\n";
+}
+#endif
+
+#ifdef GFX_HAS_MEDALLION_EYES
+static void medallionEyeFlamesTest() {
+    using namespace MedallionEyes;
+    for (unsigned mode : {1u,2u,3u,4u,5u,6u,7u,8u,9u,10u}) {
+        for (unsigned maskCase : {0u,1u,2u}) {
+            Fixture f; configure(f,1);
+            // Orthographic native world-to-clip test context. Both eyes have
+            // independent actual geometry, not hard-coded attachment points.
+            f.gfx.mCurDimensions.width=640; f.gfx.mCurDimensions.height=480;
+            f.gfx.mRsp->P_matrix[0][0]=f.gfx.mRsp->P_matrix[1][1]=f.gfx.mRsp->P_matrix[2][2]=0.1f;
+            f.gfx.mRsp->P_matrix[3][3]=1;
+            f.gfx.mRsp->geometry_mode=G_ZBUFFER;
+            F3DGfx cmd{}; auto cursor=&cmd;
+            auto set=[&](unsigned value) { cmd.words.w1=value; gfx_hydromancer_material_handler_custom(&f.gfx,&cursor); };
+            set(0x100u | mode);
+            auto original=std::make_shared<Texture>();
+            auto packed=std::make_shared<Texture>();
+            std::array<uint8_t,32*32*4> nativePixels{},packedPixels{};
+            for (size_t i=0;i<packedPixels.size();i+=4) {
+                nativePixels[i]=90; nativePixels[i+3]=255;
+                packedPixels[i]=90; packedPixels[i+1]=maskCase==0?0:255;
+                packedPixels[i+2]=255; packedPixels[i+3]=255;
+            }
+            const auto maskCopy=packedPixels;
+            original->Type=packed->Type=TextureType::RGBA32bpp;
+            original->Width=packed->Width=original->Height=packed->Height=32;
+            original->ImageData=nativePixels.data(); original->ImageDataSize=uint32_t(nativePixels.size());
+            packed->ImageData=packedPixels.data(); packed->ImageDataSize=uint32_t(packedPixels.size());
+            packed->HasHydromancerEyeMask=true;
+            if (maskCase!=2) original->hydromancerEyeVariant=packed; // unknown has no recognized resource
+            auto& loaded=f.gfx.mRdp->loaded_texture[0];
+            loaded.raw_tex_metadata.resource=original;
+            f.gfx.GfxDpSetTextureImage(0,0,32,nullptr,0,loaded.raw_tex_metadata,nativePixels.data());
+            loaded.raw_tex_metadata=f.gfx.mRdp->texture_to_load.raw_tex_metadata;
+            loaded.addr=f.gfx.mRdp->texture_to_load.addr;
+            for (int eye=0;eye<2;++eye) {
+                const float x=eye?2.0f:-2.0f;
+                const std::array<Point,3> pos={Point{x-0.65f,0,1},Point{x+0.65f,0,1},Point{x,0.8f,1}};
+                for (unsigned i=0;i<3;++i) {
+                    auto& v=f.gfx.mRsp->loaded_vertices[i];
+                    v.wx=pos[i].x; v.wy=pos[i].y; v.wz=pos[i].z;
+                    v.x=v.wx*.1f; v.y=v.wy*.1f; v.z=.1f;v.w=1;
+                    v.u=(i==0?8:i==1?24:16)*32; v.v=(i==2?24:8)*32;
+                    v.clip_rej=0;
+                }
+                beginRun(f.gfx,true); f.gfx.GfxSpTri1(0,1,2,false);
+            }
+            const bool expected=mode!=9 && maskCase==1;
+            require((f.gfx.mMedallionEyeCapture.eyes[0].weight>0)==expected,
+                "only tagged recognized G aperture triangles can seed external flames");
+            if (expected) require(f.gfx.mMedallionEyeCapture.eyes[1].weight>0,
+                "both physical eye surfaces captured separately");
+            set(0x100); // OPA pop, no flame drawn yet
+            require(f.backend.triangles==(mode==9?0:2), "first stream defers flame until XLU pop");
+            require(loaded.raw_tex_metadata.resource==original, "opaque pop restores original texture");
+            set(0x200u|mode);
+            const auto before=f.backend.triangles, offset=f.backend.output.size();
+            set(0x200);
+            const auto emitted=f.backend.triangles-before;
+            require(emitted==(expected?MaxTriangles:0), "bounded paired scope emission, zero unknown/closed/hidden");
+            require(maskCopy==packedPixels, "effect never edits approved iris pixels");
+            if (expected) {
+                const auto& features=f.backend.active->features;
+                require(features.opt_alpha && features.numInputs==1 &&
+                    !features.usedTextures[0] && !features.usedTextures[1] &&
+                    f.backend.depthFlags==1 && f.backend.blend,
+                    "actual effect pipeline is one shade-alpha input with depth test/no write");
+                const auto n=f.backend.output.size()-offset;
+                require(n==emitted*24, "bounded one ordinary shade RGBA draw, no hidden attribute");
+                size_t visible=0; float ymax=-1, zmin=1;
+                for (size_t i=offset;i<f.backend.output.size();i+=8) {
+                    float v[8]; memcpy(v,f.backend.output.data()+i,sizeof(v));
+                    if (v[7]>.1f) { ++visible; ymax=std::max(ymax,v[1]); zmin=std::min(zmin,v[2]); }
+                    for(float value:v) require(std::isfinite(value), "finite effect vertex");
+                }
+                require(visible>0 && ymax>.08f && zmin<.1f,
+                    "external flame projects up beyond the sampled eyelid and forward toward camera");
+                // No leftover blend/depth/shader/material scope on subsequent scene geometry.
+                beginRun(f.gfx,true); f.gfx.GfxSpTri1(0,1,2,false); f.gfx.Flush();
+                require(!f.backend.active->features.opt_pyreborn && !f.backend.active->features.opt_nightstalker &&
+                    !f.backend.active->features.opt_hydromancer && f.backend.depthFlags==3,
+                    "material exit restores normal subsequent opaque draw");
+            }
+            f.gfx.SpReset();
+            require(!f.gfx.mMedallionEyeStream && !f.gfx.mMedallionEyeWrite &&
+                !f.gfx.mMedallionEyeCapture.mode, "graphics reset discards all pending eye captures");
+        }
+    }
+    // Echo and player share paired material commands, sometimes even the same
+    // mode (Luminary anchor + real body). Preserve capture order and position.
+    {
+        Fixture f;
+        auto scope=[&](unsigned encoded) { f.gfx.MedallionEyeScope(encoded); };
+        scope(0x100|2); f.gfx.mMedallionEyeCapture.Add({31,1,1},1,0.3f); scope(0x100);
+        scope(0x100|2); f.gfx.mMedallionEyeCapture.Add({-12,1,1},1,1); scope(0x100);
+        scope(0x200|2);
+        require(f.gfx.mMedallionEyeCapture.eyes[0].Center().x==31 &&
+            f.gfx.mMedallionEyeCapture.eyes[0].opacity==0.3f,
+            "first Luminary translucent scope inherits the anchor, not Din");
+        scope(0x200);
+        scope(0x200|2);
+        require(f.gfx.mMedallionEyeCapture.eyes[0].Center().x==-12 &&
+            f.gfx.mMedallionEyeCapture.eyes[0].opacity==1,
+            "second Luminary translucent scope inherits Din, not the anchor");
+        scope(0x200);
+        f.gfx.SpReset();
+        scope(0x100|4); f.gfx.mMedallionEyeCapture.Add({42,1,1},1,0.45f); scope(0x100);
+        scope(0x100|3); f.gfx.mMedallionEyeCapture.Add({-4,1,1},1,1); scope(0x100);
+        scope(0x200|4);
+        require(f.gfx.mMedallionEyeCapture.mode==4 && f.gfx.mMedallionEyeCapture.eyes[0].Center().x==42,
+            "copper Soulweaver echo associates with its own capture");
+        scope(0x200); scope(0x200|3);
+        require(f.gfx.mMedallionEyeCapture.mode==3 && f.gfx.mMedallionEyeCapture.eyes[0].Center().x==-4,
+            "violet active Soulweaver associates with Din");
+        scope(0x200);
+    }
+    Capture capture{};
+    capture.mode=1;
+    capture.Add({-2.5f,0,1},1,1); capture.Add({-1.5f,0,1},1,1);
+    capture.Add({1.5f,0,1},1,1); capture.Add({2.5f,0,1},1,1);
+    float sum[2]={}; unsigned idx=0;
+    for (float time:{0.0f,0.45f}) {
+        BuildFlames(capture,{1,0,0},{0,1,0},{0,0,-1},time,
+            [&](const MedallionEyes::Vertex& a,const MedallionEyes::Vertex& b,const MedallionEyes::Vertex& c) {
+                sum[idx]+=a.pos.y*a.pos.y+b.pos.x*b.pos.x+c.color.a;
+            });
+        ++idx;
+    }
+    require(sum[0]!=sum[1], "flame height, shape and opacity animate on game clock");
+    std::cout << "PASS all six forms: native G-mask anchoring, paired stream depth/alpha, projected animated eye flames, closed/unknown/hidden/reset guards\n";
+}
+#endif
+
 int main(int argc, char** argv) {
     bool reference = false, bench = false, indexBench = false;
     for (int i = 1; i < argc; ++i) {
@@ -1319,6 +1990,9 @@ int main(int argc, char** argv) {
     if (bench) { benchmark(); commandBenchmark(); return 0; }
     if (indexBench) { indexedBenchmark(); return 0; }
     if (!reference) indexedSubmissionTest();
+#ifdef GFX_HAS_MEDALLION_EYES
+    if (!reference) medallionEyeFlamesTest();
+#endif
 #ifdef GFX_HAS_INDEXED_TRIANGLES
     if (!reference) { indexedBoundariesTest(); indexedEquivalenceTest(); indexedSpecialCasesTest(); }
 #endif
@@ -1327,6 +2001,24 @@ int main(int argc, char** argv) {
 #endif
 #ifdef GFX_HAS_SHADOW_EYE
     if (!reference) shadowEyeTest();
+#endif
+#ifdef GFX_HAS_HYDROMANCER
+    if (!reference) hydromancerTest();
+#endif
+#ifdef GFX_HAS_LUMINARY
+    if (!reference) luminaryTest();
+#endif
+#ifdef GFX_HAS_SOULWEAVER
+    if (!reference) soulweaverTest();
+#endif
+#ifdef GFX_HAS_ZEPHYR
+    if (!reference) zephyrTest();
+#endif
+#ifdef GFX_HAS_NIGHTSTALKER
+    if (!reference) nightstalkerTest();
+#endif
+#ifdef GFX_HAS_PYREBORN
+    if (!reference) pyrebornTest();
 #endif
     if (!reference) {
         grayscaleBrightnessTest();

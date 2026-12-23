@@ -61,6 +61,7 @@ class Texture {
     bool HasShadowIrisAlpha = false;
     bool HasBaselineShadowHair = false;
     bool HasShadowEyeCutout = false;
+    bool HasHydromancerEyeMask = false;
     std::shared_ptr<Ship::ResourceInitData> init = std::make_shared<Ship::ResourceInitData>();
     std::shared_ptr<Ship::ResourceInitData> GetInitData() { return init; }
 };
