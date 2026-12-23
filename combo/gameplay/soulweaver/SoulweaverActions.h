@@ -13,8 +13,13 @@ enum {
 };
 enum SoulweaverPhase { SOUL_IDLE, SOUL_ACTIVATE, SOUL_CHARGE, SOUL_AIM, SOUL_SWAP, SOUL_RECOVER };
 enum SoulweaverEvent {
-    SOUL_NO_EVENT, SOUL_FIRE, SOUL_FIRE_CHARGED, SOUL_RECALL, SOUL_PLACE,
-    SOUL_START_SWAP, SOUL_COMMIT_SWAP
+    SOUL_NO_EVENT,
+    SOUL_FIRE,
+    SOUL_FIRE_CHARGED,
+    SOUL_RECALL,
+    SOUL_PLACE,
+    SOUL_START_SWAP,
+    SOUL_COMMIT_SWAP
 };
 typedef struct SoulweaverActions {
     unsigned char phase, ticks, alternateHand;
@@ -31,25 +36,29 @@ static inline void SoulweaverActions_Recover(SoulweaverActions* a) {
     a->phase = SOUL_RECOVER;
     a->ticks = 0;
 }
-static inline unsigned SoulweaverActions_Tick(SoulweaverActions* a, int allowed,
-                                              int b, int bPress, int bRelease,
-                                              int r, int rPress, int rRelease, int stationed) {
+static inline unsigned SoulweaverActions_Tick(SoulweaverActions* a, int allowed, int b, int bPress, int bRelease, int r,
+                                              int rPress, int rRelease, int stationed) {
     if (!allowed) {
         SoulweaverActions_Cancel(a);
         return SOUL_NO_EVENT;
     }
     switch (a->phase) {
         case SOUL_ACTIVATE:
-            if (++a->ticks >= SOUL_ACTIVATE_TICKS) SoulweaverActions_Cancel(a);
+            if (++a->ticks >= SOUL_ACTIVATE_TICKS)
+                SoulweaverActions_Cancel(a);
             return SOUL_NO_EVENT;
         case SOUL_RECOVER:
-            if (++a->ticks >= SOUL_RECOVERY_TICKS) SoulweaverActions_Cancel(a);
+            if (++a->ticks >= SOUL_RECOVERY_TICKS)
+                SoulweaverActions_Cancel(a);
             return SOUL_NO_EVENT;
         case SOUL_SWAP:
-            if (++a->ticks == SOUL_SWAP_MIDPOINT) return SOUL_COMMIT_SWAP;
-            if (a->ticks >= SOUL_SWAP_TICKS) SoulweaverActions_Recover(a);
+            if (++a->ticks == SOUL_SWAP_MIDPOINT)
+                return SOUL_COMMIT_SWAP;
+            if (a->ticks >= SOUL_SWAP_TICKS)
+                SoulweaverActions_Recover(a);
             return SOUL_NO_EVENT;
-        default: break;
+        default:
+            break;
     }
     /* Pressing B with R held swaps a stationed echo instead of attacking or
      * finalizing a new placement. A missing echo never causes a warp. */
@@ -60,11 +69,13 @@ static inline unsigned SoulweaverActions_Tick(SoulweaverActions* a, int allowed,
     }
     if (a->phase == SOUL_AIM) {
         if (r) {
-            if (a->ticks < SOUL_PLACE_HOLD_TICKS) ++a->ticks;
+            if (a->ticks < SOUL_PLACE_HOLD_TICKS)
+                ++a->ticks;
         } else {
             int place = a->ticks >= SOUL_PLACE_HOLD_TICKS;
             SoulweaverActions_Cancel(a);
-            if (rRelease) return place ? SOUL_PLACE : SOUL_RECALL;
+            if (rRelease)
+                return place ? SOUL_PLACE : SOUL_RECALL;
         }
         return SOUL_NO_EVENT;
     }
@@ -75,7 +86,8 @@ static inline unsigned SoulweaverActions_Tick(SoulweaverActions* a, int allowed,
     }
     if (a->phase == SOUL_CHARGE) {
         if (b && !r) {
-            if (a->ticks < SOUL_CHARGE_TICKS) ++a->ticks;
+            if (a->ticks < SOUL_CHARGE_TICKS)
+                ++a->ticks;
         } else {
             int charged = a->ticks >= SOUL_CHARGE_TICKS;
             if (bRelease && !r) {
@@ -91,8 +103,8 @@ static inline unsigned SoulweaverActions_Tick(SoulweaverActions* a, int allowed,
     }
     return SOUL_NO_EVENT;
 }
-static inline int SoulweaverCanSwap(int stationed, int sameRoom, int validTarget, int stationary,
-                                   int thirdPerson, int uninterrupted) {
+static inline int SoulweaverCanSwap(int stationed, int sameRoom, int validTarget, int stationary, int thirdPerson,
+                                    int uninterrupted) {
     return stationed && sameRoom && validTarget && stationary && thirdPerson && uninterrupted;
 }
 

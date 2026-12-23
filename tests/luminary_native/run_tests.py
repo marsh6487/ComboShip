@@ -28,6 +28,8 @@ for host in ("soh", "mm"):
     native = (root / host / "src/overlays/actors/ovl_player_actor/z_player.c").read_text()
     lib = (root / host / "src/code/z_player_lib.c").read_text()
     menu = (root / ("soh/soh/SohGui/SohMenuNEI.cpp" if host == "soh" else "mm/2s2h/BenGui/BenMenu.cpp")).read_text()
+    # Adjacent C++ string literals concatenate when compiled.
+    menu = re.sub(r'"\s*\n\s*"', "", menu)
     # Medallion dispatch and lifecycle cleanup apply to both hosts (also original builds).
     use = body(native, "void Player_UseItem(PlayState* play, Player* this, " +
                ("s32 item) {" if host == "soh" else "ItemId item) {"))
@@ -42,6 +44,8 @@ for host in ("soh", "mm"):
     assert update.index("Player_BanjoEndInput(play, this);") < update.index("LuminaryEndInput(play, this);") < update.index("HydroEndInput(play, this);")
     assert re.search(r'#include "combo/gameplay/hydromancer/HydromancerPlayer.inc"\s*#include "combo/gameplay/luminary/LuminaryPlayer.inc"', native)
     draw = body(native, "void Player_DrawGameplay(PlayState* play, Player* this,")
+    # Match the same predicates regardless of clang-format line wrapping.
+    draw = " ".join(draw.split())
     assert "!pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && !luminaryActive && localBody" in draw
     assert "!pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && !luminaryActive && !waterPreview && localBody" in draw
     assert "if (luminaryBody && cullDList == gCullBackDList)" in draw
@@ -53,6 +57,7 @@ for host in ("soh", "mm"):
     # Echo is a non-recursive skeleton-only pass. It never calls normal body
     # overrides/post callbacks, spawns a Player, or writes its real joint table.
     echo = body(lib, "void Player_LuminaryDrawEcho(PlayState* play, Player* p, const Vec3f* target) {")
+    echo = " ".join(echo.split())
     assert "memcpy(joints, p->skelAnime.jointTable, sizeof(joints));" in echo
     assert "SkelAnime_DrawFlexLodWithXlu(play, p->skelAnime.skeleton, joints" in echo
     assert "Player_LuminaryEchoLimb, NULL," in echo

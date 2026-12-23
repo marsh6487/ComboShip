@@ -44,9 +44,9 @@ extern u8 Hydromancer_WalksOnWater(Player* p);
 u8 RocBoots_WalksOnWater(Player* p) {
     u8 wasOnWater = sRocOnWater;
 
-    sRocOnWater = (Hydromancer_WalksOnWater(p) || RocBoots_IsWorn() || Seasons_WalksOnWater()) && (p->transformation == PLAYER_FORM_HUMAN) &&
-                  !(p->stateFlags1 & PLAYER_STATE1_8000000) && (p->actor.depthInWater >= 0.0f) &&
-                  (p->actor.velocity.y <= 0.0f);
+    sRocOnWater = (Hydromancer_WalksOnWater(p) || RocBoots_IsWorn() || Seasons_WalksOnWater()) &&
+                  (p->transformation == PLAYER_FORM_HUMAN) && !(p->stateFlags1 & PLAYER_STATE1_8000000) &&
+                  (p->actor.depthInWater >= 0.0f) && (p->actor.velocity.y <= 0.0f);
     if (!sRocOnWater) {
         return 0;
     }

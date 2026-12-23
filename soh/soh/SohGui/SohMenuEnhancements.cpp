@@ -1314,8 +1314,9 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Dynamic Water", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Enabled"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Adds moving ripples, refraction, caustics and shoreline foam to Hyrule Field on D3D11 and desktop OpenGL."));
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Adds moving ripples, refraction, caustics and shoreline "
+                                                          "foam to Hyrule Field on D3D11 and desktop OpenGL."));
     AddWidget(path, "Water Reflections", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Reflections"))
         .RaceDisable(false)
@@ -1324,13 +1325,15 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Lightweight Water", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Light"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Keep animated water and sun glints. Skips reflections, refraction and shoreline foam for better performance."));
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Keep animated water and sun glints. Skips reflections, "
+                                                          "refraction and shoreline foam for better performance."));
     AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Measure"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Write [FieldPerf] FPS, median and 95th percentile frame times to the log every 180 frames in Hyrule Field."));
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Write [FieldPerf] FPS, median and 95th percentile frame "
+                                                          "times to the log every 180 frames in Hyrule Field."));
     AddWidget(path, "Draw Distance", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
     AddWidget(path, "Increase Actor Draw Distance: %dx", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("DisableDrawDistance"))

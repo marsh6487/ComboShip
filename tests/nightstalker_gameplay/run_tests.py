@@ -31,7 +31,7 @@ assert 'NightstalkerActions_Tick' not in draw and 'CollisionCheck_SetAT' not in 
 pose=(root/'combo/gameplay/nightstalker/NightstalkerPoseFrames.h').read_text()
 for name,n in [('Activate',29),('SlashR',26),('SlashL',26),('Gather',19),('Rupture',13),('Dash',19),('Veil',31),('Ambush',28)]:
     assert f'sNightstalker{name}Frames[{n}][16]' in pose
-assert 'sNightstalkerPoseLimbs[]={2,3,4,5,6,7,8,9,10,11,14,15,16,17,18,19}' in pose
+assert 'sNightstalkerPoseLimbs[]={2,3,4,5,6,7,8,9,10,11,14,15,16,17,18,19}' in ''.join(pose.split())
 for host in ('soh','mm'):
     play=(root/host/'src/code/z_play.c').read_text()
     start=play.index('gameplayFrames++')

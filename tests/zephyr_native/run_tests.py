@@ -35,6 +35,7 @@ for host in ("soh", "mm"):
                      else "mm/2s2h/CustomMessage/PauseItemDescriptions.cpp")).read_text()
     use = body(native, "void Player_UseItem(PlayState* play, Player* this, " +
                ("s32 item) {" if host == "soh" else "ItemId item) {"))
+    use = " ".join(use.split())
     ordered(use, "if (ZephyrUseItem", "if (SoulweaverUseItem", "if (LuminaryUseItem", "if (HydroUseItem")
     assert "if (ZephyrUseItem(play, this, item)) return;" in use
 
@@ -104,6 +105,8 @@ for host in ("soh", "mm"):
     assert col.count("Zephyr_CollisionTargetAllowed(") == 2  # declaration and dispatch only
 
     draw = body(native, "void Player_DrawGameplay(PlayState* play, Player* this,")
+    # Match the same predicates regardless of clang-format line wrapping.
+    draw = " ".join(draw.split())
     assert "zephyrActive = !pyrebornActive && !nightstalkerActive && localBody && ZephyrActive(this)" in draw
     assert "zephyrBody = zephyrActive && ZephyrBodyReady(this)" in draw
     for existing in ("soulweaverActive", "luminaryActive", "waterPreview", "shadowPlayer"):

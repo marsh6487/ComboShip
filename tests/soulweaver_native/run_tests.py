@@ -90,6 +90,8 @@ for host in ("soh", "mm"):
                      r'#include "combo/gameplay/luminary/LuminaryPlayer.inc"\s*'
                      r'#include "combo/gameplay/soulweaver/SoulweaverPlayer.inc"', native)
     draw = body(native, "void Player_DrawGameplay(PlayState* play, Player* this,")
+    # Match the same predicates regardless of clang-format line wrapping.
+    draw = " ".join(draw.split())
     assert "soulweaverActive = !pyrebornActive && !nightstalkerActive && !zephyrActive && localBody && SoulweaverActive(this)" in draw
     assert "luminaryActive = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && localBody" in draw
     assert "!pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && !luminaryActive && localBody" in draw
@@ -110,11 +112,11 @@ for host in ("soh", "mm"):
     echo = body(lib, "void Player_SoulweaverDrawEcho(PlayState* play, Player* p, const Vec3f* target, s16 yaw, u8 opacity) {")
     pose = body(lib, "static s32 Player_SoulweaverEchoLimb(")
     assert "Soulweaver_PoseArm(" in pose and "Player_LuminaryEchoLimb(" in pose
-    assert "if (opacity == 0) return;" in echo
+    assert "if (opacity == 0) return;" in " ".join(echo.split())
     assert "p != GET_PLAYER(play)" in echo
     assert "memcpy(joints, p->skelAnime.jointTable, sizeof(joints));" in echo
     assert "SkelAnime_DrawFlexLodWithXlu(play, p->skelAnime.skeleton, joints" in echo
-    assert "Player_SoulweaverEchoLimb, NULL," in echo
+    assert "Player_SoulweaverEchoLimb, NULL," in " ".join(echo.split())
     assert echo.count("FrameInterpolation_RecordOpenChild(") == echo.count("FrameInterpolation_RecordCloseChild(") == 1
     assert echo.count("Matrix_Push()") == echo.count("Matrix_Pop()") == 1
     assert echo.count("gSPModelOpacityPush(") == echo.count("gSPModelOpacityPop(") == 2

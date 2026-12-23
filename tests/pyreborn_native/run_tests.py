@@ -38,6 +38,7 @@ for host in ("soh", "mm"):
                      else "mm/2s2h/CustomMessage/PauseItemDescriptions.cpp")).read_text()
     use = body(player, "void Player_UseItem(PlayState* play, Player* this, " +
                ("s32 item) {" if host == "soh" else "ItemId item) {"))
+    use = " ".join(use.split())
     # Dispatch returns only when claimed: other forms and original item path remain.
     ordered(use, "if (PyrebornUseItem(play, this, item)) return;",
             "if (NightstalkerUseItem", "if (ZephyrUseItem", "if (SoulweaverUseItem",
@@ -99,6 +100,8 @@ for host in ("soh", "mm"):
     # The fire material is exclusive and never installed on other players,
     # echoes, non-default body passes, or the UI.
     draw = body(player, "void Player_DrawGameplay(PlayState* play, Player* this,")
+    # Match the same predicates regardless of clang-format line wrapping.
+    draw = " ".join(draw.split())
     assert "this == GET_PLAYER(play) && this->actor.scale.y > 0.0f" in draw
     assert "overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault" in draw
     assert "pyrebornActive = localBody && PyrebornActive(this)" in draw

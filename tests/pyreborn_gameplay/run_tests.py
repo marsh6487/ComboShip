@@ -33,7 +33,7 @@ assert inc.count('gDPLoadTextureBlock(')==1 and 'G_IM_SIZ_32b' in inc and '32,32
 pose=(root/'combo/gameplay/pyreborn/PyrebornPoseFrames.h').read_text()
 for name,n in [('Activate',33),('Lash',34),('Gather',18),('Eruption',20),('Cinder',10),('WallAim',9),('WallCast',27)]:
     assert f'sPyreborn{name}Frames[{n}][16]' in pose
-assert 'sPyrebornPoseLimbs[]={2,3,4,5,6,7,8,9,10,11,14,15,16,17,18,19}' in pose
+assert 'sPyrebornPoseLimbs[]={2,3,4,5,6,7,8,9,10,11,14,15,16,17,18,19}' in ''.join(pose.split())
 tex=(root/'combo/gameplay/pyreborn/PyrebornFlameFrames.h').read_text()
 assert 'sPyrebornFlameFrames[8][4096]' in tex
 pixels=re.findall(r'0x([0-9a-f]{2})',tex)

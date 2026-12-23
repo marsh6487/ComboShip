@@ -14,7 +14,8 @@ struct Local {
     uint8_t appearance;
     uint8_t flags;
 
-    explicit Local(const NeiSaveData& n) : appearance(n.medallionAppearance), flags(n.medallionCosmeticFlags) {}
+    explicit Local(const NeiSaveData& n) : appearance(n.medallionAppearance), flags(n.medallionCosmeticFlags) {
+    }
 
     void PreserveUnlessMatched(NeiSaveData& n, const nlohmann::json& temp, const char* marker, int slot,
                                bool restored) const {

@@ -2203,8 +2203,7 @@ static bool EnOssan_VisitNayruLimb(const FlexSkeletonHeader* skeleton, u8 index,
         return false;
     }
     *seen |= 1u << index;
-    return EnOssan_VisitNayruLimb(skeleton, limb->child, seen) &&
-           EnOssan_VisitNayruLimb(skeleton, limb->sibling, seen);
+    return EnOssan_VisitNayruLimb(skeleton, limb->child, seen) && EnOssan_VisitNayruLimb(skeleton, limb->sibling, seen);
 }
 
 static bool EnOssan_NayruBombchuAssetsReady(void) {
@@ -2229,8 +2228,8 @@ static bool EnOssan_NayruBombchuAssetsReady(void) {
 
     const FlexSkeletonHeader* skeleton = ResourceGetDataByName(sNayruBombchuSkel);
     const AnimationHeader* idle = ResourceGetDataByName(sNayruBombchuIdle);
-    if (!skeleton || skeleton->sh.skeletonType != SKELANIME_TYPE_FLEX ||
-        !skeleton->sh.segment || !idle || idle->common.frameCount <= 0 || !idle->frameData || !idle->jointIndices) {
+    if (!skeleton || skeleton->sh.skeletonType != SKELANIME_TYPE_FLEX || !skeleton->sh.segment || !idle ||
+        idle->common.frameCount <= 0 || !idle->frameData || !idle->jointIndices) {
         return false;
     }
     const u8 count = skeleton->sh.limbCount;

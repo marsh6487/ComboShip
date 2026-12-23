@@ -24,7 +24,7 @@ assert "CollisionCheck_SetAT" in inc and "CollisionCheck_SetAC" in inc
 for game in ("soh", "mm"):
     g = root / game
     p = (g / "src/overlays/actors/ovl_player_actor/z_player.c").read_text()
-    assert "if (HydroUseItem(play, this, item)) return;" in p
+    assert "if (HydroUseItem(play, this, item)) return;" in " ".join(p.split())
     assert "HydroBeginInput(play, this);" in p and "HydroEndInput(play, this);" in p
     assert "HydroBodyReady(this) || HydromancerPreview_Mode" in p
     for name in ("WALK", "LAND", "JUMP"):

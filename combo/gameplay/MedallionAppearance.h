@@ -17,8 +17,7 @@ typedef enum {
 #define MEDALLION_COSMETIC_FLAGS_MASK 3u
 
 static inline unsigned MedallionAppearance_MaskFor(int form) {
-    return form >= MEDALLION_APPEARANCE_WATER && form <= MEDALLION_APPEARANCE_FIRE
-               ? 1u << (form - 1) : 0u;
+    return form >= MEDALLION_APPEARANCE_WATER && form <= MEDALLION_APPEARANCE_FIRE ? 1u << (form - 1) : 0u;
 }
 
 static inline int MedallionAppearance_Resolve(int selected, unsigned ownershipMask) {
@@ -28,19 +27,26 @@ static inline int MedallionAppearance_Resolve(int selected, unsigned ownershipMa
 static inline int MedallionAppearance_ResolveVisible(int selected, unsigned ownershipMask, int localHuman,
                                                      int gameplayActive) {
     return localHuman && !gameplayActive ? MedallionAppearance_Resolve(selected, ownershipMask)
-                                       : MEDALLION_APPEARANCE_NONE;
+                                         : MEDALLION_APPEARANCE_NONE;
 }
 
 /* Existing idle/body material IDs; no cast-phase or gameplay state changes. */
 static inline int MedallionAppearance_Material(int form) {
     switch (form) {
-        case MEDALLION_APPEARANCE_WATER: return 1;
-        case MEDALLION_APPEARANCE_LIGHT: return 2;
-        case MEDALLION_APPEARANCE_SPIRIT: return 3;
-        case MEDALLION_APPEARANCE_WIND: return 5;
-        case MEDALLION_APPEARANCE_SHADOW: return 6;
-        case MEDALLION_APPEARANCE_FIRE: return 10;
-        default: return 0;
+        case MEDALLION_APPEARANCE_WATER:
+            return 1;
+        case MEDALLION_APPEARANCE_LIGHT:
+            return 2;
+        case MEDALLION_APPEARANCE_SPIRIT:
+            return 3;
+        case MEDALLION_APPEARANCE_WIND:
+            return 5;
+        case MEDALLION_APPEARANCE_SHADOW:
+            return 6;
+        case MEDALLION_APPEARANCE_FIRE:
+            return 10;
+        default:
+            return 0;
     }
 }
 

@@ -24,8 +24,7 @@ static inline void HydroActions_CancelInput(HydroActions* a) {
     a->armed = a->held = a->consumed = a->barrierClock = a->torrentClock = a->pose = a->poseTicks = 0;
     a->rBlocked = 1;
 }
-static inline unsigned HydroActions_Tick(HydroActions* a, int allowed, int firstPerson,
-                                         int b, int bPress, int r) {
+static inline unsigned HydroActions_Tick(HydroActions* a, int allowed, int firstPerson, int b, int bPress, int r) {
     unsigned events = 0;
     if (!allowed) {
         HydroActions_CancelInput(a);
@@ -33,11 +32,15 @@ static inline unsigned HydroActions_Tick(HydroActions* a, int allowed, int first
         return 0;
     }
     /* A shield held across a native input interruption is not a new cast. */
-    if (!r) a->rBlocked = 0;
+    if (!r)
+        a->rBlocked = 0;
     r = r && !a->rBlocked;
-    if (a->cooldown) --a->cooldown;
-    if (a->waveCooldown) --a->waveCooldown;
-    if (a->poseTicks && !--a->poseTicks) a->pose = 0;
+    if (a->cooldown)
+        --a->cooldown;
+    if (a->waveCooldown)
+        --a->waveCooldown;
+    if (a->poseTicks && !--a->poseTicks)
+        a->pose = 0;
     if (a->gathering) {
         --a->gathering;
         return 0;
@@ -57,7 +60,8 @@ static inline unsigned HydroActions_Tick(HydroActions* a, int allowed, int first
             }
             a->consumed = 1;
         }
-        if (!a->barrierClock) events |= HYDRO_BARRIER;
+        if (!a->barrierClock)
+            events |= HYDRO_BARRIER;
         a->barrierClock = (a->barrierClock + 1) % 8;
         if (!(events & HYDRO_WAVE)) {
             a->pose = HYDRO_BARRIER;
@@ -66,9 +70,11 @@ static inline unsigned HydroActions_Tick(HydroActions* a, int allowed, int first
     } else {
         a->barrierClock = 0;
         if (a->armed && !a->consumed && b) {
-            if (a->held < 255) ++a->held;
+            if (a->held < 255)
+                ++a->held;
             if (a->held >= HYDRO_HOLD_TICKS) {
-                if (!a->torrentClock) events |= HYDRO_TORRENT;
+                if (!a->torrentClock)
+                    events |= HYDRO_TORRENT;
                 a->torrentClock = (a->torrentClock + 1) % 5;
                 a->pose = HYDRO_TORRENT;
                 a->poseTicks = 2;

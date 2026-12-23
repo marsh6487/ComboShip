@@ -9,17 +9,20 @@
 #define NIGHTSTALKER_MATERIAL_VEIL 7
 #define NIGHTSTALKER_MATERIAL_BLINK 8
 #define NIGHTSTALKER_MATERIAL_HIDDEN 9
-#define NightstalkerMaterial_Push(opa, xlu, phase) \
-    do { \
-        const int _nightstalkerPhase = (phase); \
-        const int _nightstalkerMode = _nightstalkerPhase == 1 ? NIGHTSTALKER_MATERIAL_VEIL : \
-            (_nightstalkerPhase == 2 ? NIGHTSTALKER_MATERIAL_BLINK : \
-             (_nightstalkerPhase == 3 ? NIGHTSTALKER_MATERIAL_HIDDEN : NIGHTSTALKER_MATERIAL_BASE)); \
-        gSPHydromancerMaterial((opa)++, MEDALLION_EYES_OPA | (_nightstalkerMode)); \
-        gSPHydromancerMaterial((xlu)++, MEDALLION_EYES_XLU | (_nightstalkerMode)); \
+#define NightstalkerMaterial_Push(opa, xlu, phase)                                                               \
+    do {                                                                                                         \
+        const int _nightstalkerPhase = (phase);                                                                  \
+        const int _nightstalkerMode =                                                                            \
+            _nightstalkerPhase == 1                                                                              \
+                ? NIGHTSTALKER_MATERIAL_VEIL                                                                     \
+                : (_nightstalkerPhase == 2                                                                       \
+                       ? NIGHTSTALKER_MATERIAL_BLINK                                                             \
+                       : (_nightstalkerPhase == 3 ? NIGHTSTALKER_MATERIAL_HIDDEN : NIGHTSTALKER_MATERIAL_BASE)); \
+        gSPHydromancerMaterial((opa)++, MEDALLION_EYES_OPA | (_nightstalkerMode));                               \
+        gSPHydromancerMaterial((xlu)++, MEDALLION_EYES_XLU | (_nightstalkerMode));                               \
     } while (0)
-#define NightstalkerMaterial_Pop(opa, xlu) \
-    do { \
+#define NightstalkerMaterial_Pop(opa, xlu)                         \
+    do {                                                           \
         gSPHydromancerMaterial((opa)++, MEDALLION_EYES_OPA | (0)); \
         gSPHydromancerMaterial((xlu)++, MEDALLION_EYES_XLU | (0)); \
     } while (0)

@@ -8,8 +8,8 @@ static inline int HydromancerPreview_Mode(const char* cvar) {
     return mode == 1 || mode == 2 ? 1 : 0;
 }
 
-#define HydromancerPreview_Push(opa, xlu, mode) \
-    do { \
+#define HydromancerPreview_Push(opa, xlu, mode)                         \
+    do {                                                                \
         gSPHydromancerMaterial((opa)++, MEDALLION_EYES_OPA | ((mode))); \
         gSPHydromancerMaterial((xlu)++, MEDALLION_EYES_XLU | ((mode))); \
     } while (0)

@@ -65,8 +65,7 @@ typedef struct {
     u8 localBody;
 } AdultMedallionDrawScope;
 
-void Player_AdultMedallionResolve(PlayState* play, Player* player, s32 thirdPerson,
-                                  AdultMedallionDrawScope* scope);
+void Player_AdultMedallionResolve(PlayState* play, Player* player, s32 thirdPerson, AdultMedallionDrawScope* scope);
 void Player_AdultMedallionPush(PlayState* play, const AdultMedallionDrawScope* scope);
 void Player_AdultMedallionFinish(PlayState* play, Player* player, const AdultMedallionDrawScope* scope);
 void Player_AdultMedallionDrawEcho(PlayState* play, Player* player, const FlexSkeletonHeader* rig,

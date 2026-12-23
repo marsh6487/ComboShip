@@ -1715,11 +1715,16 @@ void BenMenu::AddEnhancements() {
         auto* nei = Nei_Save();
         const uint32_t quest = nei->ootQuestItems;
         const unsigned ownershipMask =
-            ((quest & (1u << OOT_QUEST_MEDALLION_WATER)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WATER) : 0) |
-            ((quest & (1u << OOT_QUEST_MEDALLION_LIGHT)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_LIGHT) : 0) |
-            ((quest & (1u << OOT_QUEST_MEDALLION_SPIRIT)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SPIRIT) : 0) |
-            ((quest & (1u << OOT_QUEST_MEDALLION_FOREST)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WIND) : 0) |
-            ((quest & (1u << OOT_QUEST_MEDALLION_SHADOW)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SHADOW) : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_WATER)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WATER)
+                                                         : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_LIGHT)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_LIGHT)
+                                                         : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_SPIRIT)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SPIRIT)
+                                                          : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_FOREST)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WIND)
+                                                          : 0) |
+            ((quest & (1u << OOT_QUEST_MEDALLION_SHADOW)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SHADOW)
+                                                          : 0) |
             ((quest & (1u << OOT_QUEST_MEDALLION_FIRE)) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_FIRE) : 0);
         MedallionAppearanceMenu::Draw(nei->medallionAppearance, nei->medallionCosmeticFlags, ownershipMask);
     });
@@ -3756,16 +3761,20 @@ void BenMenu::AddNEI() {
     AddWidget(spellsPath, "Alternative SW97 Spells", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.SkijerNEI.AlternativeSW97Spells")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Requires SW97 Medallion Spells. Equip the Forest Medallion, Fire Medallion, Water Medallion, Light Medallion, Spirit Medallion or Shadow Medallion to enter/exit its form.\n"
+            "Requires SW97 Medallion Spells. Equip the Forest Medallion, Fire Medallion, Water Medallion, Light "
+            "Medallion, Spirit Medallion or Shadow Medallion to enter/exit its form.\n"
             "Entry: 4 magic (respects magic-cost modifiers); no upkeep or casting costs.\n"
             "Zephyr — B tap: Gale Sweep; B hold/release: Vortex. R hold/release on ground: Windvault.\n"
-            "Airborne R tap: directional air dash (once); A hold: glide. Landing restores air actions. Zephyr is third-person only.\n"
+            "Airborne R tap: directional air dash (once); A hold: glide. Landing restores air actions. Zephyr is "
+            "third-person only.\n"
             "Hydromancer — B tap: waterbolt; B hold: torrent; R hold: barrier; R+B: wave.\n"
-            "Luminary — hold B until fully charged, then release for Radiant Lance; hold R to preview Lightshift, release to travel.\n"
+            "Luminary — hold B until fully charged, then release for Radiant Lance; hold R to preview Lightshift, "
+            "release to travel.\n"
             "Soulweaver — B tap: strike; B hold/release: charged strike. R hold/release: station echo; R tap: recall.\n"
             "R+B: swap with stationed echo (safe landing required). Soulweaver is third-person only.\n"
             "Nightstalker — B tap: Shadow Claw; B hold/release: Umbral Rupture. R tap: Shadowstep; R hold: Veil.\n"
-            "Z+R: Ambush behind a targeted enemy (single-room scenes; safe destination required). Nightstalker is third-person only.\n"
+            "Z+R: Ambush behind a targeted enemy (single-room scenes; safe destination required). Nightstalker is "
+            "third-person only.\n"
             "Pyreborn — B tap: Flame Lash; B hold/release: Eruption. R tap: Cinderwake; R hold/release: Firewall.\n"
             "Pyreborn is third-person only; Cinderwake leaves temporary fire along the path.\n"
             "First person: waterbolt/torrent or Radiant Lance only. OFF restores original SW97 spells."));

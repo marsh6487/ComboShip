@@ -1551,7 +1551,11 @@ static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
     u32 brightness = light->ambientColor[1] + light->light1Color[1];
     u32 flags = (density >= 1 && density <= 3 ? density : 2) |
                 ((distance >= 6 && distance <= 20 ? distance : 14) << 2) |
-                ((season == 2 ? 1 : season == 3 ? 2 : season == 0 ? 3 : 0) << 7) |
+                ((season == 2   ? 1
+                  : season == 3 ? 2
+                  : season == 0 ? 3
+                                : 0)
+                 << 7) |
                 ((play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0) << 9);
     OPEN_DISPS(gfxCtx);
     gSPFieldGrass(POLY_OPA_DISP++, 0, flags, play->gameplayFrames);
@@ -1817,9 +1821,12 @@ void Play_Draw(PlayState* play) {
                     if (water) {
                         const EnvLightSettings* lights = &play->envCtx.lightSettings;
                         u32 flags = lights->ambientColor[1] + lights->light1Color[1];
-                        if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1)) flags |= 512;
-                        if (play->pauseCtx.state || play->pauseCtx.debugState) flags |= 1024;
-                        if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0)) flags |= 2048;
+                        if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1))
+                            flags |= 512;
+                        if (play->pauseCtx.state || play->pauseCtx.debugState)
+                            flags |= 1024;
+                        if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0))
+                            flags |= 2048;
                         gSPFieldGrass(POLY_XLU_DISP++, 7, flags, play->gameplayFrames);
                     }
                     if (meadow) {
@@ -1833,8 +1840,9 @@ void Play_Draw(PlayState* play) {
                         CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Measure"), 0)) {
                         u32 mode = 512; // Keeps the all-off baseline distinct from no measurement.
                         if (water) {
-                            mode |= CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0) ? 3 :
-                                    CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1) ? 2 : 1;
+                            mode |= CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0)         ? 3
+                                    : CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1) ? 2
+                                                                                                    : 1;
                         }
                         if (meadow) {
                             mode |= (CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Density"), 2) & 3) << 2;

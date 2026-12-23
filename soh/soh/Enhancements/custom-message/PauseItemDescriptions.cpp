@@ -408,8 +408,9 @@ static void OnOpenTextDescHook(uint16_t* textId, bool* loadFromMessageTable) {
     }
     if (*textId == TEXT_DESC_MEDALLION_FOREST && SW97_MEDALLIONS_ENABLED() &&
         CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
-        BuildDescMessage("Zephyr form, 4 MP to enter.&B: gale. R: vault or air dash.&Hold A to glide. C here equips it.",
-                         textId, loadFromMessageTable);
+        BuildDescMessage(
+            "Zephyr form, 4 MP to enter.&B: gale. R: vault or air dash.&Hold A to glide. C here equips it.", textId,
+            loadFromMessageTable);
         return;
     }
     if (*textId == TEXT_DESC_MEDALLION_FIRE && SW97_MEDALLIONS_ENABLED() &&

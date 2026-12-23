@@ -684,16 +684,17 @@ static void AdultLink_ApplyRootTransform(s32 limbIndex, Vec3f* pos) {
 
 /* Pure skeletal echo callbacks. Mirror the selected rig's actual root
  * calibration without touching live body positions, colliders or equipment. */
-static s32 AdultLink_MedallionEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot,
-                                     Actor* actor) {
+static s32 AdultLink_MedallionEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, Actor* actor) {
     (void)dl;
     (void)rot;
     Player* p = (Player*)actor;
     if (limb == PLAYER_LIMB_ROOT) {
-        f32 sxz = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_1)) ?
-            p->ageProperties->unk_08 : 1.0f;
-        f32 sy = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_UPDATE_Y)) ?
-            p->ageProperties->unk_08 : 1.0f;
+        f32 sxz = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_1))
+                      ? p->ageProperties->unk_08
+                      : 1.0f;
+        f32 sy = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_UPDATE_Y))
+                     ? p->ageProperties->unk_08
+                     : 1.0f;
         pos->x *= sxz;
         pos->y = pos->y * sy - p->unk_AB8;
         pos->z *= sxz;
@@ -712,8 +713,7 @@ static s32 AdultLink_MedallionEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3
 
 extern "C" void Soulweaver_PoseArm(Player* p, int limb, Vec3s* rot);
 
-static s32 AdultLink_SoulweaverEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot,
-                                     Actor* actor) {
+static s32 AdultLink_SoulweaverEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, Actor* actor) {
     Soulweaver_PoseArm((Player*)actor, limb, rot);
     return AdultLink_MedallionEchoLimb(play, limb, dl, pos, rot, actor);
 }
@@ -1166,7 +1166,6 @@ static void AdultLink_BindRenderState(PlayState* play) {
         }
         CLOSE_DISPS(play->state.gfxCtx);
     }
-
 }
 
 extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
@@ -1274,8 +1273,8 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
     Player_AdultMedallionResolve(play, player, overrideLimbDraw == AdultLink_OverrideLimb, &medallion);
     if (medallion.echoMaterial && medallion.echoOpacity) {
         Player_AdultMedallionDrawEcho(play, player, sSkel, &medallion,
-            medallion.echoMaterial == SOULWEAVER_MATERIAL_ECHO ? AdultLink_SoulweaverEchoLimb :
-                                                               AdultLink_MedallionEchoLimb);
+                                      medallion.echoMaterial == SOULWEAVER_MATERIAL_ECHO ? AdultLink_SoulweaverEchoLimb
+                                                                                         : AdultLink_MedallionEchoLimb);
         AdultLink_BindRenderState(play);
     }
     Player_AdultMedallionPush(play, &medallion);

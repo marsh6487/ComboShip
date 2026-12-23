@@ -6,6 +6,7 @@ visual review or gameplay in either host.
 """
 from pathlib import Path
 import json
+import re
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -33,11 +34,14 @@ for host in ("soh", "mm"):
     lib = (ROOT / host / "src/code/z_player_lib.c").read_text()
     col = (ROOT / host / "src/code/z_collision_check.c").read_text()
     menu = (ROOT / ("soh/soh/SohGui/SohMenuNEI.cpp" if host == "soh" else "mm/2s2h/BenGui/BenMenu.cpp")).read_text()
+    # Adjacent C++ string literals concatenate when compiled.
+    menu = re.sub(r'"\s*\n\s*"', "", menu)
     pause = (ROOT / ("soh/soh/Enhancements/custom-message/PauseItemDescriptions.cpp" if host == "soh"
                      else "mm/2s2h/CustomMessage/PauseItemDescriptions.cpp")).read_text()
 
     use = body(player, "void Player_UseItem(PlayState* play, Player* this, " +
                ("s32 item) {" if host == "soh" else "ItemId item) {"))
+    use = " ".join(use.split())
     ordered(use, "if (NightstalkerUseItem(play, this, item)) return;", "if (ZephyrUseItem",
             "if (SoulweaverUseItem", "if (LuminaryUseItem", "if (HydroUseItem")
     # Legacy use/dispatch stays below the early returns.
@@ -111,6 +115,8 @@ for host in ("soh", "mm"):
         assert col.count(name) == 2  # declaration and its one applicable dispatch only
 
     draw = body(player, "void Player_DrawGameplay(PlayState* play, Player* this,")
+    # Match the same predicates regardless of clang-format line wrapping.
+    draw = " ".join(draw.split())
     assert "this == GET_PLAYER(play) && this->actor.scale.y > 0.0f" in draw
     assert "overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault" in draw
     assert "nightstalkerActive = !pyrebornActive && localBody && NightstalkerActive(this)" in draw

@@ -1994,7 +1994,8 @@ static u16 Player_GetStepSfxOffset(Player* this) {
 void Player_AnimSfx_PlayFloorWalk(Player* this, f32 freqVolumeLerp) {
     s32 sfxId;
     if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
-        Audio_PlaySfx_AtPosForMetalEffectsWithSyncedFreqAndVolume(&this->actor.projectedPos, NA_SE_PL_WALK_WATER0, freqVolumeLerp);
+        Audio_PlaySfx_AtPosForMetalEffectsWithSyncedFreqAndVolume(&this->actor.projectedPos, NA_SE_PL_WALK_WATER0,
+                                                                  freqVolumeLerp);
         HydroFootstep(this, 0);
         return;
     }
@@ -5255,12 +5256,18 @@ void func_80831944(PlayState* play, Player* this) {
 }
 
 void Player_UseItem(PlayState* play, Player* this, ItemId item) {
-    if (PyrebornUseItem(play, this, item)) return;
-    if (NightstalkerUseItem(play, this, item)) return;
-    if (ZephyrUseItem(play, this, item)) return;
-    if (SoulweaverUseItem(play, this, item)) return;
-    if (LuminaryUseItem(play, this, item)) return;
-    if (HydroUseItem(play, this, item)) return;
+    if (PyrebornUseItem(play, this, item))
+        return;
+    if (NightstalkerUseItem(play, this, item))
+        return;
+    if (ZephyrUseItem(play, this, item))
+        return;
+    if (SoulweaverUseItem(play, this, item))
+        return;
+    if (LuminaryUseItem(play, this, item))
+        return;
+    if (HydroUseItem(play, this, item))
+        return;
     if (!RandoCapacity_HasBagForItem(item)) {
         return;
     }
@@ -15189,30 +15196,32 @@ skipUpdate:
 /* AdultLink_Draw is a separate body path: the native Player_DrawGameplay
  * scope below is never entered. Reuse its same form priority and the
  * existing effect functions without substituting the child skeleton. */
-void Player_AdultMedallionResolve(PlayState* play, Player* p, s32 thirdPerson,
-                                  AdultMedallionDrawScope* scope) {
+void Player_AdultMedallionResolve(PlayState* play, Player* p, s32 thirdPerson, AdultMedallionDrawScope* scope) {
     memset(scope, 0, sizeof(*scope));
     scope->bodyOpacity = 255;
-    if (!play || !p || p != GET_PLAYER(play) || p->actor.scale.y <= 0.0f ||
-        p->transformation != PLAYER_FORM_HUMAN || CustomForms_ActiveForm() != CUSTOM_FORM_NONE ||
-        TransformMasks_IsTransformedAny() || Sm64Mario_IsReady()) {
+    if (!play || !p || p != GET_PLAYER(play) || p->actor.scale.y <= 0.0f || p->transformation != PLAYER_FORM_HUMAN ||
+        CustomForms_ActiveForm() != CUSTOM_FORM_NONE || TransformMasks_IsTransformedAny() || Sm64Mario_IsReady()) {
         return;
     }
     scope->eligible = 1;
     scope->localBody = thirdPerson != 0;
-    if (!scope->localBody) return; /* Existing native first-person limb override owns the view. */
+    if (!scope->localBody)
+        return; /* Existing native first-person limb override owns the view. */
 
     if (PyrebornActive(p)) {
-        if (PyrebornBodyReady(p)) scope->bodyMaterial = PYREBORN_MATERIAL_MODE;
+        if (PyrebornBodyReady(p))
+            scope->bodyMaterial = PYREBORN_MATERIAL_MODE;
     } else if (NightstalkerActive(p)) {
         if (NightstalkerBodyReady(p)) {
             int phase = NightstalkerMaterialPhase(p);
-            scope->bodyMaterial = phase == 1 ? NIGHTSTALKER_MATERIAL_VEIL :
-                                  phase == 2 ? NIGHTSTALKER_MATERIAL_BLINK :
-                                  phase == 3 ? NIGHTSTALKER_MATERIAL_HIDDEN : NIGHTSTALKER_MATERIAL_BASE;
+            scope->bodyMaterial = phase == 1   ? NIGHTSTALKER_MATERIAL_VEIL
+                                  : phase == 2 ? NIGHTSTALKER_MATERIAL_BLINK
+                                  : phase == 3 ? NIGHTSTALKER_MATERIAL_HIDDEN
+                                               : NIGHTSTALKER_MATERIAL_BASE;
         }
     } else if (ZephyrActive(p)) {
-        if (ZephyrBodyReady(p)) scope->bodyMaterial = ZEPHYR_MATERIAL_MODE;
+        if (ZephyrBodyReady(p))
+            scope->bodyMaterial = ZEPHYR_MATERIAL_MODE;
     } else if (SoulweaverActive(p)) {
         if (SoulweaverBodyReady(p)) {
             scope->bodyMaterial = SOULWEAVER_MATERIAL_ACTIVE;
@@ -15232,15 +15241,18 @@ void Player_AdultMedallionResolve(PlayState* play, Player* p, s32 thirdPerson,
             }
         }
     } else if (Hydromancer_IsActive(p)) {
-        if (HydroBodyReady(p)) scope->bodyMaterial = 1;
+        if (HydroBodyReady(p))
+            scope->bodyMaterial = 1;
     } else {
         scope->bodyMaterial = MedallionAppearance_Material(MedallionCosmeticAppearance(play, p));
-        if (scope->bodyMaterial) scope->cosmeticFlags = Nei_Save()->medallionCosmeticFlags;
+        if (scope->bodyMaterial)
+            scope->cosmeticFlags = Nei_Save()->medallionCosmeticFlags;
     }
 }
 
 void Player_AdultMedallionPush(PlayState* play, const AdultMedallionDrawScope* scope) {
-    if (!scope->bodyMaterial) return;
+    if (!scope->bodyMaterial)
+        return;
     OPEN_DISPS(play->state.gfxCtx);
     // All six existing body IDs use exactly these paired eye/material commands.
     MedallionCosmetic_Push(POLY_OPA_DISP, POLY_XLU_DISP, scope->bodyMaterial, scope->cosmeticFlags);
@@ -15252,7 +15264,8 @@ void Player_AdultMedallionPush(PlayState* play, const AdultMedallionDrawScope* s
 }
 
 void Player_AdultMedallionFinish(PlayState* play, Player* p, const AdultMedallionDrawScope* scope) {
-    if (!scope->eligible) return;
+    if (!scope->eligible)
+        return;
     if (scope->bodyMaterial) {
         OPEN_DISPS(play->state.gfxCtx);
         if (scope->bodyOpacity < 255) {
@@ -15288,20 +15301,24 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     const s32 nightstalkerBody = nightstalkerActive && NightstalkerBodyReady(this);
     const s32 zephyrActive = !pyrebornActive && !nightstalkerActive && localBody && ZephyrActive(this);
     const s32 zephyrBody = zephyrActive && ZephyrBodyReady(this);
-    const s32 soulweaverActive = !pyrebornActive && !nightstalkerActive && !zephyrActive && localBody && SoulweaverActive(this);
+    const s32 soulweaverActive =
+        !pyrebornActive && !nightstalkerActive && !zephyrActive && localBody && SoulweaverActive(this);
     const s32 soulweaverBody = soulweaverActive && SoulweaverBodyReady(this);
     const u8 soulweaverOpacity = soulweaverBody ? SoulweaverBodyOpacity(this) : 255;
-    const s32 luminaryActive = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && localBody && LuminaryActive(this);
+    const s32 luminaryActive = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive &&
+                               localBody && LuminaryActive(this);
     const s32 luminaryBody = luminaryActive && LuminaryBodyReady(this);
     const int cosmeticAppearance = localBody ? MedallionCosmeticAppearance(play, this) : MEDALLION_APPEARANCE_NONE;
     const int cosmeticMode = MedallionAppearance_Material(cosmeticAppearance);
     const unsigned cosmeticFlags = cosmeticMode ? Nei_Save()->medallionCosmeticFlags : 0;
-    const s32 waterPreview = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && !luminaryActive && localBody && !TransformMasks_IsTransformedAny() && !cosmeticMode &&
-                                     this->transformation == PLAYER_FORM_HUMAN
+    const s32 waterPreview = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive &&
+                                     !luminaryActive && localBody && !TransformMasks_IsTransformedAny() &&
+                                     !cosmeticMode && this->transformation == PLAYER_FORM_HUMAN
                                  ? (HydroBodyReady(this) || HydromancerPreview_Mode(HYDROMANCER_PREVIEW_MM_CVAR))
                                  : 0;
-    const s32 shadowPlayer = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive && !luminaryActive && !waterPreview && localBody && !cosmeticMode &&
-                            CVarGetInteger(SHADOW_PLAYER_MM_CVAR, ShadowPlayer_GetLegacyEnabled()) != 0;
+    const s32 shadowPlayer = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive &&
+                             !luminaryActive && !waterPreview && localBody && !cosmeticMode &&
+                             CVarGetInteger(SHADOW_PLAYER_MM_CVAR, ShadowPlayer_GetLegacyEnabled()) != 0;
     if (soulweaverBody && cullDList == gCullBackDList) {
         Vec3f target;
         s16 yaw;
@@ -24276,11 +24293,10 @@ s32 func_8085B930(PlayState* play, PlayerAnimationHeader* talkAnim, AnimationMod
 // Zephyr shares only the native free-motion checks and jump transition, not
 // Banjo's form state. The regular movement/collision/landing path stays in charge.
 static int ZephyrNativeCanLaunch(PlayState* play, Player* p) {
-    return Player_BanjoCanTakeOff(play, p) && Player_BanjoHasGameplayInput(play, p) &&
-           Player_BanjoIsLocomotion(p) && !Player_BanjoHasContextAction(play, p) &&
-           !Player_InCsMode(play) && p->csAction == PLAYER_CSACTION_NONE && p->meleeWeaponState == 0 &&
-           !(p->actor.bgCheckFlags & BGCHECKFLAG_WATER) && sPlayerFloorType != FLOOR_TYPE_7 &&
-           !(p->skelAnime.movementFlags & 0x80);
+    return Player_BanjoCanTakeOff(play, p) && Player_BanjoHasGameplayInput(play, p) && Player_BanjoIsLocomotion(p) &&
+           !Player_BanjoHasContextAction(play, p) && !Player_InCsMode(play) && p->csAction == PLAYER_CSACTION_NONE &&
+           p->meleeWeaponState == 0 && !(p->actor.bgCheckFlags & BGCHECKFLAG_WATER) &&
+           sPlayerFloorType != FLOOR_TYPE_7 && !(p->skelAnime.movementFlags & 0x80);
 }
 
 static int ZephyrNativeIsAerial(Player* p) {
