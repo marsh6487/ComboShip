@@ -107,6 +107,7 @@ run('ordinary_tool_camera', r'''
 #include "mods/sound_translator/mm_sfx_ids.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "expansions/ssbb/ssbb_spawn.h"
+#include "tests/fixtures/medallion_reset_inactive.h"
 #define linearVelocity speedXZ
 CustomItemState gCustomItemState{};u8 sDekuLeafBlowEffectFired=0,sDekuLeafColInitialized=1;
 bool done=false,magic=true,asset=true,blocked=false,autoAnimate=false;ItemInputState next{};
@@ -231,6 +232,7 @@ for(int tool=0;tool<2;tool++){
  sShAimManual=1;
  Player_Destroy(&p.actor,&play);
  assert(!sShAimManual&&beetleLifetimeResets==tool+1);
+ for(int form=0;form<6;++form)assert(sMedallionFixtureResetCount[form]==(unsigned)(tool+1)&&sMedallionFixtureResetOwner[form]==&p);
  assert(!dlActive&&!dlBlowing&&!dlGliding&&!shActive&&!shAnimating);
  p=Player{}; // same address reused for the new Clock Tower entrance Player
  assert(SelectInput(&p,&play).cur.stick_x==40);
@@ -240,6 +242,7 @@ DekuLeaf_StartGlide(&p,&play);Shovel_Start(&p,&play);
 p=Player{};InitToolLifetime(&p.actor,&play);
 assert(!dlActive&&!dlGliding&&!shActive&&!sDekuLeafColInitialized);
 assert(beetleLifetimeResets==3);
+for(int form=0;form<6;++form)assert(sMedallionFixtureResetCount[form]==3&&sMedallionFixtureResetOwner[form]==&p);
 // Advance real PlayerAnimation_Once at the native 20 Hz rate, without manually forcing completion.
 autoAnimate=true;play.state.framerateDivisor=2;
 for(int tool=0;tool<2;tool++){
