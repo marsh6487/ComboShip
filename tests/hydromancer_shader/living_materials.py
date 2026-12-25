@@ -1,4 +1,4 @@
-"""Compile the production R3 helper and form draw sections in a GLES 3 harness."""
+"""Compile the production living-material helper and form draw sections in a GLES 3 harness."""
 import re
 from pathlib import Path
 import subprocess
@@ -52,7 +52,7 @@ def math_key(source):
     # Exclude only language-specific declarations and texture access.
     surface = section(source, "SURFACE")
     body = surface[surface.index("n = dot(n,n)"):]
-    body = re.sub(r"// A single-pixel.*?\n    }", "", body, flags=re.S)
+    body = re.sub(r"// R4 TRANSMISSION BEGIN.*?// R4 TRANSMISSION END", "", body, flags=re.S)
     draw = section(source, "DRAW")
     draw = draw[draw.index("float luma"):draw.index("living = livingSurface")] + draw[draw.index("float face"):]
     return re.sub(r"\s+", "", (body + draw).replace("float3", "vec3").replace("float4", "vec4")
@@ -69,9 +69,16 @@ def main():
         assert "extent.x > 1.0" in source and "medallionScene" in source
         assert "texel.a" not in section(source, "DRAW") and "texel.w" not in section(source, "DRAW")
         assert "discard" not in section(source, "DRAW")
+    for source in sources:
+        water = section(source, "SURFACE").split("@if(o_hydromancer)", 2)[-1].split("@end", 1)[0]
+        assert "normalize(n+slope-n*dot(n,slope))" in water
+        assert ".021+.979*pow(1.-facing,5.)" in water
+        assert "exp(-travel*" in water and "transmitted" in water and "reflected" in water
+        assert water.count("MEDALLION_SAMPLE(") == 2
+        assert "ridge(" not in water and "sheet.a" not in water and "eddy.a" not in water
     assert "extent.y / extent.x, 1.0" in sources[0]
     assert all("extent.y / extent.x, -1.0" in s for s in sources[1:])
-    print("PASS R3 math, refraction coordinates, scope fallback and alpha preservation", flush=True)
+    print("PASS R4 water optics, shared form math, refraction coordinates, scope and alpha preservation", flush=True)
     with tempfile.TemporaryDirectory(prefix="r3-forms-") as tmp:
         for form in FORMS:
             name = "o_" + form

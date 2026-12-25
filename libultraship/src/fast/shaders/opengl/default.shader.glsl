@@ -192,34 +192,61 @@ vec3 livingSurface(vec3 v, vec3 n, float l, float t, float hair, vec2 pixel) {
     float k=hi(dot(n,normalize(vec3(-.44,.68,.77))));
     vec3 q=v;
     @if(o_hydromancer)
-    // Two travelling wave trains intersect. Distort the surface, the
-    // transmitted scene and the caustic independently at different depths.
-    vec3 stream=vec3(.057,.028,.163);
-    vec3 broad=MEDALLION_SAMPLE(q*1.43-t*stream).rgb-.5;
-    vec4 eddy=MEDALLION_SAMPLE(q*vec3(3.2,3.3,3.90)+broad*.205+vec3(.077,-.046,.24)*t);
-    vec3 swell=(eddy.rgb-.5)+broad*.63;
-    vec4 sheet=MEDALLION_SAMPLE(q*vec3(2.06,1.85,2.8)+swell*.11+broad*.26-.079*n-.82*stream*t);
-    vec3 wn=normalize(n+vec3(.77*swell.xy,.21*swell.z));
+    // Flowing dielectric water, not emissive cellular edges. The two
+    // stretched volumes advect downhill at different velocities; the finer
+    // layer bends over the broad sheet, rather than outlining every cell.
+    vec3 stream=vec3(.029,.012,.215);
+    vec3 broad=MEDALLION_SAMPLE(q*vec3(1.75,1.75,.91)+t*stream).rgb-.5;
+    vec3 fine=MEDALLION_SAMPLE(q*vec3(4.6,4.6,2.15)+broad*.23+t*vec3(-.053,.029,.37)).rgb-.5;
+    float wave=sin(q.z*34.+q.x*13.+q.y*7.+broad.x*6.2+t*3.6);
+    float crossWave=sin(q.z*23.-q.x*17.+q.y*11.+broad.y*5.8+t*2.5);
+    vec3 slope=vec3(broad.x*.89+fine.x*.59, broad.y*.93+fine.y*.61, broad.z*.33);
+    slope.xy+=vec2(wave*.091+crossWave*.051, crossWave*.095-wave*.065);
+    // Perturb along the surface, so a crest changes reflection and
+    // refraction together while the original body silhouette is unchanged.
+    vec3 wn=normalize(n+slope-n*dot(n,slope));
     vec3 r=reflect(vec3(0.,0.,-1.),wn);
-    // A single-pixel fallback has no scene to refract.
-    vec3 back = vec3(.11, .24, .31);
+    // R4 TRANSMISSION BEGIN
+    vec3 back = vec3(.24,.32,.35);
     vec2 extent = vec2(textureSize(medallionScene, 0));
     if (extent.x > 1.0) {
-        vec2 offset = (wn.xy*.047 + swell.yz*.042) * vec2(extent.y / extent.x, 1.0);
+        vec2 offset = (wn.xy*.032 + slope.xy*.041 + fine.yz*.024) * vec2(extent.y / extent.x, 1.0);
         vec2 sampleUV = clamp(pixel / extent - offset, .001, .999);
         back = textureLod(medallionScene, sampleUV, 0.0).rgb;
     }
-    float f=sq(1.-abs(wn.z));
-    float light=hi(dot(wn,normalize(vec3(-.5,.8,.62))));
-    vec3 c=vec3(.009,.089,.175)+vec3(.03,.24,.29)*(.50+.54*light+.85*broad.x+.72*swell.y);
-    c+=back*vec3(.32,.55,.63)*(.96-f*.65);
-    c+=vec3(.16,.40,.44)*f+vec3(.09,.19,.20)*rim;
-    float horizon=ridge(r.y-.43-.11*sin(r.x*7.),.103)*hi(.55+1.3*swell.z);
-    float g=pow(hi(dot(wn,normalize(vec3(-.52,.61,.86)))),45.)+pow(hi(dot(wn,normalize(vec3(.54,.24,.92)))),85.);
-    float caustic=ridge(sheet.a,.076)*hi(.66+1.1*swell.x)*(.59+.52*light);
-    float catchlight=ridge(eddy.a,.06)*hi(sheet.g*1.8-.66);
-    c+=vec3(.31,.82,.94)*(caustic*.61+.4*catchlight)+vec3(.61,.92,1.)*(g*.86+horizon*.58);
-    return c*(.83+.26*l)+vec3(.06,.24,.3)*pow(edge,4.);
+    // R4 TRANSMISSION END
+    // Beer-like channel absorption over an approximate body path length.
+    // Use scene contrast as transmitted light, preserving the appearance of
+    // clear water in sun and dark interiors. No additive cyan rim.
+    float facing=hi(wn.z);
+    float depthWave=hi(.53+.24*wave+.16*crossWave+.36*broad.z);
+    float travel=.35+.27*facing+.40*depthWave;
+    vec3 absorption=exp(-travel*vec3(.98,.29,.21));
+    vec3 tint=vec3(.044,.105,.112)*(1.-.27*l);
+    vec3 transmitted=back*absorption+tint*(.63+.37*facing);
+    // Water's dielectric reflectance is near 2% at normal incidence and
+    // rises at grazing angles. The reflection proxy is deliberately neutral
+    // and broad, with tight white glints on individual moving crests.
+    float fresnel=.021+.979*pow(1.-facing,5.);
+    float sky=hi(.43+.56*r.y);
+    float ribbon=exp(-sq((r.y-.36-.10*sin(r.x*5.))/ .19));
+    vec3 reflected=mix(vec3(.14,.24,.26),vec3(.68,.76,.77),sky);
+    reflected+=vec3(.32,.34,.34)*ribbon;
+    float key=pow(hi(dot(wn,normalize(vec3(-.48,.63,.86)))),37.);
+    float fill=pow(hi(dot(wn,normalize(vec3(.66,.16,.91)))),71.);
+    float glints=(key*.66+fill*.43)*(.79+.21*wave);
+    // Soft internal caustic pools on the crests. No cell-distance channel
+    // and no line network: the white water highlights must stay local.
+    float focus=smoothstep(.42,.96,.50+.34*wave+.16*crossWave);
+    float scatter=hi(.45+.23*wave+broad.y*.77+fine.z*.33);
+    float fold=1.-smoothstep(.065,.29,abs(wave+.43*crossWave+.39*fine.z));
+    float crest=fold*smoothstep(.14,.68,.50+.50*crossWave+broad.x*.42);
+    vec3 body=mix(transmitted,reflected,fresnel);
+    body+=vec3(.075,.176,.193)*scatter*(1.-fresnel);
+    body+=vec3(.40,.55,.56)*focus*(.23+.25*facing)*(1.-fresnel);
+    body+=vec3(.52,.68,.69)*crest*(.13+.14*k)*(1.-fresnel);
+    body+=vec3(.87,.94,.98)*glints;
+    return body;
     @end
     @if(o_luminary)
     // Threads of light growing from the heart, wrapping around the shoulders.
@@ -320,7 +347,7 @@ HydroSurface hydroSurface(vec3 albedo, vec3 rawNormal, vec2 screenPx, float phas
     float detail = sqrt(clamp(dot(albedo, vec3(0.299, 0.587, 0.114)), 0.0, 1.0));
     // Respect original atlas luminance (outfit trim, hair and facial detail)
     // rather than swapping UVs or flattening the entire body to one blue.
-    vec3 tint = mix(vec3(0.035, 0.20, 0.29), vec3(0.19, 0.55, 0.68), detail);
+    vec3 tint = mix(vec3(0.062, 0.16, 0.20), vec3(0.24, 0.39, 0.44), detail);
     float key = clamp(dot(rn, vec3(-0.36, 0.58, 0.73)), 0.0, 1.0);
     float s1 = clamp(dot(rn, vec3(-0.39, 0.59, 0.707)), 0.0, 1.0);
     float s2 = clamp(dot(rn, vec3(0.65, 0.18, 0.738)), 0.0, 1.0);
@@ -330,9 +357,9 @@ HydroSurface hydroSurface(vec3 albedo, vec3 rawNormal, vec2 screenPx, float phas
     float current = 0.5 + 0.5 * sin(screenPx.y * 0.16 + screenPx.x * 0.065 + flowB * 2.3 + flowA * 1.5 + t * 4.0);
     current *= current; current *= current;
     vec3 color = tint * (0.54 + 0.48 * key);
-    color = mix(color, vec3(0.35, 0.72, 0.83), fresnel * 0.72);
-    color += vec3(0.68, 0.89, 0.97) * (s1 * 0.55 + s2 * 0.45);
-    color += vec3(0.042, 0.13, 0.16) * current;
+    color = mix(color, vec3(0.48, 0.59, 0.64), fresnel * 0.72);
+    color += vec3(0.87, 0.94, 0.98) * (s1 * 0.46 + s2 * 0.30);
+    color += vec3(0.028, 0.049, 0.056) * current;
     HydroSurface result;
     result.color = clamp(color, 0.0, 1.0);
     return result;
