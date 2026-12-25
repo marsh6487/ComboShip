@@ -9,7 +9,7 @@
 
 namespace Fast::FieldGrass {
 
-// Match complete turf textures in the eight enabled OoT scenes. In particular
+// Match complete turf textures in the nine enabled OoT scenes. In particular
 // exclude the mixed dirt edges, masonry, roads, roofs and canopy atlases.
 inline bool IsGround(std::string_view path) {
     if (path.starts_with("__OTR__")) path.remove_prefix(7);
@@ -34,7 +34,10 @@ inline bool IsGround(std::string_view path) {
            path == "04_scene/s04_yuka_01r_46800" || path == "04_scene/s04_yuka_01r_46800___Copie" ||
            path == "04_scene/spot04_sceneTex_00FE18" || path == "04_scene/spot04_sceneTex_010618" ||
            path == "05_scene/sp5_yuka_01_62180" || path == "05_scene/spot05_sceneTex_012360" ||
-           path == "05_scene/spot05_sceneTex_014360" || path == "10_scene/s10_yuka_01r_AD00" ||
+           path == "05_scene/spot05_sceneTex_014360" ||
+           path == "06_scene/s06_yuka_01_60F80" || path == "06_scene/s06_yama_01_55780" ||
+           path == "06_scene/spot06_sceneTex_0184B8" || path == "06_scene/spot06_sceneTex_018CB8" ||
+           path == "10_scene/s10_yuka_01r_AD00" ||
            path == "10_scene/spot10_sceneTex_00EA30" || path == "10_scene/spot10_sceneTex_00FC30" ||
            path == "20_scene/s20_yuka_01_67300" || path == "20_scene/s20_yuka_02_71B00" ||
            path == "20_scene/spot20_sceneTex_00D1E0" || path == "20_scene/spot20_sceneTex_00D9E0";

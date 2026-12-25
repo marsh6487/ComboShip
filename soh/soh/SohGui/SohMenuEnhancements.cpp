@@ -1305,7 +1305,7 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Adds windblown grass in Hyrule Field, Kokiri Forest, Sacred Forest Meadow, Lost Woods, Kakariko, "
-            "the Graveyard, Zora's River and Lon Lon Ranch. "
+            "the Graveyard, Zora's River, Lon Lon Ranch and Lake Hylia. "
             "Decorative grass cannot be cut."));
     AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("FieldGrass.Density"))

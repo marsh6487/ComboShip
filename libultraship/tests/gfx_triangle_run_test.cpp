@@ -2212,6 +2212,18 @@ static void fieldGrassTest() {
             !IsGround("scenes/shared/spot01_scene/s01_yuka_02_83100") &&
             !IsGround("scenes/shared/spot05_scene/spot05_sceneTex_011360") &&
             !IsGround("scenes/shared/spot04_scene/s04_kawa_01_3C500"), "exclude dirt, mixed edges and water");
+    require(IsGround("scenes/shared/spot06_scene/s06_yuka_01_60F80") &&
+            IsGround("__OTR__@oot:alt/scenes/shared/spot06_scene/s06_yama_01_55780") &&
+            IsGround("scenes/shared/spot06_scene/spot06_sceneTex_0184B8") &&
+            IsGround("alt/scenes/shared/spot06_scene/spot06_sceneTex_018CB8"),
+            "Lake Hylia reviewed terrain");
+    require(!IsGround("scenes/shared/spot06_scene/s06_yuka_02_6B780") &&
+            !IsGround("scenes/shared/spot06_scene/s06_hatake_01_15D00") &&
+            !IsGround("scenes/shared/spot06_scene/spot06_sceneTex_00C2B8") &&
+            !IsGround("scenes/shared/spot06_scene/spot06_sceneTex_010EB8") &&
+            !IsGround("scenes/shared/spot06_scene/spot06_sceneTex_0170B8") &&
+            !IsGround("@mm:scenes/shared/spot06_scene/s06_yuka_01_60F80"),
+            "Lake Hylia excludes mixed atlases, sand, stone, water and MM");
     for (int tier=1; tier<=3; ++tier) {
         Fixture f;
         configure(f,1);
@@ -2280,6 +2292,12 @@ static void fieldGrassTest() {
                 "packed RGB shader matches the submitted vertex format");
 #endif
         require(frame(path,21)==grass, "same tick is deterministic");
+        require(frame("alt/scenes/shared/spot06_scene/s06_yuka_01_60F80",21)==grass &&
+                frame("scenes/shared/spot06_scene/spot06_sceneTex_0184B8",21)==grass,
+                "Lake Hylia native and replaced turf submits the same grass");
+        require(frame("scenes/shared/spot06_scene/s06_yuka_02_6B780",21).empty() &&
+                frame("scenes/shared/spot06_scene/spot06_sceneTex_0170B8",21).empty(),
+                "Lake Hylia mixed ground and water remain clear");
         auto light=frame(path,21,false,1);
         auto dense=frame(path,21,false,2);
         require(light.size()>grass.size() && dense.size()>light.size(), "both distant layers increase coverage");

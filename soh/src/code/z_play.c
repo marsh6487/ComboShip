@@ -1547,7 +1547,7 @@ static void FieldGrass_Point(Gfx* cmd, u8 slot, Vec3f p) {
 static bool FieldGrass_InScene(s32 scene) {
     return scene == SCENE_HYRULE_FIELD || scene == SCENE_KOKIRI_FOREST || scene == SCENE_SACRED_FOREST_MEADOW ||
            scene == SCENE_LOST_WOODS || scene == SCENE_KAKARIKO_VILLAGE || scene == SCENE_GRAVEYARD ||
-           scene == SCENE_ZORAS_RIVER || scene == SCENE_LON_LON_RANCH;
+           scene == SCENE_ZORAS_RIVER || scene == SCENE_LON_LON_RANCH || scene == SCENE_LAKE_HYLIA;
 }
 
 static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
