@@ -26,7 +26,9 @@ def gpu_fixture():
     source = (ROOT / "libultraship/src/fast/interpreter.cpp").read_text()
     code = r'''
 #include "fast/FieldGrass.h"
+#include "fast/FieldWetness.h"
 namespace FieldGrass = Fast::FieldGrass;
+namespace FieldWetness = Fast::FieldWetness;
 #define G_IM_SIZ_4b 0
 #define G_IM_SIZ_8b 1
 #undef G_IM_SIZ_16b
@@ -57,6 +59,7 @@ struct RawTexMetadata {
     std::shared_ptr<ResourceStub> resource, shadowOriginal;
     uint8_t autumnForestLayer = 0, zoraCosmeticLayer = 0;
     bool fieldGrass = false;
+    uint8_t wetSurfaceMaterial = 0, wetSurfaceFamily = 0, fieldGrassFamily = 0;
 };
 struct TextureTile { uint32_t palette=0,fmt=0,siz=2,cms=0,cmt=0,masks=0,maskt=0,shifts=0,shiftt=0,line_size_bytes=64,tmem=0,tmem_index=0,uls=0,ult=0,lrs=124,lrt=124; };
 struct LoadedTexture { uint32_t line_size_bytes=64,size_bytes=2048,full_image_line_size_bytes=64,orig_size_bytes=2048,tex_flags=0;RawTexMetadata raw_tex_metadata;const uint8_t* addr=nullptr;bool masked=false,blended=false; };
@@ -68,6 +71,7 @@ class Interpreter {
   public:
     Rdp state;Rdp* mRdp=&state;Backend backend;Backend* mRapi=&backend;
     FieldGrass::Meadow mFieldGrass;
+    FieldWetness::Capture mFieldWetness;
     uint8_t mHydromancerMode = 0;
     const ResourceStub* mPreludeMaterialBoundResources[2]={};
     std::map<std::string_view,MaskedTexture> mMaskedTextures;
