@@ -21,6 +21,7 @@
 #include <ship/resource/ResourceManager.h>
 #include "spdlog/spdlog.h"
 #include "fast/interpreter.h"
+using Fast::UsesMedallionField;
 // MARK: - String Helpers
 
 #define RAND_NOISE                                                                                                  \
@@ -236,7 +237,35 @@ MTL::VertexDescriptor* gfx_metal_build_shader(std::string& result, size_t& numFl
         { "o_grayscale", cc_features.opt_grayscale },
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
+        { "o_medallion", UsesMedallionField(cc_features) },
         { "o_model_opacity", cc_features.opt_model_opacity },
+        { "o_shadow_eye", cc_features.opt_shadow_eye },
+        { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
+        { "o_shadow_eye_aperture", cc_features.opt_shadow_eye_aperture },
+        { "o_shadow_surface", cc_features.opt_shadow_surface },
+        { "o_shadow_hair", cc_features.opt_shadow_hair },
+        { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
+        { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
+        { "o_hydromancer", cc_features.opt_hydromancer },
+        { "o_hydromancer_eye", cc_features.opt_hydromancer_eye },
+        { "o_luminary", cc_features.opt_luminary },
+        { "o_luminary_eye", cc_features.opt_luminary_eye },
+        { "o_soulweaver", cc_features.opt_soulweaver },
+        { "o_soulweaver_echo", cc_features.opt_soulweaver_echo },
+        { "o_soulweaver_eye", cc_features.opt_soulweaver_eye },
+        { "o_zephyr", cc_features.opt_zephyr },
+        { "o_zephyr_eye", cc_features.opt_zephyr_eye },
+        { "o_nightstalker", cc_features.opt_nightstalker },
+        { "o_nightstalker_eye", cc_features.opt_nightstalker_eye },
+        { "o_nightstalker_hair", cc_features.opt_nightstalker_hair },
+        { "o_nightstalker_hair_mask", cc_features.opt_nightstalker_hair_mask },
+        { "o_nightstalker_veil", cc_features.opt_nightstalker_veil },
+        { "o_nightstalker_blink", cc_features.opt_nightstalker_blink },
+        { "o_pyreborn", cc_features.opt_pyreborn },
+        { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
+        { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
+        { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
+        { "o_spiritual_caustic", cc_features.opt_spiritual_caustic },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
@@ -279,12 +308,16 @@ MTL::VertexDescriptor* gfx_metal_build_shader(std::string& result, size_t& numFl
     // SPDLOG_INFO(result);
     // SPDLOG_INFO("====================================");
     const auto layout = Fast::GetShaderVertexLayout(cc_features);
-    const bool missingNormal = cc_features.opt_toon && raw_numFloats + 3 == layout.numFloats;
-    if (missingNormal) {
+    // Older templates can omit either the new position or both vectors.
+    const size_t vectors = UsesMedallionField(cc_features) ? 6 : cc_features.opt_toon ? 3 : 0;
+    const size_t skipped = layout.numFloats - raw_numFloats;
+    if (skipped != 0 && skipped <= vectors) {
+        const size_t firstInput = layout.normalOffset + vectors - skipped;
         for (size_t index = 0; index < vertex_index; ++index) {
             auto* attribute = vertex_descriptor->attributes()->object(index);
-            attribute->setOffset(Fast::GetShaderVertexAttributeOffset(attribute->offset() / sizeof(float), layout,
-                                                                     true) * sizeof(float));
+            if (attribute->offset() >= firstInput * sizeof(float)) {
+                attribute->setOffset(attribute->offset() + skipped * sizeof(float));
+            }
         }
     }
     vertex_descriptor->layouts()->object(0)->setStride(layout.numFloats * sizeof(float));

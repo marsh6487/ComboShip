@@ -99,6 +99,28 @@ struct CheckboxOptions {
             self.assertEqual(run.returncode, 0, run.stderr)
             print(run.stdout.strip())
 
+    def test_player_graphics_are_registered_on_each_games_enhancements_page(self):
+        oot_settings = (ROOT / "soh/soh/SohGui/SohMenuSettings.cpp").read_text()
+        self.assertNotIn("SWORD_BEAM_LABEL", oot_settings)
+        self.assertNotIn("SHADOW_PLAYER_LABEL", oot_settings)
+        for suffix, path in (
+            ("OOT", "soh/soh/SohGui/SohMenuEnhancements.cpp"),
+            ("MM", "mm/2s2h/BenGui/BenMenu.cpp"),
+        ):
+            with self.subTest(host=suffix):
+                source = (ROOT / path).read_text()
+                graphics_path = ('path.sidebarName = "Graphics";' if suffix == "OOT"
+                                 else 'path = { "Enhancements", "Graphics", SECTION_COLUMN_1 };')
+                section = source.index(graphics_path) + len(graphics_path)
+                sidebar = source[section:]
+                next_sidebar = re.search(r'\n    (?:path\.sidebarName =|path = \{)', sidebar)
+                graphics = sidebar[:next_sidebar.start()] if next_sidebar else sidebar
+                for label in ("SWORD_BEAM", "SHADOW_PLAYER"):
+                    self.assertEqual(source.count(f"AddWidget(path, {label}_LABEL"), 1)
+                    self.assertRegex(graphics,
+                                     rf'AddWidget\(path, {label}_LABEL, WIDGET_CVAR_\w+\)\s*'
+                                     rf'\.CVar\({label}_{suffix}_CVAR\)')
+
     def test_native_toggle_registration(self):
         for path in ("soh/soh/SohGui/SohMenuSettings.cpp", "mm/2s2h/BenGui/BenMenu.cpp"):
             with self.subTest(host=path), tempfile.TemporaryDirectory() as temporary:

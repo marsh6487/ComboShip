@@ -53,6 +53,7 @@ fixture = fixture.replace('item == ITEM_NONE ? PLAYER_IA_NONE : PLAYER_IA_SWORD_
                           '(item == ITEM_NONE || item == ITEM_EXT_BUTTON) ? PLAYER_IA_NONE : PLAYER_IA_SWORD_MASTER')
 boundaries = r'''
 static s32 sZoraBoomerangActive,sDekuBubbleActive,sHeldItemButtonIsHeldDown;
+u8 Cane_UltrahandOwnsInput(PlayState*) {return 0;}
 static u16 sItemButtons[]={BTN_B,BTN_CLEFT,BTN_CDOWN,BTN_CRIGHT,BTN_DUP,BTN_DDOWN,BTN_DLEFT,BTN_DRIGHT};
 s32 Player_ItemIsInUse(Player* p,s32 item) {return Player_ItemToItemAction(item)==p->heldItemAction;}
 s32 func_8008F128(Player*) {return 0;}
@@ -144,6 +145,6 @@ with tempfile.TemporaryDirectory(prefix='oot-rod-stow-') as directory:
     sanitize = ['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie'] if '--sanitize' in sys.argv else []
     combined = ['-DCOMBO_BUILD'] if '--combo' in sys.argv else []
     subprocess.run([os.environ.get('CC', 'cc'), *flags(), *combined, '-O1', '-w', '-Werror=implicit-function-declaration',
-                    '-I'+str(folder), '-I'+str(ROOT/'combo/menu'), '-ffunction-sections', '-fdata-sections',
+                    '-I'+str(folder), '-I'+str(ROOT), '-I'+str(ROOT/'combo/menu'), '-ffunction-sections', '-fdata-sections',
                     *sanitize, str(path), '-Wl,--gc-sections', '-lm','-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, env={**os.environ, 'ASAN_OPTIONS':'detect_leaks=0'})

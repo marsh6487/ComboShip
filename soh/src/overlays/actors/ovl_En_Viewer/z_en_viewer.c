@@ -142,8 +142,18 @@ void EnViewer_SetupAction(EnViewer* this, EnViewerActionFunc actionFunc) {
 
 void EnViewer_Init(Actor* thisx, PlayState* play) {
     EnViewer* this = (EnViewer*)thisx;
+    if ((u16)thisx->params == KAKARIKO_PURAH_PARAMS && play->sceneNum == SCENE_KAKARIKO_VILLAGE) {
+        KakarikoPurah_Init(this, play);
+        return;
+    }
+
     StaticStoryActorType staticType;
     u8 type;
+
+    if ((u16)thisx->params == WATERFALL_IRENE_PARAMS && play->sceneNum == SCENE_KOKIRI_FOREST) {
+        WaterfallIrene_Init(this, play);
+        return;
+    }
 
     Actor_ProcessInitChain(&this->actor, sInitChain);
     sHorseSfxPlayed = false;

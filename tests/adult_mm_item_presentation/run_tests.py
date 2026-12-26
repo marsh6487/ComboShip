@@ -74,7 +74,8 @@ def source():
                        (camera, ('Camera_fabsf','Camera_ScaledStepToCeilF','Camera_ScaledStepToCeilS',
                         'Camera_ScaledStepToCeilVec3f','Camera_SetStateFlag','Camera_UnsetStateFlag',
                         'Camera_SetUpdateRatesSlow','Camera_SetUpdateRatesFastPitch','Camera_SetFocalActorAtOffset',
-                        'Camera_GetFocalActorHeight','Camera_CalcXZAngle','Camera_KeepOn4','Camera_Demo2'))):
+                        'Camera_GetFocalActorHeight','Camera_CalcXZAngle','Camera_KeepOn4','Camera_TargetPressed',
+                        'Camera_Demo2'))):
         pieces.extend(function(src, name) for name in names)
     for name in ('D_801B9E64','D_801B9E84','D_801B9EB4','D_801B9ED4'):
         pos = re.search(r'^(?:VecGeo|Vec3f) '+name+r'\[\]', camera, re.M).start()
@@ -96,7 +97,7 @@ def main():
         binary=temp/'test'
         subprocess.run([os.environ.get('CXX','g++-14'),'-std=c++20',*flags,'-Wno-narrowing','-Wno-write-strings',str(temp/'test.cpp'),str(obj),'-Wl,--gc-sections','-no-pie','-lm','-o',str(binary)],check=True)
         failed=[]
-        for case in ('controls','held','item0','chest','native','eligibility','overhead','scale','scope','charge'):
+        for case in ('controls','held','item0','tight','chest','native','eligibility','overhead','scale','scope','charge'):
             print('CASE '+case,flush=True)
             result=subprocess.run([str(binary),case],env={**os.environ,'ASAN_OPTIONS':'detect_leaks=0'})
             if result.returncode: failed.append(case)

@@ -446,9 +446,17 @@ void Fast3dGui::DrawGame() {
     }
     if (mGameImageOverlay) {
         GameImage image{};
-        if (fb && interpreter->mCurDimensions.height) {
-            image = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                      static_cast<float>(interpreter->mCurDimensions.width) / interpreter->mCurDimensions.height };
+        const auto& render = interpreter->mCurDimensions;
+        if (render.width && render.height) {
+            const float aspect = static_cast<float>(render.width) / render.height;
+            if (fb) {
+                image = { ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), aspect };
+            } else if (interpreter->ViewportMatchesRendererResolution()) {
+                // Direct rendering and native-size MSAA resolves target the window. There is
+                // no ImGui image item, but the game panel still has a valid HUD hit area.
+                const auto& viewport = interpreter->mGameWindowViewport;
+                image = { mainPos, { mainPos.x + viewport.width, mainPos.y + viewport.height }, aspect };
+            }
         }
         mGameImageOverlay(mGameImageOverlayOwner, image);
     }

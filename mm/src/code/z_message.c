@@ -22,6 +22,8 @@
 #include "assets/archives/icon_item_24_static/icon_item_24_static_yar.h"
 #include "assets/interface/message_static/message_static.h"
 #include "assets/interface/message_texture_static/message_texture_static.h"
+#include "overlays/actors/ovl_En_Fsn/z_en_fsn.h"
+#include "overlays/actors/ovl_En_Ossan/z_en_ossan.h"
 #include <string.h>
 
 #include "2s2h_assets.h"
@@ -1428,6 +1430,17 @@ static u8 sButtonColorIndicesJPN[] = { 2, 1, 3, 6, 6, 6, 3, 3, 3, 3, 1, 6 };
 
 #define MESSAGE_ITEM_NONE 9999
 
+void Message_PlayTextboxSfx(PlayState* play, u16 sfxId) {
+    const u8 bank = SFX_BANK(sfxId);
+    Actor* speaker = play->msgCtx.talkActor;
+    // MM also stores character cues in the environment and enemy banks.
+    if ((bank == BANK_VOICE || bank == BANK_ENV || bank == BANK_ENEMY) &&
+        (EnFsn_IsPurahVoiceActor(play, speaker) || EnOssan_IsPurahVoiceActor(play, speaker))) {
+        return;
+    }
+    Audio_PlaySfx(sfxId);
+}
+
 void Message_DrawTextDefault(PlayState* play, Gfx** gfxP) {
     MessageContext* msgCtx = &play->msgCtx;
     u16 j;
@@ -1641,7 +1654,7 @@ void Message_DrawTextDefault(PlayState* play, Gfx** gfxP) {
 
             case 0x120: // MESSAGE_SFX
                 if (((i + 1) == msgCtx->textDrawPos) && (msgCtx->msgMode == MSGMODE_TEXT_DISPLAYING)) {
-                    Audio_PlaySfx(msgCtx->decodedBuffer.wchar[i + 1]);
+                    Message_PlayTextboxSfx(play, msgCtx->decodedBuffer.wchar[i + 1]);
                 }
                 if ((i + 1) == msgCtx->textDrawPos) {
                     msgCtx->textDrawPos++;
@@ -3465,7 +3478,7 @@ void Message_Decode(PlayState* play) {
                     (msgCtx->textBoxType == TEXTBOX_TYPE_3) || (msgCtx->textBoxType == TEXTBOX_TYPE_6) ||
                     (msgCtx->textBoxType == TEXTBOX_TYPE_8) || (msgCtx->textBoxType == TEXTBOX_TYPE_9) ||
                     (msgCtx->textBoxType == TEXTBOX_TYPE_B) || (msgCtx->unk11F0C == 3)) {
-                    Audio_PlaySfx(msgCtx->decodedBuffer.wchar[decodedBufPos]);
+                    Message_PlayTextboxSfx(play, msgCtx->decodedBuffer.wchar[decodedBufPos]);
                 }
             } else if (curChar == 0x128) {
                 msgCtx->decodedBuffer.wchar[++decodedBufPos] = font->msgBuf.wchar[++msgCtx->msgBufPos];

@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_mori_idomizu.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_mori_objects/object_mori_objects.h"
 
@@ -177,7 +178,7 @@ void BgMoriIdomizu_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexWaterScroll(play, 0, 0x7F - (gameplayFrames & 0x7F), gameplayFrames % 0x80, 0x20, 0x20, 1,
                                      gameplayFrames & 0x7F, gameplayFrames % 0x80, 0x20, 0x20, -1, 1, 1, 1));
 
-    gSPDisplayList(POLY_XLU_DISP++, gMoriIdomizuWaterDL);
+    SceneWater_DrawSurface(play, gMoriIdomizuWaterDL, false);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

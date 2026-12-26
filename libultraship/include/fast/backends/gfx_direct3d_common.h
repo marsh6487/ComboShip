@@ -15,8 +15,11 @@ namespace Fast {
 struct PerFrameCB {
     uint32_t noise_frame;
     float noise_scale;
-    uint32_t padding[2]; // constant buffers must be multiples of 16 bytes in size
+    float shadow_eye_phase;
+    float medallion_seconds;
 };
+
+static_assert(sizeof(PerFrameCB) == 16, "PerFrameCB must match HLSL register packing");
 
 // SOH [Enhancement] Toon lighting: the per-object dominant light + frame-global ramp shape. Kept in
 // its own constant buffer (register b3) rather than PerFrameCB so that buffer stays purely frame-global;
@@ -84,6 +87,7 @@ struct ShaderProgramD3D11 {
     uint8_t numInputs;
     uint8_t numFloats;
     bool usedTextures[SHADER_MAX_TEXTURES];
+    bool medallion = false, medallionScene = false;
     bool opt_toon = false; // SOH [Enhancement] toon lighting variant
 };
 
@@ -113,6 +117,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
     void SetViewport(int x, int y, int width, int height) override;
     void SetScissor(int x, int y, int width, int height) override;
     void SetUseAlpha(bool useAlpha) override;
+    bool DrawFieldWater(const FieldWater::Batch& batch) override;
     void DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) override;
     bool SupportsIndexedTriangles() const override { return true; }
     void DrawIndexedTriangles(float vertices[], size_t floatCount, const uint16_t* indices,
@@ -152,6 +157,32 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
     D3D_FEATURE_LEVEL mFeatureLevel;
 
   private:
+    struct MedallionResources {
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> field, scene;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> color;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> wrap, clamp;
+        UINT width = 0, height = 0;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        int source = -1;
+        bool captured = false, initialized = false;
+    } mMedallion;
+    void BindMedallionTextures();
+    struct FieldWaterPass {
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> ps, fogPs;
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> vb, cb;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> scene, waves, fogGrid;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> color, fogTexture;
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilView> sourceDepth, readDepth;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> border, wrap;
+        Microsoft::WRL::ComPtr<ID3D11BlendState> alpha;
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth, noDepth;
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster;
+        UINT width = 0, height = 0;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        bool msaa = false, failed = false, fogFailed = false;
+    } mFieldWaterPass;
     void InitializeTriangleIndexBuffer();
     void SubmitIndexedTriangles(const uint16_t* indices, size_t indexCount);
     void DrawTrianglesInternal(float vertices[], size_t floatCount, size_t triangleCount, const uint16_t* indices);

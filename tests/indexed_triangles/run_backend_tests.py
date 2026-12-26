@@ -39,7 +39,7 @@ COMMON = r'''
 #include <vector>
 using std::size_t;
 constexpr size_t TRIANGLE_BATCH_MAX_TRIANGLES = 256;
-constexpr size_t VBO_MAX_FLOATS_PER_VERTEX = 40;
+constexpr size_t VBO_MAX_FLOATS_PER_VERTEX = 54;
 '''
 
 DX = r'''
@@ -81,11 +81,15 @@ struct Context {
 };
 struct Window{int GetWindowHandle(){return 0;}};
 struct GfxRenderingAPIDX11 {
+    struct Shader {bool medallion=false;} shader;
+    Shader* mShaderProgram=&shader;
+    unsigned formBinds=0;
+    void BindMedallionTextures(){++formBinds;}
     Device device; Context context; Window window;
     Device* mDevice=&device;Context* mContext=&context;Window* mWindowBackend=&window;
     Ptr mIndexBuffer,mVertexBuffer;Buffer vertex;
     size_t internalFloats=0;
-    GfxRenderingAPIDX11(){vertex.bytes.resize(256*3*40*sizeof(float));mVertexBuffer.p=&vertex;}
+    GfxRenderingAPIDX11(){vertex.bytes.resize(256*3*VBO_MAX_FLOATS_PER_VERTEX*sizeof(float));mVertexBuffer.p=&vertex;}
     void InitializeTriangleIndexBuffer();
     void SubmitIndexedTriangles(const uint16_t*,size_t);
     void DrawTriangles(float*,size_t,size_t);
@@ -111,8 +115,9 @@ int main(){
     const auto before=g.context.indexedDraws;
     g.context.failMap=true;
     try{g.SubmitIndexedTriangles(indices,6);assert(false);}catch(const std::runtime_error&){}
-    assert(g.context.indexedDraws==before);
-    g.DrawTriangles(vertices,28,2);assert(g.context.draws==1);
+    assert(g.context.indexedDraws==before && g.formBinds==0);
+    g.shader.medallion=true;
+    g.DrawTriangles(vertices,28,2);assert(g.context.draws==1 && g.formBinds==1);
 }
 '''
 

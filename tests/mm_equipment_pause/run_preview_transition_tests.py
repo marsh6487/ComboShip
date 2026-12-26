@@ -25,6 +25,10 @@ FOLDER = ROOT / "mm/src/overlays/kaleido_scope/ovl_kaleido_scope"
 def gpu_fixture():
     source = (ROOT / "libultraship/src/fast/interpreter.cpp").read_text()
     code = r'''
+#include "fast/FieldGrass.h"
+#include "fast/FieldWetness.h"
+namespace FieldGrass = Fast::FieldGrass;
+namespace FieldWetness = Fast::FieldWetness;
 #define G_IM_SIZ_4b 0
 #define G_IM_SIZ_8b 1
 #undef G_IM_SIZ_16b
@@ -36,8 +40,27 @@ def gpu_fixture():
 #define G_TX_WRAP 0
 #define G_MDSFT_TEXTFILT 12
 #define SUPPORT_CHECK(x) check(x,"production load-tile contract")
-struct ResourceStub { struct Init { std::string Path; }; Init* GetInitData() { return nullptr; } };
-struct RawTexMetadata { float h_byte_scale=1,v_pixel_scale=1;std::shared_ptr<ResourceStub> resource;uint8_t autumnForestLayer=0,zoraCosmeticLayer=0; };
+struct ResourceStub {
+    struct Init { std::string Path; } init;
+    uint8_t* ImageData = nullptr;
+    bool HasBaselineShadowHair = false;
+    Init* GetInitData() { return &init; }
+    std::shared_ptr<ResourceStub> GetShadowVariant() {
+        check(false, "equipment preview must not prepare a world-player shadow variant");
+        return {};
+    }
+    std::shared_ptr<ResourceStub> GetHydromancerEyeVariant() {
+        check(false, "equipment preview must not prepare a medallion eye variant");
+        return {};
+    }
+};
+struct RawTexMetadata {
+    float h_byte_scale = 1, v_pixel_scale = 1;
+    std::shared_ptr<ResourceStub> resource, shadowOriginal;
+    uint8_t autumnForestLayer = 0, zoraCosmeticLayer = 0;
+    bool fieldGrass = false;
+    uint8_t wetSurfaceMaterial = 0, wetSurfaceFamily = 0, fieldGrassFamily = 0;
+};
 struct TextureTile { uint32_t palette=0,fmt=0,siz=2,cms=0,cmt=0,masks=0,maskt=0,shifts=0,shiftt=0,line_size_bytes=64,tmem=0,tmem_index=0,uls=0,ult=0,lrs=124,lrt=124; };
 struct LoadedTexture { uint32_t line_size_bytes=64,size_bytes=2048,full_image_line_size_bytes=64,orig_size_bytes=2048,tex_flags=0;RawTexMetadata raw_tex_metadata;const uint8_t* addr=nullptr;bool masked=false,blended=false; };
 struct Rdp { TextureTile texture_tile[8];LoadedTexture loaded_texture[2];struct { const uint8_t* addr=nullptr;uint32_t siz=2,width=32,tex_flags=0;RawTexMetadata raw_tex_metadata; } texture_to_load;bool textures_changed[2]={true,true};uint32_t other_mode_h=0; };
@@ -47,8 +70,14 @@ struct MaskedTexture { const void* replacementData=nullptr; };
 class Interpreter {
   public:
     Rdp state;Rdp* mRdp=&state;Backend backend;Backend* mRapi=&backend;
+    FieldGrass::Meadow mFieldGrass;
+    FieldWetness::Capture mFieldWetness;
+    uint8_t mHydromancerMode = 0;
     const ResourceStub* mPreludeMaterialBoundResources[2]={};
     std::map<std::string_view,MaskedTexture> mMaskedTextures;
+    struct ModelTint { uint8_t a; };
+    std::vector<ModelTint> mModelTint;
+    std::vector<int> mShaderStack;
     void Flush() {}
     void GfxDpSetTextureImage(uint32_t,uint32_t,uint32_t,const char*,uint32_t,RawTexMetadata,const void*);
     void GfxDpSetTile(uint8_t,uint32_t,uint32_t,uint32_t,uint8_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
@@ -100,11 +129,11 @@ void CVarSetInteger(const char* name, int value) {
         enabled = value;
 }
 ''')
-    code = code.replace("s32 CVarGetInteger(const char*,s32 fallback){return fallback;}", r'''
-s32 CVarGetInteger(const char* name, s32 fallback) {
-    return std::strcmp(name, CVAR_OOT_QUEST_PAGE) == 0 ? ootQuestPage : fallback;
-}
-''')
+    cvar_getter = "s32 CVarGetInteger(const char* name,s32 fallback){"
+    code = code.replace(cvar_getter, cvar_getter + r'''
+    if (std::strcmp(name, CVAR_OOT_QUEST_PAGE) == 0) {
+        return ootQuestPage;
+    }''', 1)
     code = code.replace("#include <cstdio>", "#include <cstdio>\n#include <cmath>\n#include <array>\n#include <vector>")
     code = code.replace("struct Gfx {};\nstruct Vtx {};", r'''
 using f32 = float;
@@ -452,7 +481,7 @@ def main():
         cpp, exe = Path(folder) / "preview.cpp", Path(folder) / "preview"
         cpp.write_text(fixture())
         command = [os.environ.get("CXX", "c++"), "-std=c++20", "-I" + str(ROOT), "-I" + str(ROOT / "mm"),
-                   "-I" + str(ROOT / "combo"), "-I" + str(ROOT / "combo/menu"), "-I" + str(ROOT / "mm/assets"), str(cpp), "-o", str(exe)]
+                   "-I" + str(ROOT / "combo"), "-I" + str(ROOT / "combo/menu"), "-I" + str(ROOT / "mm/assets"), "-I" + str(ROOT / "libultraship/include"), str(cpp), "-o", str(exe)]
         if args.sanitize:
             command += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"]
         subprocess.run(command, check=True)

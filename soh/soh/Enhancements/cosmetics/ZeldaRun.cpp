@@ -23,4 +23,8 @@ static bool ZeldaRun_IsLocomotionBlendTable(const Player* player, const void* de
 }
 #include "../../../../combo/actors/ZeldaRunBridge.inc"
 using PrivateLinkAnimationHeader = LinkAnimationHeader;
+static const void* LinkLocomotion_FrameData(const PrivateLinkAnimationHeader* clip) {
+    return clip->segment;
+}
+constexpr int kLinkLocomotionUpperPivot = PLAYER_LIMB_UPPER;
 #include "../../../../combo/actors/LinkLocomotionBridge.inc"

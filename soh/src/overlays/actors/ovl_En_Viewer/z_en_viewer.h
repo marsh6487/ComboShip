@@ -1,9 +1,11 @@
 #ifndef Z_EN_VIEWER_H
 #define Z_EN_VIEWER_H
 
+#include "kakariko_purah.h"
 #include <libultraship/libultra.h>
 #include "global.h"
 #include "static_story_ruto_water.h"
+#include "waterfall_irene.h"
 
 struct EnViewer;
 
@@ -113,6 +115,7 @@ typedef struct {
     const int16_t* mmPlayerFrames;
     uint16_t mmPlayerFrameCount;
     uint16_t mmAppearance;
+    KakarikoPurah kakarikoPurah;
 } EnViewerStaticState;
 
 typedef struct EnViewer {
@@ -126,6 +129,7 @@ typedef struct EnViewer {
     /* 0x01E6 */ u8 isVisible;
     EnViewerStaticState staticState;
     /* 0x01E8 */ EnViewerFireEffect fireEffects[20];
+    WaterfallIrene waterfallIrene;
 } EnViewer; // size = 0x05F8
 
 #endif

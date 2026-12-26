@@ -1,0 +1,153 @@
+// Headless fixture for the actual private GL water/fog pass. The Python EGL
+// harness owns the context. These are desktop GL ABI declarations only, so
+// minimal Mesa runners without GL development headers can run it too.
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <vector>
+using GLenum=unsigned; using GLuint=unsigned; using GLbitfield=unsigned;
+using GLint=int; using GLsizei=int; using GLboolean=unsigned char;
+using GLsizeiptr=std::ptrdiff_t;
+enum : GLenum {
+    GL_FALSE=0, GL_TRUE=1, GL_NO_ERROR=0, GL_TRIANGLES=4,
+    GL_VERTEX_SHADER=0x8B31, GL_FRAGMENT_SHADER=0x8B30, GL_COMPILE_STATUS=0x8B81,
+    GL_LINK_STATUS=0x8B82, GL_CURRENT_PROGRAM=0x8B8D,
+    GL_VERTEX_ARRAY_BINDING=0x85B5, GL_ARRAY_BUFFER=0x8892, GL_ARRAY_BUFFER_BINDING=0x8894,
+    GL_STREAM_DRAW=0x88E0, GL_FLOAT=0x1406, GL_UNSIGNED_BYTE=0x1401, GL_UNSIGNED_INT_24_8=0x84FA,
+    GL_TEXTURE0=0x84C0, GL_ACTIVE_TEXTURE=0x84E0, GL_TEXTURE_2D=0x0DE1, GL_TEXTURE_BINDING_2D=0x8069,
+    GL_TEXTURE_MIN_FILTER=0x2801, GL_TEXTURE_MAG_FILTER=0x2800, GL_TEXTURE_WRAP_S=0x2802,
+    GL_TEXTURE_WRAP_T=0x2803, GL_TEXTURE_WIDTH=0x1000, GL_NEAREST=0x2600, GL_LINEAR=0x2601,
+    GL_LINEAR_MIPMAP_LINEAR=0x2703, GL_CLAMP_TO_EDGE=0x812F, GL_REPEAT=0x2901,
+    GL_RGBA=0x1908, GL_RGB=0x1907, GL_RGBA8=0x8058, GL_RGB8=0x8051, GL_RGBA32F=0x8814,
+    GL_DEPTH24_STENCIL8=0x88F0, GL_DEPTH_STENCIL=0x84F9, GL_DEPTH_COMPONENT=0x1902,
+    GL_READ_FRAMEBUFFER=0x8CA8, GL_DRAW_FRAMEBUFFER=0x8CA9, GL_READ_FRAMEBUFFER_BINDING=0x8CAA,
+    GL_DRAW_FRAMEBUFFER_BINDING=0x8CA6, GL_FRAMEBUFFER_COMPLETE=0x8CD5,
+    GL_COLOR_ATTACHMENT0=0x8CE0, GL_DEPTH_STENCIL_ATTACHMENT=0x821A,
+    GL_COLOR_BUFFER_BIT=0x4000, GL_DEPTH_BUFFER_BIT=0x100, GL_STENCIL_BUFFER_BIT=0x400,
+    GL_DEPTH_TEST=0x0B71, GL_BLEND=0x0BE2, GL_SCISSOR_TEST=0x0C11,
+    GL_POLYGON_OFFSET_FILL=0x8037, GL_STENCIL_TEST=0x0B90, GL_CULL_FACE=0x0B44,
+    GL_DEPTH_FUNC=0x0B74, GL_DEPTH_WRITEMASK=0x0B72, GL_LEQUAL=0x0203, GL_GREATER=0x0204,
+    GL_VIEWPORT=0x0BA2, GL_SCISSOR_BOX=0x0C10,
+};
+extern "C" {
+GLuint glCreateShader(GLenum); GLuint glCreateProgram();
+void glShaderSource(GLuint,GLsizei,const char* const*,const GLint*);
+void glCompileShader(GLuint); void glGetShaderiv(GLuint,GLenum,GLint*);
+void glAttachShader(GLuint,GLuint); void glBindAttribLocation(GLuint,GLuint,const char*);
+void glLinkProgram(GLuint); void glGetProgramiv(GLuint,GLenum,GLint*);
+void glDeleteShader(GLuint); void glDeleteProgram(GLuint); void glUseProgram(GLuint);
+GLint glGetUniformLocation(GLuint,const char*); void glUniform1i(GLint,GLint);
+void glUniform4fv(GLint,GLsizei,const float*); void glVertexAttribPointer(GLuint,GLint,GLenum,GLboolean,GLsizei,const void*);
+void glEnableVertexAttribArray(GLuint); void glGenVertexArrays(GLsizei,GLuint*);
+void glGenBuffers(GLsizei,GLuint*); void glGenFramebuffers(GLsizei,GLuint*); void glGenTextures(GLsizei,GLuint*);
+void glDeleteVertexArrays(GLsizei,const GLuint*); void glDeleteBuffers(GLsizei,const GLuint*);
+void glDeleteFramebuffers(GLsizei,const GLuint*); void glDeleteTextures(GLsizei,const GLuint*);
+void glBindVertexArray(GLuint); void glBindBuffer(GLenum,GLuint); void glBindFramebuffer(GLenum,GLuint);
+void glActiveTexture(GLenum); void glBindTexture(GLenum,GLuint); void glTexParameteri(GLenum,GLenum,GLint);
+void glTexImage2D(GLenum,GLint,GLint,GLsizei,GLsizei,GLint,GLenum,GLenum,const void*);
+void glTexSubImage2D(GLenum,GLint,GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,const void*);
+void glGetTexLevelParameteriv(GLenum,GLint,GLenum,GLint*); void glGenerateMipmap(GLenum);
+void glFramebufferTexture2D(GLenum,GLenum,GLenum,GLuint,GLint); GLenum glCheckFramebufferStatus(GLenum);
+void glBlitFramebuffer(GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLbitfield,GLenum);
+void glBufferData(GLenum,GLsizeiptr,const void*,GLenum); void glDrawArrays(GLenum,GLint,GLsizei);
+void glGetIntegerv(GLenum,GLint*); void glGetBooleanv(GLenum,GLboolean*); GLboolean glIsEnabled(GLenum);
+void glEnable(GLenum); void glDisable(GLenum); void glDepthFunc(GLenum); void glDepthMask(GLboolean);
+void glViewport(GLint,GLint,GLsizei,GLsizei); void glScissor(GLint,GLint,GLsizei,GLsizei);
+void glClearColor(float,float,float,float); void glClearDepth(double); void glClear(GLbitfield);
+void glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*); GLenum glGetError();
+}
+#include "fast/backends/FieldWaterGL.h"
+
+extern "C" void field_fog_gl_backend_test() {
+    using namespace Fast::FieldWater;
+    constexpr int W=64, H=48;
+    GLuint fb[2], surfaces[2], textures[4], vao, vbo;
+    glGenFramebuffers(2,fb); glGenTextures(2,surfaces); glGenTextures(4,textures);
+    glGenVertexArrays(1,&vao); glGenBuffers(1,&vbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb[0]);
+    glBindTexture(GL_TEXTURE_2D,surfaces[0]);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,W,H,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,surfaces[0],0);
+    glBindTexture(GL_TEXTURE_2D,surfaces[1]);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH24_STENCIL8,W,H,0,GL_DEPTH_STENCIL,GL_UNSIGNED_INT_24_8,nullptr);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_TEXTURE_2D,surfaces[1],0);
+    assert(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE);
+    glViewport(0,0,W,H); glDisable(GL_SCISSOR_TEST); glDepthMask(GL_TRUE);
+    glClearColor(.14f,.26f,.14f,1.f); glClearDepth(.991);
+    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT|GL_STENCIL_BUFFER_BIT);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
+    std::vector<unsigned char> before(W*H*4), after(before.size());
+    std::vector<float> depth(W*H), depthAfter(depth.size());
+    glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,before.data());
+    glReadPixels(0,0,W,H,GL_DEPTH_COMPONENT,GL_FLOAT,depth.data());
+
+    // Deliberately use distinct read and draw FBOs, a nonzero active unit,
+    // populated bindings in every overwritten slot, and nondefault state.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[1]);
+    glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,vbo);
+    for(unsigned i=0;i<4;++i) {
+        glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,textures[i]);
+    }
+    glActiveTexture(GL_TEXTURE0+5);
+    glScissor(3,2,W-6,H-4); glEnable(GL_SCISSOR_TEST);
+    glEnable(GL_DEPTH_TEST); glEnable(GL_BLEND); glEnable(GL_POLYGON_OFFSET_FILL);
+    glEnable(GL_STENCIL_TEST); glEnable(GL_CULL_FACE);
+    glDepthFunc(GL_GREATER); glDepthMask(GL_TRUE);
+    GLint program=0; glGetIntegerv(GL_CURRENT_PROGRAM,&program);
+    auto equal=[&](GLenum key,GLint value) { GLint actual=0;glGetIntegerv(key,&actual);assert(actual==value); };
+    auto restored=[&] {
+        equal(GL_CURRENT_PROGRAM,program); equal(GL_VERTEX_ARRAY_BINDING,vao); equal(GL_ARRAY_BUFFER_BINDING,vbo);
+        equal(GL_DRAW_FRAMEBUFFER_BINDING,fb[0]); equal(GL_READ_FRAMEBUFFER_BINDING,fb[1]);
+        equal(GL_ACTIVE_TEXTURE,GL_TEXTURE0+5); equal(GL_DEPTH_FUNC,GL_GREATER);
+        GLboolean mask=0;glGetBooleanv(GL_DEPTH_WRITEMASK,&mask);assert(mask);
+        for(auto cap:{GL_DEPTH_TEST,GL_BLEND,GL_SCISSOR_TEST,GL_POLYGON_OFFSET_FILL,GL_STENCIL_TEST,GL_CULL_FACE})
+            assert(glIsEnabled(cap));
+        for(unsigned i=0;i<4;++i) {glActiveTexture(GL_TEXTURE0+i);equal(GL_TEXTURE_BINDING_2D,textures[i]);}
+        glActiveTexture(GL_TEXTURE0+5);
+        GLint view[4],scissor[4];glGetIntegerv(GL_VIEWPORT,view);glGetIntegerv(GL_SCISSOR_BOX,scissor);
+        assert(view[0]==0 && view[1]==0 && view[2]==W && view[3]==H);
+        assert(scissor[0]==3 && scissor[1]==2 && scissor[2]==W-6 && scissor[3]==H-4);
+        assert(glGetError()==GL_NO_ERROR);
+    };
+    Batch b;
+    b.fogGrid.assign(FogTile*FogTile,{0,0,1,0});
+    b.vertices={{{-1,-1,0,1},{0,0,0},0},{{3,-1,0,1},{0,0,0},0},{{-1,3,0,1},{0,0,0},0}};
+    b.params.eyeTime[2]=1.0f;
+    b.params.rightX[0]=1; b.params.rightX[3]=1.65f*H/W;
+    b.params.upY[2]=1; b.params.upY[3]=1.65f;
+    b.params.forwardLight[1]=1; b.params.forwardLight[3]=1;
+    b.params.depthMode[0]=1.002f; b.params.depthMode[1]=-.2002f;
+    b.params.viewport[2]=W; b.params.viewport[3]=H;
+    b.params.fog[0]=.29f; b.params.fog[1]=.31f; b.params.fog[2]=.43f; b.params.fog[3]=3;
+    b.params.wetness[0]=1; b.params.wetness[2]=-32; b.params.wetness[3]=-32;
+    GLPass pass;
+    restored();
+    // Cold allocation, then warm upload. The first is fog-off and must
+    // preserve exact source color/depth; the second must visibly scatter.
+    b.params.wetness[0]=0; assert(pass.Draw(b,W,H,false));restored();
+    auto readback=[&] {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[0]);
+        glReadPixels(0,0,W,H,GL_RGBA,GL_UNSIGNED_BYTE,after.data());
+        glReadPixels(0,0,W,H,GL_DEPTH_COMPONENT,GL_FLOAT,depthAfter.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,fb[1]);assert(depth==depthAfter);
+    };
+    readback(); assert(before==after);
+    b.params.wetness[0]=1; assert(pass.Draw(b,W,H,false));restored();
+    readback(); unsigned changed=0;
+    for(size_t i=0;i<before.size();i+=4)
+        changed+=before[i]!=after[i]||before[i+1]!=after[i+1]||before[i+2]!=after[i+2];
+    assert(changed>100);
+    // Unsupported/invalid fog packets and sticky shader failure must not
+    // touch normal bindings, output, or the depth buffer.
+    b.fogGrid.pop_back(); assert(!pass.Draw(b,W,H,false));restored();
+    b.fogGrid.push_back({0,0,1,0}); pass.fogFailed=true;
+    assert(!pass.Draw(b,W,H,false));restored();
+    pass.Release();restored();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0); glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
+    glDeleteFramebuffers(2,fb);glDeleteTextures(2,surfaces);glDeleteTextures(4,textures);
+    glDeleteVertexArrays(1,&vao);glDeleteBuffers(1,&vbo);
+    std::printf("PASS exact GLPass cold/warm fog + fallback: %u changed pixels, untouched depth and restored backend bindings/state\n",changed);
+    std::fflush(stdout);
+}

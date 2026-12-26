@@ -22,6 +22,10 @@
 #include "fast/resource/type/Texture.h"
 #include "fast/RenderCostProbe.h"
 #include "fast/VertexInterpolation.h"
+#include "fast/medallion_eye_flames.h"
+#include "fast/FieldGrass.h"
+#include "fast/FieldWetness.h"
+#include "fast/FieldFog.h"
 #include "ship/resource/Resource.h"
 
 // TODO figure out why changing these to 640x480 makes the game only render in a quarter of the window
@@ -29,9 +33,9 @@
 #define SCREEN_HEIGHT 240
 
 // SOH [Enhancement] Max floats packed per vertex into the Fast3D VBO, sized for the largest layout
-// (including toon lighting's world-space normal attribute). The interpreter packs from this and every
+// (including the lit form normal, position and up to seven RGBA combiner inputs). The interpreter packs from this and every
 // backend sizes its vertex buffers from it, so they stay in lockstep — change it in one place only.
-#define VBO_MAX_FLOATS_PER_VERTEX 40
+#define VBO_MAX_FLOATS_PER_VERTEX 54
 #define TRIANGLE_BATCH_MAX_TRIANGLES 256
 
 #include <stdint.h>
@@ -90,11 +94,39 @@ enum class ShaderOpts {
     TEXEL1_BLEND,
     PRIM_DEPTH,
     PRISM_SHADER, // 16-bit width
-    TOON = 33, // Preserve Prism shader id bits 17..32.
+    TOON = 33,    // Preserve Prism shader id bits 17..32.
     MODEL_OPACITY,
+    SHADOW_EYE,
+    SHADOW_IRIS_ALPHA,
+    SHADOW_EYE_APERTURE,
+    SHADOW_SURFACE,
+    SHADOW_HAIR,
+    SHADOW_HAIR_MASK,
+    SHADOW_EYE_CUTOUT,
+    HYDROMANCER,
+    HYDROMANCER_EYE,
+    LUMINARY,
+    LUMINARY_EYE,
+    SOULWEAVER,
+    SOULWEAVER_ECHO,
+    SOULWEAVER_EYE,
+    ZEPHYR,
+    ZEPHYR_EYE,
+    NIGHTSTALKER,
+    NIGHTSTALKER_EYE,
+    NIGHTSTALKER_HAIR,
+    NIGHTSTALKER_HAIR_MASK,
+    NIGHTSTALKER_VEIL,
+    NIGHTSTALKER_BLINK,
+    PYREBORN,
+    PYREBORN_EYE,
+    PYREBORN_HAIR,
+    PYREBORN_HAIR_MASK,
+    SPIRITUAL_CAUSTIC,
     MAX
 };
 
+static_assert(static_cast<int>(ShaderOpts::MAX) <= 64, "Shader option bits must fit the combiner key");
 #define SHADER_OPT(opt) (uint64_t{1} << static_cast<int>(ShaderOpts::opt))
 #endif
 
@@ -126,6 +158,33 @@ struct CCFeatures {
     bool opt_prim_depth;
     bool opt_toon; // SOH [Enhancement] toon lighting
     bool opt_model_opacity;
+    bool opt_shadow_eye;
+    bool opt_shadow_iris_alpha;
+    bool opt_shadow_eye_aperture;
+    bool opt_shadow_surface;
+    bool opt_shadow_hair;
+    bool opt_shadow_hair_mask;
+    bool opt_shadow_eye_cutout;
+    bool opt_hydromancer;
+    bool opt_hydromancer_eye;
+    bool opt_luminary;
+    bool opt_luminary_eye;
+    bool opt_soulweaver;
+    bool opt_soulweaver_echo;
+    bool opt_soulweaver_eye;
+    bool opt_zephyr;
+    bool opt_zephyr_eye;
+    bool opt_nightstalker;
+    bool opt_nightstalker_eye;
+    bool opt_nightstalker_hair;
+    bool opt_nightstalker_hair_mask;
+    bool opt_nightstalker_veil;
+    bool opt_nightstalker_blink;
+    bool opt_pyreborn;
+    bool opt_pyreborn_eye;
+    bool opt_pyreborn_hair;
+    bool opt_pyreborn_hair_mask;
+    bool opt_spiritual_caustic;
     bool usedTextures[2];
     bool used_masks[2];
     bool used_blend[2];
@@ -240,6 +299,7 @@ struct LoadedVertex {
     // SOH [Enhancement] World-space vertex position (object x modelview, camera lives in the projection
     // matrix). Captured for the actor-shadow pass so geometry can be flattened onto the ground plane.
     float wx, wy, wz;
+    float shadowLight = 0.5f; // Surface lighting independent of atlas RGB and material prim colors.
 };
 
 struct RawTexMetadata {
@@ -249,6 +309,12 @@ struct RawTexMetadata {
     Fast::TextureType type;
     uint8_t autumnForestLayer = 0; // Requested forest identity survives private .meta payload paths.
     uint8_t zoraCosmeticLayer = 0;
+    bool fieldGrass = false;
+    bool playerEyeSegment = false;
+    std::shared_ptr<Fast::Texture> shadowOriginal = {};
+    uint8_t wetSurfaceMaterial = 0; // Canonical render-tile identity, including redirected HD replacements.
+    uint8_t wetSurfaceFamily = 0; // Material mode + 1; zero means unknown.
+    uint8_t fieldGrassFamily = 0; // 1=OoT, 2=MM, 0=unknown.
 };
 
 #define MAX_LIGHTS 32
@@ -565,6 +631,14 @@ class Interpreter {
     // world-space triangles (projected along the toon key direction) and accumulate it for the frame —
     // nothing draws here. Called at each per-object boundary; RenderShadowVolumes draws the batch.
     void FlushToonShadow();
+    void MedallionEyeScope(uint32_t encodedMode);
+    void DrawMedallionEyeFlames();
+    FieldWater::FrameProbe mFieldProbe;
+    FieldWater::Batch mFieldWater;
+    FieldWetness::Capture mFieldWetness;
+    FieldFog::Capture mFieldFog;
+    FieldGrass::Meadow mFieldGrass;
+    void DrawFieldGrass();
     // SOH [Enhancement] Actor shadow: draw all volumes accumulated this frame (batched z-fail stencil +
     // composite), then clear them. Called once per frame at the pre-actor hook so shadows fall only on the
     // environment (no self-shadow / no shadowing other actors).
@@ -728,6 +802,21 @@ class Interpreter {
     typedef size_t ShaderId;
     std::stack<ShaderId> mShaderStack;
     std::vector<float> mModelOpacity;
+    std::vector<RGBA> mModelTint;
+    // Native opaque/XLU material pairs. Deferred effect captures cannot
+    // cross graphics runs or an unbounded number of models.
+    uint16_t mMedallionEyeStream = 0;
+    MedallionEyes::Capture mMedallionEyeCapture{};
+    std::array<MedallionEyes::Capture, 8> mMedallionEyePending{};
+    size_t mMedallionEyeRead = 0, mMedallionEyeWrite = 0;
+    // The 0x800 marker arms one draw scope. Never share the actor frame with echoes.
+    struct MedallionFrame {
+        float x, y, z, rightX, rightZ, inverseHeight;
+    };
+    MedallionFrame mPendingFormFrame{}, mFormFrame{};
+    uint8_t mHydromancerMode = 0;
+    bool mSpiritualStoneCaustics = false;
+    float mHydromancerView[3][3] = {{1,0,0}, {0,1,0}, {0,0,1}};
     float CurrentModelOpacity() const {
         return mModelOpacity.empty() ? 1.0f : mModelOpacity.back();
     }

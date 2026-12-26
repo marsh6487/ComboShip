@@ -33,6 +33,7 @@ static PlayState *gPlayState;
 static void Play_Main(GameState *state);
 static void playerUpdate(void) {}
 static int minimal, enabled, hidden = 1, blocked, inCutscene, hookAllows = 1;
+static bool banjoEquipped;
 static int minimapDisabled, mapUpdates, sLastRoomNum, playerFloor, toggles, sounds, mainCalls, events, lastSound;
 static int R_PAUSE_BG_PRERENDER_STATE;
 static struct { void *mapDataScene, *minimapCurTex, *minimapPrevTex;
@@ -84,6 +85,9 @@ static int CVarGetInteger(const char *name, int value) {
 }
 static int UiVisibility_IsEnabled(void) { return enabled; }
 static int UiVisibility_IsHidden(void) { return enabled && hidden; }
+static bool BanjoMask_IsEquipped(const PlayState* play, const Player* player) {
+    return player == GET_PLAYER(play) && banjoEquipped;
+}
 static void UiVisibility_Toggle(void) { if (enabled) { hidden ^= 1; ++toggles; } }
 static int Play_InCsMode(PlayState *play) { return inCutscene; }
 static int MapDisp_IsMinimapToggleBlocked(PlayState *play) { return blocked; }
@@ -116,6 +120,7 @@ static void reset(PlayState *play) {
     play->state.input[0].press.button = BTN_L;
     minimal = enabled = blocked = inCutscene = minimapDisabled = sounds = toggles = events = mainCalls = 0;
     hidden = hookAllows = 1;
+    banjoEquipped = false;
 }
 int main(void) {
     PlayState play;
@@ -130,6 +135,14 @@ int main(void) {
     assert(minimapDisabled == 1 && sounds == 1); // Minimal also works without a map.
     GameState_Update(&play.state);
     assert(minimapDisabled == 0 && sounds == 2);
+    reset(&play);
+    banjoEquipped = true;
+    minimal = 1;
+    GameState_Update(&play.state);
+    assert(minimapDisabled == 0 && sounds == 0);
+    enabled = 1;
+    GameState_Update(&play.state);
+    assert(minimapDisabled == 0 && toggles == 0 && UiVisibility_IsHidden() && sounds == 0);
     reset(&play); enabled = minimal = blocked = 1;
     GameState_Update(&play.state);
     assert(toggles == 1 && !UiVisibility_IsHidden() && minimapDisabled == 0 && sounds == 1 && lastSound == 11);

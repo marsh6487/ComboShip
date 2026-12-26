@@ -26,6 +26,7 @@
 #include "ship/Context.h"
 #include "ship/resource/factory/ShaderFactory.h"
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_glow.h"
 #include "ship/config/ConsoleVariable.h"
 
 namespace Fast {
@@ -63,7 +64,15 @@ void GfxRenderingAPIOGL::SetUniforms(ShaderProgram* prg) const {
 }
 
 void GfxRenderingAPIOGL::SetPerDrawUniforms() {
+    if (mCurrentShaderProgram->medallionTimeLocation >= 0) {
+        glUniform1f(mCurrentShaderProgram->medallionTimeLocation, mMedallionSeconds);
+        const auto& fb = mFrameBuffers[mCurrentFrameBuffer];
+        mMedallion.Bind(mCurrentShaderProgram->medallionScene, fb.fbo, fb.width, fb.height);
+    }
     glUniform1f(mCurrentShaderProgram->prim_depth_location, mCurrentPrimDepth);
+    if (mCurrentShaderProgram->shadowEyePhaseLocation >= 0) {
+        glUniform1f(mCurrentShaderProgram->shadowEyePhaseLocation, mShadowEyePhase);
+    }
     if (mCurrentShaderProgram->model_opacity_location >= 0) {
         glUniform1f(mCurrentShaderProgram->model_opacity_location, mCurrentModelOpacity);
     }
@@ -268,7 +277,35 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
         { "o_grayscale", cc_features.opt_grayscale },
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
+        { "o_medallion", UsesMedallionField(cc_features) },
         { "o_model_opacity", cc_features.opt_model_opacity },
+        { "o_shadow_eye", cc_features.opt_shadow_eye },
+        { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
+        { "o_shadow_eye_aperture", cc_features.opt_shadow_eye_aperture },
+        { "o_shadow_surface", cc_features.opt_shadow_surface },
+        { "o_shadow_hair", cc_features.opt_shadow_hair },
+        { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
+        { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
+        { "o_hydromancer", cc_features.opt_hydromancer },
+        { "o_hydromancer_eye", cc_features.opt_hydromancer_eye },
+        { "o_luminary", cc_features.opt_luminary },
+        { "o_luminary_eye", cc_features.opt_luminary_eye },
+        { "o_soulweaver", cc_features.opt_soulweaver },
+        { "o_soulweaver_echo", cc_features.opt_soulweaver_echo },
+        { "o_soulweaver_eye", cc_features.opt_soulweaver_eye },
+        { "o_zephyr", cc_features.opt_zephyr },
+        { "o_zephyr_eye", cc_features.opt_zephyr_eye },
+        { "o_nightstalker", cc_features.opt_nightstalker },
+        { "o_nightstalker_eye", cc_features.opt_nightstalker_eye },
+        { "o_nightstalker_hair", cc_features.opt_nightstalker_hair },
+        { "o_nightstalker_hair_mask", cc_features.opt_nightstalker_hair_mask },
+        { "o_nightstalker_veil", cc_features.opt_nightstalker_veil },
+        { "o_nightstalker_blink", cc_features.opt_nightstalker_blink },
+        { "o_pyreborn", cc_features.opt_pyreborn },
+        { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
+        { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
+        { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
+        { "o_spiritual_caustic", cc_features.opt_spiritual_caustic },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },
@@ -368,6 +405,7 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
                                      { "o_fog", cc_features.opt_fog },
                                      { "o_grayscale", cc_features.opt_grayscale },
                                      { "o_toon", cc_features.opt_toon },
+                                     { "o_medallion", UsesMedallionField(cc_features) },
                                      { "o_alpha", cc_features.opt_alpha },
                                      { "o_inputs", cc_features.numInputs },
                                      { "update_floats", (InvokeFunc)UpdateFloats },
@@ -420,6 +458,10 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
 }
 
 void GfxRenderingAPIOGL::ClearShaderCache() {
+    mMedallion.Release();
+#ifndef USE_OPENGLES
+    mFieldWaterPass.Release();
+#endif
     mShaderProgramPool.clear();
 }
 
@@ -510,6 +552,11 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
         ++cnt;
     }
 
+    if (UsesMedallionField(cc_features)) {
+        prg->attribLocations[cnt] = glGetAttribLocation(shader_program, "aFormPosition");
+        prg->attribSizes[cnt] = 3;
+        ++cnt;
+    }
     for (int i = 0; i < cc_features.numInputs; i++) {
         char name[16];
         snprintf(name, sizeof(name), "aInput%d", i + 1);
@@ -531,6 +578,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
 
     prg->frameCountLocation = glGetUniformLocation(shader_program, "frame_count");
     prg->noiseScaleLocation = glGetUniformLocation(shader_program, "noise_scale");
+    prg->shadowEyePhaseLocation = glGetUniformLocation(shader_program, "shadow_eye_phase");
     prg->prim_depth_location = glGetUniformLocation(shader_program, "prim_depth");
     prg->model_opacity_location =
         cc_features.opt_model_opacity ? glGetUniformLocation(shader_program, "model_opacity") : -1;
@@ -539,7 +587,7 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
     prg->texture_filtering_location = glGetUniformLocation(shader_program, "texture_filtering");
 
     // SOH [Enhancement] Toon lighting uniforms
-    prg->opt_toon = cc_features.opt_toon;
+    prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn;
     prg->toon_light_dir_location = glGetUniformLocation(shader_program, "toon_light_dir");
     prg->toon_light_color_location = glGetUniformLocation(shader_program, "toon_light_color");
     prg->toon_ambient_location = glGetUniformLocation(shader_program, "toon_ambient");
@@ -550,6 +598,12 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
     prg->toon_debug_location = glGetUniformLocation(shader_program, "toon_debug");
 
     LoadShader(prg);
+    if (UsesMedallionField(cc_features)) {
+        prg->medallionTimeLocation = glGetUniformLocation(shader_program, "medallion_seconds");
+        prg->medallionScene = cc_features.opt_hydromancer;
+        glUniform1i(glGetUniformLocation(shader_program, "medallionField"), 6);
+        glUniform1i(glGetUniformLocation(shader_program, "medallionScene"), 7);
+    }
 
     if (cc_features.usedTextures[0]) {
         GLint sampler_location = glGetUniformLocation(shader_program, "uTex0");
@@ -699,6 +753,13 @@ void GfxRenderingAPIOGL::SubmitIndexedTriangles(const uint16_t* indices, size_t 
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indexCount * sizeof(uint16_t), indices, GL_STREAM_DRAW);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_SHORT, nullptr);
 }
+
+#ifndef USE_OPENGLES
+bool GfxRenderingAPIOGL::DrawFieldWater(const FieldWater::Batch& batch) {
+    const auto& fb = mFrameBuffers[mCurrentFrameBuffer];
+    return fb.has_depth_buffer && mFieldWaterPass.Draw(batch, fb.width, fb.height, fb.invertY);
+}
+#endif
 
 void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
     DrawTrianglesInternal(buf_vbo, buf_vbo_len, buf_vbo_num_tris, nullptr);
@@ -853,6 +914,9 @@ void GfxRenderingAPIOGL::OnResize() {
 void GfxRenderingAPIOGL::StartFrame() {
     mStencilMode = (int)StencilMode::Off;
     mFrameCount++;
+    mShadowEyePhase = GetShadowEyeGlowPhase();
+    mMedallionSeconds = MedallionSeconds();
+    mMedallion.BeginFrame();
     mLastStencilMode = -1; // SOH [Enhancement] re-apply stencil state on the frame's first draw
 }
 

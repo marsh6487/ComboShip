@@ -608,6 +608,8 @@ u8 CustomItems_IsCloneDraw(void);
  * @return 1 if blocked
  */
 s32 CustomItems_IsBlocked(Player* player, PlayState* play);
+u8 Cane_UltrahandOwnsInput(PlayState* play);
+void Cane_FilterPlayerInput(PlayState* play, Input* input);
 
 // Native A/scripted stow bridge for custom item state that also owns an in-hand model.
 s32 CustomItems_HasStowableHeldItem(Player* player);

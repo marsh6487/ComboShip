@@ -1,5 +1,6 @@
 #include <libultraship/libultra.h>
 #include "global.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "vt.h"
 
 #include <string.h>
@@ -39,6 +40,11 @@ s32 Camera_UpdateWater(Camera* camera);
 
 #include "z_camera_data.inc"
 #include <libultraship/bridge/consolevariablebridge.h>
+
+static bool Camera_TargetPressed(PlayState* play) {
+    return CHECK_BTN_ALL(play->state.input[0].press.button, BTN_Z) &&
+           !BanjoMask_OwnsCameraShoulder(play, GET_PLAYER(play));
+}
 
 /*===============================================================*/
 
@@ -3701,8 +3707,7 @@ s32 Camera_KeepOn3(Camera* camera) {
             CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CDOWN) ||
             CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
             CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
-            CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
-            CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_Z)) {
+            CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) || Camera_TargetPressed(D_8015BD7C)) {
             camera->unk_14C |= 4;
             camera->unk_14C &= ~8;
         }
@@ -5011,8 +5016,7 @@ s32 Camera_Unique3(Camera* camera) {
                 CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CDOWN) ||
                 CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
                 CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
-                CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
-                CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_Z)) {
+                CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) || Camera_TargetPressed(D_8015BD7C)) {
                 camera->animState++;
             } else {
                 break;
@@ -5120,7 +5124,7 @@ s32 Camera_Unique0(Camera* camera) {
                     CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
                     CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
                     CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
-                    CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_Z))) {
+                    Camera_TargetPressed(D_8015BD7C))) {
             camera->dist = OLib_Vec3fDist(&camera->at, eye);
             camera->posOffset.x = camera->at.x - playerPosRot->pos.x;
             camera->posOffset.y = camera->at.y - playerPosRot->pos.y;
@@ -5146,8 +5150,7 @@ s32 Camera_Unique0(Camera* camera) {
              CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CDOWN) ||
              CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
              CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
-             CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
-             CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_Z))) {
+             CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) || Camera_TargetPressed(D_8015BD7C))) {
             camera->dist = OLib_Vec3fDist(&camera->at, &camera->eye);
             camera->posOffset.x = camera->at.x - playerPosRot->pos.x;
             camera->posOffset.y = camera->at.y - playerPosRot->pos.y;
@@ -6036,8 +6039,7 @@ s32 Camera_Demo3(Camera* camera) {
                    CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CDOWN) ||
                    CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
                    CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
-                   CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
-                   CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_Z)) &&
+                   CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) || Camera_TargetPressed(D_8015BD7C)) &&
                   camera->unk_14C & 8)) {
                 goto skipeyeUpdate;
             }
@@ -7023,17 +7025,17 @@ s32 Camera_Special9(Camera* camera) {
 
             // SOH [Enhancement] VB_RELEASE_DOORC_CAMERA lets free look hand the door peek camera
             // back on right-stick input (see soh/Enhancements/camera/FreeLookDoorCamRelease.cpp).
-            if (GameInteractor_Should(
-                    VB_RELEASE_DOORC_CAMERA,
-                    camera->xzSpeed > 0.001f || CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_A) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_B) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CLEFT) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CDOWN) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
-                        CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_Z) || params->interfaceFlags & 0x8,
-                    camera)) {
+            if (GameInteractor_Should(VB_RELEASE_DOORC_CAMERA,
+                                      camera->xzSpeed > 0.001f ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_A) ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_B) ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CLEFT) ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CDOWN) ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CUP) ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_CRIGHT) ||
+                                          CHECK_BTN_ALL(D_8015BD7C->state.input[0].press.button, BTN_R) ||
+                                          Camera_TargetPressed(D_8015BD7C) || params->interfaceFlags & 0x8,
+                                      camera)) {
 
                 Camera_ChangeSettingFlags(camera, camera->prevSetting, 2);
                 camera->unk_14C |= (0x4 | 0x2);

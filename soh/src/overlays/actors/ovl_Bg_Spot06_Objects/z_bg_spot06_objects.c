@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_spot06_objects.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_spot06_objects/object_spot06_objects.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -461,9 +462,9 @@ void BgSpot06Objects_DrawLakeHyliaWater(BgSpot06Objects* this, PlayState* play) 
     gDPSetEnvColor(POLY_XLU_DISP++, 255, 255, 255, 128);
 
     if ((this->lakeHyliaWaterLevel < -680.0f) && (gSaveContext.sceneLayer < 4)) {
-        gSPDisplayList(POLY_XLU_DISP++, gLakeHyliaLowWaterDL);
+        SceneWater_DrawSurface(play, gLakeHyliaLowWaterDL, false);
     } else {
-        gSPDisplayList(POLY_XLU_DISP++, gLakeHyliaHighWaterDL);
+        SceneWater_DrawSurface(play, gLakeHyliaHighWaterDL, false);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);

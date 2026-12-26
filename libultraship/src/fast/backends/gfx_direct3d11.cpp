@@ -23,6 +23,7 @@
 
 #include "fast/backends/gfx_window_manager_api.h"
 #include "fast/backends/gfx_direct3d_common.h"
+#include "fast/backends/MedallionResources.h"
 
 #define DECLARE_GFX_DXGI_FUNCTIONS
 #include "fast/backends/gfx_dxgi.h"
@@ -36,6 +37,8 @@
 
 #include "fast/backends/gfx_rendering_api.h"
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_glow.h"
+#include "fast/FieldWaterShader.h"
 
 #include <prism/processor.h>
 #include "ship/config/ConsoleVariable.h"
@@ -314,6 +317,7 @@ static bool CreateDeviceFunc(class GfxRenderingAPIDX11* self, bool SoftwareRende
 };
 
 void GfxRenderingAPIDX11::Init() {
+    mFieldWaterPass = {};
     ResetGpuTiming();
     for (auto& state : mDepthStencilStates) state.Reset();
     mStencilMode = (int)StencilMode::Off;
@@ -574,7 +578,7 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
 
     // Input Layout
 
-    D3D11_INPUT_ELEMENT_DESC ied[16];
+    D3D11_INPUT_ELEMENT_DESC ied[18];
     uint8_t ied_index = 0;
     ied[ied_index++] = {
         "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0
@@ -624,6 +628,10 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
             "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0
         };
     }
+    if (UsesMedallionField(cc_features)) {
+        ied[ied_index++] = { "FORMPOSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D11_APPEND_ALIGNED_ELEMENT,
+                             D3D11_INPUT_PER_VERTEX_DATA, 0 };
+    }
     for (unsigned int i = 0; i < cc_features.numInputs; i++) {
         DXGI_FORMAT format = cc_features.opt_alpha ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R32G32B32_FLOAT;
         ied[ied_index++] = { "INPUT", i, format, 0, D3D11_APPEND_ALIGNED_ELEMENT, D3D11_INPUT_PER_VERTEX_DATA, 0 };
@@ -659,7 +667,9 @@ struct ShaderProgram* GfxRenderingAPIDX11::CreateAndLoadNewShader(uint64_t shade
     prg->shader_id1 = shader_id1;
     prg->numInputs = cc_features.numInputs;
     prg->numFloats = GetShaderVertexLayout(cc_features).numFloats;
-    prg->opt_toon = cc_features.opt_toon; // SOH [Enhancement] toon lighting
+    prg->medallion = UsesMedallionField(cc_features);
+    prg->medallionScene = prg->medallion && cc_features.opt_hydromancer;
+    prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn; // SOH [Enhancement] toon lighting
     prg->usedTextures[0] = cc_features.usedTextures[0];
     prg->usedTextures[1] = cc_features.usedTextures[1];
     prg->usedTextures[2] = cc_features.used_masks[0];
@@ -830,6 +840,235 @@ void GfxRenderingAPIDX11::SubmitIndexedTriangles(const uint16_t* indices, size_t
     mContext->DrawIndexed(static_cast<UINT>(indexCount), 0, 0);
 }
 
+// A single GPU color snapshot plus the existing scene depth SRV. The
+// read-only DSV allows hardware occlusion during the same draw. No CPU
+// readback, scene replay or collision/waterbox substitution.
+bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
+    auto& fb = mFrameBuffers[mCurrentFramebuffer];
+    auto& dst = mTextures[fb.texture_id];
+    auto& w = mFieldWaterPass;
+    if (!fb.render_target_view || (!batch.lightMode && !fb.depth_stencil_srv) || !fb.depth_stencil_view || !dst.texture ||
+        !mD3dCompile || batch.vertices.empty() ||
+        batch.vertices.size() > (batch.params.fog[3] > 1.5f ? FieldWater::MaxWetTriangles : TRIANGLE_BATCH_MAX_TRIANGLES) * 3)
+        return false;
+    const bool ms = fb.msaa_level > 1;
+    const bool fog = batch.FogMode();
+    if (batch.params.fog[3]>2.5f && (!fog || (w.fogFailed && ms==w.msaa))) return false;
+    if (w.failed && ms == w.msaa) return false;
+    if (!w.vs || ms != w.msaa) {
+        w = {};
+        w.msaa = ms;
+        w.failed = true;
+        std::string source = FieldWater::Source(true, ms);
+        auto compile = [&](const char* entry, const char* target, ID3DBlob** blob) {
+            ComPtr<ID3DBlob> error;
+            HRESULT hr = mD3dCompile(source.data(), source.size(), nullptr, nullptr, nullptr, entry, target,
+                                     D3DCOMPILE_OPTIMIZATION_LEVEL2, 0, blob, error.GetAddressOf());
+            if (FAILED(hr)) {
+                SPDLOG_WARN("Field water shader {} unavailable: {}", entry,
+                            error ? static_cast<const char*>(error->GetBufferPointer()) : "unknown compiler error");
+            }
+            return SUCCEEDED(hr);
+        };
+        ComPtr<ID3DBlob> vs, ps;
+        if (!compile("WaterVS", ms ? "vs_4_1" : "vs_4_0", vs.GetAddressOf()) ||
+            !compile("WaterPS", ms ? "ps_4_1" : "ps_4_0", ps.GetAddressOf())) return false;
+        if (FAILED(mDevice->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, w.vs.GetAddressOf())) ||
+            FAILED(mDevice->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, w.ps.GetAddressOf())))
+            return false;
+        D3D11_INPUT_ELEMENT_DESC attrs[] = {
+            { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+        };
+        if (FAILED(mDevice->CreateInputLayout(attrs, 3, vs->GetBufferPointer(), vs->GetBufferSize(),
+                                              w.layout.GetAddressOf()))) return false;
+        D3D11_BUFFER_DESC bd{};
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * FieldWater::MaxWetTriangles;
+        bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.vb.GetAddressOf()))) return false;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        bd.ByteWidth = sizeof(FieldWater::Uniforms);
+        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.cb.GetAddressOf()))) return false;
+        D3D11_SAMPLER_DESC sd{};
+        sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sd.MaxLOD = D3D11_FLOAT32_MAX;
+        sd.MaxAnisotropy = 1;
+        if (FAILED(mDevice->CreateSamplerState(&sd, w.border.GetAddressOf()))) return false;
+        sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        if (FAILED(mDevice->CreateSamplerState(&sd, w.wrap.GetAddressOf()))) return false;
+        D3D11_BLEND_DESC blendDesc{};
+        auto& target = blendDesc.RenderTarget[0];
+        target.BlendEnable = TRUE;
+        target.SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        target.DestBlend = target.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        target.SrcBlendAlpha = D3D11_BLEND_ONE;
+        target.BlendOp = target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (FAILED(mDevice->CreateBlendState(&blendDesc, w.alpha.GetAddressOf()))) return false;
+        D3D11_DEPTH_STENCIL_DESC ds{};
+        ds.DepthEnable = TRUE;
+        ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        ds.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+        if (FAILED(mDevice->CreateDepthStencilState(&ds, w.depth.GetAddressOf()))) return false;
+        D3D11_RASTERIZER_DESC rs{};
+        rs.FillMode = D3D11_FILL_SOLID;
+        rs.CullMode = D3D11_CULL_NONE;
+        rs.ScissorEnable = TRUE;
+        rs.MultisampleEnable = ms;
+        if (FAILED(mDevice->CreateRasterizerState(&rs, w.raster.GetAddressOf()))) return false;
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = td.Height = FieldWater::Tile;
+        td.ArraySize = td.SampleDesc.Count = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+        td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+        ComPtr<ID3D11Texture2D> tile;
+        if (FAILED(mDevice->CreateTexture2D(&td, nullptr, tile.GetAddressOf())) ||
+            FAILED(mDevice->CreateShaderResourceView(tile.Get(), nullptr, w.waves.GetAddressOf()))) return false;
+        mContext->UpdateSubresource(tile.Get(), 0, nullptr, FieldWater::Waves().data(), 4 * FieldWater::Tile, 0);
+        mContext->GenerateMips(w.waves.Get());
+        w.failed = false;
+    }
+    if (fog && !w.fogPs) {
+        w.fogFailed = true;
+        const std::string source = FieldWater::Source(true, ms, true);
+        ComPtr<ID3DBlob> blob, error;
+        const HRESULT result=mD3dCompile(source.data(),source.size(),nullptr,nullptr,nullptr,"WaterPS",
+            ms?"ps_4_1":"ps_4_0",D3DCOMPILE_OPTIMIZATION_LEVEL2,0,blob.GetAddressOf(),error.GetAddressOf());
+        if (FAILED(result)) {
+            SPDLOG_WARN("Interactive fog shader unavailable: {}",
+                error?static_cast<const char*>(error->GetBufferPointer()):"unknown compiler error");
+            return false;
+        }
+        if (FAILED(mDevice->CreatePixelShader(blob->GetBufferPointer(),blob->GetBufferSize(),nullptr,w.fogPs.GetAddressOf())))
+            return false;
+        D3D11_TEXTURE2D_DESC grid{};
+        grid.Width=grid.Height=FieldWater::FogTile;
+        grid.MipLevels=grid.ArraySize=grid.SampleDesc.Count=1;
+        grid.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        grid.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(mDevice->CreateTexture2D(&grid,nullptr,w.fogTexture.GetAddressOf())) ||
+            FAILED(mDevice->CreateShaderResourceView(w.fogTexture.Get(),nullptr,w.fogGrid.GetAddressOf()))) return false;
+        D3D11_DEPTH_STENCIL_DESC ds{};
+        ds.DepthEnable=FALSE;
+        ds.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
+        ds.DepthFunc=D3D11_COMPARISON_ALWAYS;
+        if (FAILED(mDevice->CreateDepthStencilState(&ds,w.noDepth.GetAddressOf()))) return false;
+        w.fogFailed = false;
+    }
+    if (fog) {
+        mContext->UpdateSubresource(w.fogTexture.Get(),0,nullptr,batch.fogGrid.data(),
+            FieldWater::FogTile*sizeof(batch.fogGrid[0]),0);
+    }
+    D3D11_TEXTURE2D_DESC desc{};
+    dst.texture->GetDesc(&desc);
+    if (!batch.lightMode && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
+        w.scene.Reset();
+        w.color.Reset();
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        desc.SampleDesc = { 1, 0 };
+        desc.MiscFlags = 0;
+        if (FAILED(mDevice->CreateTexture2D(&desc, nullptr, w.color.GetAddressOf())) ||
+            FAILED(mDevice->CreateShaderResourceView(w.color.Get(), nullptr, w.scene.GetAddressOf()))) return false;
+        w.width = desc.Width;
+        w.height = desc.Height;
+        w.format = desc.Format;
+    }
+    if (!batch.lightMode && w.sourceDepth.Get() != fb.depth_stencil_view.Get()) {
+        w.readDepth.Reset();
+        w.sourceDepth.Reset();
+        D3D11_DEPTH_STENCIL_VIEW_DESC view{};
+        fb.depth_stencil_view->GetDesc(&view);
+        view.Flags |= D3D11_DSV_READ_ONLY_DEPTH;
+        ComPtr<ID3D11Resource> depth;
+        fb.depth_stencil_view->GetResource(depth.GetAddressOf());
+        if (FAILED(mDevice->CreateDepthStencilView(depth.Get(), &view, w.readDepth.GetAddressOf()))) return false;
+        w.sourceDepth = fb.depth_stencil_view;
+    }
+    auto upload = [&](ID3D11Buffer* buffer, const void* data, size_t size) {
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(mContext->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+        memcpy(mapped.pData, data, size);
+        mContext->Unmap(buffer, 0);
+        return true;
+    };
+    auto u = batch.params;
+    u.Target(float(desc.Width), float(desc.Height), true);
+    if (!upload(w.vb.Get(), batch.vertices.data(), sizeof(FieldWater::Vertex)*batch.vertices.size()) ||
+        !upload(w.cb.Get(), &u, sizeof(u))) return false;
+
+    // Preserve the actual bindings. The regular path caches them across
+    // indexed and non-indexed draws and may skip redundant state changes.
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11Buffer> vb, cb;
+    ComPtr<ID3D11BlendState> blend;
+    ComPtr<ID3D11DepthStencilState> depth;
+    ComPtr<ID3D11RasterizerState> raster;
+    UINT stride, offset, mask, ref;
+    FLOAT factor[4];
+    D3D11_PRIMITIVE_TOPOLOGY topo;
+    ID3D11ShaderResourceView* oldViews[4]{};
+    ID3D11SamplerState* oldSamplers[2]{};
+    mContext->VSGetShader(vs.GetAddressOf(), nullptr, nullptr);
+    mContext->PSGetShader(ps.GetAddressOf(), nullptr, nullptr);
+    mContext->IAGetInputLayout(layout.GetAddressOf());
+    mContext->IAGetPrimitiveTopology(&topo);
+    mContext->IAGetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+    mContext->PSGetConstantBuffers(0, 1, cb.GetAddressOf());
+    mContext->PSGetShaderResources(0, 4, oldViews);
+    mContext->PSGetSamplers(0, 2, oldSamplers);
+    mContext->OMGetDepthStencilState(depth.GetAddressOf(), &ref);
+    mContext->OMGetBlendState(blend.GetAddressOf(), factor, &mask);
+    mContext->RSGetState(raster.GetAddressOf());
+
+    if (!batch.lightMode) {
+        mContext->OMSetRenderTargets(0, nullptr, nullptr);
+        if (ms) mContext->ResolveSubresource(w.color.Get(), 0, dst.texture.Get(), 0, w.format);
+        else mContext->CopyResource(w.color.Get(), dst.texture.Get());
+        mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), w.readDepth.Get());
+    }
+    mContext->OMSetDepthStencilState(fog?w.noDepth.Get():w.depth.Get(), 0);
+    mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
+    mContext->RSSetState(w.raster.Get());
+    mContext->VSSetShader(w.vs.Get(), nullptr, 0);
+    mContext->PSSetShader(fog?w.fogPs.Get():w.ps.Get(), nullptr, 0);
+    mContext->IASetInputLayout(w.layout.Get());
+    mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    UINT vertexSize = sizeof(FieldWater::Vertex), zero = 0;
+    mContext->IASetVertexBuffers(0, 1, w.vb.GetAddressOf(), &vertexSize, &zero);
+    mContext->PSSetConstantBuffers(0, 1, w.cb.GetAddressOf());
+    ID3D11ShaderResourceView* views[] = { batch.lightMode ? nullptr : w.scene.Get(),
+                                          batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get(),
+                                          fog ? w.fogGrid.Get() : nullptr };
+    ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };
+    mContext->PSSetShaderResources(0, 4, views);
+    mContext->PSSetSamplers(0, 2, samplers);
+    mContext->Draw(UINT(batch.vertices.size()), 0);
+
+    mContext->PSSetShaderResources(0, 4, oldViews);
+    mContext->PSSetSamplers(0, 2, oldSamplers);
+    for (auto* v : oldViews) if (v) v->Release();
+    for (auto* s : oldSamplers) if (s) s->Release();
+    mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), fb.depth_stencil_view.Get());
+    mContext->OMSetDepthStencilState(depth.Get(), ref);
+    mContext->OMSetBlendState(blend.Get(), factor, mask);
+    mContext->RSSetState(raster.Get());
+    mContext->VSSetShader(vs.Get(), nullptr, 0);
+    mContext->PSSetShader(ps.Get(), nullptr, 0);
+    mContext->IASetInputLayout(layout.Get());
+    mContext->IASetPrimitiveTopology(topo);
+    mContext->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+    mContext->PSSetConstantBuffers(0, 1, cb.GetAddressOf());
+    return true;
+}
+
 void GfxRenderingAPIDX11::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
     DrawTrianglesInternal(buf_vbo, buf_vbo_len, buf_vbo_num_tris, nullptr);
 }
@@ -844,6 +1083,80 @@ void GfxRenderingAPIDX11::DrawIndexedTriangles(float vertices[], size_t floatCou
         return;
     }
     DrawTrianglesInternal(vertices, floatCount, indexCount / 3, indices);
+}
+
+void GfxRenderingAPIDX11::BindMedallionTextures() {
+    auto& r = mMedallion;
+    if (!r.initialized) {
+        r.initialized = true;
+        D3D11_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+        sampler.MaxAnisotropy = 1;
+        sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampler.MaxLOD = D3D11_FLOAT32_MAX;
+        mDevice->CreateSamplerState(&sampler, r.wrap.GetAddressOf());
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        mDevice->CreateSamplerState(&sampler, r.clamp.GetAddressOf());
+
+        constexpr UINT size = MedallionField::Size;
+        const auto& volume = MedallionField::Data();
+        D3D11_TEXTURE3D_DESC desc{};
+        desc.Width = desc.Height = desc.Depth = size;
+        desc.MipLevels = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{ volume.data(), 4 * size, 4 * size * size };
+        ComPtr<ID3D11Texture3D> texture;
+        if (SUCCEEDED(mDevice->CreateTexture3D(&desc, &data, texture.GetAddressOf()))) {
+            mDevice->CreateShaderResourceView(texture.Get(), nullptr, r.field.GetAddressOf());
+        }
+    }
+
+    if (mShaderProgram->medallionScene && !r.captured) {
+        r.captured = true;
+        r.source = -1;
+        auto& fb = mFrameBuffers[mCurrentFramebuffer];
+        auto* src = mTextures[fb.texture_id].texture.Get();
+        if (src && fb.render_target_view) {
+            // Never write the previous frame's scene while it is still sampled.
+            ID3D11ShaderResourceView* empty = nullptr;
+            mContext->PSSetShaderResources(7, 1, &empty);
+            D3D11_TEXTURE2D_DESC desc{};
+            src->GetDesc(&desc);
+            const bool msaa = desc.SampleDesc.Count > 1;
+            if (!r.scene || r.width != desc.Width || r.height != desc.Height || r.format != desc.Format) {
+                r.scene.Reset();
+                r.color.Reset();
+                desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                desc.SampleDesc = { 1, 0 };
+                desc.MiscFlags = 0;
+                desc.Usage = D3D11_USAGE_DEFAULT;
+                desc.CPUAccessFlags = 0;
+                if (SUCCEEDED(mDevice->CreateTexture2D(&desc, nullptr, r.color.GetAddressOf())) &&
+                    SUCCEEDED(mDevice->CreateShaderResourceView(r.color.Get(), nullptr, r.scene.GetAddressOf()))) {
+                    r.width = desc.Width;
+                    r.height = desc.Height;
+                    r.format = desc.Format;
+                }
+            }
+            if (r.scene) {
+                if (msaa) {
+                    mContext->ResolveSubresource(r.color.Get(), 0, src, 0, desc.Format);
+                } else {
+                    mContext->CopyResource(r.color.Get(), src);
+                }
+                r.source = mCurrentFramebuffer;
+            }
+        }
+    }
+    // Fast3D texture/mask/blend resources occupy t0–t5 and s0–s5.
+    const bool useScene = mShaderProgram->medallionScene && r.source == mCurrentFramebuffer && r.clamp;
+    ID3D11ShaderResourceView* views[] = { r.wrap ? r.field.Get() : nullptr, useScene ? r.scene.Get() : nullptr };
+    ID3D11SamplerState* samplers[] = { r.wrap.Get(), r.clamp.Get() };
+    mContext->PSSetShaderResources(6, 2, views);
+    mContext->PSSetSamplers(6, 2, samplers);
 }
 
 void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris,
@@ -1040,6 +1353,9 @@ void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_
     memcpy(ms.pData, buf_vbo, buf_vbo_len * sizeof(float));
     mContext->Unmap(mVertexBuffer.Get(), 0);
 
+    if (mShaderProgram->medallion) {
+        BindMedallionTextures();
+    }
     uint32_t stride = mShaderProgram->numFloats * sizeof(float);
     uint32_t offset = 0;
 
@@ -1084,6 +1400,9 @@ void GfxRenderingAPIDX11::StartFrame() {
     mContext->PSSetConstantBuffers(0, 4, buffers);
 
     mPerFrameCbData.noise_frame++;
+    mPerFrameCbData.shadow_eye_phase = GetShadowEyeGlowPhase();
+    mPerFrameCbData.medallion_seconds = MedallionSeconds();
+    mMedallion.captured = false;
     if (mPerFrameCbData.noise_frame > 150) {
         // No high values, as noise starts to look ugly
         mPerFrameCbData.noise_frame = 0;
@@ -1684,7 +2003,35 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
         { "o_grayscale", cc_features.opt_grayscale },
         { "o_prim_depth", cc_features.opt_prim_depth },
         { "o_toon", cc_features.opt_toon },
+        { "o_medallion", UsesMedallionField(cc_features) },
         { "o_model_opacity", cc_features.opt_model_opacity },
+        { "o_shadow_eye", cc_features.opt_shadow_eye },
+        { "o_shadow_iris_alpha", cc_features.opt_shadow_iris_alpha },
+        { "o_shadow_eye_aperture", cc_features.opt_shadow_eye_aperture },
+        { "o_shadow_surface", cc_features.opt_shadow_surface },
+        { "o_shadow_hair", cc_features.opt_shadow_hair },
+        { "o_shadow_hair_mask", cc_features.opt_shadow_hair_mask },
+        { "o_shadow_eye_cutout", cc_features.opt_shadow_eye_cutout },
+        { "o_hydromancer", cc_features.opt_hydromancer },
+        { "o_hydromancer_eye", cc_features.opt_hydromancer_eye },
+        { "o_luminary", cc_features.opt_luminary },
+        { "o_luminary_eye", cc_features.opt_luminary_eye },
+        { "o_soulweaver", cc_features.opt_soulweaver },
+        { "o_soulweaver_echo", cc_features.opt_soulweaver_echo },
+        { "o_soulweaver_eye", cc_features.opt_soulweaver_eye },
+        { "o_zephyr", cc_features.opt_zephyr },
+        { "o_zephyr_eye", cc_features.opt_zephyr_eye },
+        { "o_nightstalker", cc_features.opt_nightstalker },
+        { "o_nightstalker_eye", cc_features.opt_nightstalker_eye },
+        { "o_nightstalker_hair", cc_features.opt_nightstalker_hair },
+        { "o_nightstalker_hair_mask", cc_features.opt_nightstalker_hair_mask },
+        { "o_nightstalker_veil", cc_features.opt_nightstalker_veil },
+        { "o_nightstalker_blink", cc_features.opt_nightstalker_blink },
+        { "o_pyreborn", cc_features.opt_pyreborn },
+        { "o_pyreborn_eye", cc_features.opt_pyreborn_eye },
+        { "o_pyreborn_hair", cc_features.opt_pyreborn_hair },
+        { "o_pyreborn_hair_mask", cc_features.opt_pyreborn_hair_mask },
+        { "o_spiritual_caustic", cc_features.opt_spiritual_caustic },
         { "o_textures", M_ARRAY(cc_features.usedTextures, bool, 2) },
         { "o_masks", M_ARRAY(cc_features.used_masks, bool, 2) },
         { "o_blend", M_ARRAY(cc_features.used_blend, bool, 2) },

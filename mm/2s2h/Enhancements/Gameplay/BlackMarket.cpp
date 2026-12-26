@@ -1,4 +1,5 @@
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "BlackMarket.h"
 #include "BlackMarketItems.h"
 #include "BlackMarketResources.h"
@@ -491,12 +492,17 @@ void GiveMarketReceipt(Actor* actor, PlayState* play) {
     if (!sReceipt.Acknowledge(gSaveContext.fileNum, gSaveContext.save.shipSaveInfo.rando.finalSeed, CUSTOM_ITEM_PARAM))
         return;
     // Reward, balance and sold bit enter one synchronous native snapshot.
+    const int walletBeforePayment = gSaveContext.save.saveInfo.playerData.rupees;
     if (!RandoCapacity_InfiniteWallet()) {
         gSaveContext.save.saveInfo.playerData.rupees -= sReceipt.price;
     }
+    const int walletAfterPayment = gSaveContext.save.saveInfo.playerData.rupees;
     CommitPurchase(sSession.state, sReceipt.slot);
     sStockRefreshPending = true;
     SaveManager_SaveCurrentForCombo(true);
+    if (walletAfterPayment < walletBeforePayment) {
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
+    }
     if (CUSTOM_ITEM_FLAGS & CustomItem::GIVE_ITEM_CUTSCENE) {
         CustomMessage::SetActiveCustomMessage(entry.msg, entry);
     } else {

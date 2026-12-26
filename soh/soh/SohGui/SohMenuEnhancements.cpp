@@ -1,8 +1,11 @@
 #include "../../../combo/actors/ZeldaRun.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/hud/CurrentSeasonHud.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
+#include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
+#include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
 #include "combo/gui/ContainerColorsMenu.h"
@@ -41,6 +44,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "macros.h"
+#include "mods/nei_save.h"
 extern PlayState* gPlayState;
 }
 
@@ -917,6 +921,48 @@ void SohMenu::AddMenuEnhancements() {
         .WindowName("Spin Attack##OOT")
         .HideInSearch(true)
         .Options(WindowButtonOptions().EmbedWindow(false).Tooltip("Keep spin attack settings open while playing."));
+    AddWidget(path, SWORD_BEAM_LABEL, WIDGET_CVAR_COMBOBOX)
+        .CVar(SWORD_BEAM_OOT_CVAR)
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap({ { SWORD_BEAM_OFF, "Off" },
+                                 { SWORD_BEAM_FIERCE_DEITY, "Fierce Deity" },
+                                 { SWORD_BEAM_SHADOW, "Shadow" } })
+                     .DefaultIndex(SwordBeam_GetLegacyStyle())
+                     .Tooltip(SWORD_BEAM_TOOLTIP));
+    AddWidget(path, HYDROMANCER_PREVIEW_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(HYDROMANCER_PREVIEW_OOT_CVAR)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(HYDROMANCER_PREVIEW_TOOLTIP));
+    AddWidget(path, SPIRITUAL_STONE_VFX_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(SPIRITUAL_STONE_VFX_OOT_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(SPIRITUAL_STONE_VFX_TOOLTIP));
+    AddWidget(path, SHADOW_PLAYER_LABEL, WIDGET_CVAR_CHECKBOX)
+        .CVar(SHADOW_PLAYER_OOT_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(ShadowPlayer_GetLegacyEnabled()).Tooltip(SHADOW_PLAYER_TOOLTIP));
+    AddWidget(path, "Medallion Appearance", WIDGET_CUSTOM).RaceDisable(false).CustomFunction([](WidgetInfo&) {
+#ifdef COMBO_BUILD
+        if (!::Combo_OotIsForeground()) {
+            MedallionAppearanceMenu::DrawUnavailable("Available while Ocarina of Time is running.");
+            return;
+        }
+#endif
+        if (!gPlayState || !GameInteractor::IsSaveLoaded(false) || gGameState != &gPlayState->state ||
+            !gPlayState->state.running) {
+            MedallionAppearanceMenu::DrawUnavailable("Load a save file to choose a medallion appearance.");
+            return;
+        }
+        const unsigned ownershipMask =
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_WATER) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WATER) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_LIGHT) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_SPIRIT) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SPIRIT) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_FOREST) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_WIND) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_SHADOW) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_SHADOW) : 0) |
+            (CHECK_QUEST_ITEM(QUEST_MEDALLION_FIRE) ? MedallionAppearance_MaskFor(MEDALLION_APPEARANCE_FIRE) : 0);
+        auto* nei = Nei_Save();
+        MedallionAppearanceMenu::Draw(nei->medallionAppearance, nei->medallionCosmeticFlags, ownershipMask);
+    });
     AddWidget(path, "Spin Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CW_SPIN_STYLE_CVAR)
         .Options(ComboboxOptions()
@@ -1105,6 +1151,14 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("PickupCounter"), 0); })
         .Options(FloatSliderOptions().Min(0.65f).Max(1.5f).DefaultValue(1.0f).Format("%.2fx"));
+    AddWidget(path, CurrentSeasonHud::kLabel, WIDGET_CVAR_CHECKBOX)
+        .CVar(CurrentSeasonHud::kEnabledCvar)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(CurrentSeasonHud::kTooltip));
+    AddWidget(path, CurrentSeasonHud::kShowNameLabel, WIDGET_CVAR_CHECKBOX)
+        .CVar(CurrentSeasonHud::kShowNameCvar)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(CurrentSeasonHud::kShowNameTooltip));
     AddWidget(path, "Match HUD Key to Dungeon Color", WIDGET_CVAR_CHECKBOX)
         .CVar(DUNGEON_KEY_HUD_COLOR_CVAR)
         .RaceDisable(false)
@@ -1245,6 +1299,74 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("DisableLinkSpinWithGoronPot"))
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip("Link will not spin when the Goron Pot starts to spin."));
+    AddWidget(path, "Grass and Water", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
+    AddWidget(path, "Dynamic Grass", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Enabled"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Adds windblown grass in Hyrule Field, Kokiri Forest, Sacred Forest Meadow, Lost Woods, Kakariko, "
+            "the Graveyard, Zora's River, Lon Lon Ranch and Lake Hylia. "
+            "Spring flower beds, summer grass, autumn fallen leaves and the original white winter grass. "
+            "Decorative ground cover cannot be cut."));
+    AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Density"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(1).Max(3).DefaultValue(2).Format("%d").Tooltip(
+            "1 favors performance, 2 balances detail and speed, 3 gives the densest coverage."));
+    AddWidget(path, "Grass Draw Distance", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Distance"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(6).Max(20).DefaultValue(14).Format("%d").Tooltip(
+            "Range in adult player heights. Lower this to reduce distant grass work."));
+    AddWidget(path, "Hyrule Field Distant Grass", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.Distant"))
+        .RaceDisable(false)
+        .Options(
+            ComboboxOptions()
+                .ComboMap({ { 0, "Off" }, { 1, "Light" }, { 2, "Dense" } })
+                .DefaultIndex(1)
+                .Tooltip("Adds a third grass layer beyond the usual distance. Light is recommended for performance."));
+    AddWidget(path, "Dynamic Water", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Enabled"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Adds moving ripples, refraction, caustics and shoreline "
+            "foam to supported OoT water surfaces on D3D11 and desktop OpenGL."));
+    AddWidget(path, "Water Reflections", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Reflections"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Reflects visible scenery when Dynamic Water is enabled. Turn off to reduce GPU cost."));
+    AddWidget(path, "Lightweight Water", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Light"))
+        .RaceDisable(false)
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Keep animated water and sun glints. Skips reflections, "
+                                                          "refraction and shoreline foam for better performance."));
+    AddWidget(path, "Dynamic Surface Wetness", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DynamicSurfaceWetness"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Rain gradually wets eligible outdoor ground, forming shallow reflective patches with ripples. "
+            "Surfaces dry gradually; eligible ground also reflects nearby moving lights, even when dry. "
+            "Uses desktop OpenGL or D3D11; separate from Dynamic Water."));
+    AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DynamicFog"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Low-lying outdoor mist drifts with the wind, parts around the player and reacts to local lights. "
+            "Independent of Dynamic Grass, Water and Surface Wetness. Uses supported desktop renderers."));
+    AddWidget(path, "Fog Density", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("DynamicFogDensity"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(85).Format("%d").Tooltip(
+            "Mist density as a percentage; lower values retain more of the water and terrain."));
+    AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldWater.Measure"))
+        .RaceDisable(false)
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Write [FieldPerf] FPS, median and 95th percentile frame "
+                                                          "times to the log every 180 frames in the current scene."));
     AddWidget(path, "Draw Distance", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
     AddWidget(path, "Increase Actor Draw Distance: %dx", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("DisableDrawDistance"))

@@ -54,13 +54,24 @@ def main():
 #include "ship/resource/Resource.h"
 namespace Fast {
 enum class TextureType { RGBA32bpp = 1, Palette4bpp = 3, Palette8bpp = 4 };
-class Texture {
+class Texture : public Ship::IResource {
   public:
     TextureType Type = TextureType::Palette8bpp;
     uint16_t Width = 64, Height = 32;
     uint8_t* ImageData = nullptr;
     uint32_t ImageDataSize = 0;
+    uint32_t Flags = 0;
+    float HByteScale = 1, VPixelScale = 1;
+    std::shared_ptr<Texture> shadowVariant;
+    std::shared_ptr<Texture> hydromancerEyeVariant;
+    std::shared_ptr<Texture> GetHydromancerEyeVariant() { return hydromancerEyeVariant; }
+    std::shared_ptr<Texture> GetShadowVariant() { return shadowVariant; }
+    std::shared_ptr<Texture> GetShadowEyeAperture() { return shadowVariant; }
     bool NeutralizeShading = false; // Match the production transient material default.
+    bool HasShadowIrisAlpha = false;
+    bool HasBaselineShadowHair = false;
+    bool HasShadowEyeCutout = false;
+    bool HasHydromancerEyeMask = false;
     std::shared_ptr<Ship::ResourceInitData> init = std::make_shared<Ship::ResourceInitData>();
     std::shared_ptr<Ship::ResourceInitData> GetInitData() { return init; }
 };
@@ -70,7 +81,7 @@ class Texture {
 #include <memory>
 #include <string>
 namespace Ship {
-class IResource { public: inline static const std::string gAltAssetPrefix = "alt/"; };
+class IResource { public: virtual ~IResource() = default; inline static const std::string gAltAssetPrefix = "alt/"; };
 struct Archive { std::string path; const std::string& GetPath() { return path; } };
 struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
 }
@@ -110,6 +121,12 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             names.insert(names.index("Interpreter::GfxSpTri1"), "Interpreter::GfxSpTri1Impl")
         if "Interpreter::TryReusePreludeMaterialBinding(" in source:
             names += ["Interpreter::GetBaseTexturePath", "Interpreter::TryReusePreludeMaterialBinding"]
+        if "Interpreter::MedallionEyeScope(" in source:
+            names += ["Interpreter::MedallionEyeScope", "Interpreter::DrawMedallionEyeFlames", "Interpreter::AdjXForAspectRatio"]
+        if "Interpreter::DrawFieldGrass(" in source:
+            names += ["Interpreter::DrawFieldGrass", "gfx_field_grass_handler_custom"]
+        if "gfx_hydromancer_material_handler_custom(" in source:
+            names.append("gfx_hydromancer_material_handler_custom")
         if "gfx_model_opacity_push_handler_custom(" in source:
             names += ["gfx_model_opacity_push_handler_custom", "gfx_model_opacity_pop_handler_custom"]
         if "TraceAutumnForestDraw(" in source:
@@ -129,6 +146,10 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
         if "Interpreter::TryReusePreludeMaterialBinding(" in source:
             generated += "#define HAS_PRELUDE_MATERIAL_BINDING_REUSE 1\n"
         generated += "\n".join(re.findall(r"^#define C[01].*$", source, re.M)) + "\n"
+        if "RestoreShadowTextures(" in source:
+            names.insert(0, "RestoreShadowTextures")
+        elif "RestoreShadowEyeTextures(" in source:
+            names.insert(0, "RestoreShadowEyeTextures")
         generated += "\n".join(function(source, name) for name in names)
         generated += source[source.index("class UcodeHandler {"):source.index("static constexpr UcodeHandler rdpHandlers")]
         generated += "\n}\n"
@@ -136,10 +157,44 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
         (build / "triangle_production.inc").write_text(generated)
         binary = build / "triangle-test"
         flags = shlex.split(os.environ.get("GFX_TRIANGLE_TEST_CXXFLAGS", "-O3"))
+        if "mFieldWater" in header:
+            flags += ["-DGFX_HAS_FIELD_WATER=1"]
+        if "mFieldWetness" in header:
+            flags += ["-DGFX_HAS_FIELD_WETNESS=1"]
+        if "mFieldFog" in header:
+            flags += ["-DGFX_HAS_FIELD_FOG=1"]
+        if "mFieldGrass" in header:
+            flags += ["-DGFX_HAS_FIELD_GRASS=1"]
         if "mIndexedTrianglesEnabled" in header:
             flags += ["-DGFX_HAS_INDEXED_TRIANGLES=1"]
         if "CurrentModelOpacity()" in header:
             flags += ["-DGFX_HAS_MODEL_OPACITY=1"]
+        if "mMedallionEyeCapture" in header:
+            flags += ["-DGFX_HAS_MEDALLION_EYES=1"]
+        if "opt_hydromancer_eye" in header:
+            flags += ["-DGFX_HAS_HYDROMANCER=1"]
+        if "opt_luminary_eye" in header:
+            flags += ["-DGFX_HAS_LUMINARY=1"]
+        if "opt_soulweaver_eye" in header:
+            flags += ["-DGFX_HAS_SOULWEAVER=1"]
+        if "opt_zephyr_eye" in header:
+            flags += ["-DGFX_HAS_ZEPHYR=1"]
+        if "opt_nightstalker_eye" in header:
+            flags += ["-DGFX_HAS_NIGHTSTALKER=1"]
+        if "opt_pyreborn_eye" in header:
+            flags += ["-DGFX_HAS_PYREBORN=1"]
+        if "opt_shadow_eye" in header:
+            flags += ["-DGFX_HAS_SHADOW_EYE=1"]
+        if "opt_shadow_iris_alpha" in header:
+            flags += ["-DGFX_HAS_SHADOW_IRIS_ALPHA=1"]
+        if "SHADOW_EYE_APERTURE" in header:
+            flags += ["-DGFX_HAS_SHADOW_EYE_APERTURE=1"]
+        if "SHADOW_SURFACE" in header:
+            flags += ["-DGFX_HAS_SHADOW_SURFACE=1"]
+        if "SHADOW_HAIR_MASK" in header:
+            flags += ["-DGFX_HAS_SHADOW_HAIR=1"]
+        if "SHADOW_EYE_CUTOUT" in header:
+            flags += ["-DGFX_HAS_SHADOW_EYE_CUTOUT=1"]
         subprocess.run([*shlex.split(os.environ.get("CXX", "c++")), "-std=c++20", *flags,
                         "-I" + str(build), "-I" + str(build / "fast"), "-I" + str(ROOT / "libultraship/include"),
                         str(ROOT / "libultraship/tests/gfx_triangle_run_test.cpp"), "-o", str(binary)], check=True)

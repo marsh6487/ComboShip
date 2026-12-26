@@ -8,6 +8,8 @@
 #ifdef __APPLE__
 
 #include "fast/backends/gfx_metal.h"
+#include "fast/backends/MedallionResources.h"
+#include "fast/shadow_eye_glow.h"
 
 #include <vector>
 #include <algorithm>
@@ -133,6 +135,9 @@ void GfxRenderingAPIMetal::RenderDrawData(ImDrawData* drawData) {
 // MARK: - Metal Graphics Rendering API
 
 GfxRenderingAPIMetal::~GfxRenderingAPIMetal() {
+    if (mMedallion.field) mMedallion.field->release();
+    if (mMedallion.scene) mMedallion.scene->release();
+    if (mMedallion.fallback) mMedallion.fallback->release();
     // SOH [Enhancement] Release the cached depth-stencil states (see DrawTriangles).
     for (auto*& state : mDepthStencilStates) {
         if (state != nullptr) {
@@ -292,7 +297,9 @@ struct ShaderProgram* GfxRenderingAPIMetal::CreateAndLoadNewShader(uint64_t shad
     prg->usedTextures[5] = cc_features.used_blend[1];
     prg->numInputs = cc_features.numInputs;
     prg->numFloats = numFloats;
-    prg->opt_toon = cc_features.opt_toon; // SOH [Enhancement] toon lighting
+    prg->medallion = UsesMedallionField(cc_features);
+    prg->medallionScene = prg->medallion && cc_features.opt_hydromancer;
+    prg->opt_toon = cc_features.opt_toon && !cc_features.opt_hydromancer && !cc_features.opt_luminary && !cc_features.opt_soulweaver && !cc_features.opt_zephyr && !cc_features.opt_nightstalker && !cc_features.opt_pyreborn; // SOH [Enhancement] toon lighting
 
     // Prepoluate pipeline state cache with program and available msaa levels
     for (int i = 0; i < ARRAY_COUNT(mMsaaNumQualityLevels); i++) {
@@ -470,10 +477,73 @@ void GfxRenderingAPIMetal::SetUseAlpha(bool use_alpha) {
     // Already part of the pipeline state from shader info
 }
 
+bool GfxRenderingAPIMetal::BindMedallionTextures() {
+    auto& r = mMedallion;
+    if (!r.field) {
+        constexpr NS::UInteger n = MedallionField::Size;
+        auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA8Unorm, n, n, false);
+        descriptor->setTextureType(MTL::TextureType3D);
+        descriptor->setDepth(n);
+        descriptor->setUsage(MTL::TextureUsageShaderRead);
+        r.field = mDevice->newTexture(descriptor);
+        if (!r.field) {
+            // A one-voxel texture selects the existing material on constrained GPUs.
+            descriptor->setWidth(1);
+            descriptor->setHeight(1);
+            descriptor->setDepth(1);
+            r.field = mDevice->newTexture(descriptor);
+            if (!r.field) return false;
+        } else {
+            r.field->replaceRegion(MTL::Region::Make3D(0, 0, 0, n, n, n), 0, 0, MedallionField::Data().data(),
+                                   4 * n, 4 * n * n);
+        }
+    }
+    auto& fb = mFramebuffers[mCurrentFramebuffer];
+    if (mShaderProgram->medallionScene) {
+        if (!r.captured) {
+            r.captured = true;
+            r.source = -1;
+            // The game target stores and resolves MSAA when its encoder ends.
+            // The presentation drawable (index zero) can be framebuffer-only.
+            auto* src = mTextures[fb.mTextureId].texture;
+            if (mCurrentFramebuffer != 0 && src && fb.mCommandBuffer && fb.mCommandEncoder &&
+                !fb.mHasEndedEncoding && fb.mViewport && fb.mScissorRect) {
+                if (!r.scene || r.scene->width() != src->width() || r.scene->height() != src->height() ||
+                    r.scene->pixelFormat() != src->pixelFormat()) {
+                    if (r.scene) r.scene->release();
+                    auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(
+                        src->pixelFormat(), src->width(), src->height(), false);
+                    descriptor->setStorageMode(MTL::StorageModePrivate);
+                    descriptor->setUsage(MTL::TextureUsageShaderRead);
+                    r.scene = mDevice->newTexture(descriptor);
+                }
+                if (r.scene) {
+                    CopyToTexture(mCurrentFramebuffer, r.scene, 0, 0, int(src->width()), int(src->height()), 0, 0);
+                    r.source = mCurrentFramebuffer;
+                }
+            }
+        }
+        if (r.source != mCurrentFramebuffer && !r.fallback) {
+            auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatRGBA8Unorm, 1, 1, false);
+            descriptor->setUsage(MTL::TextureUsageShaderRead);
+            r.fallback = mDevice->newTexture(descriptor);
+            if (!r.fallback) return false;
+        }
+        fb.mCommandEncoder->setFragmentTexture(r.source == mCurrentFramebuffer ? r.scene : r.fallback, 7);
+    }
+    fb.mCommandEncoder->setFragmentTexture(r.field, 6);
+    return true;
+}
+
 void GfxRenderingAPIMetal::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
     NS::AutoreleasePool* autorelease_pool = NS::AutoreleasePool::alloc()->init();
     bool textures_changed = false;
 
+    if (mShaderProgram->medallion && !BindMedallionTextures()) {
+        // Metal forbids drawing with missing texture arguments.
+        autorelease_pool->release();
+        return;
+    }
     auto& current_framebuffer = mFramebuffers[mCurrentFramebuffer];
 
     if (current_framebuffer.mLastDepthTest != mCurrentDepthTest ||
@@ -672,6 +742,9 @@ void GfxRenderingAPIMetal::StartFrame() {
         }
     }
     mFrameUniforms.frameCount++;
+    mFrameUniforms.shadowEyePhase = GetShadowEyeGlowPhase();
+    mFrameUniforms.medallionSeconds = MedallionSeconds();
+    mMedallion.captured = false;
     if (mFrameUniforms.frameCount > 150) {
         // No high values, as noise starts to look ugly
         mFrameUniforms.frameCount = 0;
@@ -1339,13 +1412,14 @@ void GfxRenderingAPIMetal::CopyFramebuffer(int fb_dst_id, int fb_src_id, int src
         return;
     }
 
+    CopyToTexture(fb_src_id, mTextures[mFramebuffers[fb_dst_id].mTextureId].texture,
+                  srcX0, srcY0, srcX1, srcY1, dstX0, dstY0);
+}
+
+void GfxRenderingAPIMetal::CopyToTexture(int fb_src_id, MTL::Texture* target_texture, int srcX0, int srcY0,
+                                        int srcX1, int srcY1, int dstX0, int dstY0) {
     FramebufferMetal& source_framebuffer = mFramebuffers[fb_src_id];
-
-    int source_texture_id = source_framebuffer.mTextureId;
-    MTL::Texture* source_texture = mTextures[source_texture_id].texture;
-
-    int target_texture_id = mFramebuffers[fb_dst_id].mTextureId;
-    MTL::Texture* target_texture = mTextures[target_texture_id].texture;
+    MTL::Texture* source_texture = mTextures[source_framebuffer.mTextureId].texture;
 
     // End the current render encoder
     source_framebuffer.mCommandEncoder->endEncoding();

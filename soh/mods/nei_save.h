@@ -271,6 +271,9 @@ typedef struct NeiSaveData {
     // real consume/reacquire advances the revision; peers merge by max so old
     // ownership cannot resurrect a handed-in item. Append to preserve offsets.
     uint32_t tradeAdultRevision[23];
+    // Per-host, per-file appearance only; never synced as progression or gameplay form state.
+    uint8_t medallionAppearance;    // 0 None, 1 Water, 2 Light, 3 Spirit, 4 Wind, 5 Shadow, 6 Fire
+    uint8_t medallionCosmeticFlags; // bit 0 disables eye flames, bit 1 disables themed footsteps
 } NeiSaveData;
 
 #define RITO_FLAG_MASK_OWNED (1 << 0)

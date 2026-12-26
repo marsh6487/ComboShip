@@ -332,6 +332,7 @@ typedef struct MessageContext {
 bool Message_ShouldAdvance(struct PlayState* play);
 void Message_CloseTextbox(struct PlayState* play);
 void Message_DrawTextChar(struct PlayState* play, TexturePtr texture, Gfx** gfxP);
+void Message_PlayTextboxSfx(struct PlayState* play, u16 sfxId);
 void Message_DrawItemIcon(struct PlayState* play, Gfx** gfxP);
 int Message_DrawItemReceiptIcon(struct PlayState* play, Gfx** gfxP);
 void Message_HandleOcarina(struct PlayState* play);

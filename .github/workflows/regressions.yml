@@ -30,6 +30,7 @@ jobs:
           bash scripts/ci/install_ubuntu_dependencies.sh \
             cmake ninja-build nlohmann-json3-dev libtinyxml2-dev libspdlog-dev libimgui-dev \
             libsdl2-dev libsdl2-net-dev libzip-dev libogg-dev libvorbis-dev pkg-config \
+            libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri \
             python3-numpy python3-pycparser python3-venv
 
       - name: Install pinned UI rasterizer
@@ -58,7 +59,7 @@ jobs:
           # Use the same pins as libultraship/cmake/dependencies/common.cmake.
           git clone --depth=1 --branch v4.1.0 https://github.com/bshoshany/thread-pool.git "$RUNNER_TEMP/combo-nei-thread-pool"
           mkdir -p "$RUNNER_TEMP/combo-nei-stb"
-          curl --fail --location https://raw.githubusercontent.com/nothings/stb/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h --output "$RUNNER_TEMP/combo-nei-stb/stb_image.h"
+          curl --fail --location --retry 5 --retry-delay 2 --retry-max-time 120 --max-time 30 --retry-all-errors https://raw.githubusercontent.com/nothings/stb/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h --output "$RUNNER_TEMP/combo-nei-stb/stb_image.h"
           echo "COMBO_NEI_FIXTURE_CPATH=$RUNNER_TEMP/combo-nei-imgui:$RUNNER_TEMP/combo-nei-thread-pool/include:$RUNNER_TEMP/combo-nei-stb${CPATH:+:$CPATH}" >> "$GITHUB_ENV"
 
       - name: Run timed regression group

@@ -1,5 +1,6 @@
 // Real mode/input/magic bodies; heap, object, collider registration and drawing are boundaries.
 #include "global.h"
+#include "tests/fixtures/medallion_item_inactive.h"
 #include "mods/items/custom_items.h"
 #include "mods/items/helpers/equip_helper.h"
 #include "gameplay/OcarinaItemInput.h"
@@ -69,7 +70,12 @@ s32 CVarGetInteger(const char* name, s32 fallback) {
 NeiSaveData* Nei_Save() { return &gSaveContext.save.shipSaveInfo.nei; }
 u8 ExtEquip_CapeOwned() { return capeOwned; }
 void ExtEquip_ToggleFromCButton(u16) { assert(false && "Wand frame dispatched unrelated equipment"); }
+u8 TransformMasks_IsTransformedAny(void) { return 0; }
+void KaleidoEquip_ToggleNativeShortcut(PlayState*, u16) {
+    assert(false && "Wand frame dispatched native equipment");
+}
 u8 Pacci_UltrahandModeActive() { return 0; }
+u8 Cane_UltrahandOwnsInput(PlayState*) { return 0; }
 u8 Cryonis_ModeActive() { return 0; }
 u8 Sm64Mario_IsReady(void) { return 0; }
 u8 Sw97_IsBowItem(u8) { return 0; }

@@ -1,6 +1,7 @@
 #include "HudEditor.h"
 #include "macros.h"
 #include "2s2h/ShipInit.hpp"
+#include "../../../combo/hud/CurrentSeasonHudControls.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/HudLayoutEditor.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
@@ -8,6 +9,10 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+
+extern "C" {
+#include "mods/extended_inventory.h"
+}
 
 extern "C" int16_t OTRGetRectDimensionFromLeftEdge(float v);
 extern "C" int16_t OTRGetRectDimensionFromRightEdge(float v);
@@ -306,7 +311,9 @@ bool CanEditLayout() {
 } // namespace
 
 Combo::HudLayout::Editor& MmHudLayout_GetEditor() {
-    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout };
+    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout, [] {
+                                               return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1;
+                                           } };
     return editor;
 }
 
@@ -371,6 +378,9 @@ enum Presets {
 
 void HudEditorWindow::DrawElement() {
     MmHudLayout_GetEditor().DrawStartButton();
+    if (CurrentSeasonHud::DrawPlacementControls()) {
+        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    }
     static HudEditor::Presets preset = HudEditor::Presets::VANILLA;
     if (UIWidgets::Combobox("Preset", &preset, presetNames)) {
         for (int i = HUD_EDITOR_ELEMENT_B; i < HUD_EDITOR_ELEMENT_MAX; i++) {

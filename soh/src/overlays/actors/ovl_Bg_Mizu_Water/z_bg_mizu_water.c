@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_mizu_water.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_mizu_objects/object_mizu_objects.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
@@ -347,7 +348,7 @@ void BgMizuWater_Draw(Actor* thisx, PlayState* play) {
 
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 255, 102);
 
-    gSPDisplayList(POLY_XLU_DISP++, gObjectMizuObjectsWaterDL_004B20);
+    SceneWater_DrawSurface(play, gObjectMizuObjectsWaterDL_004B20, false);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

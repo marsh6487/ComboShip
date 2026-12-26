@@ -6,6 +6,10 @@
 #include "rando/CrossEntranceBoss.h"
 #include "global.h"
 #include "mods/items/helpers/timestop_helper.h"
+#include "mods/scene_water.h"
+#include "mods/surface_wetness_state.h"
+#include "../../../combo/render/FieldFogHost.h"
+#include "mods/season_water_scroll.h"
 #include "soh/unbound/SceneDB.h"
 #include "vt.h"
 
@@ -23,6 +27,7 @@
 #include "soh/OTRGlobals.h"
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/Graphics/PreludeNativeMaterialScroll.h"
+#include "soh/Enhancements/audio/SeasonWeather.h"
 #include "soh/SaveManager.h"
 #include "soh/framebuffer_effects.h"
 #include "mods/items/custom_items.h"
@@ -67,6 +72,63 @@ UNK_TYPE D_8012D1F4 = 0; // unused
 Input* D_8012D1F8 = NULL;
 
 PlayState* gPlayState;
+static OotSurfaceWetnessState sSurfaceWetness;
+static FieldFogHostState sFieldFog;
+static bool FieldGrass_InScene(s32 scene);
+
+static bool SurfaceWetness_Urban(s32 scene) {
+#ifdef COMBO_BUILD
+    if (scene == SCENE_SKIEJER_MARKET)
+        return true;
+#endif
+    return scene == SCENE_MARKET_ENTRANCE_DAY || scene == SCENE_MARKET_ENTRANCE_NIGHT ||
+           scene == SCENE_MARKET_ENTRANCE_RUINS || scene == SCENE_BACK_ALLEY_DAY || scene == SCENE_BACK_ALLEY_NIGHT ||
+           scene == SCENE_MARKET_DAY || scene == SCENE_MARKET_NIGHT || scene == SCENE_MARKET_RUINS;
+}
+
+static bool SurfaceWetness_Enabled(PlayState* play) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("DynamicSurfaceWetness"), 0) &&
+           (FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)) && !play->envCtx.indoors &&
+           gSaveContext.gameMode == GAMEMODE_NORMAL && GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL &&
+           !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+}
+
+// Fog is a separate cosmetic toggle, never coupled to wetness or grass.
+static bool DynamicFog_Enabled(PlayState* play) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("DynamicFog"), 0) &&
+           FieldFogHost_Density(CVarGetInteger(CVAR_ENHANCEMENT("DynamicFogDensity"), 85)) != 0 &&
+           (FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)) && !play->envCtx.indoors &&
+           gSaveContext.gameMode == GAMEMODE_NORMAL && play->roomCtx.curRoom.num >= 0 &&
+           play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
+           play->gameOverCtx.state == GAMEOVER_INACTIVE && play->csCtx.state == CS_STATE_IDLE &&
+           play->activeCamera >= 0 && play->activeCamera < NUM_CAMS && GET_PLAYER(play) != NULL &&
+           GET_ACTIVE_CAM(play) != NULL && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+}
+
+static void DynamicFog_Update(PlayState* play) {
+    if (!DynamicFog_Enabled(play)) {
+        FieldFogHost_Reset(&sFieldFog);
+        return;
+    }
+    const Player* player = GET_PLAYER(play);
+    FieldFogHost_Update(&sFieldFog, play, play->sceneNum, play->roomCtx.curRoom.num, play->gameplayFrames, 3,
+                        play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0 || IREG(72) != 0,
+                        player->meleeWeaponState > 0, (player->stateFlags1 & PLAYER_STATE1_CHARGING_SPIN_ATTACK) != 0);
+}
+
+static void SurfaceWetness_Update(PlayState* play) {
+    const bool winter = SeasonWeather_SeasonForPlay(play) == 3;
+    const unsigned density = winter || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
+    const unsigned rain = density >= 30 ? 255 : density * 255 / 30;
+    OotSurfaceWetness_Update(&sSurfaceWetness, play->state.frames, SurfaceWetness_Enabled(play),
+                             play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0, (u8)rain);
+    // Keep winter's accepted white grass/native snow. Dry local light remains available.
+    if (winter) {
+        sSurfaceWetness.film = 0;
+        sSurfaceWetness.rain = 0;
+    }
+}
+
 s16 firstInit = 0;
 // Actor id assigned to EnPartner (Ivan) when ActorDB registers it at boot; read by IvanCoop and
 // Hylia's Grace to spawn/find him. Lost in the upstream merge, which rewrote this globals block.
@@ -268,6 +330,8 @@ Gfx* Play_SetFog(PlayState* play, Gfx* gfx) {
 }
 
 void Play_Destroy(GameState* thisx) {
+    OotSurfaceWetness_Reset(&sSurfaceWetness);
+    FieldFogHost_Reset(&sFieldFog);
     DinsFireSfx_UpdateContext(NULL);
     ComboEmotes_Reset();
 #ifdef COMBO_BUILD
@@ -449,6 +513,8 @@ u8 CheckBridgeRewardCount() {
 }
 
 void Play_Init(GameState* thisx) {
+    OotSurfaceWetness_Reset(&sSurfaceWetness);
+    FieldFogHost_Reset(&sFieldFog);
     PlayState* play = (PlayState*)thisx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
     uintptr_t zAlloc;
@@ -1487,6 +1553,8 @@ skip:
     PLAY_LOG(3816);
     Environment_Update(play, &play->envCtx, &play->lightCtx, &play->pauseCtx, &play->msgCtx, &play->gameOverCtx,
                        play->state.gfxCtx);
+    SurfaceWetness_Update(play);
+    DynamicFog_Update(play);
 }
 
 void Play_DrawOverlayElements(PlayState* play) {
@@ -1530,6 +1598,272 @@ void Play_DrawOverlayElements(PlayState* play) {
     OotUi_EndDraw(play->state.gfxCtx, uiScope);
 }
 
+// Field grass uses signed 16-bit world coordinates. Keep bad or unloaded pose
+// data out of the display list, including on the first frame after a warp.
+static s16 FieldGrass_Coord(f32 x) {
+    return (x >= -32767.0f && x <= 32767.0f) ? (s16)x : 0;
+}
+
+static void FieldGrass_Point(Gfx* cmd, u8 slot, Vec3f p) {
+    gSPFieldGrass(cmd, slot, (u16)FieldGrass_Coord(p.x),
+                  ((u32)(u16)FieldGrass_Coord(p.y) << 16) | (u16)FieldGrass_Coord(p.z));
+}
+
+// Door_Ana owns the actual grotto mouth (including cross-game holes).
+// Only open, live mouths should cut the meadow. Hidden grottos must stay hidden.
+static void FieldGrass_GrottoMouths(PlayState* play, Gfx** cursor) {
+    const ActorListEntry* list = &play->actorCtx.actorLists[ACTORCAT_ITEMACTION];
+    const Actor* actor = list->head;
+    s32 emitted = 0;
+    for (s32 i = 0; actor && i < list->length && emitted < 32; ++i, actor = actor->next) {
+        if (actor->id != ACTOR_DOOR_ANA || !actor->update || !actor->draw || (actor->params & 0x300) ||
+            !(actor->scale.x > 0.f) ||
+            (actor->room >= 0 && actor->room != play->roomCtx.curRoom.num &&
+             actor->room != play->roomCtx.prevRoom.num)) {
+            continue;
+        }
+        const Vec3f p = actor->world.pos;
+        if (!(p.x >= -32767.f && p.x <= 32767.f && p.y >= -32767.f && p.y <= 32767.f && p.z >= -32767.f &&
+              p.z <= 32767.f)) {
+            continue;
+        }
+        FieldGrass_Point((*cursor)++, 21, p);
+        ++emitted;
+    }
+}
+
+static bool FieldGrass_InScene(s32 scene) {
+    return scene == SCENE_HYRULE_FIELD || scene == SCENE_KOKIRI_FOREST || scene == SCENE_SACRED_FOREST_MEADOW ||
+           scene == SCENE_LOST_WOODS || scene == SCENE_KAKARIKO_VILLAGE || scene == SCENE_GRAVEYARD ||
+           scene == SCENE_ZORAS_RIVER || scene == SCENE_LON_LON_RANCH || scene == SCENE_LAKE_HYLIA;
+}
+
+static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
+    Player* player = GET_PLAYER(play);
+    const EnvLightSettings* light = &play->envCtx.lightSettings;
+    s32 density = CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Density"), 2);
+    s32 distance = CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distance"), 14);
+    s32 season = SeasonWeather_SeasonForPlay(play);
+    u32 brightness = light->ambientColor[1] + light->light1Color[1];
+    u32 flags = (density >= 1 && density <= 3 ? density : 2) |
+                ((distance >= 6 && distance <= 20 ? distance : 14) << 2) |
+                ((season == 2   ? 1
+                  : season == 3 ? 2
+                  : season == 0 ? 3
+                                : 0)
+                 << 7) |
+                ((play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0) << 9);
+    OPEN_DISPS(gfxCtx);
+    flags |= ((u32)play->sceneNum & 63) << 10;
+    gSPFieldGrass(POLY_OPA_DISP++, 20, 0, (u32)play->sceneNum);
+    gSPFieldGrass(POLY_OPA_DISP++, 0, flags, play->gameplayFrames);
+    FieldGrass_Point(POLY_OPA_DISP++, 1, play->view.eye);
+    FieldGrass_Point(POLY_OPA_DISP++, 2, player->actor.world.pos);
+    FieldGrass_Point(POLY_OPA_DISP++, 3, player->bodyPartsPos[PLAYER_BODYPART_L_FOOT]);
+    FieldGrass_Point(POLY_OPA_DISP++, 4, player->bodyPartsPos[PLAYER_BODYPART_R_FOOT]);
+    // Keep the distant layer exclusive to the large field until the other scenes are reviewed.
+    s32 distant = play->sceneNum == SCENE_HYRULE_FIELD ? CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distant"), 1) : 0;
+    gSPFieldGrass(POLY_OPA_DISP++, 5, brightness, (distant >= 0 && distant <= 2) ? distant : 1);
+    FieldGrass_GrottoMouths(play, &POLY_OPA_DISP);
+    CLOSE_DISPS(gfxCtx);
+}
+
+// Inline packet only. Keep closest real local lights, with no actor-owned
+// pointers in the display list. This is independent of native point lighting.
+static void Environment_NearbyLights(PlayState* play, const LightPoint* lamps[4]) {
+    f32 distances[4] = { 0.f, 0.f, 0.f, 0.f };
+    bool glows[4] = { false, false, false, false };
+    const Vec3f eye = GET_ACTIVE_CAM(play)->eye;
+    unsigned visited = 0;
+    for (LightNode* node = play->lightCtx.listHead; node && visited++ < 64; node = node->next) {
+        if (!node->info || (node->info->type != LIGHT_POINT_GLOW && node->info->type != LIGHT_POINT_NOGLOW))
+            continue;
+        const LightPoint* light = &node->info->params.point;
+        if (light->radius <= 0 || !(light->color[0] || light->color[1] || light->color[2]))
+            continue;
+        f32 dx = light->x - eye.x, dy = light->y - eye.y, dz = light->z - eye.z;
+        f32 d2 = dx * dx + dy * dy + dz * dz, reach = 800.f + (light->radius < 1200 ? light->radius : 1200);
+        if (!(d2 <= reach * reach))
+            continue;
+        bool glow = node->info->type == LIGHT_POINT_GLOW;
+        bool duplicate = false;
+        for (unsigned i = 0; i < 4 && lamps[i]; ++i) {
+            if (light->x != lamps[i]->x || light->y != lamps[i]->y || light->z != lamps[i]->z)
+                continue;
+            if (!glow || glows[i]) {
+                duplicate = true;
+                break;
+            }
+            for (unsigned j = i; j < 3; ++j) {
+                lamps[j] = lamps[j + 1];
+                distances[j] = distances[j + 1];
+                glows[j] = glows[j + 1];
+            }
+            lamps[3] = NULL;
+            break;
+        }
+        if (duplicate)
+            continue;
+        for (unsigned i = 0; i < 4; ++i)
+            if (!lamps[i] || (glow != glows[i] ? glow : d2 < distances[i])) {
+                for (unsigned j = 3; j > i; --j) {
+                    distances[j] = distances[j - 1];
+                    glows[j] = glows[j - 1];
+                    lamps[j] = lamps[j - 1];
+                }
+                distances[i] = d2;
+                glows[i] = glow;
+                lamps[i] = light;
+                break;
+            }
+    }
+}
+
+static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
+    if (!SurfaceWetness_Enabled(play))
+        return false;
+    Player* player = GET_PLAYER(play);
+    f32 floor = player->actor.floorHeight;
+    if (!(floor > BGCHECK_Y_MIN && floor <= 32767.f))
+        floor = player->actor.world.pos.y;
+    if (!(floor > BGCHECK_Y_MIN && floor <= 32767.f))
+        return false;
+    const LightPoint* lamps[4] = { NULL, NULL, NULL, NULL };
+    Environment_NearbyLights(play, lamps);
+    if (!(OotSurfaceWetness_Packet(&sSurfaceWetness) & 255) && !lamps[0])
+        return false;
+    gSPFieldGrass((*cursor)++, 13, OotSurfaceWetness_Packet(&sSurfaceWetness), sSurfaceWetness.tick);
+    gSPFieldGrass((*cursor)++, 19, SurfaceWetness_Urban(play->sceneNum) ? 3 : 0, (s32)floor);
+    for (unsigned i = 0; i < 4 && lamps[i]; ++i) {
+        const LightPoint* light = lamps[i];
+        gSPFieldGrass((*cursor)++, 14, i, ((u32)(u16)(s16)light->x << 16) | (u16)(s16)light->y);
+        gSPFieldGrass((*cursor)++, 15, i, ((u32)(u16)(s16)light->z << 16) | (u16)light->radius);
+        gSPFieldGrass((*cursor)++, 16, i, ((u32)light->color[0] << 16) | ((u32)light->color[1] << 8) | light->color[2]);
+    }
+    return true;
+}
+
+static bool DynamicFog_Begin(PlayState* play, Gfx** cursor) {
+    if (!DynamicFog_Enabled(play) || !sFieldFog.valid || sFieldFog.owner != play || sFieldFog.scene != play->sceneNum ||
+        sFieldFog.room != play->roomCtx.curRoom.num) {
+        return false;
+    }
+    const Vec3f position = GET_PLAYER(play)->actor.world.pos;
+    if (!FieldFogHost_PointValid(position.x, position.y, position.z))
+        return false;
+    const u8 amount = FieldFogHost_Density(CVarGetInteger(CVAR_ENHANCEMENT("DynamicFogDensity"), 85));
+    const bool winter = SeasonWeather_SeasonForPlay(play) == 3;
+    const u32 density = winter || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
+    const u16 rain = density >= 30 ? 255 : density * 255 / 30;
+    gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
+    FieldGrass_Point((*cursor)++, 27, position);
+    gSPFieldGrass((*cursor)++, 28, 0, ((u32)(u16)play->sceneNum << 16) | (u16)play->roomCtx.curRoom.num);
+    const LightPoint* lamps[4] = { NULL, NULL, NULL, NULL };
+    Environment_NearbyLights(play, lamps);
+    for (unsigned i = 0; i < 4 && lamps[i]; ++i) {
+        const LightPoint* light = lamps[i];
+        gSPFieldGrass((*cursor)++, 31, i, ((u32)(u16)(s16)light->x << 16) | (u16)light->y);
+        gSPFieldGrass((*cursor)++, 32, i, ((u32)(u16)(s16)light->z << 16) | (u16)light->radius);
+        gSPFieldGrass((*cursor)++, 33, i, ((u32)light->color[0] << 16) | ((u32)light->color[1] << 8) | light->color[2]);
+    }
+    if (sFieldFog.pulseStrength != 0) {
+        gSPFieldGrass((*cursor)++, 37, sFieldFog.pulseStrength, sFieldFog.pulseTick);
+    }
+
+    // Native collision water bounds, even when enhanced water is disabled.
+    // Skip frozen or displaced seasonal water and boxes from unrelated rooms.
+    const CollisionHeader* header = play->colCtx.colHeader;
+    if (!SeasonScene_IsWaterScrollFrozen(play) && header && header->waterBoxes &&
+        header->waterBoxes != PHYSICAL_TO_VIRTUAL(gSegments[0])) {
+        unsigned count = 0;
+        const s32 room = play->roomCtx.curRoom.num;
+        const s32 previous = play->roomCtx.prevRoom.num;
+        const bool joined = play->sceneNum == SCENE_ZORAS_RIVER && (room == 0 || room == 1);
+        for (s32 i = 0; i < header->numWaterBoxes && count < 32; ++i) {
+            const WaterBox* box = &header->waterBoxes[i];
+            if ((box->room != -1 && box->room != room && (previous < 0 || box->room != previous) &&
+                 !(joined && box->room == 1 - room)) ||
+                box->ySurface <= -32000 || box->xLength <= 0 || box->xLength > 65535 || box->zLength <= 0 ||
+                box->zLength > 65535) {
+                continue;
+            }
+            ++count;
+            gSPFieldGrass((*cursor)++, 34, 0, box->ySurface);
+            gSPFieldGrass((*cursor)++, 35, box->xLength, box->xMin);
+            gSPFieldGrass((*cursor)++, 36, box->zLength, box->zMin);
+        }
+    }
+    return true;
+}
+
+static bool SceneWater_Enabled(PlayState* play) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Enabled"), 0) && !SeasonScene_IsWaterScrollFrozen(play);
+}
+
+static void SceneWater_Begin(PlayState* play, Gfx* command, bool actor) {
+    const EnvLightSettings* lights = &play->envCtx.lightSettings;
+    u32 flags = lights->ambientColor[1] + lights->light1Color[1];
+    if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1)) {
+        flags |= 512;
+    }
+    if (play->pauseCtx.state || play->pauseCtx.debugState) {
+        flags |= 1024;
+    }
+    if (CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0)) {
+        flags |= 2048;
+    }
+    gSPFieldGrass(command, 7, flags | (actor ? 4096 : 0), play->gameplayFrames);
+}
+
+void SceneWater_DrawSurface(PlayState* play, const void* displayList, bool setupXlu) {
+    const bool enabled = SceneWater_Enabled(play);
+    Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+    if (enabled) {
+        SceneWater_Begin(play, (*cursor)++, true);
+    }
+    if (setupXlu) {
+        Gfx_DrawDListXlu(play, (Gfx*)displayList);
+    } else {
+        gSPDisplayList((*cursor)++, (Gfx*)displayList);
+    }
+    if (enabled) {
+        gSPFieldGrass((*cursor)++, 8, 0, 0);
+    }
+}
+
+// Transmit the live room bounds as values. Summer suppresses water at -32000.
+// Unbound coordinates are signed 32-bit. Do not narrow the world origin.
+static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
+    const CollisionHeader* header = play->colCtx.colHeader;
+    // Both river rooms draw across the seam. The well's upper room also
+    // draws the basement pool through the opening in its floor.
+    const bool joined = (play->sceneNum == SCENE_ZORAS_RIVER && (room == 0 || room == 1)) ||
+                        (play->sceneNum == SCENE_BOTTOM_OF_THE_WELL && room == 0);
+    s32 count = 0;
+    if (header != NULL && header->waterBoxes != NULL && header->waterBoxes != PHYSICAL_TO_VIRTUAL(gSegments[0])) {
+        for (s32 i = 0; i < header->numWaterBoxes && count < 32; ++i) {
+            const WaterBox* box = &header->waterBoxes[i];
+            const bool adjacent = joined && box->room == 1 - room;
+            if ((box->room != -1 && box->room != room && !adjacent) || box->ySurface <= -32000 || box->xLength <= 0 ||
+                box->xLength > 65535 || box->zLength <= 0 || box->zLength > 65535) {
+                continue;
+            }
+            if (count++ == 0) {
+                SceneWater_Begin(play, (*cursor)++, false);
+            }
+            gSPFieldGrass((*cursor)++, 10, 0, box->ySurface);
+            gSPFieldGrass((*cursor)++, 11, box->xLength, box->xMin);
+            gSPFieldGrass((*cursor)++, 12, box->zLength, box->zMin);
+        }
+    }
+    if (count == 0 && play->sceneNum == SCENE_HYRULE_FIELD && (!header || !header->numWaterBoxes)) {
+        // Retain the original, exact Field mesh route for collision-free replacements.
+        SceneWater_Begin(play, (*cursor)++, false);
+        return true;
+    }
+    return count != 0;
+}
+
 void Play_Draw(PlayState* play) {
     // Sequential phases partition draw work; nested detail/actor/weather spans are inclusive.
     // Each early goto closes its current phase before entering the shared tail.
@@ -1537,6 +1871,8 @@ void Play_Draw(PlayState* play) {
     GraphicsContext* gfxCtx = play->state.gfxCtx;
     Lights* sp228;
     Vec3f sp21C;
+    bool wetSurface = false;
+    bool dynamicFog = false;
 
     // #region SOH [Port] Frame buffer effects for pause menu
     // Track render size when paused and that a copy was performed
@@ -1768,20 +2104,62 @@ void Play_Draw(PlayState* play) {
                 } else {
                     roomDrawFlags = HREG(84);
                 }
+                wetSurface = (roomDrawFlags & 1) && SurfaceWetness_Begin(play, &POLY_OPA_DISP);
+                dynamicFog = (roomDrawFlags & 1) && DynamicFog_Begin(play, &POLY_OPA_DISP);
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
                     Scene_Draw(play);
                     FrameTiming_EndNamedSpan("play_draw_detail", "scene", roomSpan);
                 }
+                const bool meadow = FieldGrass_InScene(play->sceneNum) && (roomDrawFlags & 1) &&
+                                    GET_PLAYER(play) != NULL &&
+                                    CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Enabled"), 0);
+                const bool water = (roomDrawFlags & 2) && SceneWater_Enabled(play);
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
+                    const bool waterRoom =
+                        water && SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.curRoom.num);
+                    if (meadow) {
+                        FieldGrass_Begin(play, gfxCtx);
+                    }
                     Room_Draw(play, &play->roomCtx.curRoom, roomDrawFlags & 3);
+                    if (waterRoom) {
+                        gSPFieldGrass(POLY_XLU_DISP++, 8, 0, 0);
+                    }
+                    if (!play->pauseCtx.state && !play->pauseCtx.debugState &&
+                        CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Measure"), 0)) {
+                        u32 mode = 512; // Keeps the all-off baseline distinct from no measurement.
+                        if (water) {
+                            mode |= CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0)         ? 3
+                                    : CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1) ? 2
+                                                                                                    : 1;
+                        }
+                        if (meadow) {
+                            mode |= (CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Density"), 2) & 3) << 2;
+                            mode |= (CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distance"), 14) & 31) << 4;
+                        }
+                        gSPFieldGrass(POLY_XLU_DISP++, 9, mode, play->sceneNum);
+                    }
                     FrameTiming_EndNamedSpan("play_draw_detail", "room_current", roomSpan);
                 }
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
+                    const bool waterRoom = water && play->roomCtx.prevRoom.num >= 0 &&
+                                           SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.prevRoom.num);
                     Room_Draw(play, &play->roomCtx.prevRoom, roomDrawFlags & 3);
+                    if (waterRoom) {
+                        gSPFieldGrass(POLY_XLU_DISP++, 8, 0, 0);
+                    }
+                    if (meadow) {
+                        gSPFieldGrass(POLY_OPA_DISP++, 6, 0, 0);
+                    }
                     FrameTiming_EndNamedSpan("play_draw_detail", "room_previous", roomSpan);
+                }
+                if (wetSurface) {
+                    gSPFieldGrass(POLY_OPA_DISP++, 17, 0, 0);
+                }
+                if (dynamicFog) {
+                    gSPFieldGrass(POLY_OPA_DISP++, 29, 0, 0);
                 }
             }
         }
@@ -1820,6 +2198,15 @@ void Play_Draw(PlayState* play) {
             Actor_DrawAll(play, &play->actorCtx);
         }
 
+        // The main OPA list now contains scene and actor geometry. Reflect that
+        // snapshot, not the earlier room-only buffer; translucent weather follows.
+        if (wetSurface) {
+            gSPFieldGrass(POLY_OPA_DISP++, 18, 0, 0);
+        }
+        // End the XLU world before lens/UI effects; water and actors already draw here.
+        if (dynamicFog) {
+            gSPFieldGrass(POLY_XLU_DISP++, 30, 0, 0);
+        }
         FrameTiming_EndNamedSpan("play_draw", "actors", drawPhase);
         drawPhase = FrameTiming_BeginSpan();
 

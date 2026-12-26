@@ -18,6 +18,7 @@ extern "C" {
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "mods/items/logic/weapon_upgrades.h"
+#include "mods/pak_loader/pak_loader.h"
 }
 
 #define CHECK(condition) do { if (!(condition)) { \
@@ -50,6 +51,7 @@ static unsigned sMissingMeshLoads;
 #include "combo/actors/PlayerFlexSkin.h"
 #include "combo/actors/SeasonalIdle.h"
 #include "combo/render/sword_element_aura_identity.h"
+#include "combo/render/SoulweaverMaterial.h"
 #include "libultraship/bridge/resourcebridge.h"
 
 // The adult matrix-layout fixture uses ordinary rigid model companions.
@@ -119,6 +121,7 @@ extern MtxF* sMatrixStack;
 extern MtxF* sCurrentMatrix;
 s32 AdultLink_IsActive(void) { return 1; }
 const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
+const char* PakLoader_GetSeasonalAlias(const char*) { return nullptr; }
 bool ResourceMgr_IsAltAssetsEnabled(void) { return sAlt; }
 u8 ResourceMgr_FileExists(const char* path) {
     if (!sMod || std::strstr(path, "alt/") == nullptr) return 0;
@@ -207,6 +210,21 @@ static s32 AdultLink_OverrideFirstPerson(PlayState*, s32, Gfx**, Vec3f*, Vec3s*,
     CHECK(false);
     return 0;
 }
+
+// This existing archive-matrix fixture is an ordinary untransformed
+// body. Form presentation itself is exercised by tests/medallion_adult_mm.
+extern "C" void Player_AdultMedallionResolve(PlayState*, Player*, s32, AdultMedallionDrawScope* scope) {
+    *scope = {};
+}
+extern "C" void Player_AdultMedallionPush(PlayState*, const AdultMedallionDrawScope* scope) {
+    CHECK(!scope->bodyMaterial);
+}
+extern "C" void Player_AdultMedallionFinish(PlayState*, Player*, const AdultMedallionDrawScope* scope) {
+    CHECK(!scope->eligible);
+}
+extern "C" void Player_AdultMedallionDrawEcho(PlayState*, Player*, const FlexSkeletonHeader*,
+                                             const AdultMedallionDrawScope*, OverrideLimbDrawFlex) { CHECK(false); }
+extern "C" void Soulweaver_PoseArm(Player*, int, Vec3s*) { CHECK(false); }
 
 #include "adult_production.inc"
 

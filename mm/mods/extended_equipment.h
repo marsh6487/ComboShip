@@ -50,6 +50,16 @@ u16 ExtEquip_GetButtonItemId(s16 equipType, u8 index);
 u8 ExtEquip_IsButtonItem(u16 itemId);
 u16 ExtEquip_GetLegacyButtonItem(u16 itemId);
 
+// The 12 native equipment grid cells use their own full-width button IDs.
+// These must stay distinct from both extended gear and ordinary item icons.
+#define NATIVE_EQUIP_BUTTON_ITEM_BASE 0x024C
+#define NATIVE_EQUIP_BUTTON_ITEM_LAST (NATIVE_EQUIP_BUTTON_ITEM_BASE + 11)
+#define IS_NATIVE_EQUIP_BUTTON_ITEM(itemId) \
+    ((itemId) >= NATIVE_EQUIP_BUTTON_ITEM_BASE && (itemId) <= NATIVE_EQUIP_BUTTON_ITEM_LAST)
+struct PlayState;
+void KaleidoEquip_ToggleNativeShortcut(struct PlayState* play, u16 itemId);
+void* KaleidoEquip_GetNativeShortcutIcon(u16 itemId);
+
 // ---------------------------------------------------------------------------
 // Extended equipment indices (1-based, 0 = none)
 // ---------------------------------------------------------------------------

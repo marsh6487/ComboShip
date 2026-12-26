@@ -190,6 +190,7 @@ def main():
         # compound allocator are exercised by the dedicated visibility fixture.
         sword_boundary = '''
 typedef struct GraphicsContext GraphicsContext;
+static Gfx* Player_GetSeasonalAimingWeapon(PlayState* play, Player* player) { return NULL; }
 static u8 FourSword_IsEquipped(void) { return 0; }
 static u8 WeaponUpgrade_ApplyHeldSwordDL(Gfx** dList, void* hand, Player* player, u8 r, u8 g, u8 b) {
     abort();
@@ -320,6 +321,7 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
             buttons_source[buttons_source.index('extern "C" {'):])
         # No MM transformation or sword hand-model registration is active in these cases.
         (build / "render_boundaries.cpp").write_text('#include "time_pedestal_fixture.h"\n'
+            '#include "tests/fixtures/medallion_pose_inactive.h"\n'
             'extern "C" {\n'
             'Gfx *gPlayerLeftHandOpenDLs[4]{}, *sPlayerRightHandOpenDLs[4]{};\n'
             'void DinFireSword_CopyHandModel(Player*, void*, void*) {}\n'

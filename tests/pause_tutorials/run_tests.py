@@ -68,6 +68,14 @@ u8 ExtEquip_CapeOwned(void) {return capeOwned;} u8 ExtEquip_CapeVisible(void) {r
 u8 ExtEquip_PendantOwned(void) {return 1;}
 u8 Sw97_IsBowItem(u16) {return 0;} u8 Sw97_IsSlingItem(u16) {return 0;} u8 Sw97_EffectiveElement(u8) {return 0;}
 #define SW97_MEDALLIONS_ENABLED() true
+static int32_t alternativeSpells;
+extern "C" int32_t CVarGetInteger(const char* name, int32_t defaultValue) {
+    if (std::strcmp(name, "gEnhancements.SkijerNEI.AlternativeSW97Spells") == 0) {
+        check(defaultValue == 0, "alternative SW97 spells default to off");
+        return alternativeSpells;
+    }
+    return defaultValue;
+}
 static std::string shown;
 '''
 
@@ -141,6 +149,20 @@ static MessageTableEntry table[]={{0x1700},{0xFFFF}}; state.msgCtx.messageTableN
 contains(describe(ITEM_OOT_MASK_PLACEHOLDER),"Gerudo", "MM mask placeholder preserves selected Gerudo identity");
 contains(describe(ITEM_OOT_MASK_PLACEHOLDER),"Urbosa", "MM Gerudo tutorial teaches rage finisher");
 contains(describe(ITEM_TRADE_PLACEHOLDER),"Pocket Egg", "MM trade placeholder preserves selected identity");
+contains(describe(ITEM_MOONS_TEAR), "South Clock Town", "Moon's Tear points to the Clock Town Business Scrub");
+const auto landDeed = describe(ITEM_DEED_LAND);
+contains(landDeed, "Southern Swamp", "Land Deed points to the Swamp Business Scrub");
+contains(landDeed, "Human, Goron", "Land Deed lists the allowed non-Deku forms");
+contains(landDeed, "or Zora", "Land Deed includes the Zora alternate");
+const auto swampDeed = describe(ITEM_DEED_SWAMP);
+contains(swampDeed, "Goron Village", "Swamp Deed points to the Goron Village Business Scrub");
+contains(swampDeed, "as Deku", "Swamp Deed shows the Deku form");
+const auto mountainDeed = describe(ITEM_DEED_MOUNTAIN);
+contains(mountainDeed, "Zora Hall", "Mountain Deed points to the Zora Hall Business Scrub");
+contains(mountainDeed, "as Goron", "Mountain Deed shows the Goron form");
+const auto oceanDeed = describe(ITEM_DEED_OCEAN);
+contains(oceanDeed, "Ikana Canyon", "Ocean Deed points to the Ikana Canyon Business Scrub");
+contains(oceanDeed, "as Zora", "Ocean Deed shows the Zora form");
 const auto hourglass = describe(EXT_ITEM_PHANTOM_HOURGLASS);
 Message_DecodeHeader(&state);
 check(state.msgCtx.itemId==0xFE && iconLoads==0,"MM custom helper does not load inherited Ocarina icon");
@@ -256,6 +278,22 @@ shown.clear(); table=true; OnOpenTextDescHook(&snapshot,&table); check(shown.emp
 state.pauseCtx.cursorX[PAUSE_EQUIP]=1;
 '''
     code += r'''
+// Exercise the actual quest-page lookup and display hooks in both games.
+static const struct { u16 id; const char* spell; const char* form; } medallions[] = {
+    {ITEM_MEDALLION_FOREST, "Wind spell", "Zephyr form"},
+    {ITEM_MEDALLION_FIRE, "Fire spell", "Pyreborn form"},
+    {ITEM_MEDALLION_SHADOW, "Dark spell", "Nightstalker form"},
+};
+for (const auto& medallion : medallions) {
+    const auto original = describe(medallion.id, PAUSE_QUEST);
+    contains(original, medallion.spell, "quest page shows the original spell by default");
+    alternativeSpells = 1;
+    const auto alternate = describe(medallion.id, PAUSE_QUEST);
+    contains(alternate, medallion.form, "quest page follows the alternative spell setting");
+    check(alternate.find(medallion.spell) == std::string::npos, "form help replaces the original spell help");
+    alternativeSpells = 0;
+    check(describe(medallion.id, PAUSE_QUEST) == original, "turning off alternative spells restores the original help");
+}
 for(const auto language:{ComboPauseTutorialText::Language::English,ComboPauseTutorialText::Language::German,ComboPauseTutorialText::Language::French}) {
     for(const char* name:{"Phantom Hourglass","Shadow Crystal"}) {
         const auto* receipt=ComboToolReceiptText::Find(name);

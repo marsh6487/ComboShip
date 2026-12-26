@@ -16,11 +16,13 @@ extern "C" {
 #include "din_fire_shield.h"
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/weapon_upgrades.h"
+#include "mods/items/logic/adult_link_render.h"
 #include "mods/extended_equipment.h"
 #include "mods/nei_oot_compat.h"
 }
 #include "combo/NeiHeldSword.h"
 #include "combo/render/sword_element_aura_identity.h"
+#include "combo/render/SoulweaverMaterial.h"
 #include "libultraship/bridge/resourcebridge.h"
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s\n",__LINE__,#x); ++failures; } } while (0)
@@ -51,7 +53,7 @@ static FlexSkeletonHeader* sSkel = &model;
 static std::map<std::string,Gfx> meshes;
 static Gfx original{}, nativeSword{}, selectedSword{}, nativeFP{}, prop{};
 static Gfx *lastLeft, *lastRight, *lastHead, *lastTorso;
-static Gfx *lastLeftForearm, *lastRightForearm, *lastRightShoulder;
+static Gfx *lastLeftForearm, *lastRightForearm, *lastLeftShoulder, *lastRightShoulder;
 static bool alt = true, bodyMod, hideSword, four, odolwa, goht, mirror;
 static int form = CUSTOM_FORM_NONE;
 static u8 tier, masterTier, fairyTier;
@@ -79,25 +81,19 @@ s32 sPlayerLod;
 bool ResourceMgr_IsAltAssetsEnabled() { return alt; }
 int ResourceMgr_OTRSigCheck(char* path) { return path && std::strncmp(path, "__OTR__", 7) == 0; }
 u8 ResourceMgr_FileExists(const char* path) {
-    // These fitted resources were mounted after the extension index was built.
-    constexpr std::string_view summer = "objects/seasonal_outfits/din/adult/summer/";
-    const std::string_view resource(path);
-    if (resource.starts_with(summer)) {
-        const std::string_view symbol = resource.substr(summer.size());
-        if (symbol.starts_with("gLinkAdultLeftHand") || symbol.starts_with("gLinkAdultRightHand") ||
-            symbol == "gLinkAdultLeftArmOutNearDL" || symbol == "gLinkAdultRightArmOutNearDL" ||
-            symbol == "gLinkHumanLeftHandHoldingGreatFairysSwordDL")
-            return false;
-    }
-    return meshes.contains(path);
+    // On-demand seasonal archives are absent from the startup extension index.
+    return !std::string_view(path).starts_with("objects/seasonal_outfits/") && meshes.contains(path);
 }
 u8 ResourceMgr_FileAltExists(const char*) { return 0; }
-Gfx* ResourceMgr_LoadGfxByName(const char* path) { return meshes.contains(path) ? Mesh(path) : nullptr; }
+Gfx* ResourceMgr_LoadGfxByName(const char* path) {
+    const char* name = std::strncmp(path, "__OTR__", 7) == 0 ? path + 7 : path;
+    return meshes.contains(name) ? Mesh(name) : nullptr;
+}
 char* ResourceMgr_LoadIfDListByName(const char* path) {
     return reinterpret_cast<char*>(ResourceMgr_LoadGfxByName(path));
 }
 void* ResourceGetDataByName(const char* path) { return ResourceMgr_LoadGfxByName(path); }
-size_t ResourceGetSizeByName(const char* path) { return meshes.contains(path) ? sizeof(Gfx) : 0; }
+size_t ResourceGetSizeByName(const char* path) { return ResourceMgr_LoadGfxByName(path) ? sizeof(Gfx) : 0; }
 int ResourceMgr_IsModAsset(const char* path) { return selected.contains(path); }
 int ResourceMgr_IsModAssetForGame(const char*,const char* path) { return selected.contains(path); }
 int NeiResource_Available(const char* path) { return path && !unavailable.contains(path); }
@@ -128,6 +124,15 @@ const char* CustomForms_BasePath() { return form == CUSTOM_FORM_RITO ? kRitoBase
 s32 AdultLink_IsActive() { return 1; }
 const char *PakLoader_GetSeasonalSkeletonPath() {
   return seasonalSkeleton.empty() ? nullptr : seasonalSkeleton.c_str();
+}
+const char* PakLoader_GetSeasonalAlias(const char* symbol) {
+    if (seasonalSkeleton.empty())
+        return nullptr;
+    std::string base = seasonalSkeleton.substr(7, seasonalSkeleton.rfind('/') - 6) + symbol;
+    static std::set<std::string> paths;
+    if (alt && meshes.contains("alt/" + base))
+        return paths.insert("__OTR__alt/" + base).first->c_str();
+    return meshes.contains(base) ? paths.insert("__OTR__" + base).first->c_str() : nullptr;
 }
 SkeletonHeader* ResourceMgr_LoadSkeletonByName(const char* path,SkelAnime*) {
   if (!seasonalSkeleton.empty() && path == seasonalSkeleton)
@@ -180,6 +185,7 @@ void Player_DrawImpl(PlayState* play,void**,Vec3s*,s32,s32,PlayerTransformation,
         if(index == PLAYER_LIMB_RIGHT_HAND) lastRight = dl;
         if(index == PLAYER_LIMB_LEFT_FOREARM) lastLeftForearm = dl;
         if(index == PLAYER_LIMB_RIGHT_FOREARM) lastRightForearm = dl;
+        if(index == PLAYER_LIMB_LEFT_SHOULDER) lastLeftShoulder = dl;
         if(index == PLAYER_LIMB_RIGHT_SHOULDER) lastRightShoulder = dl;
     }
 }
@@ -187,6 +193,23 @@ void Player_DrawImpl(PlayState* play,void**,Vec3s*,s32,s32,PlayerTransformation,
 bool NeiArticulated_ApplySwitchHookHand(PlayState*,Player*,Gfx**,Gfx*) { return false; }
 bool NeiLantern_UsesGrip(const Player*) { return false; }
 static void AdultLink_PostLimb(PlayState*,s32,Gfx**,Gfx**,Vec3s*,Actor*) {}
+// These grip/first-person cases do not activate any medallion spell.
+// The actual presentation resolver, echo callbacks and body scope have
+// separate executing coverage in tests/medallion_adult_mm.
+extern "C" void Player_AdultMedallionResolve(PlayState*, Player*, s32, AdultMedallionDrawScope* scope) {
+    *scope = {};
+}
+extern "C" void Player_AdultMedallionPush(PlayState*, const AdultMedallionDrawScope* scope) {
+    CHECK(!scope->bodyMaterial);
+}
+extern "C" void Player_AdultMedallionFinish(PlayState*, Player*, const AdultMedallionDrawScope* scope) {
+    CHECK(!scope->eligible);
+}
+extern "C" void Player_AdultMedallionDrawEcho(PlayState*, Player*, const FlexSkeletonHeader*,
+                                             const AdultMedallionDrawScope*, OverrideLimbDrawFlex) { CHECK(false); }
+static s32 AdultLink_MedallionEchoLimb(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, Actor*) { CHECK(false); return 0; }
+static s32 AdultLink_SoulweaverEchoLimb(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, Actor*) { CHECK(false); return 0; }
+static void AdultLink_BindRenderState(PlayState*) { CHECK(false); }
 /* NATIVE_FIRST_PERSON */
 /* PRODUCTION */
 
@@ -194,6 +217,7 @@ static PlayState play;
 static Player player;
 static void Reset() {
     player = {}; player.transformation = PLAYER_FORM_HUMAN; player.actor.scale.y = .01f;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
     player.leftHandType = PLAYER_MODELTYPE_LH_OPEN; player.rightHandType = PLAYER_MODELTYPE_RH_OPEN;
     player.unk_AA5 = PLAYER_UNKAA5_3;
     sIsMod = 1;
@@ -222,6 +246,9 @@ static void Reset() {
     sDL_FPLeftForearm = Mesh("left-forearm-fp"); sDL_FPLeftHand = Mesh("left-hand-fp");
     sDL_FPRightForearm = Mesh("right-forearm-fp");
     sDL_FPBow = Mesh("bow-fp"); sDL_FPHookshot = Mesh("hookshot-fp"); sDL_FPSlingshot = Mesh("slingshot-fp");
+#endif
+#ifdef SEASONAL_BOW_AIM
+    sDL_SeasonalFPBow = nullptr;
 #endif
 }
 static void Draw() { ActualDraw(&play,&player); ++cases; }
@@ -291,9 +318,13 @@ static void Sword(int item,int action,int model,int kokiriTier=0,int trueMaster=
         CHECK(lastLeft[1].words.w1 == reinterpret_cast<uintptr_t>(sDL_LHClosed));
     } else CHECK(false);
 }
-static void ActualSeasonalSetup(const std::string& base, bool lateMounted) {
+static void ActualSeasonalSetup(const std::string& base) {
   Reset();
+  alt = true;
   seasonalSkeleton = "__OTR__" + base + "gLinkAdultSkel";
+  sOotEyeName[PLAYER_EYES_OPEN] = "gLinkAdultEyesOpenTex";
+  sOotEyeName[PLAYER_EYES_CLOSED] = "gLinkAdultEyesClosedfTex";
+  sOotMouthName[0] = "gLinkAdultMouth1Tex";
   for (const char *symbol :
        {"gLinkAdultLeftHandNearDL",
         "gLinkAdultLeftHandClosedNearDL",
@@ -320,8 +351,10 @@ static void ActualSeasonalSetup(const std::string& base, bool lateMounted) {
         "gLinkAdultRightHandHoldingHookshotFarDL",
         "gLinkAdultRightHandHoldingSlingshotNearDL",
         "gLinkAdultRightHandHoldingSlingshotFirstPersonDL",
-        "gLinkHumanLeftHandHoldingGreatFairysSwordDL"})
+        "gLinkHumanLeftHandHoldingGreatFairysSwordDL",
+        "gLinkAdultEyesOpenTex", "gLinkAdultMouth1Tex"})
     Mesh((base + symbol).c_str());
+  Mesh(("alt/" + base + "gLinkAdultEyesClosedfTex").c_str());
   model.sh.limbCount = 21;
   model.dListCount = 18;
   sReady = sSetupFailedPermanently = 0;
@@ -330,7 +363,13 @@ static void ActualSeasonalSetup(const std::string& base, bool lateMounted) {
   CHECK(sIsSeasonalRig && sIsForm && sIsMod && !sIsChildRig &&
         sRigBase == base && sSkel == &model);
   const std::string biggoron = base + "gLinkAdultLeftHandHoldingBgsNearDL";
-  CHECK(ResourceMgr_FileExists(biggoron.c_str()) == !lateMounted);
+  CHECK(!ResourceMgr_FileExists(biggoron.c_str()));
+  CHECK(sModEyePath[PLAYER_EYES_OPEN]);
+  CHECK(sModEyePath[PLAYER_EYES_CLOSED]);
+  CHECK(sModMouthPath[0]);
+  CHECK(std::string(sModEyePath[PLAYER_EYES_OPEN]) == "__OTR__" + base + "gLinkAdultEyesOpenTex");
+  CHECK(std::string(sModEyePath[PLAYER_EYES_CLOSED]) == "__OTR__alt/" + base + "gLinkAdultEyesClosedfTex");
+  CHECK(std::string(sModMouthPath[0]) == "__OTR__" + base + "gLinkAdultMouth1Tex");
   CHECK(sDL_LHBgs == Mesh(biggoron.c_str()));
   player.leftHandType = PLAYER_MODELTYPE_LH_TWO_HAND_SWORD;
   player.rightHandType = PLAYER_MODELTYPE_RH_CLOSED;
@@ -422,6 +461,36 @@ int main() {
     CHECK(AdultLink_LoadModelDL(symbol) == nullptr);
     Gfx* formFist = Mesh("objects/forms/test/object_link_boy/gLinkAdultLeftHandClosedNearDL");
     CHECK(AdultLink_LoadModelDL(symbol) == formFist);
+#ifdef SEASONAL_BOW_AIM
+    for (bool child : {false, true}) {
+        Reset();
+        sIsChildRig = child;
+        alt = true;
+        sIsSeasonalRig = true;
+        player.stateFlags1 |= PLAYER_STATE1_100000;
+        player.heldItemAction = PLAYER_IA_BOW;
+        sDL_SeasonalFPBow = Mesh("din-aim-bow");
+        sDL_SeasonalFPBowStringHand = Mesh("din-aim-string-hand");
+        sDL_SeasonalFPBowLeftForearm = Mesh("din-fallback-left-forearm");
+        sDL_SeasonalFPBowRightForearm = Mesh("din-fallback-right-forearm");
+        skeletonHands[PLAYER_LIMB_LEFT_SHOULDER] = Mesh("rig-left-shoulder");
+        skeletonHands[PLAYER_LIMB_RIGHT_SHOULDER] = Mesh("rig-right-shoulder");
+        skeletonHands[PLAYER_LIMB_LEFT_FOREARM] = Mesh("rig-left-forearm");
+        skeletonHands[PLAYER_LIMB_RIGHT_FOREARM] = Mesh("rig-right-forearm");
+        Draw();
+        CHECK(lastLeftShoulder == Mesh("rig-left-shoulder") && lastRightShoulder == Mesh("rig-right-shoulder"));
+        CHECK(lastLeftForearm == Mesh("rig-left-forearm") && lastRightForearm == Mesh("rig-right-forearm"));
+        CHECK(lastLeft == sDL_SeasonalFPBowStringHand && lastRight == sDL_SeasonalFPBow);
+        CHECK(!lastHead && !lastTorso);
+        skeletonHands[PLAYER_LIMB_LEFT_FOREARM] = nullptr;
+        skeletonHands[PLAYER_LIMB_RIGHT_FOREARM] = nullptr;
+        Draw();
+        CHECK(lastLeftForearm == sDL_SeasonalFPBowLeftForearm && lastRightForearm == sDL_SeasonalFPBowRightForearm);
+        player.unk_AA5 = PLAYER_UNKAA5_0;
+        Draw();
+        CHECK(!lastLeftShoulder && !lastRightShoulder && !lastLeftForearm && !lastRightForearm && !lastLeft && !lastRight);
+    }
+#endif
     // Child rigs keep native FP parts; adult form arms use their own resources.
     Reset(); sIsChildRig = true; player.stateFlags1 |= PLAYER_STATE1_100000; Draw();
     CHECK(!lastHead && !lastTorso && lastLeft == &nativeFP && lastRight == &nativeFP);
@@ -476,8 +545,8 @@ int main() {
     CHECK(!WeaponUpgrade_ApplyHeldSwordDLForModel(&out,nullptr,&player,30,105,27));
     ActualRitoSetup();
 #endif
-    ActualSeasonalSetup("objects/seasonal_outfits/public_set/adult/winter/", false);
-    ActualSeasonalSetup("objects/seasonal_outfits/din/adult/summer/", true);
+    ActualSeasonalSetup("objects/seasonal_outfits/public_set/adult/winter/");
+    ActualSeasonalSetup("objects/seasonal_outfits/din/adult/summer/");
     if(failures) { std::fprintf(stderr,"%d renderer regression failures (%d frames)\n",failures,cases); return 1; }
     std::printf("PASS %d native-struct adult renderer frames\n",cases);
 }

@@ -1,0 +1,800 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace Fast::FieldGrass {
+
+// MM uses the reviewed seasonal ground identities, not every recolored plant.
+// Keep alpha/detail/canopy textures out; only the native room pass may capture.
+inline bool MMGround(std::string_view path) {
+    if (!path.starts_with("scenes/nonmq/")) return false;
+    path.remove_prefix(13);
+    const size_t slash=path.find('/');
+    if (slash==path.npos) return false;
+    auto scene=path.substr(0,slash), leaf=path.substr(slash+1);
+    if (scene.ends_with("_scene")) scene.remove_suffix(6);
+    if (!leaf.starts_with(scene)) return false;
+    auto suffix=leaf.substr(scene.size());
+    if (!suffix.starts_with("Tex_") && !suffix.starts_with("_room_")) return false;
+    constexpr std::string_view turf[] = {
+        "Z2_00KEIKOKUTex_01BE50",
+        "Z2_00KEIKOKUTex_01C650",
+        "Z2_00KEIKOKUTex_01DE50",
+        "Z2_00KEIKOKUTex_027050",
+        "Z2_00KEIKOKUTex_02C050",
+        "Z2_10YUKIYAMANOMURA2_room_00Tex_0101C8",
+        "Z2_10YUKIYAMANOMURA2_room_00Tex_0109C8",
+        "Z2_17SETUGEN2Tex_004DD0",
+        "Z2_17SETUGEN2Tex_0055D0",
+        "Z2_20SICHITAI_room_00Tex_0137B8",
+        "Z2_20SICHITAI2Tex_00C8F0",
+        "Z2_20SICHITAI2_room_00Tex_013628",
+        "Z2_20SICHITAI2_room_01Tex_00DB48",
+        "Z2_22DEKUCITYTex_009020",
+        "Z2_22DEKUCITYTex_00A020",
+        "Z2_22DEKUCITYTex_00A420",
+        "Z2_22DEKUCITYTex_00AC20",
+        "Z2_24KEMONOMITITex_002F30",
+        "Z2_26SARUNOMORITex_00A9C0",
+        "Z2_30GYOSONTex_00DD30",
+        "Z2_30GYOSONTex_00E530",
+        "Z2_31MISAKITex_00D550",
+        "Z2_35TAKITex_00CCC0",
+        "Z2_ALLEYTex_0050E0",
+        "Z2_ALLEYTex_0058E0",
+        "Z2_BACKTOWNTex_005A40",
+        "Z2_BACKTOWNTex_006240",
+        "Z2_BACKTOWNTex_00C1E0",
+        "Z2_BACKTOWNTex_00CDE0",
+        "Z2_F01Tex_00A540",
+        "Z2_F01Tex_00BD40",
+        "Z2_F01Tex_00ED40",
+        "Z2_F01Tex_00F540",
+        "Z2_F01Tex_0144C0",
+        "Z2_F01Tex_01BA00",
+        "Z2_IKANA_room_00Tex_014440",
+        "Z2_IKANA_room_00Tex_014C40",
+        "Z2_IKANA_room_04Tex_0032C8",
+        "Z2_IKANA_room_04Tex_003AC8",
+        "Z2_IKANAMAETex_002850",
+        "Z2_IKANAMAETex_006050",
+        "Z2_ROMANYMAETex_001EB0",
+    };
+    return std::find(std::begin(turf),std::end(turf),leaf)!=std::end(turf);
+}
+
+// Match complete turf textures in the nine enabled OoT scenes. In particular
+// exclude the mixed dirt edges, masonry, roads, roofs and canopy atlases.
+inline bool IsGround(std::string_view path, bool mm=false) {
+    if (path.starts_with("__OTR__")) path.remove_prefix(7);
+    if (path.starts_with("@oot:")) {
+        if (mm) return false;
+        path.remove_prefix(5);
+    } else if (path.starts_with("@mm:")) {
+        if (!mm) return false;
+        path.remove_prefix(4);
+    }
+    if (path.starts_with("alt/")) path.remove_prefix(4);
+    if (mm) return MMGround(path);
+    if (path == "custom/prelude/spot00_scene/s00_yuka_04_85D00" ||
+        path == "custom/prelude/spot01_scene/recipe8_tex0" ||
+        path == "custom/skiejer_forest/textures/lw_yuka_02_39C00" ||
+        path == "custom/skiejer_forest/textures/lw_yuka_03_44400") return true;
+    if (!path.starts_with("scenes/shared/spot")) return false;
+    path.remove_prefix(std::string_view("scenes/shared/spot").size());
+    if (path.starts_with("00_scene/")) {
+        path.remove_prefix(9);
+        return path == "s00_yuka_01_78B00___Copie" || path == "s00_yuka_04_85D00" ||
+               path == "spot00_sceneTex_01B398" || path == "spot00_sceneTex_01AB98";
+    }
+    return path == "01_scene/s01_yuka_01_78900" || path == "01_scene/spot01_sceneTex_00AA50" ||
+           path == "01_scene/spot01_sceneTex_018B50" || path == "01_scene/spot01_sceneTex_019350" ||
+           path == "02_scene/s2_yuka_01_58B00" || path == "02_scene/spot02_room_1Tex_00E308" ||
+           path == "03_scene/s03_yuka_01_24A80" ||
+           path == "03_scene/spot03_sceneTex_009D58" || path == "03_scene/spot03_sceneTex_00A558" ||
+           path == "04_scene/s04_yuka_01r_46800" || path == "04_scene/s04_yuka_01r_46800___Copie" ||
+           path == "04_scene/spot04_sceneTex_00FE18" || path == "04_scene/spot04_sceneTex_010618" ||
+           path == "05_scene/sp5_yuka_01_62180" || path == "05_scene/spot05_sceneTex_012360" ||
+           path == "05_scene/spot05_sceneTex_014360" ||
+           path == "06_scene/s06_yuka_01_60F80" || path == "06_scene/s06_yama_01_55780" ||
+           path == "06_scene/spot06_sceneTex_0184B8" || path == "06_scene/spot06_sceneTex_018CB8" ||
+           path == "10_scene/s10_yuka_01r_AD00" ||
+           path == "10_scene/spot10_sceneTex_00EA30" || path == "10_scene/spot10_sceneTex_00FC30" ||
+           path == "20_scene/s20_yuka_01_67300" || path == "20_scene/s20_yuka_02_71B00" ||
+           path == "20_scene/spot20_sceneTex_00D1E0" || path == "20_scene/spot20_sceneTex_00D9E0";
+}
+
+// World axes are unchanged. One local unit is 60 game units, as in the preview.
+struct V {
+    float x = 0, y = 0, z = 0;
+    V operator+(V b) const { return { x + b.x, y + b.y, z + b.z }; }
+    V operator-(V b) const { return { x - b.x, y - b.y, z - b.z }; }
+    V operator*(float k) const { return { x * k, y * k, z * k }; }
+};
+inline float Dot(V a, V b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+inline float Sq(V a) { return Dot(a,a); }
+inline V Unit(V a) { return a * (1.f / std::sqrt(std::max(1.e-10f, Sq(a)))); }
+inline float Sat(float a) { return std::clamp(a, 0.f, 1.f); }
+inline V Mix(V a, V b, float t) { return a + (b-a)*t; }
+inline float Smooth(float a) { a = Sat(a); return a*a*(3-2*a); }
+inline float Square(float a) { return a*a; }
+struct Vertex { V p, color; };
+struct Camera { V right, up, forward; float tanX, tanY; };
+struct Sample {
+    V eye, player, feet[2];
+    uint32_t tick = 0;
+};
+struct Settings {
+    int density = 2, distance = 14, season = 0;
+    bool paused = false;
+    float light = 1;
+    int distant = 0; // 0=R2, 1=light distant cover, 2=dense cover
+};
+
+struct Plane {
+    V p;
+    float ux, uz, vx, vz, slopeX, slopeZ;
+    bool Contains(float x, float z) const {
+        float u = (x-p.x)*ux + (z-p.z)*uz;
+        float v = (x-p.x)*vx + (z-p.z)*vz;
+        return u >= -0.00001f && v >= -0.00001f && u+v <= 1.00001f;
+    }
+    float Y(float x, float z) const { return p.y + (x-p.x)*slopeX + (z-p.z)*slopeZ; }
+};
+
+// Rebuild only the nearby tile lists from this replay's submitted triangles.
+// Cached arrays retain capacity, never any game or resource pointers.
+template<int Radius, int CellSize = 1> class GroundGrid {
+    static constexpr int Width = Radius*2+1;
+    struct Entry { Plane plane; int next; };
+    std::array<int,Width*Width> first{};
+    std::vector<Entry> entries;
+    int ox = 0, oz = 0, range = 0;
+
+  public:
+    void Begin(V eye, int distance) {
+        ox = int(std::floor(eye.x/CellSize));
+        oz = int(std::floor(eye.z/CellSize));
+        range = std::min((distance+CellSize-1)/CellSize+1, Radius);
+        first.fill(-1);
+        entries.clear();
+    }
+    void Add(V a, V b, V c) {
+        if (!(Sq(a)<1.e8f && Sq(b)<1.e8f && Sq(c)<1.e8f)) return;
+        V u=b-a, v=c-a;
+        float det=u.x*v.z-u.z*v.x;
+        if (std::abs(det)<1.e-6f) return;
+        Plane p{a, v.z/det, -v.x/det, -u.z/det, u.x/det, 0, 0};
+        p.slopeX = p.ux*u.y+p.vx*v.y;
+        p.slopeZ = p.uz*u.y+p.vz*v.y;
+        if (Square(p.slopeX)+Square(p.slopeZ) > .82f) return;
+        int left = std::max(-range, int(std::floor(std::min({a.x,b.x,c.x})/CellSize))-ox);
+        int right = std::min(range, int(std::floor(std::max({a.x,b.x,c.x})/CellSize))-ox);
+        int top = std::max(-range, int(std::floor(std::min({a.z,b.z,c.z})/CellSize))-oz);
+        int bottom = std::min(range, int(std::floor(std::max({a.z,b.z,c.z})/CellSize))-oz);
+        for (int j=top; j<=bottom; ++j) {
+            for (int i=left; i<=right; ++i) {
+                if (entries.size()>=32768) return;
+                int& head=first[(j+Radius)*Width+i+Radius];
+                entries.push_back({p,head});
+                head=int(entries.size())-1;
+            }
+        }
+    }
+    // A unit square plus slope, blade height and bend fit in this
+    // conservative sphere. Reject a tile only if all its planes miss.
+    bool Visible(int head, V cell, V eye, const Camera& camera) const {
+        int tested=0;
+        for (int i=head;i>=0 && ++tested<=32;i=entries[i].next) {
+            const auto& plane=entries[i].plane;
+            cell.y=plane.Y(cell.x+eye.x,cell.z+eye.z)-eye.y;
+            float d=Dot(cell,camera.forward);
+            constexpr float pad=1.5f*CellSize;
+            if (d>=-pad && std::abs(Dot(cell,camera.right))<=(d+pad)*camera.tanX+pad &&
+                std::abs(Dot(cell,camera.up))<=(d+pad)*camera.tanY+pad) return true;
+        }
+        return false;
+    }
+    const Plane* At(int head, float x, float z) const {
+        const Plane* result=nullptr;
+        int tested=0;
+        for (int i=head; i>=0 && ++tested<=32; i=entries[i].next) {
+            const auto& p=entries[i].plane;
+            if (p.Contains(x,z) && (!result || p.Y(x,z)>result->Y(x,z))) result=&p;
+        }
+        return result;
+    }
+    template<class Fn> void Visit(Fn tile) const {
+        // Nearest rings have priority even on an ultrawide camera.
+        for (int r=0; r<=range; ++r) {
+            for (int j=-r; j<=r; ++j) {
+                int step=std::abs(j)==r ? 1 : 2*r;
+                for (int i=-r; i<=r; i+=step) {
+                    int head=first[(j+Radius)*Width+i+Radius];
+                    if (head>=0 && !tile((ox+i)*CellSize,(oz+j)*CellSize,head)) return;
+                }
+            }
+        }
+    }
+};
+
+using Ground = GroundGrid<21>;
+using DistantGround = GroundGrid<24,2>;
+
+struct Trail {
+    std::array<Sample,34> history{};
+    int count=0;
+    void Push(Sample s) {
+        if (count && (s.tick-history[0].tick>1 || Sq(s.player-history[0].player)>2.25f ||
+                      Sq(s.eye-history[0].eye)>64)) count=0;
+        if (count && history[0].tick==s.tick) return;
+        count=std::min(count+1,int(history.size()));
+        for (int i=count-1;i>0;--i) history[i]=history[i-1];
+        history[0]=s;
+    }
+    Sample Current(float t) const {
+        Sample s=history[0];
+        if (count>1) {
+            const auto& prev=history[1];
+            s.eye=Mix(prev.eye,s.eye,t);
+            s.player=Mix(prev.player,s.player,t);
+            for (int i=0;i<2;++i) s.feet[i]=Mix(prev.feet[i],s.feet[i],t);
+        }
+        return s;
+    }
+    // A short swept path follows turns. Weight the latest contact most and
+    // apply one damped rebound, even when the player has already stopped.
+    V Bend(V p, const Sample& s, float t) const {
+        float strength=0;
+        V offset{};
+        V last=s.player;
+        for (int i=1;i<count;++i) {
+            V prev=history[i].player;
+            V delta=last-prev;
+            delta.y=0;
+            float length2=Sq(delta);
+            float k=Sat(Dot(p-prev,delta)/std::max(.000001f,length2));
+            V diff=p-Mix(prev,last,k);
+            last=prev;
+            if (Sq(diff)>.14f || std::abs(diff.y)>.18f) continue;
+            float age=(i-1+t-k*(i==1?t:1.f))*.05f;
+            float u=std::max(0.f,age-.12f);
+            float decay=std::exp(-2.35f*u)*(std::cos(4.15f*u)+.79f*std::sin(4.15f*u));
+            diff.y=0;
+            float pressure=Smooth((.34f-std::sqrt(Sq(diff)))*4.f)*decay;
+            if (std::abs(pressure)<=std::abs(strength)) continue;
+            strength=pressure;
+            offset=(Unit(delta)*1.32f+diff*(1.88f/std::sqrt(.00065f+Sq(diff))))*pressure;
+            if (strength>.99f) break;
+        }
+        for (auto foot:s.feet) {
+            if (Sq(foot-s.player)>.8f) continue;
+            V diff=p-foot;
+            float force=Smooth(1-Sq(diff)*17.f);
+            diff.y=0;
+            offset=offset+Unit(diff)*(.8f*force);
+            strength=std::min(1.f,strength+.52f*force);
+        }
+        offset.y=strength;
+        return offset;
+    }
+};
+
+inline uint32_t Hash(uint32_t x) {
+    x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; return x^(x>>16);
+}
+struct Random {
+    uint32_t state;
+    float operator()() {
+        state^=state<<13; state^=state>>17; state^=state<<5;
+        return float(state>>8)*(1.f/16777216.f);
+    }
+};
+
+struct Meadow {
+    bool active=false;
+    int slot=0;
+    unsigned scene=0, pendingScene=0;
+    bool hasPendingScene=false;
+    bool IsMM() const { return (scene & 0x10000u)!=0; }
+    Ground ground;
+    DistantGround distantGround;
+    Trail trail;
+    Sample input;
+    Settings settings;
+    // 60 world units per local unit. Reserve roughly 50 game units around each
+    // open mouth, plus each seasonal element's horizontal reach. Height
+    // qualification preserves turf on separate floors above/below a grotto.
+    static constexpr float GrottoRadius = .85f;
+    static constexpr float GrottoHeight = .85f;
+    std::array<V,32> grottoMouths{};
+    unsigned grottoCount=0;
+
+    // Cheap per-tile broad phase: don't walk the mouth list or compute
+    // additional stem extents for every blade elsewhere in a big meadow.
+    bool GrottoNearTile(int x,int z,float tileSize) const {
+        const float half=tileSize*.5f;
+        const float pad=half+GrottoRadius+1.0f;
+        for (unsigned i=0;i<grottoCount;++i) {
+            if (std::abs(grottoMouths[i].x-(x+half))<=pad &&
+                std::abs(grottoMouths[i].z-(z+half))<=pad) return true;
+        }
+        return false;
+    }
+
+    bool GrottoExcluded(V p,float reach=0.f) const {
+        const float radius=GrottoRadius+reach;
+        for (unsigned i=0;i<grottoCount;++i) {
+            const V d=p-grottoMouths[i];
+            if (std::abs(d.y)<=GrottoHeight && Square(d.x)+Square(d.z)<=Square(radius)) return true;
+        }
+        return false;
+    }
+
+    int DistantRange() const { return settings.distance * 2; }
+    void BeginGround(V eye) {
+        grottoCount=0;
+        ground.Begin(eye,settings.distance);
+        if (settings.distant) distantGround.Begin(eye,DistantRange());
+    }
+    void AddGround(V a,V b,V c) {
+        ground.Add(a,b,c);
+        if (settings.distant) distantGround.Add(a,b,c);
+    }
+    void ResetScope(bool retainGrottos=false) { active=false; slot=0; hasPendingScene=false; if (!retainGrottos) grottoCount=0; }
+    // Each field is a single self-contained command. Malformed or interrupted
+    // sequences cannot read past a display list or into the next scene.
+    bool Command(uint32_t w0, uint32_t w1) {
+        int code=(w0>>16)&255;
+        uint32_t lo=w0&65535;
+        if (code==20) {
+            ResetScope();
+            if (lo<=1 && w1<=65535) {
+                hasPendingScene=true;
+                pendingScene=(lo<<16)|w1;
+            }
+            return false;
+        }
+        // 21: optional complete signed XYZ mouth packet, repeated only
+        // inside an initialized grass scope. Never advance the 0-6 sequence.
+        if (code==21) {
+            if (active && slot==6 && grottoCount<grottoMouths.size()) {
+                grottoMouths[grottoCount++]=V{float(int16_t(lo)),float(int16_t(w1>>16)),float(int16_t(w1))}*(1.f/60);
+            }
+            return false;
+        }
+        if (!code) {
+            const unsigned identity=hasPendingScene ? pendingScene : (lo>>10);
+            ResetScope();
+            if (scene != identity) trail.count = 0;
+            scene = identity;
+            input.tick=w1;
+            settings.density=std::clamp(int(lo&3),1,3);
+            settings.distance=std::clamp(int((lo>>2)&31),6,20);
+            settings.season=(lo>>7)&3;
+            settings.paused=(lo&512)!=0;
+        } else if (code!=slot) {
+            ResetScope();
+            return false;
+        } else if (code<=4) {
+            V point=V{float(int16_t(lo)),float(int16_t(w1>>16)),float(int16_t(w1))}*(1.f/60);
+            if (code==1) input.eye=point;
+            else if (code==2) input.player=point;
+            else input.feet[code-3]=point;
+        } else if (code==5) {
+            settings.light=std::clamp(float(lo)/205.f,.34f,1.06f);
+            settings.distant=w1<=2 ? int(w1) : 0;
+            trail.Push(input);
+            BeginGround(input.eye);
+            active=true;
+        } else {
+            bool draw=active;
+            ResetScope(draw);
+            return draw;
+        }
+        slot=code+1;
+        return false;
+    }
+    int NearBudget() const { return settings.density==1 ? 12000 : settings.density==2 ? 30000 : 60000; }
+    int DistantBudget() const {
+        return settings.distant ? (settings.distant==2 ? 7200 : 2400)*settings.density : 0;
+    }
+    int Budget() const { return NearBudget()+DistantBudget(); }
+
+    // R3 reconstruction: low, broad grass silhouettes over the tapering outer
+    // band and beyond it. Separate sampling keeps the whole R2 pass unchanged.
+    // Coarse two-unit terrain tiles and one triangle per blade bound the cost.
+    template<class Emit> int DrawDistant(const Camera& camera,const Sample& s,float t,Emit& emit) const {
+        const int cap=DistantBudget();
+        if (!cap) return 0;
+        const float inner=settings.distance*.72f, outer=float(DistantRange());
+        const bool winter=settings.season==2;
+        const V low=winter ? V{.46f,.59f,.60f} : settings.season==1 ? V{.46f,.32f,.12f} : V{.16f,.47f,.24f};
+        const V high=winter ? V{.96f,.97f,1.f} : settings.season==1 ? V{.98f,.73f,.26f} : V{.77f,.85f,.22f};
+        const V root=(winter ? V{.24f,.35f,.39f} : settings.season==1 ? V{.21f,.13f,.05f} :
+                     V{.074f,.218f,.102f})*settings.light;
+        const int samples=(settings.distant==2?18:6)*settings.density;
+        const float spread=std::max(1.f,camera.tanX/.71f);
+        const float load=std::max(1.f,outer/28.f)*std::sqrt(spread);
+        int count=0;
+        distantGround.Visit([&](int ix,int iz,int head) {
+            const V cell{ix+1.f-s.eye.x,0,iz+1.f-s.eye.z};
+            const float range=std::sqrt(Sq(cell));
+            if (range+2.f<inner || range-2.f>outer || !distantGround.Visible(head,cell,s.eye,camera)) return true;
+            const bool nearGrotto=GrottoNearTile(ix,iz,2.f);
+            const uint32_t seed=Hash(uint32_t(ix)*0x8da6b343u ^ uint32_t(iz)*0xd8163841u ^ 0x174a2b19u);
+            // Spatially stable low-discrepancy prefixes. Keep a small amount of
+            // overlap at the join and fade the last band to the authored turf.
+            const float amount=samples/load;
+            for (int i=0;i<amount;++i) {
+                Random rng{Hash(seed+uint32_t(i))|1u};
+                const float ux=(seed&1023)*(1.f/1024)+i*.75487767f+.09f*rng();
+                const float uz=((seed>>10)&1023)*(1.f/1024)+i*.56984029f+.09f*rng();
+                const float x=ix+2*(ux-std::floor(ux)), z=iz+2*(uz-std::floor(uz));
+                const auto* plane=distantGround.At(head,x,z);
+                if (!plane) continue;
+                const V base{x,plane->Y(x,z)-.008f,z}, e=base-s.eye;
+                const float d=Dot(e,camera.forward);
+                if (d<0.f || std::abs(Dot(e,camera.right))>d*camera.tanX+.5f ||
+                    std::abs(Dot(e,camera.up))>d*camera.tanY+.6f) continue;
+                const float dist=std::sqrt(Sq(e));
+                const float playerRange=Square(x-s.player.x)+Square(z-s.player.z);
+                if (playerRange<16.f) continue;
+                const float fade=Smooth((dist-inner)/(settings.distance*.28f))*
+                                 Smooth((outer-dist)/(outer*.18f))*Smooth((playerRange-16.f)/9.f)*
+                                 Smooth(amount-i);
+                if (fade<=0.f) continue;
+                // Wind varies in world space at the same cadence as the near grass.
+                const float patch=.6f*std::sin(x*1.44f+std::sin(-z*1.61f))+.4f*std::cos(-z*2.42f-x*.67f);
+                const float gust=Square(.5f+.5f*std::sin(x*1.45f-z*.52f-4.6f*t+.55f*std::sin(-z*2.1f+x*.64f-t*1.3f)));
+                const float h=(.11f+.045f*patch+.075f*rng())*(winter?.73f:1.f)*fade;
+                const float w=(.075f+.06f*rng())*(settings.distant==2?.82f:1.f)*fade;
+                V edge=camera.right*w;
+                // Keep the full footprint on the eligible triangle and on its slope.
+                for (int attempt=0;attempt<3 && (!plane->Contains(base.x-edge.x,base.z-edge.z) ||
+                          !plane->Contains(base.x+edge.x,base.z+edge.z));++attempt) edge=edge*.5f;
+                if (!plane->Contains(base.x-edge.x,base.z-edge.z) || !plane->Contains(base.x+edge.x,base.z+edge.z))
+                    continue;
+                edge.y=plane->slopeX*edge.x+plane->slopeZ*edge.z;
+                const V tip=base+V{h*(.22f+.46f*gust),h,-h*.16f*gust};
+                if (nearGrotto && GrottoExcluded(base,.26f)) continue;
+                const float hue=Sat(.38f+.28f*patch+.37f*rng());
+                const V color=Mix(low,high,hue)*settings.light;
+                const V foot=Mix(root,color,.29f);
+                emit(Vertex{base-edge,foot},Vertex{base+edge,foot},Vertex{tip,color*(.92f+.12f*gust)});
+                if (++count>=cap) return false;
+            }
+            return true;
+        });
+        return count;
+    }
+
+    // Autumn litter is actual ground cover, rather than recolored grass.
+    // Samples stay anchored to the verified turf triangle: no foliage on
+    // roads, walls, shore, or swimming surfaces.
+    template<class Emit> int DrawAutumnLeaves(const Camera& camera, const Sample& s, float t,
+                                              float interpolation, Emit& emit) const {
+        const float radius = float(settings.distance);
+        const int cap = NearBudget();
+        int count = 0;
+        ground.Visit([&](int ix, int iz, int head) {
+            const V cell{ix+.5f-s.eye.x, 0, iz+.5f-s.eye.z};
+            const float range = std::sqrt(Sq(cell));
+            if (range > radius+1 || !ground.Visible(head,cell,s.eye,camera)) return true;
+            const bool nearGrotto=GrottoNearTile(ix,iz,1.f);
+            const float lod = Smooth((range-2.f)/std::max(3.f,radius*.54f));
+            const uint32_t seed = Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 0x4f6f7be3u);
+            // Broad drifts separated by exposed ground, not a uniform carpet.
+            const float drift = .5f+.25f*std::sin(ix*.83f+std::cos(iz*.7f))+
+                                .25f*std::sin(iz*1.18f-ix*.51f);
+            // Concentrate leaf litter into thick drifts while preserving
+            // irregular exposed areas. Fewer samples in the distant band.
+            const float cluster=Smooth((drift-.18f)*1.82f);
+            const float wide=std::sqrt(std::max(1.f,camera.tanX/.71f));
+            const float samples=settings.density*(7.f+96.f*cluster)*(1.f-.86f*lod)/wide;
+            for (int i=0; i<samples; ++i) {
+                Random rng{Hash(seed+uint32_t(i))|1u};
+                const float ux=(seed&1023)*(1.f/1024)+i*.75487767f+.08f*rng();
+                const float uz=((seed>>10)&1023)*(1.f/1024)+i*.56984029f+.08f*rng();
+                const float x=ix+ux-std::floor(ux), z=iz+uz-std::floor(uz);
+                const auto* plane=ground.At(head,x,z);
+                if (!plane) continue;
+                const V p{x,plane->Y(x,z),z}, e=p-s.eye;
+                const float d=Dot(e,camera.forward);
+                if (d<-.15f || std::abs(Dot(e,camera.right))>d*camera.tanX+.3f ||
+                    std::abs(Dot(e,camera.up))>d*camera.tanY+.3f) continue;
+                const float dist=std::sqrt(Sq(e));
+                const float fade=Smooth((radius-dist)*4.f/radius)*Smooth(samples-i);
+                if (fade<=0.f) continue;
+                const float angle=6.283185f*rng();
+                const V dir{std::cos(angle),0,std::sin(angle)}, side{-dir.z,0,dir.x};
+                const float gust=Square(.5f+.5f*std::sin(x*2.3f-z*.65f-t*3.4f));
+                // Sample the swept footpath only close enough to have contact.
+                const V force = Square(x-s.player.x)+Square(z-s.player.z)<4.f
+                                    ? trail.Bend(p,s,interpolation) : V{};
+                const float press=Sat(force.y);
+                // Folded, pointed leaf silhouette with a raised central
+                // vein; tip curls in wind and a footstep kicks it slightly.
+                const bool detailed = dist < 6.f;
+                const int cost = detailed ? 8 : 2;
+                if (count+cost>cap) return false;
+                const float size=(.035f+.063f*rng())*(1.f+lod*.4f)*fade;
+                const float width=size*(.43f+.22f*rng());
+                V offset=V{force.x,0,force.z}*(.025f*press);
+                const V base=p+offset;
+                if (nearGrotto && GrottoExcluded(p,.025f+size+width)) continue;
+                const std::array<V,6> rim={base-dir*size,base-dir*(size*.32f)+side*width,
+                    base+dir*(size*.34f)+side*(width*.76f),base+dir*size,
+                    base+dir*(size*.34f)-side*(width*.76f),base-dir*(size*.32f)-side*width};
+                bool fits=true;
+                for (auto v:rim) if (!plane->Contains(v.x,v.z)) { fits=false; break; }
+                if (!fits) continue;
+                const float layer=(Hash(seed+uint32_t(i)*41u)&255u)*(1.f/255.f)*.022f*cluster;
+                auto terrain=[&](V v,float lift) {
+                    v.y=plane->Y(v.x,v.z)+.009f+layer+lift;
+                    return v;
+                };
+                const V shades[]={{.74f,.29f,.065f},{.99f,.62f,.12f},{.58f,.15f,.055f},
+                                  {.84f,.44f,.10f},{.46f,.25f,.10f}};
+                V c=shades[std::min(4,int(rng()*5.f))]*settings.light*(.76f+.24f*rng());
+                const float curl=size*(.07f+.13f*gust+.22f*press);
+                // Stable small height variation lets overlapping leaves read
+                // as layered litter rather than coplanar flashing decals.
+                const V mid=terrain(base,curl*.42f);
+                if (!detailed) {
+                    emit(Vertex{terrain(rim[0],0),c*.8f},Vertex{terrain(rim[2],curl),c},
+                         Vertex{terrain(rim[4],curl*.3f),c*.89f});
+                    emit(Vertex{terrain(rim[2],curl),c},Vertex{terrain(rim[3],curl),c*1.05f},
+                         Vertex{terrain(rim[4],curl*.3f),c*.89f});
+                } else {
+                    for (int k=0;k<6;++k) {
+                        const int next=(k+1)%6;
+                        emit(Vertex{mid,c*1.12f},Vertex{terrain(rim[k], k==3?curl:0),c*(k<3?.85f:1.f)},
+                             Vertex{terrain(rim[next],next==3?curl:0),c*(next<3?.85f:1.f)});
+                    }
+                    // Narrow tapered midrib follows the raised fold.
+                    const V stem=terrain(rim[0],.001f), tip=terrain(rim[3],curl+.002f);
+                    const V vein=c*1.24f;
+                    emit(Vertex{stem,vein},Vertex{mid-side*(width*.07f)+V{0,.002f,0},vein},
+                         Vertex{mid+side*(width*.07f)+V{0,.002f,0},vein});
+                    emit(Vertex{mid-side*(width*.07f)+V{0,.002f,0},vein},
+                         Vertex{mid+side*(width*.07f)+V{0,.002f,0},vein},Vertex{tip,vein});
+                }
+                count+=cost;
+            }
+            return true;
+        });
+        return count;
+    }
+
+    template<class Emit> int Draw(const Camera& camera, float interpolation, Emit emit) const {
+        if (!trail.count) return 0;
+        float f=settings.paused ? 1.f : Sat(interpolation);
+        const Sample s=trail.Current(f);
+        const float t=(float(s.tick)+f)*.05f;
+        const float radius=float(settings.distance);
+        const int tier=settings.density;
+        if (settings.season==1) return DrawAutumnLeaves(camera,s,t,f,emit);
+        const bool spring=settings.season==3;
+        const int clumps=spring ? (tier==1 ? 30 : tier==2 ? 58 : 85) : (tier==1 ? 44 : tier==2 ? 90 : 128);
+        const int blades=spring ? (tier==1 ? 2 : 3) : (tier==1 ? 4 : tier==2 ? 6 : 7);
+        const int cap=NearBudget();
+        // Wider views and longer ranges spread distant samples out. Keep
+        // the full density around the player before hitting the hard cap.
+        float spread=std::max(1.f,camera.tanX/.71f);
+        float load=std::max(1.f,radius/14.f)*std::sqrt(spread);
+        float falloff=std::min(radius*.79f,10.f)/load;
+        float curveLimit=(tier==1?2.7f:tier==2?3.7f:4.7f)/std::sqrt(load);
+        const bool winter=settings.season==2;
+        const V low=winter ? V{.46f,.59f,.60f} : settings.season==1 ? V{.46f,.32f,.12f} : V{.16f,.47f,.24f};
+        const V high=winter ? V{.96f,.97f,1.f} : settings.season==1 ? V{.98f,.73f,.26f} : V{.77f,.85f,.22f};
+        const V root=(winter ? V{.24f,.35f,.39f} : settings.season==1 ? V{.21f,.13f,.05f} :
+                            V{.074f,.218f,.102f})*settings.light;
+        const V up{0,1,0};
+        int triangles=0;
+        ground.Visit([&](int ix,int iz,int head) {
+            V cell{ix+.5f-s.eye.x,0,iz+.5f-s.eye.z};
+            float range=std::sqrt(Sq(cell));
+            if (range>radius+1 || !ground.Visible(head,cell,s.eye,camera)) return true;
+            const bool nearGrotto=GrottoNearTile(ix,iz,1.f);
+            // Keep a continuous density gradient. At distance fewer, wider
+            // silhouettes take over from the curved near blades.
+            float lod=Smooth((range-1.5f)/falloff);
+            float amount=clumps*(.062f/(load*load)+.938f*Square(1-lod));
+            uint32_t seed=Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 331u);
+            bool nearTrail=false;
+            for (int j=0;j<trail.count;++j) {
+                V q=trail.history[j].player;
+                if (Square(q.x-ix-.5f)+Square(q.z-iz-.5f)<1.55f) { nearTrail=true; break; }
+            }
+            for (int i=0;i<amount;++i) {
+                Random rng{Hash(seed+uint32_t(i))|1u};
+                // Jittered low-discrepancy prefixes keep thin distant cover
+                // distributed across the whole tile as its population changes.
+                float ux=(seed&1023)*(1.f/1024)+i*.75487767f+.07f*rng();
+                float uz=((seed>>10)&1023)*(1.f/1024)+i*.56984029f+.07f*rng();
+                float x=ix+(ux-std::floor(ux)), z=iz+(uz-std::floor(uz));
+                auto plane=ground.At(head,x,z);
+                if (!plane) continue;
+                V p{x,plane->Y(x,z),z};
+                V e=p-s.eye;
+                float d=Dot(e,camera.forward);
+                if (d<-.35f || std::abs(Dot(e,camera.right))>d*camera.tanX+.52f ||
+                    std::abs(Dot(e,camera.up))>d*camera.tanY+.6f) continue;
+                float distance=std::sqrt(Sq(e));
+                float fade=Smooth((radius-distance)*4/radius)*Smooth(amount-i);
+                if (fade<=0) continue;
+                V force=nearTrail ? trail.Bend(p,s,f) : V{};
+                float press=force.y;
+                float px=x-s.player.x,pz=z-s.player.z;
+                float k=Sat((px*.78f-pz*.33f)/.71f);
+                float shadow=.38f*Smooth(1-13.5f*(Square(px-.78f*k)+Square(pz+.33f*k)))+
+                             .22f*Smooth(1-8*(px*px+pz*pz));
+                // The preview's traveling fronts, smaller ripples, and clump
+                // variation share world coordinates across tiles and cameras.
+                float y=-z;
+                float patch=.44f*std::sin(x*1.44f+std::sin(y*1.61f))+.32f*std::cos(y*2.42f-x*.67f)+
+                            .24f*std::sin(x*3.2f+y*3.6f);
+                float a=x*1.45f+y*.52f-4.6f*t+.55f*std::sin(y*2.1f+x*.64f-t*1.3f)+
+                        .32f*std::sin(y*4.8f-t*2);
+                float gust=Square(.5f+.5f*std::sin(a))*(.77f+.23f*std::sin(t*2+y+x*.6f));
+                float flutter=std::sin(x*6.6f+y*5.4f-t*9.2f);
+                V wind{force.x+.12f+.94f*gust+.105f*flutter+.10f*std::sin(x*2.3f+y*1.7f-5*t),0,
+                       force.z-.23f*gust-.145f*std::cos(a+y*2.1f)-.08f*std::sin(x*9-y*7-t*6)};
+                float height=(.21f+.065f*patch+.08f*(rng()-.5f))*(winter?.73f:1.f);
+                // Spring has blooming beds in spatially coherent patches.
+                // Off/summer/winter retain the exact original RNG and blade geometry.
+                const float bed=spring ? Smooth((.5f+.28f*std::sin(x*.91f+std::sin(z*.82f))+
+                    .22f*std::cos(z*1.48f-x*.51f)-.36f)*2.8f) : 0.f;
+                bool flower=rng()<(spring ? .035f+.47f*bed : .009f*133/clumps) && !winter;
+                float angle=6.283185f*rng();
+                float dx=std::cos(angle), dz=std::sin(angle);
+                float shade=settings.light*(1-.22f*press)*(1-shadow);
+                float widthScale=(tier==1?1.47f:tier==2?1.05f:.89f)*(1+lod*1.59f)*fade;
+                // Keep the full foreground, the player's contact area and the swept trail
+                // identical. Redistribute only the existing one-triangle silhouettes.
+                // A smooth footprint avoids the old change from meadow to isolated tufts.
+                float cover = Smooth((distance - std::max(curveLimit, 3.5f)) * .32f) *
+                              Smooth((px*px + pz*pz - 4.f) * .2f);
+                if (force.x != 0.f || force.z != 0.f || press != 0.f) cover = 0.f;
+                for (int j=0;j<blades;++j) {
+                    bool bloom=flower && j<2 && distance<9;
+                    bool curve=distance<curveLimit;
+                    const bool roundedBloom=spring && distance<4.5f;
+                    const int rimVertices=roundedBloom?6:4;
+                    const int discVertices=roundedBloom?10:5;
+                    int cost=(curve?3:1)+(bloom?(spring?5*rimVertices+discVertices:5):0);
+                    V dir{dx,0,dz};
+                    // Golden angle, without trigonometry in the blade loop.
+                    float old=dx;
+                    dx=-.737394f*dx-.675463f*dz;
+                    dz=.675463f*old-.737394f*dz;
+                    float scatter=rng();
+                    V base=p+dir*(scatter*(bloom?.104f:.052f));
+                    float fill = bloom ? 0.f : cover;
+                    if (fill > 0.f) {
+                        // Vary the reach without consuming another random value. Only
+                        // spread a blade within its own ground triangle, never onto a road.
+                        V spreadBase = base + dir * (.105f + .22f * scatter);
+                        if (plane->Contains(spreadBase.x,spreadBase.z)) base = Mix(base,spreadBase,fill);
+                    }
+                    if (spring && !plane->Contains(base.x,base.z)) base=p;
+                    base.y=plane->Y(base.x,base.z)-.01f;
+                    float heightFactor=.64f+.64f*rng();
+                    float h=height*(bloom?1.42f:heightFactor);
+                    if (spring && !bloom) h*=.57f;
+                    V bend=wind+dir*(.14f+.44f*rng());
+                    float vertical=1/std::sqrt(1+.74f*Sq(bend));
+                    V shift=bend*(h*.96f*vertical);
+                    V top=base+shift+up*(h*vertical);
+                    float width=(.007f+.006f*rng())*widthScale;
+                    width *= 1.f + fill * .91f;
+                    if (bloom) width=(spring?.004f:.0025f)*widthScale;
+                    float rotation=Dot(shift,camera.right)*4.5f*Sat(.45f-camera.forward.y);
+                    V edge=(camera.right-camera.up*rotation)*(width/std::sqrt(1+rotation*rotation));
+                    float hue=Sat(.49f+.26f*patch+.53f*(rng()-.5f)+.19f*gust);
+                    V c=Mix(low,high,hue)*(shade*(.9f-.15f*dir.z+.32f*gust+.05f*flutter));
+                    Vertex tip{top,c*1.18f+V{.092f,.089f,.043f}*settings.light};
+                    if (fill > 0.f) {
+                        // Reduce sparkling in the sparse band and blend into the seasonal turf.
+                        tip.color = Mix(tip.color, Mix(low,high,hue*.58f)*shade, fill*.67f);
+                    }
+                    // Reject the entire blade/stem and blossom, not an
+                    // isolated triangle. The conservative footprint covers
+                    // bent tips, width and petals without revealing closed holes.
+                    if (nearGrotto) {
+                        const float reach=std::sqrt(Square(shift.x)+Square(shift.z))+
+                                          std::sqrt(Square(edge.x)+Square(edge.z))+(bloom?.11f:0.f);
+                        if (GrottoExcluded(base,reach)) continue;
+                    }
+                    if (triangles+cost>cap) return false;
+                    triangles+=cost;
+                    Vertex left{base-edge,root}, right{base+edge,root};
+                    if (curve) {
+                        float detail=Smooth((curveLimit-distance)*1.5f);
+                        V mid=Mix((base+top)*.5f,base+shift*(.29f+.105f*press)+
+                                  up*(h*(.51f*vertical+.086f)),detail);
+                        V pigment=c*.84f+V{.034f,.045f,.024f}*settings.light;
+                        V coarse=Mix(root,c,.29f);
+                        left.color=right.color=Mix(coarse,root,detail);
+                        pigment=Mix((coarse+tip.color)*.5f,pigment,detail);
+                        V side=edge*(.5f+.17f*detail);
+                        Vertex l{mid-side,pigment}, r{mid+side,pigment};
+                        emit(left,right,l);
+                        emit(right,r,l);
+                        emit(l,r,tip);
+                    } else {
+                        left.color=Mix(root,c,.29f);
+                        right.color=left.color;
+                        emit(left,right,tip);
+                    }
+                    if (bloom && spring) {
+                        // Rounded, spoon-shaped petals with a softly cupped
+                        // perimeter. Close flowers get a six-edge petal fan
+                        // and a ten-sided disc; distant flowers halve detail.
+                        // Both are actual world-oriented geometry.
+                        const V colors[]={{.98f,.90f,.96f},{.98f,.58f,.72f},{.86f,.72f,1.f},
+                                          {1.f,.86f,.32f},{1.f,.98f,.87f}};
+                        const V petal=colors[Hash(seed/3u)%5]*shade;
+                        const V center=V{1.f,.68f,.13f}*shade;
+                        const float size=(.063f+.026f*hue)*Smooth(9-distance)*fade;
+                        const float turn=angle+j*2.399963f;
+                        auto point=[&](V axis,V side,float along,float across,float lift) {
+                            const V q=(axis*along+side*across)*size;
+                            return top+q+V{0,lift*size+.23f*q.x-.18f*q.z,0};
+                        };
+                        for (int k2=0;k2<5;++k2) {
+                            const float angle2=turn+k2*1.256637f;
+                            const V axis{std::cos(angle2),0,std::sin(angle2)}, side{-axis.z,0,axis.x};
+                            const V petalMid=point(axis,side,.64f,0,.10f);
+                            const V foot=point(axis,side,.20f,0,.04f);
+                            const V left=point(axis,side,.57f,-.34f,.14f);
+                            const V leftTip=point(axis,side,.91f,-.28f,.25f);
+                            const V tipPos=point(axis,side,1.07f,0,.30f);
+                            const V rightTip=point(axis,side,.91f,.28f,.25f);
+                            const V right=point(axis,side,.57f,.34f,.14f);
+                            const std::array<V,6> nearRim{foot,left,leftTip,tipPos,rightTip,right};
+                            const std::array<V,4> farRim{foot,leftTip,tipPos,rightTip};
+                            for (int k3=0;k3<rimVertices;++k3) {
+                                const int n=(k3+1)%rimVertices;
+                                const V p0=roundedBloom?nearRim[k3]:farRim[k3];
+                                const V p1=roundedBloom?nearRim[n]:farRim[n];
+                                const V c0=k3==0?petal*.74f:petal*1.04f;
+                                const V c1=n==0?petal*.74f:petal*1.04f;
+                                emit(Vertex{petalMid,petal*.94f},Vertex{p0,c0},Vertex{p1,c1});
+                            }
+                        }
+                        const V disc=top+V{0,size*.18f,0};
+                        for (int k2=0;k2<discVertices;++k2) {
+                            const float a0=turn+k2*(6.283185f/discVertices);
+                            const float a1=turn+(k2+1)*(6.283185f/discVertices);
+                            const V v0=point({std::cos(a0),0,std::sin(a0)}, {},.27f,0,.13f);
+                            const V v1=point({std::cos(a1),0,std::sin(a1)}, {},.27f,0,.13f);
+                            emit(Vertex{disc,center*1.08f},Vertex{v0,center},Vertex{v1,center});
+                        }
+                    } else if (bloom) {
+                        V petal=(seed%3==0?V{1,.99f,.88f}:seed%3==1?V{1,.74f,.14f}:
+                                 settings.season==3?V{1,.62f,.8f}:V{.66f,.60f,1})*shade;
+                        float size=(.016f+.013f*hue)*Smooth(9-distance)*fade;
+                        V axis=camera.right*size, other=camera.up*size;
+                        for (int j2=0;j2<5;++j2) {
+                            V end=top+axis*.82f;
+                            emit(Vertex{top,petal*.8f},Vertex{end-other*.44f,petal},Vertex{end+other*.44f,petal});
+                            V next=axis*.309017f+other*.951057f;
+                            other=other*.309017f-axis*.951057f;
+                            axis=next;
+                        }
+                    }
+                }
+            }
+            return true;
+        });
+        return triangles+DrawDistant(camera,s,t,emit);
+    }
+};
+} // namespace Fast::FieldGrass

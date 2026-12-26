@@ -1,3 +1,11 @@
+#include "../../../../../combo/render/ShadowPlayerDraw.h"
+#include "../../../../../combo/render/HydromancerPreview.h"
+#include "../../../../../combo/render/MedallionCosmeticDraw.h"
+#include "../../../../../combo/render/LuminaryMaterial.h"
+#include "../../../../../combo/render/SoulweaverMaterial.h"
+#include "../../../../../combo/render/ZephyrMaterial.h"
+#include "../../../../../combo/render/NightstalkerMaterial.h"
+#include "../../../../../combo/render/PyrebornMaterial.h"
 #include "scene_exit.h"
 #include "ui_visibility.h"
 #include "soh/Enhancements/audio/SeasonWeather.h"
@@ -83,6 +91,7 @@ void Player_SetIntangibility(Player* this, s32 timer);
 s32 func_80837B18(PlayState* play, Player* this, s32 damage);
 s32 Player_PutAwayHeldItem(PlayState* play, Player* this);
 static s32 Player_IsEnteringMittsClimb(const Player* this);
+static bool Player_BanjoIsCommandRoll(const Player* player);
 #ifdef COMBO_BUILD
 void func_8083C0E8(Player* this, PlayState* play);
 #endif
@@ -108,10 +117,13 @@ void func_8083C0E8(Player* this, PlayState* play);
 #include "mods/pak_loader/pak_loader.h"
 #include "mods/o2r_loader/o2r_loader.h"
 #include "mods/spiritual_stones/spiritual_stones.h"
+#include "../../../../../combo/render/SpiritualStoneVfxDraw.h"
+#include "../../../../../combo/render/MedallionFrame.h"
 #include "expansions/ssbb/ssbb_spawn.h"
 #include "expansions/ssbb/ssbb_global.c"
 #include "expansions/ssbb/ssbb_spawn.c"
 #include "expansions/sm64/sm64_mario.h"
+#include "combo/gameplay/banjo/BanjoActions.h"
 #include "combo/gameplay/banjo/BanjoMask.h"
 #include "expansions/sm64/sm64_mario_surfaces.c"
 #include "expansions/sm64/sm64_mario_render.c"
@@ -239,6 +251,69 @@ s32 func_808359FC(Player* this, PlayState* play); // Throw boomerang
 s32 func_80835B60(Player* this, PlayState* play); // Boomerang active
 s32 func_80835C08(Player* this, PlayState* play);
 
+/* Alternative Spirit Medallion form. State lives only on the local human player. */
+/* Alternative Shadow Medallion form, not the visual-only Shadow Player option. */
+/* Alternative Fire Medallion, not an elemental weapon or fireproofing. */
+static int PyrebornUseItem(PlayState* play, Player* p, s32 item);
+static int PyrebornActive(Player* p);
+static int PyrebornBodyReady(Player* p);
+static void PyrebornReset(Player* p);
+static void PyrebornBeginInput(PlayState* play, Player* p);
+static void PyrebornEndInput(PlayState* play, Player* p);
+static void PyrebornBeforeMove(PlayState* play, Player* p);
+static void PyrebornDraw(PlayState* play, Player* p, int localBody);
+
+static int NightstalkerUseItem(PlayState* play, Player* p, s32 item);
+static int NightstalkerActive(Player* p);
+static int NightstalkerBodyReady(Player* p);
+static int NightstalkerMaterialPhase(Player* p);
+static void NightstalkerReset(Player* p);
+static void NightstalkerBeginInput(PlayState* play, Player* p);
+static void NightstalkerEndInput(PlayState* play, Player* p);
+static void NightstalkerBeforeMove(PlayState* play, Player* p);
+static void NightstalkerDraw(PlayState* play, Player* p, int localBody);
+
+static int ZephyrUseItem(PlayState* play, Player* p, s32 item);
+static int ZephyrActive(Player* p);
+static int ZephyrBodyReady(Player* p);
+static void ZephyrReset(Player* p);
+static void ZephyrBeginInput(PlayState* play, Player* p);
+static void ZephyrEndInput(PlayState* play, Player* p);
+static f32 ZephyrBeforeMove(PlayState* play, Player* p);
+static void ZephyrAfterMove(Player* p, f32 oldGravity);
+static void ZephyrDraw(PlayState* play, Player* p, int localBody);
+static int SoulweaverUseItem(PlayState* play, Player* p, s32 item);
+static int SoulweaverActive(Player* p);
+static int SoulweaverBodyReady(Player* p);
+static void SoulweaverReset(Player* p);
+static void SoulweaverBeginInput(PlayState* play, Player* p);
+static void SoulweaverEndInput(PlayState* play, Player* p);
+static void SoulweaverDraw(PlayState* play, Player* p, int localBody);
+static int SoulweaverEchoTarget(Player* p, Vec3f* target, s16* yaw, u8* opacity);
+static u8 SoulweaverBodyOpacity(Player* p);
+void Player_SoulweaverDrawEcho(PlayState* play, Player* p, const Vec3f* target, s16 yaw, u8 opacity);
+
+/* Alternate Light Medallion form shares the water form's opt-in, not its state. */
+static int LuminaryUseItem(PlayState* play, Player* p, s32 item);
+static int LuminaryActive(Player* p);
+static int LuminaryBodyReady(Player* p);
+static void LuminaryReset(Player* p);
+static void LuminaryBeginInput(PlayState* play, Player* p);
+static void LuminaryEndInput(PlayState* play, Player* p);
+static void LuminaryDraw(PlayState* play, Player* p, int localBody);
+static int LuminaryEchoTarget(Player* p, Vec3f* target);
+void Player_LuminaryDrawEcho(PlayState* play, Player* p, const Vec3f* target);
+
+static int HydroUseItem(PlayState* play, Player* p, s32 item);
+static int HydroBodyReady(Player* p);
+static void HydroReset(Player* p);
+static void HydroBeginInput(PlayState* play, Player* p);
+static void HydroEndInput(PlayState* play, Player* p);
+static void HydroFootstep(Player* p, int heavy);
+static int MedallionCosmeticAppearance(PlayState* play, Player* p);
+static int MedallionCosmeticWaterSteps(Player* p);
+static void HydroDraw(PlayState* play, Player* p, int localBody);
+u8 Hydromancer_IsActive(Player* p);
 void Player_UseItem(PlayState* play, Player* this, s32 item);
 void func_80839F90(Player* this, PlayState* play);
 s32 func_8083C61C(PlayState* play, Player* this);
@@ -2062,6 +2137,11 @@ u16 Player_ApplyFloorSfxOffset(Player* this, u16 sfxId) {
 }
 
 void Player_PlayFloorSfx(Player* this, u16 sfxId) {
+    if ((Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) && sfxId == NA_SE_PL_WALK_GROUND) {
+        Player_PlaySfx(this, NA_SE_PL_WALK_WATER0);
+        HydroFootstep(this, 0);
+        return;
+    }
     Player_PlaySfx(this, Player_ApplyFloorSfxOffset(this, sfxId));
 }
 
@@ -2097,8 +2177,11 @@ void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
     // (NA_SE_PL_WALK_GROUND + floor offset + per-form offset: Deku +0xF0,
     // Zora +0x120, Goron +0x150, FD +0x80). Play that instead of Link's walk.
     // Returns 0 for Human/Garo/Gerudo/Pikachu so OOT's footstep still plays.
-    if (TransformMasks_TryPlayMmStepSfxWithSpeed(NA_SE_PL_WALK_GROUND + stepOffset, &this->actor.projectedPos,
-                                                 pitchAdjustment)) {
+    if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
+        func_800F4010(&this->actor.projectedPos, NA_SE_PL_WALK_WATER0, pitchAdjustment);
+        HydroFootstep(this, 0);
+    } else if (TransformMasks_TryPlayMmStepSfxWithSpeed(NA_SE_PL_WALK_GROUND + stepOffset, &this->actor.projectedPos,
+                                                        pitchAdjustment)) {
         // form footstep played; fall through to the stats counter below
     } else if (this->currentBoots != PLAYER_BOOTS_IRON && stepOffset == 0xE &&
                MmSfx_PlayAtPos(NA_SE_PL_WALK_GROUND + stepOffset, &this->actor.projectedPos)) {
@@ -2124,6 +2207,11 @@ void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
 
 void Player_PlayJumpingSfx(Player* this) {
     s32 sfxId;
+    if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
+        Player_PlaySfx(this, NA_SE_PL_JUMP_WATER0);
+        HydroFootstep(this, 1);
+        return;
+    }
 
     if (this->currentBoots == PLAYER_BOOTS_IRON) {
         sfxId = NA_SE_PL_JUMP_HEAVYBOOTS;
@@ -2136,6 +2224,11 @@ void Player_PlayJumpingSfx(Player* this) {
 
 void Player_PlayLandingSfx(Player* this) {
     s32 sfxId;
+    if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
+        Player_PlaySfx(this, NA_SE_PL_LAND_WATER0);
+        HydroFootstep(this, 1);
+        return;
+    }
 
     if (this->currentBoots == PLAYER_BOOTS_IRON) {
         sfxId = NA_SE_PL_LAND_HEAVYBOOTS;
@@ -2945,6 +3038,9 @@ s32 Player_GetItemOnButton(PlayState* play, s32 index) {
  *    - Keep track of the current item button being held down
  */
 void Player_ProcessItemButtons(Player* this, PlayState* play) {
+    if (this == GET_PLAYER(play) && Cane_UltrahandOwnsInput(play)) {
+        return;
+    }
     s32 maskItemAction;
     s32 item;
     s32 i;
@@ -4177,6 +4273,18 @@ void Player_DestroyHookshot(Player* this) {
 }
 
 void Player_UseItem(PlayState* play, Player* this, s32 item) {
+    if (PyrebornUseItem(play, this, item))
+        return;
+    if (NightstalkerUseItem(play, this, item))
+        return;
+    if (ZephyrUseItem(play, this, item))
+        return;
+    if (SoulweaverUseItem(play, this, item))
+        return;
+    if (LuminaryUseItem(play, this, item))
+        return;
+    if (HydroUseItem(play, this, item))
+        return;
     s8 itemAction;
     s32 temp;
     s32 nextAnimType;
@@ -4976,6 +5084,10 @@ s32 Player_GetMovementSpeedAndYaw(Player* this, f32* outSpeedTarget, s16* outYaw
         // Kafei's stamina sprint rides the same chokepoint.
         *outSpeedTarget *= KafeiForm_RunSpeedMul();
 
+        if (BanjoMask_IsTalonTrotting(play, this)) {
+            *outSpeedTarget *= BANJO_TALON_SPEED_MULTIPLIER;
+        }
+
         return true;
     }
 }
@@ -5475,6 +5587,10 @@ void func_80837948(PlayState* play, Player* this, s32 arg2) {
     // Boss Remains (Odolwa): every melee swing with magic fires a moth projectile forward, like the
     // FD sword beam below. Self-guards on Odolwa-worn + magic. Mirrors the MM 2ship melee-setup hook.
     BossRemains_OdolwaSwordMoth(play, this);
+
+    if (arg2 < PLAYER_MWA_FLIPSLASH_START && EnMThunder_TrySpawnOptionalBeam(play, this)) {
+        return;
+    }
 
     // FD sword beam: fire blue energy disk on B-attack while Z-targeting.
     // From MM z_player.c func_808332A0 (line 5465): spawns EN_M_THUNDER with pitch toward target.
@@ -6083,20 +6199,23 @@ s32 func_808382DC(Player* this, PlayState* play) {
     return 1;
 }
 
-void func_80838940(Player* this, LinkAnimationHeader* anim, f32 arg2, PlayState* play, u16 sfxId) {
+static void Player_SetupGroundJump(Player* this, LinkAnimationHeader* anim, f32 speed, PlayState* play) {
     Player_SetupAction(play, this, Player_Action_8084411C, 1);
 
     if (anim != NULL) {
         Player_AnimPlayOnceAdjusted(play, this, anim);
     }
 
-    this->actor.velocity.y = arg2 * sWaterSpeedFactor;
+    this->actor.velocity.y = speed * sWaterSpeedFactor;
     // Tornado Rod: every launch off the ground goes through here — plain jump, side hops, backflip —
     // so the wind boost is applied once, where the velocity is written. Skijer's NEI
     WandWind_Boost(this);
     this->hoverBootsTimer = 0;
     this->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND;
+}
 
+void func_80838940(Player* this, LinkAnimationHeader* anim, f32 arg2, PlayState* play, u16 sfxId) {
+    Player_SetupGroundJump(this, anim, arg2, play);
     Player_PlayJumpingSfx(this);
     Player_PlayVoiceSfx(this, sfxId);
 
@@ -7100,6 +7219,7 @@ void func_8083AA10(Player* this, PlayState* play) {
                     return;
                 }
 
+                const bool banjoRoll = Player_BanjoIsCommandRoll(this);
                 sp5C = (s16)(this->yaw - this->actor.shape.rot.y);
 
                 Player_SetupAction(play, this, Player_Action_8084411C, 1);
@@ -7107,7 +7227,7 @@ void func_8083AA10(Player* this, PlayState* play) {
 
                 this->floorSfxOffset = this->prevFloorSfxOffset;
 
-                if ((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_LEAVE) &&
+                if (!banjoRoll && (this->actor.bgCheckFlags & BGCHECKFLAG_GROUND_LEAVE) &&
                     !(this->stateFlags1 & PLAYER_STATE1_IN_WATER) && (sPrevFloorProperty != FLOOR_PROPERTY_6) &&
                     (sPrevFloorProperty != FLOOR_PROPERTY_9) && (sYDistToFloor > 20.0f) &&
                     (this->meleeWeaponState == 0) && (ABS(sp5C) < 0x2000) && (this->linearVelocity > 3.0f)) {
@@ -7702,6 +7822,14 @@ s32 func_8083BBA0(Player* this, PlayState* play) {
     return 0;
 }
 
+static void Player_SetupGroundRoll(Player* this, PlayState* play) {
+    Player_SetupAction(play, this, Player_Action_Roll, 0);
+    LinkAnimationHeader* rollAnim = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_landing_roll, this->modelAnimType);
+    GameInteractor_Should(VB_PLAYER_ANIM_OVERRIDE, true, VB_PLAYER_ANIM_SITE_ROLL, 0, &rollAnim, this);
+    LinkAnimation_PlayOnceSetSpeed(play, &this->skelAnime, rollAnim, 1.25f * sWaterSpeedFactor);
+    gSaveContext.ship.stats.count[COUNT_ROLLS]++;
+}
+
 void Player_SetupRoll(Player* this, PlayState* play) {
     if (!GameInteractor_Should(VB_PLAYER_ROLL, true, this, play)) {
         return;
@@ -7716,14 +7844,7 @@ void Player_SetupRoll(Player* this, PlayState* play) {
         }
     }
 
-    Player_SetupAction(play, this, Player_Action_Roll, 0);
-    {
-        // Skijer's NEI: anim override (roll)
-        LinkAnimationHeader* rollAnim = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_landing_roll, this->modelAnimType);
-        GameInteractor_Should(VB_PLAYER_ANIM_OVERRIDE, true, VB_PLAYER_ANIM_SITE_ROLL, 0, &rollAnim, this);
-        LinkAnimation_PlayOnceSetSpeed(play, &this->skelAnime, rollAnim, 1.25f * sWaterSpeedFactor);
-    }
-    gSaveContext.ship.stats.count[COUNT_ROLLS]++;
+    Player_SetupGroundRoll(this, play);
 }
 
 s32 Player_TryRoll(Player* this, PlayState* play) {
@@ -8826,11 +8947,12 @@ void func_8083DDC8(Player* this, PlayState* play) {
         s16 targetPitch;
         s16 targetRoll;
 
-        // Keep the fitted weapon grip stable through the procedural run pitch.
-        const bool fittedHeldCycles =
+        // The armed stride supplies its own upper-body angle.
+        const bool uprightArmedRun =
+            this->unk_890 == 0 && this->currentBoots != PLAYER_BOOTS_IRON &&
             (this->actionFunc == Player_Action_80842180 || this->actionFunc == Player_Action_8084227C) &&
-            LinkLocomotion_UsesFittedHeldCycles(play, this);
-        targetPitch = fittedHeldCycles ? 0 : this->linearVelocity * 200.0f;
+            (LinkLocomotion_UsesArmedStride(play, this) || LinkLocomotion_UsesFittedHeldCycles(play, this));
+        targetPitch = uprightArmedRun ? 0 : this->linearVelocity * 200.0f;
         targetRoll = (s16)(this->yaw - this->actor.shape.rot.y) * this->linearVelocity * 0.1f;
 
         targetPitch = CLAMP(targetPitch, -4000, 4000);
@@ -9870,7 +9992,9 @@ void func_8084029C(Player* this, f32 arg1) {
         ((this->hoverBootsTimer != 0) || Player_IsFloatedWithoutBoots(this))) {
         Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_HOBBERBOOTS_LV - SFX_FLAG);
     } else if (func_8084021C(this->unk_868, arg1, 29.0f, 10.0f) || func_8084021C(this->unk_868, arg1, 29.0f, 24.0f)) {
-        Player_PlaySteppingSfx(this, this->linearVelocity);
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this) && !BanjoMask_UsesCarryStrideSfx(gPlayState, this)) {
+            Player_PlaySteppingSfx(this, this->linearVelocity);
+        }
         if (this->linearVelocity > 4.0f) {
             this->stateFlags2 |= PLAYER_STATE2_FOOTSTEP;
         }
@@ -10221,7 +10345,9 @@ void Player_Action_80840DE4(Player* this, PlayState* play) {
     LinkAnimation_Update(play, &this->skelAnime);
 
     if (LinkAnimation_OnFrame(&this->skelAnime, 0.0f) || LinkAnimation_OnFrame(&this->skelAnime, frames * 0.5f)) {
-        Player_PlaySteppingSfx(this, this->linearVelocity);
+        if (!BanjoMask_UsesStrideSfx(gPlayState, this) && !BanjoMask_UsesCarryStrideSfx(gPlayState, this)) {
+            Player_PlaySteppingSfx(this, this->linearVelocity);
+        }
     }
 
     if (!Player_TryActionHandlerList(play, this, sActionHandlerList3, true)) {
@@ -10652,6 +10778,7 @@ void Player_Action_80842180(Player* this, PlayState* play) {
 
         if (!func_8083C484(this, &speedTarget, &yawTarget)) {
             if (SpiritualStone_KokiriWalkActive()) {
+                SpiritualStoneVfx_Mark(this, STONE_VFX_EMERALD, fabsf(speedTarget) > 0.25f);
                 speedTarget *= 1.5f;
             }
 
@@ -11602,6 +11729,21 @@ static AnimSfxEntry sRollAnimSfxList[] = {
     { 0, -ANIMSFX_DATA(ANIMSFX_TYPE_LANDING, 18) },
 };
 
+static ColliderCylinder sBanjoRollAttack;
+static ColliderCylinderInit sBanjoRollAttackInit = {
+    { COLTYPE_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE, COLSHAPE_CYLINDER },
+    { ELEMTYPE_UNK1, { DMG_DEKU_STICK, 0, 1 }, { 0, 0, 0 }, TOUCH_ON, BUMP_NONE, OCELEM_NONE },
+    { 16, 24, 0, { 0, 0, 0 } },
+};
+
+static void Player_BanjoRegisterRollAttack(PlayState* play, Player* player) {
+    // OoT has no native roll attack type. Use its light blunt hit response.
+    Collider_InitCylinder(play, &sBanjoRollAttack);
+    Collider_SetCylinder(play, &sBanjoRollAttack, &player->actor, &sBanjoRollAttackInit);
+    Collider_UpdateCylinder(&player->actor, &sBanjoRollAttack);
+    CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoRollAttack.base);
+}
+
 void Player_Action_Roll(Player* this, PlayState* play) {
     Actor* ocCollidedActor;
     s32 interruptResult;
@@ -11703,11 +11845,17 @@ void Player_Action_Roll(Player* this, PlayState* play) {
                 GameInteractor_Should(VB_PLAYER_ROLL_STEER, false, this, play, yawTarget);
                 func_8083DF68(this, speedTarget, this->actor.shape.rot.y);
 
-                if (func_8084269C(play, this)) {
+                const bool banjoRoll = BanjoMask_GetActionPose(play, this, NULL) == BANJO_ACTION_ROLL;
+                if (func_8084269C(play, this) && !banjoRoll) {
                     Actor_PlaySfx_Flagged2(&this->actor, NA_SE_PL_ROLL_DUST - SFX_FLAG);
                 }
-
-                Player_ProcessAnimSfxList(this, sRollAnimSfxList);
+                if (banjoRoll) {
+                    if (this->skelAnime.curFrame >= 8.0f && this->skelAnime.curFrame < 18.0f) {
+                        Player_BanjoRegisterRollAttack(play, this);
+                    }
+                } else {
+                    Player_ProcessAnimSfxList(this, sRollAnimSfxList);
+                }
             }
         }
     }
@@ -12388,6 +12536,8 @@ void Player_Action_80846408(Player* this, PlayState* play) {
     }
 }
 
+static void Player_BanjoPlaceDroppedCrate(PlayState* play, Player* player, Actor* held);
+
 void Player_Action_808464B0(Player* this, PlayState* play) {
     Player_DecelerateToZero(this);
 
@@ -12400,6 +12550,7 @@ void Player_Action_808464B0(Player* this, PlayState* play) {
         Actor* heldActor = this->heldActor;
 
         if (!func_80835644(play, this, heldActor)) {
+            Player_BanjoPlaceDroppedCrate(play, this, heldActor);
             heldActor->velocity.y = 0.0f;
             heldActor->speedXZ = 0.0f;
             func_80834644(play, this);
@@ -12686,6 +12837,12 @@ static void (*sStartModeFuncs[PLAYER_START_MODE_MAX])(PlayState* play, Player* t
 static Vec3f D_80854778 = { 0.0f, 50.0f, 0.0f };
 
 void Player_Init(Actor* thisx, PlayState* play2) {
+    PyrebornReset((Player*)thisx);
+    NightstalkerReset((Player*)thisx);
+    ZephyrReset((Player*)thisx);
+    SoulweaverReset((Player*)thisx);
+    LuminaryReset((Player*)thisx);
+    HydroReset((Player*)thisx);
     Player* this = (Player*)thisx;
     PlayState* play = play2;
     s32 startMode;
@@ -13826,12 +13983,303 @@ static Vec3f D_80854814 = { 0.0f, 0.0f, 200.0f };
 static f32 sWaterConveyorSpeeds[] = { 2.0f, 4.0f, 7.0f };
 static f32 sFloorConveyorSpeeds[] = { 0.5f, 1.0f, 3.0f };
 
+static bool Player_BanjoIsLocomotion(const Player* player) {
+    if (player->stateFlags1 & PLAYER_STATE1_START_CHANGING_HELD_ITEM) {
+        return false;
+    }
+    const PlayerActionFunc action = player->actionFunc;
+    return (action == Player_Action_Idle && player->av2.fallDamageStunTimer == 0) ||
+           action == Player_Action_TurnInPlace || action == Player_Action_80840450 ||
+           action == Player_Action_808407CC || action == Player_Action_80840DE4 || action == Player_Action_808414F8 ||
+           action == Player_Action_8084170C || action == Player_Action_808417FC || action == Player_Action_8084193C ||
+           action == Player_Action_80842180 || action == Player_Action_8084227C || action == Player_Action_808423EC ||
+           action == Player_Action_8084251C;
+}
+
+static bool Player_BanjoSupportsCarriedActor(const Actor* actor) {
+    return actor != NULL && actor->update != NULL &&
+           (actor->id == ACTOR_EN_KUSA || actor->id == ACTOR_OBJ_TSUBO || actor->id == ACTOR_OBJ_KIBAKO ||
+            (actor->id == ACTOR_EN_ISHI && PARAMS_GET_U(actor->params, 0, 4) == 0));
+}
+
+static Actor* Player_BanjoCarriedActor(const Player* player) {
+    Actor* const held = player->heldActor;
+    if (!(player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) || !Player_BanjoSupportsCarriedActor(held) ||
+        held->parent != &player->actor) {
+        return NULL;
+    }
+    return held;
+}
+
+static const PlayState* sBanjoCarrySocketPlay;
+static const Actor* sBanjoCarrySocketActor;
+static u32 sBanjoCarrySocketFrame;
+
+static void Player_BanjoPlaceDroppedCrate(PlayState* play, Player* player, Actor* held) {
+    if (held->id != ACTOR_OBJ_KIBAKO || held != Player_BanjoCarriedActor(player) || held != sBanjoCarrySocketActor ||
+        play != sBanjoCarrySocketPlay || play->gameplayFrames - sBanjoCarrySocketFrame > 1 ||
+        !BanjoMask_IsEquipped(play, player)) {
+        return;
+    }
+
+    const float radius = 12.0f; // Native small crate collider.
+    const float clearance = player->cylinder.dim.radius + radius + 4.0f;
+    const float sinYaw = Math_SinS(player->actor.shape.rot.y);
+    const float cosYaw = Math_CosS(player->actor.shape.rot.y);
+    Vec3f origin = player->actor.world.pos;
+    Vec3f target = held->world.pos;
+    const float forward = (target.x - origin.x) * sinYaw + (target.z - origin.z) * cosYaw;
+    if (forward >= clearance) {
+        return;
+    }
+    origin.y = target.y;
+    target.x += (clearance - forward) * sinYaw;
+    target.z += (clearance - forward) * cosYaw;
+    CollisionPoly* wall;
+    // Release through the native wall sweep. The original crate action still handles landing.
+    const s32 blocked =
+        BgCheck_EntitySphVsWall1(&play->colCtx, &held->world.pos, &target, &origin, radius, &wall, radius);
+    if (BanjoMask_IsActionTraceEnabled()) {
+        LUSLOG_INFO("[BanjoCarry] OoT set-down frame=%u wall=%d prop=(%.2f,%.2f,%.2f)", play->gameplayFrames, blocked,
+                    held->world.pos.x, held->world.pos.y, held->world.pos.z);
+    }
+}
+
+BanjoActionPose BanjoMask_GetCarryPose(const PlayState* play, const Player* player, float* phase) {
+    if (phase != NULL) {
+        *phase = 0.0f;
+    }
+    // Item receipt can also set CARRYING_ACTOR. Only ordinary field pickups use the carry rig.
+    if (player == NULL || player != GET_PLAYER(play) || player->actor.parent != NULL || player->actor.scale.y < 0.0f ||
+        player->unk_862 != 0 ||
+        (player->stateFlags1 &
+         (PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_TALKING |
+          PLAYER_STATE1_DAMAGED | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_IN_WATER))) {
+        return BANJO_ACTION_NONE;
+    }
+
+    const Actor* held = Player_BanjoCarriedActor(player);
+    if (player->heldActor != NULL && held == NULL) {
+        return BANJO_ACTION_NONE;
+    }
+    const PlayerActionFunc action = player->actionFunc;
+    const float frame = player->skelAnime.curFrame;
+    const float end = player->skelAnime.endFrame;
+    if (action == Player_Action_80846050 && (player->stateFlags1 & PLAYER_STATE1_CARRYING_ACTOR) &&
+        (held != NULL || Player_BanjoSupportsCarriedActor(player->interactRangeActor))) {
+        if (phase != NULL) {
+            *phase = CLAMP(frame / MAX(end, 1.0f), 0.0f, 1.0f);
+        }
+        return BANJO_ACTION_CARRY_LIFT;
+    }
+    if (action == Player_Action_80846578) {
+        if (phase != NULL) {
+            // Native release is on frame 3. Match the start of the ROM throw's release.
+            *phase = frame <= 3.0f ? 0.35f * CLAMP(frame / 3.0f, 0.0f, 1.0f)
+                                   : 0.35f + 0.65f * CLAMP((frame - 3.0f) / MAX(end - 3.0f, 1.0f), 0.0f, 1.0f);
+        }
+        return BANJO_ACTION_CARRY_THROW;
+    }
+    if (action == Player_Action_808464B0) {
+        if (phase != NULL) {
+            *phase = 1.0f - CLAMP(frame / 4.0f, 0.0f, 1.0f);
+        }
+        return BANJO_ACTION_CARRY_DROP;
+    }
+    if (held == NULL || !Player_BanjoIsLocomotion(player)) {
+        return BANJO_ACTION_NONE;
+    }
+    return fabsf(player->linearVelocity) > 0.15f ? BANJO_ACTION_CARRY_WALK : BANJO_ACTION_CARRY_IDLE;
+}
+
+void BanjoMask_SyncCarrySocket(PlayState* play, Player* player, const float socket[3]) {
+    if (BanjoMask_GetCarryPose(play, player, NULL) == BANJO_ACTION_NONE || !isfinite(socket[0]) ||
+        !isfinite(socket[1]) || !isfinite(socket[2])) {
+        return;
+    }
+    Actor* const held = Player_BanjoCarriedActor(player);
+    if (held == NULL) {
+        return;
+    }
+
+    // The replaced player body normally writes these values from its limb callbacks. The prop still
+    // updates and draws itself, and the native release action still detaches it and sets its velocity.
+    held->world.pos = (Vec3f){ socket[0], socket[1], socket[2] };
+    held->world.rot.y = held->shape.rot.y = player->actor.shape.rot.y + player->unk_3BC.y;
+    sBanjoCarrySocketPlay = play;
+    sBanjoCarrySocketActor = held;
+    sBanjoCarrySocketFrame = play->gameplayFrames;
+    if (BanjoMask_IsActionTraceEnabled()) {
+        LUSLOG_INFO("[BanjoCarry] OoT frame=%u actor=0x%X player=(%.2f,%.2f,%.2f) prop=(%.2f,%.2f,%.2f)",
+                    play->gameplayFrames, held->id, player->actor.world.pos.x, player->actor.world.pos.y,
+                    player->actor.world.pos.z, socket[0], socket[1], socket[2]);
+    }
+}
+
+static bool Player_BanjoIsAerial(const Player* player) {
+    const u32 blocked = PLAYER_STATE1_HOOKSHOT_FALLING | PLAYER_STATE1_START_CHANGING_HELD_ITEM |
+                        PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_IN_CUTSCENE |
+                        PLAYER_STATE1_HANGING_OFF_LEDGE | PLAYER_STATE1_CLIMBING_LEDGE | PLAYER_STATE1_CLIMBING_LADDER |
+                        PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_DAMAGED |
+                        PLAYER_STATE1_DEAD;
+    return player->actionFunc == Player_Action_8084411C && player->actor.parent == NULL && player->heldActor == NULL &&
+           player->meleeWeaponState == 0 && player->csAction == PLAYER_CSACTION_NONE &&
+           !(player->stateFlags1 & blocked) && !(player->stateFlags2 & PLAYER_STATE2_HOPPING) &&
+           !(player->stateFlags3 & PLAYER_STATE3_FLYING_WITH_HOOKSHOT) && !(player->skelAnime.movementFlags & 0x80);
+}
+
+static bool Player_BanjoIsLanding(const Player* player) {
+    const PlayerActionFunc action = player->actionFunc;
+    // Native lock-on recovery seeds this shared action variable with one.
+    if (!(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || !Player_BanjoIsLocomotion(player) ||
+        player->av2.fallDamageStunTimer > 1 ||
+        (action != Player_Action_Idle && action != Player_Action_80840450 && action != Player_Action_808407CC)) {
+        return false;
+    }
+    const void* anim = player->skelAnime.animation;
+    return anim == GET_PLAYER_ANIM(PLAYER_ANIMGROUP_short_landing, player->modelAnimType) ||
+           anim == GET_PLAYER_ANIM(PLAYER_ANIMGROUP_landing, player->modelAnimType) ||
+           anim == &gPlayerAnim_link_anchor_landingR || anim == &gPlayerAnim_link_normal_run_jump_end;
+}
+
+static bool Player_BanjoHasContextAction(const PlayState* play, const Player* player) {
+    const bool canTalk = player->talkActor != NULL && player->talkActor->update != NULL &&
+                         (player->focusActor == NULL || player->focusActor == player->talkActor);
+    const bool canUseActor = player->interactRangeActor != NULL && player->interactRangeActor->update != NULL &&
+                             (player->getItemId != GI_NONE || play->interfaceCtx.unk_1F0 == DO_ACTION_GRAB);
+    return canTalk || canUseActor || player->doorType != PLAYER_DOORTYPE_NONE || player->rideActor != NULL ||
+           (player->stateFlags2 &
+            (PLAYER_STATE2_DO_ACTION_GRAB | PLAYER_STATE2_DO_ACTION_CLIMB | PLAYER_STATE2_DO_ACTION_ENTER)) ||
+           ((player->actor.bgCheckFlags & BGCHECKFLAG_PLAYER_WALL_INTERACT) && player->ledgeClimbType >= 2);
+}
+
+static bool Player_BanjoCanTakeOff(const PlayState* play, const Player* player) {
+    return player == GET_PLAYER(play) && (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) &&
+           !(player->stateFlags1 & PLAYER_STATE1_IN_WATER) && sFloorType != 7 && player->actor.parent == NULL &&
+           player->heldActor == NULL;
+}
+
+static bool Player_BanjoTakeOff(PlayState* play, Player* player, bool forFlight) {
+    Player_SetupGroundJump(player, &gPlayerAnim_link_normal_jump,
+                           forFlight ? BANJO_FLIGHT_LAUNCH_SPEED : BANJO_JUMP_LAUNCH_SPEED, play);
+    player->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
+    player->fallStartHeight = (s16)player->actor.world.pos.y;
+    player->fallDistance = 0;
+    player->stateFlags1 |= PLAYER_STATE1_JUMPING;
+    return Player_BanjoIsAerial(player);
+}
+
+static ColliderCylinder sBanjoAirAttack;
+
+static void Player_BanjoAirHit(PlayState* play, Player* player, bool groundPound) {
+    ColliderCylinderInit attack = {
+        { COLTYPE_NONE, AT_ON | AT_TYPE_PLAYER, AC_NONE, OC1_NONE, OC2_NONE, COLSHAPE_CYLINDER },
+        { ELEMTYPE_UNK1, { DMG_DEKU_STICK, 0, groundPound ? 2 : 1 }, { 0, 0, 0 }, TOUCH_ON, BUMP_NONE, OCELEM_NONE },
+        { groundPound ? 42 : 18, groundPound ? 20 : 36, 0, { 0, 0, 0 } },
+    };
+
+    Collider_InitCylinder(play, &sBanjoAirAttack);
+    Collider_SetCylinder(play, &sBanjoAirAttack, &player->actor, &attack);
+    Collider_UpdateCylinder(&player->actor, &sBanjoAirAttack);
+    CollisionCheck_SetAT(play, &play->colChkCtx, &sBanjoAirAttack.base);
+
+    if (groundPound) {
+        Player_RequestQuake(play, 27767, 3, 8);
+    }
+}
+
+static bool Player_BanjoHasGameplayInput(PlayState* play, Player* player) {
+#ifdef COMBO_BUILD
+    if (MagicMirror_PromptOwnsPlayer(play, player)) {
+        return false;
+    }
+#endif
+    return play->shootingGalleryStatus == 0 && play->bombchuBowlingStatus == 0 &&
+           player->heldItemAction != PLAYER_IA_FISHING_POLE && !Beetle_HasFlightCamera(play) &&
+           !(player->stateFlags1 & (PLAYER_STATE1_LOADING | PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_TALKING |
+                                    PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_FIRST_PERSON |
+                                    PLAYER_STATE1_DAMAGED | PLAYER_STATE1_CARRYING_ACTOR)) &&
+           !(player->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC) && !Sm64Mario_IsReady();
+}
+
+static bool Player_BanjoCanRoll(void) {
+    return sFloorType != 7;
+}
+
+static void Player_BanjoRoll(Player* player, PlayState* play);
+
+static bool Player_BanjoIsCommandRoll(const Player* player) {
+    return player->actionFunc == Player_BanjoRoll;
+}
+
+static void Player_BanjoEndRoll(PlayState* play, Player* player) {
+    Player_ZeroSpeedXZ(player);
+    func_80839F90(player, play);
+}
+
+static void Player_BanjoStartRoll(PlayState* play, Player* player) {
+    if (Player_BanjoCanRoll()) {
+        Player_SetupAction(play, player, Player_BanjoRoll, 0);
+        gSaveContext.ship.stats.count[COUNT_ROLLS]++;
+        player->yaw = player->actor.shape.rot.y;
+        player->actor.world.rot.y = player->yaw;
+        Player_BanjoRoll(player, play);
+    }
+}
+
+#define BANJO_PLAYER_HOST "OoT"
+#define BANJO_PLAYER_SCENE(play) ((play)->sceneNum)
+#define BANJO_PLAYER_IN_WATER PLAYER_STATE1_IN_WATER
+#define BANJO_PLAYER_ROLL Player_Action_Roll
+#define BANJO_PLAYER_BONKED(player) ((player)->av2.bonked)
+#define BANJO_PLAYER_START_ROLL(play, player) Player_BanjoStartRoll(play, player)
+#define BANJO_PLAYER_STOP(player) Player_ZeroSpeedXZ(player)
+#define BANJO_PLAYER_SPEED(player) ((player)->linearVelocity)
+#define BANJO_PLAYER_SET_SPEED(player, speed) ((player)->linearVelocity = (speed))
+#define BANJO_PLAYER_LOCK_AIR_YAW(player) ((player)->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS)
+#include "combo/gameplay/banjo/BanjoPlayer.inc"
+
+static void Player_BanjoRoll(Player* player, PlayState* play) {
+    if (func_80842964(player, play)) {
+        return;
+    }
+    const s16 wallYawDiff = player->yaw - (s16)(player->actor.wallYaw + 0x8000);
+    if (!Player_BanjoRollActive(play, player) || !Player_BanjoOnLand(player) || !Player_BanjoCanRoll() ||
+        ((player->actor.bgCheckFlags & BGCHECKFLAG_WALL) && ABS(wallYawDiff) < 0x2000)) {
+        Player_BanjoEndRoll(play, player);
+        return;
+    }
+
+    player->stateFlags2 |= PLAYER_STATE2_DISABLE_ROTATION_ALWAYS;
+    player->linearVelocity = Player_BanjoRollSpeed();
+    if (Player_BanjoRollAttacking()) {
+        Player_BanjoRegisterRollAttack(play, player);
+    }
+}
+
+static void Player_DispatchAction(PlayState* play, Player* player, Input* input, bool banjoContext) {
+    const bool actionEnabled = !(player->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC);
+    // Assignable Tunics and Boots can execute the native action inside the hook.
+    // Read Banjo's reserved input before offering that hook the native action.
+    const bool banjoHandled =
+        actionEnabled &&
+        Player_BanjoRunCommand(play, player, Player_BanjoUpdateControls(play, player, input, banjoContext));
+    if (!banjoHandled && GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, actionEnabled, player, input)) {
+        player->actionFunc(player, play);
+    }
+    if (actionEnabled) {
+        Player_BanjoDriveMotion(play, player, sControlStickWorldYaw, sControlStickMagnitude);
+    }
+}
+
 void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     s32 pad;
 
+    SpiritualStoneVfx_Begin(play, this, SPIRITUAL_STONE_VFX_OOT_CVAR, play->sceneNum);
     BgTokiSwd_UpdateTimePedestalFill(play, this);
     sControlInput = input;
     Seasons_FilterPlayerInput(play, this, input);
+    Player_BanjoFilterTargetInput(play, this, input);
 
     if (this->unk_A86 < 0) {
         this->unk_A86++;
@@ -13959,6 +14407,11 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             func_8084FF7C(this);
         }
 
+        if (Player_BanjoIsCommandRoll(this) && (!Player_BanjoHasPad(play, this) || !Player_BanjoSameRoom(play, this) ||
+                                                play->gameplayFrames - sBanjoControls.frame != 1)) {
+            Player_ZeroSpeedXZ(this);
+        }
+
         if (!(this->skelAnime.movementFlags & 0x80)) {
             if (((this->actor.bgCheckFlags & BGCHECKFLAG_GROUND) && (sFloorType == 5) &&
                  (this->currentBoots != PLAYER_BOOTS_IRON) && !ClimbBoots_HasGrip()) ||
@@ -13995,7 +14448,11 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
                 this->actor.world.rot.y = this->yaw;
             }
 
-            RocBoots_MoveWithGravity(this, Actor_UpdateVelocityXZGravity); // half gravity while worn
+            const f32 zephyrOldGravity = ZephyrBeforeMove(play, this);
+            NightstalkerBeforeMove(play, this);
+            PyrebornBeforeMove(play, this);
+            Player_BanjoMoveWithGravity(play, this, Actor_UpdateVelocityXZGravity);
+            ZephyrAfterMove(this, zephyrOldGravity);
 
             if ((this->pushedSpeed != 0.0f) && !Player_InCsMode(play) &&
                 !(this->stateFlags1 &
@@ -14121,6 +14578,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             this->stateFlags2 &= ~(PLAYER_STATE2_CAN_ACCEPT_TALK_OFFER | PLAYER_STATE2_NAVI_ALERT);
         }
 
+        const bool banjoContext = Player_BanjoHasPad(play, this) && Player_BanjoHasContextAction(play, this);
         this->stateFlags1 &= ~(PLAYER_STATE1_SWINGING_BOTTLE | PLAYER_STATE1_READY_TO_FIRE |
                                PLAYER_STATE1_CHARGING_SPIN_ATTACK | PLAYER_STATE1_SHIELDING);
         this->stateFlags2 &= ~(PLAYER_STATE2_DO_ACTION_GRAB | PLAYER_STATE2_DO_ACTION_CLIMB | PLAYER_STATE2_FOOTSTEP |
@@ -14131,6 +14589,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         this->stateFlags3 &= ~PLAYER_STATE3_CHECK_FLOOR_WATER_COLLISION;
 
         func_80847298(this);
+        Player_BanjoFilterMovementInput(play, this, input, banjoContext);
         Player_ProcessControlStick(play, this);
 
         if (this->stateFlags1 & PLAYER_STATE1_IN_WATER) {
@@ -14182,10 +14641,7 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
             }
         }
 
-        if (GameInteractor_Should(VB_EXECUTE_PLAYER_ACTION_FUNC, !(this->stateFlags3 & PLAYER_STATE3_PAUSE_ACTION_FUNC),
-                                  this, input)) {
-            this->actionFunc(this, play);
-        }
+        Player_DispatchAction(play, this, input, banjoContext);
 
         Player_UpdateCamAndSeqModes(play, this, targetCameraCuePlayed);
 
@@ -14344,6 +14800,14 @@ void Player_Update(Actor* thisx, PlayState* play) {
     s32 pad;
     Input input;
 
+    HydroBeginInput(play, this);
+    LuminaryBeginInput(play, this);
+    SoulweaverBeginInput(play, this);
+    ZephyrBeginInput(play, this);
+    NightstalkerBeginInput(play, this);
+    PyrebornBeginInput(play, this);
+    Player_BanjoBeginInput(play, this);
+
     // Leave the horse action before the young actor is removed after a live age change.
     Player_DetachYoungEponaOnAgeChange(this, play);
 
@@ -14442,6 +14906,9 @@ void Player_Update(Actor* thisx, PlayState* play) {
         // logic reads play->state.input[0] (untouched) so cycling still works.
         // Mirrors the TransformMasks_FilterB pattern above.
         GustJar_FilterPlayerInput(&input);
+        if (this == GET_PLAYER(play)) {
+            Cane_FilterPlayerInput(play, &input);
+        }
         if (this == GET_PLAYER(play) && Beetle_HasFlightCamera(play)) {
             memset(&input, 0, sizeof(input));
         }
@@ -14739,6 +15206,13 @@ void Player_Update(Actor* thisx, PlayState* play) {
 
         Wand_TickInput(play, this);
     }
+    Player_BanjoEndInput(play, this);
+    PyrebornEndInput(play, this);
+    NightstalkerEndInput(play, this);
+    ZephyrEndInput(play, this);
+    SoulweaverEndInput(play, this);
+    LuminaryEndInput(play, this);
+    HydroEndInput(play, this);
 }
 
 typedef struct BunnyEarKinematics {
@@ -14757,6 +15231,8 @@ static Gfx* sMaskDlists[PLAYER_MASK_MAX - 1] = {
 
 static Vec3s D_80854864 = { 0, 0, 0 };
 
+#include "../../../../../combo/render/ShadowPlayerShimmer.h"
+
 void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList, OverrideLimbDrawOpa overrideLimbDraw) {
     static s32 D_8085486C = 255;
 
@@ -14766,6 +15242,78 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
 
     gSPSegment(POLY_OPA_DISP++, 0x0C, cullDList);
     gSPSegment(POLY_XLU_DISP++, 0x0C, cullDList);
+    const s32 localBody = this == GET_PLAYER(play) && this->actor.scale.y > 0.0f &&
+                          overrideLimbDraw == Player_OverrideLimbDrawGameplayDefault;
+    const s32 pyrebornActive = localBody && PyrebornActive(this);
+    const s32 pyrebornBody = pyrebornActive && PyrebornBodyReady(this);
+    const s32 nightstalkerActive = !pyrebornActive && localBody && NightstalkerActive(this);
+    const s32 nightstalkerBody = nightstalkerActive && NightstalkerBodyReady(this);
+    const s32 zephyrActive = !pyrebornActive && !nightstalkerActive && localBody && ZephyrActive(this);
+    const s32 zephyrBody = zephyrActive && ZephyrBodyReady(this);
+    const s32 soulweaverActive =
+        !pyrebornActive && !nightstalkerActive && !zephyrActive && localBody && SoulweaverActive(this);
+    const s32 soulweaverBody = soulweaverActive && SoulweaverBodyReady(this);
+    const u8 soulweaverOpacity = soulweaverBody ? SoulweaverBodyOpacity(this) : 255;
+    const s32 luminaryActive = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive &&
+                               localBody && LuminaryActive(this);
+    const s32 luminaryBody = luminaryActive && LuminaryBodyReady(this);
+    const int cosmeticAppearance = localBody ? MedallionCosmeticAppearance(play, this) : MEDALLION_APPEARANCE_NONE;
+    const int cosmeticMode = MedallionAppearance_Material(cosmeticAppearance);
+    const unsigned cosmeticFlags = cosmeticMode ? Nei_Save()->medallionCosmeticFlags : 0;
+    const s32 waterPreview = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive &&
+                                     !luminaryActive && localBody && !TransformMasks_IsTransformedAny() && !cosmeticMode
+                                 ? (HydroBodyReady(this) || HydromancerPreview_Mode(HYDROMANCER_PREVIEW_OOT_CVAR))
+                                 : 0;
+    const s32 shadowPlayer = !pyrebornActive && !nightstalkerActive && !zephyrActive && !soulweaverActive &&
+                             !luminaryActive && !waterPreview && localBody && !cosmeticMode &&
+                             CVarGetInteger(SHADOW_PLAYER_OOT_CVAR, ShadowPlayer_GetLegacyEnabled()) != 0;
+    if (soulweaverBody && cullDList == gCullBackDList) {
+        Vec3f target;
+        s16 yaw;
+        u8 opacity;
+        if (SoulweaverEchoTarget(this, &target, &yaw, &opacity) && opacity > 0) {
+            Player_SoulweaverDrawEcho(play, this, &target, yaw, opacity);
+        }
+    }
+    if (luminaryBody && cullDList == gCullBackDList) {
+        Vec3f target;
+        if (LuminaryEchoTarget(this, &target)) {
+            Player_LuminaryDrawEcho(play, this, &target);
+        }
+    }
+    if (pyrebornBody || nightstalkerBody || zephyrBody || soulweaverBody || luminaryBody || waterPreview ||
+        cosmeticMode) {
+        MedallionFrame_Emit(play, this, LINK_IS_ADULT ? 68.0f : 44.0f);
+    }
+    if (pyrebornBody) {
+        PyrebornMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (nightstalkerBody) {
+        NightstalkerMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP, NightstalkerMaterialPhase(this));
+    } else if (zephyrBody) {
+        ZephyrMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (soulweaverBody) {
+        SoulweaverMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP, SOULWEAVER_MATERIAL_ACTIVE);
+        if (soulweaverOpacity < 255) {
+            // Keep the real player's normal limb callbacks alive during the
+            // fade: only its rendered opacity changes, not collision state.
+            gSPModelOpacityPush(POLY_OPA_DISP++, soulweaverOpacity);
+            gSPModelOpacityPush(POLY_XLU_DISP++, soulweaverOpacity);
+        }
+    } else if (luminaryBody) {
+        LuminaryMaterial_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (waterPreview) {
+        HydromancerPreview_Push(POLY_OPA_DISP, POLY_XLU_DISP, waterPreview);
+    } else if (cosmeticMode) {
+        MedallionCosmetic_Push(POLY_OPA_DISP, POLY_XLU_DISP, cosmeticMode, cosmeticFlags);
+    } else if (shadowPlayer) {
+        ShadowPlayer_Push(POLY_OPA_DISP, POLY_XLU_DISP);
+    }
+
+    const char* stoneModel = O2rLoader_HasActiveModel() ? O2rLoader_GetForcedName() : NULL;
+    const s32 stoneVisible = localBody && (!stoneModel || strcmp(stoneModel, "garo") != 0) &&
+                             (!nightstalkerBody || NightstalkerMaterialPhase(this) == 0) && soulweaverOpacity >= 32;
+    const s32 stoneCaustics = SpiritualStoneVfx_WantsCaustics(play, this, SPIRITUAL_STONE_VFX_OOT_CVAR, stoneVisible);
+    SpiritualStoneVfx_BeginCaustics(play, stoneCaustics);
 
     // Garo form replaces Player_DrawImpl with a null-body pass — its skel is
     // a custom non-Link-compatible 19-bone rig, so Link's draw logic can't
@@ -14819,6 +15367,40 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
                             this->currentTunic, this->currentBoots, this->actor.shape.face, bodyOverride,
                             Player_PostLimbDrawGameplay, this);
         }
+    }
+
+    SpiritualStoneVfx_EndCaustics(play, stoneCaustics);
+    if (pyrebornBody) {
+        PyrebornMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (nightstalkerBody) {
+        NightstalkerMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (zephyrBody) {
+        ZephyrMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (soulweaverBody) {
+        if (soulweaverOpacity < 255) {
+            gSPModelOpacityPop(POLY_OPA_DISP++);
+            gSPModelOpacityPop(POLY_XLU_DISP++);
+        }
+        SoulweaverMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (luminaryBody) {
+        LuminaryMaterial_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (waterPreview) {
+        HydromancerPreview_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    } else if (cosmeticMode) {
+        MedallionCosmetic_Pop(POLY_OPA_DISP, POLY_XLU_DISP, cosmeticFlags);
+    } else if (shadowPlayer) {
+        ShadowPlayer_Pop(POLY_OPA_DISP, POLY_XLU_DISP);
+    }
+    HydroDraw(play, this, localBody);
+    LuminaryDraw(play, this, localBody);
+    SoulweaverDraw(play, this, localBody);
+    ZephyrDraw(play, this, localBody);
+    NightstalkerDraw(play, this, localBody);
+    PyrebornDraw(play, this, localBody);
+    if (localBody) {
+        if (cullDList == gCullBackDList)
+            SpiritualStoneVfx_Draw(play, this, Gfx_SetupDL_25Xlu, SPIRITUAL_STONE_VFX_OOT_CVAR, stoneVisible);
+        ShadowPlayer_DrawShimmer(play, this, Gfx_SetupDL_25Xlu, SWORD_BEAM_OOT_CVAR, shadowPlayer);
     }
 
     // FIX: Validate mask range to prevent crashes with custom items (masks are 1-8)
@@ -14941,6 +15523,9 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
     }
 
     if (BanjoMask_DrawPlayer(play, this)) {
+        if (this->unk_862 > 0) {
+            Player_DrawGetItem(play, this);
+        }
         CustomItems_OverrideDraw(this, play);
         ExtEquip_DrawBehavior(this, play);
         return;
@@ -15138,11 +15723,18 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
 }
 
 void Player_Destroy(Actor* thisx, PlayState* play) {
+    PyrebornReset((Player*)thisx);
+    NightstalkerReset((Player*)thisx);
+    ZephyrReset((Player*)thisx);
+    SoulweaverReset((Player*)thisx);
+    LuminaryReset((Player*)thisx);
+    HydroReset((Player*)thisx);
     Player* this = (Player*)thisx;
 
     if (this == GET_PLAYER(play)) {
         GustJar_StopSfx();
         Beetle_ResetTransient(this, play);
+        Whip_ResetTransient(this, play);
     }
 
     BgTokiSwd_EndTimePedestalArrival(play, this);
@@ -15275,6 +15867,7 @@ void func_8084AEEC(Player* this, f32* arg1, f32 arg2, s16 arg3) {
     // inline copy of it is gone. Zora's Sapphire swim boost is ours and has no handler, and it has
     // to scale the step target as well as the cap — the old inline block multiplied both.
     if (SpiritualStone_ZoraSwimActive()) {
+        SpiritualStoneVfx_Mark(this, STONE_VFX_SAPPHIRE, fabsf(arg2) > 0.25f);
         temp2 *= 2.0f;
         arg2 *= 2.0f;
     }
@@ -15810,10 +16403,13 @@ void Player_Action_8084BF1C(Player* this, PlayState* play) {
         phi_f2 = -1.0f;
     }
 
+    const s32 rubyClimb = SpiritualStone_GoronClimbActive();
+    if (rubyClimb)
+        SpiritualStoneVfx_Mark(this, STONE_VFX_RUBY, ABS(sp84) > 8 || ABS(sp80) > 8);
     this->skelAnime.playSpeed =
         phi_f2 * phi_f0 +
         phi_f2 * (IsClimbStatActive() ? GetClimbStatValue() : CVarGetInteger(CVAR_ENHANCEMENT("ClimbSpeed"), 0)) +
-        phi_f2 * (SpiritualStone_GoronClimbActive() ? 2 : 0);
+        phi_f2 * (rubyClimb ? 2 : 0);
 
     if (this->av2.actionVar2 >= 0) {
         if ((this->actor.wallPoly != NULL) && (this->actor.wallBgId != BGCHECK_SCENE)) {
@@ -19563,3 +20159,54 @@ SHIP_SAVESTATE_DEFINE(Player, PLAYER_SHIP_SAVESTATE_FIELDS)
 #ifdef COMBO_BUILD
 #include "gameplay/MagicMirrorPlayer.inc.c"
 #endif
+
+#include "combo/gameplay/medallion/MedallionAudio.inc"
+#include "combo/gameplay/hydromancer/HydromancerPlayer.inc"
+#include "combo/gameplay/luminary/LuminaryPlayer.inc"
+#include "combo/gameplay/soulweaver/SoulweaverPlayer.inc"
+
+// Zephyr shares only the native free-motion checks and jump transition, not
+// Banjo's form state. The regular movement/collision/landing path stays in charge.
+static int ZephyrNativeCanLaunch(PlayState* play, Player* p) {
+    return Player_BanjoCanTakeOff(play, p) && Player_BanjoHasGameplayInput(play, p) && Player_BanjoIsLocomotion(p) &&
+           !Player_BanjoHasContextAction(play, p) && !Player_InCsMode(play) && p->csAction == PLAYER_CSACTION_NONE &&
+           p->meleeWeaponState == 0 && !(p->actor.bgCheckFlags & BGCHECKFLAG_WATER) && sFloorType != 7 &&
+           !(p->skelAnime.movementFlags & 0x80);
+}
+
+static int ZephyrNativeIsAerial(Player* p) {
+    return Player_BanjoIsAerial(p) && !(p->actor.bgCheckFlags & (BGCHECKFLAG_GROUND | BGCHECKFLAG_WATER));
+}
+
+static int ZephyrNativeLaunch(PlayState* play, Player* p, f32 velocity) {
+    if (!ZephyrNativeCanLaunch(play, p)) {
+        return 0;
+    }
+    Player_SetupGroundJump(p, &gPlayerAnim_link_normal_jump, velocity, play);
+    // The native jump may apply Tornado Rod's boost. Windvault's authored
+    // vertical limit wins, without increasing any lower native launch speed.
+    if (p->actor.velocity.y > velocity) {
+        p->actor.velocity.y = velocity;
+    }
+    p->fallStartHeight = (s16)p->actor.world.pos.y;
+    p->stateFlags1 |= PLAYER_STATE1_JUMPING;
+    p->actor.bgCheckFlags &= ~BGCHECKFLAG_GROUND_TOUCH;
+    p->fallDistance = 0;
+    return ZephyrNativeIsAerial(p);
+}
+
+#include "combo/gameplay/zephyr/ZephyrPlayer.inc"
+
+// Shared dry, grounded, normal locomotion eligibility; this helper doesn't
+// inspect or alter Zephyr's form or aerial state.
+static int NightstalkerNativeCanAct(PlayState* play, Player* p) {
+    return ZephyrNativeCanLaunch(play, p);
+}
+
+static Actor* NightstalkerNativeTarget(Player* p) {
+    return p->focusActor;
+}
+
+#include "combo/gameplay/nightstalker/NightstalkerPlayer.inc"
+#include "combo/gameplay/pyreborn/PyrebornPlayer.inc"
+#include "combo/gameplay/medallion/MedallionCosmeticPlayer.inc"

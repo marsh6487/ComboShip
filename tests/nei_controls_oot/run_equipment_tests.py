@@ -41,6 +41,7 @@ prefix = r'''
 #include <cstring>
 #include <initializer_list>
 SaveContext gSaveContext{};
+extern "C" u8 Cane_UltrahandOwnsInput(PlayState*) {return 0;}
 static int enabled=0, own=1, allow=1;
 static u8 current[4]{};
 extern "C" u8 ExtEquip_IsEnabled() {return enabled;}

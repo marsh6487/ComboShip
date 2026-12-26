@@ -1,0 +1,370 @@
+#pragma once
+
+#include "fast/FieldWater.h"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+// Outdoor fog is an optional deferred effect. Build a small, bounded receiver
+// height field from actual scoped room draws and water boxes. The field is
+// transient, reconstructed every frame; only short, world-space motion history
+// survives frame resets. No collision pointers or actor objects enter Fast3D.
+namespace Fast::FieldFog {
+inline constexpr float Extent = 64.f;
+inline constexpr unsigned Size = FieldWater::FogTile;
+inline constexpr float Cell = Extent / Size;
+inline constexpr unsigned MaxTriangles = 8192;
+inline constexpr unsigned MaxRasterCells = 220000;
+inline constexpr unsigned HistoryTicks = 48;
+
+struct Point {
+    float x, y, z; // renderer east, north, up (one tile = 60 game units)
+};
+
+struct Capture {
+    struct Sample {
+        Point p{};
+        uint32_t tick = 0;
+    };
+    struct Pulse {
+        Point p{};
+        uint32_t tick = 0;
+        float strength = 0;
+    };
+    FieldWater::Batch batch;
+    bool open = false, closed = false, scoped = false, playerReady = false, hasCamera = false;
+    bool historyValid = false;
+    unsigned missingFrames = 0;
+    uint32_t tick = 0, previousTick = 0, sceneKey = 0;
+    unsigned game = 0, triangles = 0, rasterCells = 0, sampleCount = 0;
+    unsigned waterBoxes = 0, nextBound = 0;
+    Point player{}, previous{}, origin{};
+    FieldWater::Pool pendingPool{};
+    std::array<uint8_t,4> lightFields{};
+    std::array<float,16> projection{};
+    std::array<Sample,HistoryTicks> trail{};
+    std::array<Pulse,4> pulses{};
+    unsigned pulseIndex = 0;
+    bool lastPulseValid = false;
+    uint32_t lastPulseTick = 0;
+
+    void ResetHistory() {
+        historyValid = false;
+        sampleCount = 0;
+        pulseIndex = 0;
+        pulses = {};
+        lastPulseValid = false;
+    }
+
+    void ResetScope() {
+        open = closed = scoped = playerReady = hasCamera = false;
+        triangles = rasterCells = waterBoxes = nextBound = 0;
+        lightFields.fill(0);
+        batch.Reset();
+        batch.params = {};
+        batch.fogGrid.clear();
+    }
+
+    void FrameReset() {
+        if (scoped) missingFrames=0;
+        else if (++missingFrames>=3) { ResetHistory(); missingFrames=3; }
+        ResetScope();
+    }
+
+    void Begin(uint16_t amounts,uint32_t logicTick) {
+        // If a frame lacked the preceding valid outdoor capture, a new scope
+        // will start without a stale trail (entrance/cutscene/setting changes).
+        ResetScope();
+        tick = logicTick;
+        if ((amounts & 255u) == 0u) {
+            ResetHistory();
+            return;
+        }
+        open = true;
+        batch.seconds = float(tick % 240000u) * .05f;
+        batch.params.wetness[0] = float(amounts & 255u) / 255.f;
+        batch.params.wetness[1] = float(amounts >> 8) / 255.f;
+        batch.reflect = false;
+        batch.lightMode = false;
+        batch.light = 1.f;
+    }
+
+    void Player(uint16_t x, uint32_t yz) {
+        if (!open || scoped) return;
+        player = {float(int16_t(x))/60.f, -float(int16_t(yz))/60.f, float(int16_t(yz >> 16))/60.f};
+        playerReady = true;
+    }
+
+    static float DistanceSquared(Point a,Point b) {
+        const float dx=a.x-b.x,dy=a.y-b.y,dz=a.z-b.z;
+        return dx*dx+dy*dy+dz*dz;
+    }
+
+    void Context(unsigned sourceGame,uint32_t identity) {
+        if (!open || !playerReady || scoped || sourceGame > 1u) return;
+        const bool continuation=historyValid && sourceGame==game && identity==sceneKey &&
+            tick>=previousTick && tick-previousTick<=HistoryTicks && DistanceSquared(player,previous)<36.f;
+        if (!continuation) ResetHistory();
+        game=sourceGame;
+        sceneKey=identity;
+        if (!continuation || tick!=previousTick) {
+            unsigned n=0;
+            for (unsigned i=0;i<sampleCount;++i)
+                if (tick-trail[i].tick<HistoryTicks) trail[n++]=trail[i];
+            sampleCount=n;
+            if (continuation && DistanceSquared(player,previous)>.0064f && sampleCount<trail.size())
+                trail[sampleCount++]={previous,previousTick};
+            previous=player;
+            previousTick=tick;
+        }
+        historyValid=true;
+        scoped=true;
+        // Snap map origin to a texel grid: wind and interaction never swim
+        // with the camera. Heights have a weighted validity channel.
+        origin={std::floor((player.x-Extent*.5f)/Cell)*Cell,
+                std::floor((player.y-Extent*.5f)/Cell)*Cell, player.z};
+        batch.params.wetness[2]=origin.x;
+        batch.params.wetness[3]=origin.y;
+        batch.fogGrid.assign(Size*Size,{0.f,0.f,0.f,0.f});
+    }
+
+    bool Capturing() const { return open && scoped; }
+
+    void Light(unsigned field,unsigned slot,uint32_t value) {
+        if (!Capturing() || slot>=4u || field<31u || field>33u) return;
+        float* p=batch.params.lightPosition[slot];
+        float* c=batch.params.lightColor[slot];
+        if (field==31u) {
+            p[0]=float(int16_t(value>>16))/60.f;
+            p[2]=float(int16_t(value))/60.f;
+        } else if (field==32u) {
+            p[1]=-float(int16_t(value>>16))/60.f;
+            p[3]=std::min(12.f,float(uint16_t(value))/60.f);
+        } else {
+            c[0]=float((value>>16)&255u)/255.f;
+            c[1]=float((value>>8)&255u)/255.f;
+            c[2]=float(value&255u)/255.f;
+        }
+        lightFields[slot] |= uint8_t(1u << (field-31u));
+    }
+
+    bool LightValid(unsigned slot) const {
+        return scoped && slot<4 && lightFields[slot]==7u && batch.params.lightPosition[slot][3]>0.f;
+    }
+
+    bool HasLights() const {
+        for (unsigned i=0;i<4;++i) if (LightValid(i)) return true;
+        return false;
+    }
+
+    void CopyLights(FieldWater::Uniforms& dst) const {
+        if (!scoped) return;
+        for (unsigned i=0;i<4;++i) if (LightValid(i)) {
+            std::copy_n(batch.params.lightPosition[i],4,dst.lightPosition[i]);
+            std::copy_n(batch.params.lightColor[i],4,dst.lightColor[i]);
+        }
+    }
+
+    struct RGB { float r=0,g=0,b=0; };
+    RGB VertexLight(Point p) const {
+        RGB rgb;
+        for (unsigned i=0;i<4;++i) if (LightValid(i)) {
+            const auto* lamp=batch.params.lightPosition[i];
+            const float d2=DistanceSquared(p,{lamp[0],lamp[1],lamp[2]});
+            if (d2>=lamp[3]*lamp[3]) continue;
+            const float falloff=1.f-std::sqrt(d2)/lamp[3];
+            const float gain=falloff*falloff*.52f;
+            const auto* c=batch.params.lightColor[i];
+            rgb.r+=c[0]*gain;
+            rgb.g+=c[1]*gain;
+            rgb.b+=c[2]*gain;
+        }
+        return rgb;
+    }
+
+    void MagicPulse(uint16_t strength,uint32_t eventTick) {
+        if (!Capturing() || !strength || eventTick>tick || tick-eventTick>=HistoryTicks ||
+            (lastPulseValid && eventTick<=lastPulseTick)) return;
+        pulses[pulseIndex++%pulses.size()]={player,eventTick,std::min(1.f,float(strength)/255.f)};
+        lastPulseValid=true;
+        lastPulseTick=eventTick;
+    }
+
+    void SetCell(unsigned x,unsigned y,float h,bool water) {
+        auto& c=batch.fogGrid[y*Size+x];
+        if (c[2]==0.f || h>c[0] || (h==c[0] && water)) {
+            c={h,water?1.f:0.f,1.f,0.f};
+        }
+    }
+
+    struct Bounds { int x0,y0,x1,y1; };
+    Bounds GridBounds(float xmin,float ymin,float xmax,float ymax) const {
+        // Defensive clamp before float-to-int conversion (corrupt vertex data).
+        auto coord=[](float p,float o) {
+            return std::clamp((p-o)/Cell-.5f,-2.f,float(Size+1));
+        };
+        return {std::max(0,int(std::ceil(coord(xmin,origin.x)))),
+                std::max(0,int(std::ceil(coord(ymin,origin.y)))),
+                std::min(int(Size)-1,int(std::floor(coord(xmax,origin.x)))),
+                std::min(int(Size)-1,int(std::floor(coord(ymax,origin.y))))};
+    }
+
+    bool Spend(const Bounds& b) {
+        if (b.x1<b.x0 || b.y1<b.y0) return false;
+        const unsigned cost=unsigned(b.x1-b.x0+1)*unsigned(b.y1-b.y0+1);
+        if (cost>MaxRasterCells-rasterCells) return false;
+        rasterCells+=cost;
+        return true;
+    }
+
+    void WaterBounds(unsigned field,uint16_t extent,int32_t value) {
+        if (!Capturing() || waterBoxes>=32 || value<-32768 || value>32767) return;
+        if (field==34) {
+            pendingPool.y=float(value);
+            nextBound=35;
+        } else if (field==35 && nextBound==35 && extent) {
+            pendingPool.x=float(value);
+            pendingPool.width=float(extent);
+            nextBound=36;
+        } else {
+            if (field==36 && nextBound==36 && extent) {
+                pendingPool.z=float(value);
+                pendingPool.depth=float(extent);
+                ++waterBoxes;
+                const float h=pendingPool.y/60.f;
+                if (std::abs(h-player.z)<12.f) {
+                    const Bounds b=GridBounds(pendingPool.x/60.f,
+                        -(pendingPool.z+pendingPool.depth)/60.f,(pendingPool.x+pendingPool.width)/60.f,-pendingPool.z/60.f);
+                    if (Spend(b)) for (int y=b.y0;y<=b.y1;++y) for (int x=b.x0;x<=b.x1;++x)
+                        SetCell(unsigned(x),unsigned(y),h,true);
+                }
+            }
+            nextBound=0;
+        }
+    }
+
+    template <typename V> static Point World(const V& v) { return {v.wx/60.f,-v.wz/60.f,v.wy/60.f}; }
+
+    template <typename V> void Add(const V& a,const V& b,const V& c) {
+        if (!Capturing() || triangles>=MaxTriangles) return;
+        const Point p=World(a),q=World(b),r=World(c);
+        auto valid=[](Point v) {
+            return std::isfinite(v.x+v.y+v.z) &&
+                std::abs(v.x)<1100.f && std::abs(v.y)<1100.f && std::abs(v.z)<1100.f;
+        };
+        if (!valid(p)||!valid(q)||!valid(r)) return;
+        if (std::min({p.z,q.z,r.z})>player.z+8.f || std::max({p.z,q.z,r.z})<player.z-12.f) return;
+        const float ux=q.x-p.x,uy=q.y-p.y,uz=q.z-p.z;
+        const float vx=r.x-p.x,vy=r.y-p.y,vz=r.z-p.z;
+        const float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+        if (!(nz*nz>.00001f && nx*nx+ny*ny<=1.25f*nz*nz)) return;
+        const Bounds g=GridBounds(std::min({p.x,q.x,r.x}),std::min({p.y,q.y,r.y}),
+                                  std::max({p.x,q.x,r.x}),std::max({p.y,q.y,r.y}));
+        if (!Spend(g)) return;
+        ++triangles;
+        const float inv=1.f/nz;
+        for (int y=g.y0;y<=g.y1;++y) for (int x=g.x0;x<=g.x1;++x) {
+            const float px=origin.x+(float(x)+.5f)*Cell-p.x;
+            const float py=origin.y+(float(y)+.5f)*Cell-p.y;
+            const float u=(px*vy-py*vx)*inv;
+            const float v=(ux*py-uy*px)*inv;
+            if (u<-.0001f || v<-.0001f || u+v>1.0001f) continue;
+            const float h=p.z+uz*u+vz*v;
+            if (h>=player.z-12.f && h<=player.z+8.f) SetCell(unsigned(x),unsigned(y),h,false);
+        }
+    }
+
+    // Shoreline and wake have fixed local neighborhoods, not an unbounded
+    // collision search or per-pixel CPU simulation.
+    void Disturb(Point p,float radius,float strength,float ringRadius=0.f) {
+        const Bounds b=GridBounds(p.x-radius,p.y-radius,p.x+radius,p.y+radius);
+        if (b.x1<b.x0 || b.y1<b.y0) return;
+        for (int y=b.y0;y<=b.y1;++y) for (int x=b.x0;x<=b.x1;++x) {
+            auto& c=batch.fogGrid[y*Size+x];
+            if (c[2]<=0.f || std::abs(c[0]-p.z)>2.3f) continue;
+            const float dx=origin.x+(float(x)+.5f)*Cell-p.x;
+            const float dy=origin.y+(float(y)+.5f)*Cell-p.y;
+            float dist=std::sqrt(dx*dx+dy*dy);
+            if (ringRadius>0.f) dist=std::abs(dist-ringRadius);
+            float clear=std::clamp(1.f-dist/(ringRadius>0.f?.85f:radius),0.f,1.f);
+            clear=clear*clear*(3.f-2.f*clear);
+            c[3]=std::max(c[3],clear*strength);
+        }
+    }
+
+    void Close() {
+        if (!Capturing()) { open=false; return; }
+        closed=true;
+        open=false;
+        // Compute openness only for water cells. Fixed offsets avoid a
+        // flood-fill and keep wider water thinner than banks.
+        constexpr int d[8][2]={{-3,0},{3,0},{0,-3},{0,3},{-2,-2},{2,-2},{-2,2},{2,2}};
+        for (unsigned y=0;y<Size;++y) for (unsigned x=0;x<Size;++x) {
+            auto& c=batch.fogGrid[y*Size+x];
+            if (c[1]<=0.f) continue;
+            unsigned banks=0;
+            for (const auto& offset:d) {
+                const int xx=int(x)+offset[0],yy=int(y)+offset[1];
+                if (xx<0 || yy<0 || xx>=int(Size) || yy>=int(Size)) continue;
+                const auto& other=batch.fogGrid[unsigned(yy)*Size+unsigned(xx)];
+                banks+=other[2]>0.f && other[1]==0.f;
+            }
+            c[1]=1.f-.78f*float(banks)/8.f;
+        }
+        for (unsigned y=0;y<Size;++y) for (unsigned x=0;x<Size;++x) {
+            auto& c=batch.fogGrid[y*Size+x];
+            if (c[2]<=0.f || c[1]!=0.f) continue;
+            unsigned neighbors=0;
+            for (const auto& offset:d) {
+                const int xx=int(x)+offset[0], yy=int(y)+offset[1];
+                if (xx<0 || yy<0 || xx>=int(Size) || yy>=int(Size)) continue;
+                const auto& other=batch.fogGrid[unsigned(yy)*Size+unsigned(xx)];
+                neighbors+=other[1]>0.f;
+            }
+            c[1]=-float(neighbors)/8.f;
+        }
+        for (unsigned i=0;i<sampleCount;++i) {
+            const float age=float(tick-trail[i].tick)*.05f;
+            const float strength=std::exp(-age*1.8f)*(1.f-age/2.4f);
+            if (strength>0.f) Disturb(trail[i].p,1.15f+age*.20f,strength);
+        }
+        Disturb(player,1.0f,.96f);
+        for (const auto& pulse:pulses) if (pulse.strength>0.f && tick>=pulse.tick && tick-pulse.tick<HistoryTicks) {
+            const float age=float(tick-pulse.tick)*.05f;
+            const float ring=age*3.3f;
+            Disturb(pulse.p,ring+1.f,pulse.strength*(1.f-age/2.4f),ring+.01f);
+        }
+    }
+
+    template <typename M,typename R,typename C>
+    bool Camera(const M& p,float aspect,const R& view,const C& fog) {
+        if (!Capturing()) return false;
+        if (hasCamera) {
+            for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j)
+                if (projection[i*4+j]!=p[i][j]) return false;
+            return Viewport(view);
+        }
+        if (!batch.Camera(p,aspect,view,fog)) return false;
+        for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j) projection[i*4+j]=p[i][j];
+        batch.params.fog[3]=3.f;
+        hasCamera=true;
+        return true;
+    }
+
+    template <typename R> bool Viewport(const R& view) const {
+        return hasCamera && batch.params.viewport[0]==view.x && batch.params.viewport[1]==view.y &&
+            batch.params.viewport[2]==view.width && batch.params.viewport[3]==view.height;
+    }
+
+    bool Ready() {
+        if (!closed || !scoped || !hasCamera || (!triangles && !waterBoxes)) return false;
+        for (unsigned i=0;i<4;++i) if (!LightValid(i)) batch.params.lightPosition[i][3]=0.f;
+        // Private fullscreen triangle. No native geometry or depth changes.
+        batch.vertices={{{-1.f,-1.f,0.f,1.f},{0.f,0.f,0.f},0.f},
+                        {{3.f,-1.f,0.f,1.f},{0.f,0.f,0.f},0.f},
+                        {{-1.f,3.f,0.f,1.f},{0.f,0.f,0.f},0.f}};
+        return true;
+    }
+};
+}

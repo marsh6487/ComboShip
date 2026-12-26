@@ -5,6 +5,7 @@
  */
 
 #include "z_boss_mo.h"
+#include "mods/scene_water.h"
 #include "textures/boss_title_cards/object_mo.h"
 #include "objects/object_mo/object_mo.h"
 #include "overlays/actors/ovl_Door_Warp1/z_door_warp1.h"
@@ -2677,7 +2678,7 @@ void BossMo_DrawWater(BossMo* this, PlayState* play) {
     Matrix_Scale(0.5f, 1.0f, 0.5f, MTXMODE_APPLY);
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
-    gSPDisplayList(POLY_XLU_DISP++, gMorphaWaterDL);
+    SceneWater_DrawSurface(play, gMorphaWaterDL, false);
 
     Matrix_Pop();
     CLOSE_DISPS(play->state.gfxCtx);

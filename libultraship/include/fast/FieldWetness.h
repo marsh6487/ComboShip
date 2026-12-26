@@ -1,0 +1,189 @@
+#pragma once
+#include "fast/FieldGrass.h"
+#include "fast/FieldWater.h"
+#include <array>
+#include <cmath>
+#include <string_view>
+
+namespace Fast::FieldWetness {
+// The host brackets static opaque scene/room draws only. Resource identity,
+// slope and floor-height restrict which of those polygons can receive a film.
+// No generic actor, object, water or UI texture can enter this pass.
+inline unsigned Material(std::string_view path, unsigned mode) {
+    const bool mm=mode==1 || mode==2;
+    const bool urban=mode==1 || mode==3;
+    if (mode>3) return 0;
+    if (path.starts_with("__OTR__")) path.remove_prefix(7);
+    if (path.starts_with("@mm:")) {
+        if (!mm) return 0;
+        path.remove_prefix(4);
+    } else if (path.starts_with("@oot:")) {
+        if (mm) return 0;
+        path.remove_prefix(5);
+    }
+    if (path.starts_with("alt/")) path.remove_prefix(4);
+    auto contains = [&](std::string_view s) { return path.find(s) != path.npos; };
+    if (contains("water") || contains("Water") || contains("kawa") || contains("foam") ||
+        contains("snow") || contains("Snow") || contains("ice_") || contains("object_") ||
+        contains("roof") || contains("Roof") || contains("yane") || contains("banner") ||
+        contains("fence") || contains("saku") || contains("kabe") || contains("wall") ||
+        contains("Wall") || contains("wood") || contains("_ki_") || contains("tuta") ||
+        contains("foliage") || contains("leaves") || contains("canopy")) return 0;
+    if (FieldGrass::IsGround(path,mm)) return 1;
+    const bool dirt=contains("dirt") || contains("soil") || contains("sand") ||
+        contains("tsuchi") || contains("_road_");
+    const bool tile=contains("tile") || contains("Tile") || contains("paving") ||
+        contains("Paving") || contains("floor") || contains("Floor") || contains("_iseki_");
+    const bool namedScene=path.starts_with("scenes/") || path.starts_with("custom/");
+    if (!mm && !urban) {
+        if (!path.starts_with("scenes/shared/spot") && !path.starts_with("custom/prelude/spot")) return 0;
+        if (path.ends_with("/s06_yuka_02_6B780") || path.ends_with("/s06_hatake_01_15D00") || dirt) return 3;
+        if (tile) return 2;
+        return 0;
+    }
+    if (!mm) {
+        const bool market=namedScene && (contains("/market_day_scene/") || contains("/market_night_scene/") ||
+            contains("/market_ruins_scene/") || contains("/market_alley_scene/") || contains("/market_alley_n_scene/") ||
+            contains("/entra_scene/") || contains("/entra_n_scene/") || contains("/enrui_scene/") ||
+            contains("/skiejer_market_oot/"));
+        if (!market) return 0;
+        return dirt ? 3 : 2;
+    }
+    if (contains("Z2_BACKTOWNTex_007A40") || contains("Z2_ALLEYTex_006AE0") ||
+        contains("Z2_ALLEYTex_008100") || contains("Z2_00KEIKOKUTex_034098") ||
+        contains("Z2_00KEIKOKUTex_037098")) return 0;
+    if (urban) {
+        const bool town=namedScene && (contains("/Z2_TOWN/") || contains("/Z2_ICHIBA/") ||
+            contains("/Z2_BACKTOWN/") || contains("/Z2_CLOCKTOWER/") || contains("/Z2_ALLEY/") ||
+            contains("/Z2_TOWN_scene/") || contains("/Z2_ICHIBA_scene/") || contains("/Z2_BACKTOWN_scene/") ||
+            contains("/Z2_CLOCKTOWER_scene/") || contains("/Z2_ALLEY_scene/"));
+        if (!town && !(path.starts_with("custom/") && (tile || contains("_yuka_")))) return 0;
+        return dirt ? 3 : 2;
+    }
+    // Outdoor MM assets often use opaque offset names. Unknown native room texels
+    // can receive the restrained porous-ground film, never the glossy plaza material.
+    if (!namedScene) return 0;
+    if (dirt) return 3;
+    if (tile) return 2;
+    if (!path.starts_with("scenes/nonmq/Z2_")) return 0;
+    constexpr std::string_view outdoors[]={"Z2_00KEIKOKU","Z2_F01","Z2_ROMANYMAE","Z2_20SICHITAI",
+        "Z2_20SICHITAI2","Z2_24KEMONOMITI","Z2_26SARUNOMORI","Z2_22DEKUCITY","Z2_10YUKIYAMANOMURA",
+        "Z2_10YUKIYAMANOMURA2","Z2_17SETUGEN","Z2_17SETUGEN2","Z2_11GORONNOSATO","Z2_11GORONNOSATO2",
+        "Z2_30GYOSON","Z2_31MISAKI","Z2_35TAKI","Z2_IKANA","Z2_IKANAMAE","Z2_BOTI"};
+    auto scene=path.substr(13);
+    scene=scene.substr(0,scene.find('/'));
+    if (scene.ends_with("_scene")) scene.remove_suffix(6);
+    return std::find(std::begin(outdoors),std::end(outdoors),scene)!=std::end(outdoors) ? 3 : 0;
+}
+
+struct Capture {
+    FieldWater::Batch batch;
+    bool open = false, closed = false, clockTown = false, hasFloor = false, hasCamera = false;
+    unsigned materialMode = 0;
+    float floor = 0;
+    std::array<uint8_t,4> lightFields{};
+    std::array<float,16> projection{};
+    void Reset() {
+        open = closed = clockTown = hasFloor = hasCamera = false;
+        materialMode = 0;
+        lightFields.fill(0);
+        batch.Reset();
+        batch.params = {};
+    }
+    void Begin(uint16_t amounts, uint32_t tick) {
+        Reset();
+        open = true;
+        batch.seconds = float(tick % 240000u) * .05f;
+        batch.reflect = true;
+        batch.light = 1;
+        batch.lightMode = false;
+        batch.params.wetness[0] = float(amounts & 255) / 255.f;
+        batch.params.wetness[1] = float(amounts >> 8) / 255.f;
+    }
+    void Floor(unsigned mode, int32_t value) {
+        if (!open || hasCamera || mode > 3 || value < -32767 || value > 32767) return;
+        materialMode = mode;
+        clockTown = mode == 1 || mode == 3;
+        floor = float(value);
+        hasFloor = true;
+    }
+    void Light(unsigned field, unsigned slot, uint32_t value) {
+        if ((!open && !closed) || slot >= 4 || field < 14 || field > 16) return;
+        float* p = batch.params.lightPosition[slot];
+        float* c = batch.params.lightColor[slot];
+        if (field == 14) {
+            p[0] = float(int16_t(value >> 16)) / 60.f;
+            p[2] = float(int16_t(value)) / 60.f;
+        } else if (field == 15) {
+            p[1] = -float(int16_t(value >> 16)) / 60.f;
+            p[3] = float(uint16_t(value)) / 60.f;
+        } else {
+            c[0] = float((value >> 16) & 255) / 255.f;
+            c[1] = float((value >> 8) & 255) / 255.f;
+            c[2] = float(value & 255) / 255.f;
+        }
+        lightFields[slot] |= uint8_t(1 << (field - 14));
+    }
+    bool HasLights() const {
+        for (unsigned i=0;i<4;++i)
+            if (lightFields[i] == 7 && batch.params.lightPosition[i][3] > 0 &&
+                (batch.params.lightColor[i][0]+batch.params.lightColor[i][1]+batch.params.lightColor[i][2]) > 0) return true;
+        return false;
+    }
+    bool WantsSurface() const {
+        return open && hasFloor && (batch.params.wetness[0] > 0 || HasLights()) &&
+            batch.vertices.size() < FieldWater::MaxWetTriangles*3;
+    }
+    template <typename V> bool Eligible(const V& a,const V& b,const V& c,unsigned material) const {
+        if (!material || !WantsSurface()) return false;
+        auto valid = [](const V& v) {
+            return std::isfinite(v.wx) && std::isfinite(v.wy) && std::isfinite(v.wz) &&
+                   std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
+        };
+        if (!valid(a) || !valid(b) || !valid(c)) return false;
+        float lo = std::min({a.wy,b.wy,c.wy}), hi = std::max({a.wy,b.wy,c.wy});
+        // Near the occupied plaza floor: do not polish roofs/awning tops or
+        // hidden underground floors. OoT has rolling terrain, so a wider band.
+        const float band = clockTown ? 135.f : 450.f;
+        if (lo > floor+band || hi < floor-band) return false;
+        if (clockTown && (hi > floor+90.f || lo < floor-135.f)) return false;
+        float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
+        float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
+        float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+        float slope=material==1 ? .74f : material==3 ? .25f : .08f;
+        return ny*ny > .0001f && nx*nx+nz*nz <= slope*ny*ny;
+    }
+    template <typename M,typename R,typename C>
+    bool Camera(const M& p,float aspect,const R& view,const C& fog) {
+        if (!open) return false;
+        if (hasCamera) {
+            for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j)
+                if (projection[i*4+j]!=p[i][j]) return false;
+            return Viewport(view);
+        }
+        if (!batch.Camera(p,aspect,view,fog)) return false;
+        for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j) projection[i*4+j]=p[i][j];
+        batch.params.fog[3]=2.f;
+        hasCamera=true;
+        return true;
+    }
+    template <typename R> bool Viewport(const R& view) const {
+        return hasCamera && batch.params.viewport[0]==view.x && batch.params.viewport[1]==view.y &&
+               batch.params.viewport[2]==view.width && batch.params.viewport[3]==view.height;
+    }
+    template <typename V>
+    void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d) {
+        if (!hasCamera || batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
+        if (batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+        batch.Add(a,invertY,d3d,float(material));
+        batch.Add(b,invertY,d3d,float(material));
+        batch.Add(c,invertY,d3d,float(material));
+    }
+    void End() { closed=open; open=false; }
+    bool Ready() {
+        if (!closed || !hasCamera || batch.vertices.empty()) return false;
+        for (unsigned i=0;i<4;++i) if (lightFields[i]!=7) batch.params.lightPosition[i][3]=0;
+        return batch.params.wetness[0]>0 || HasLights();
+    }
+};
+} // namespace Fast::FieldWetness

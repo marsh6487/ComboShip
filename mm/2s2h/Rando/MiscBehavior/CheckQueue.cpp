@@ -270,8 +270,9 @@ void Rando::MiscBehavior::CheckQueue() {
 
             // Starting checks arrive overhead as soon as gameplay permits, so
             // they never take movement back from the player for an item receipt.
+            const bool startingReward = IsStartingRewardCheck(randoCheckId);
             const bool showGetItemCutscene =
-                !IsStartingRewardCheck(randoCheckId) &&
+                !startingReward &&
                 (
 #ifdef COMBO_BUILD
                     randoSaveCheck.randoItemId == RI_COMBO_FOREIGN
@@ -536,7 +537,8 @@ void Rando::MiscBehavior::CheckQueue() {
 
                         Matrix_Scale(30.0f, 30.0f, 30.0f, MTXMODE_APPLY);
                         Rando::DrawResolvedItem(randoItemId, randoCheckId, actor);
-                    } });
+                    },
+                .allowEntranceWalk = startingReward });
             sCheckQueueGive = std::get<GIEventGiveItem>(GameInteractor::Instance->events.back()).giveItem;
             return;
         }

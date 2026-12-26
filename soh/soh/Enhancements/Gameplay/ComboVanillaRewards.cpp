@@ -1,4 +1,5 @@
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "ComboExport.h"
 #include "vanilla/ComboVanillaMode.h"
 #include "vanilla/ComboVanillaRewards.h"
@@ -568,6 +569,8 @@ static bool FixedReceiptGrant(PlayState* play, const GetItemEntry& entry) {
     const SaveContext before = gSaveContext;
     const NeiSaveData beforeNei = *Nei_Save();
     bool committed = false;
+    int walletBeforePayment = 0;
+    int walletAfterPayment = 0;
     try {
         const bool owned = NativeOwned(reward);
         if (owned) {
@@ -577,7 +580,9 @@ static bool FixedReceiptGrant(PlayState* play, const GetItemEntry& entry) {
         } else {
             if (!NativePrerequisite(reward.prerequisite) || gSaveContext.rupees < reward.price || !GrantNative(reward))
                 throw std::runtime_error("native prerequisite or grant rejected");
+            walletBeforePayment = gSaveContext.rupees;
             gSaveContext.rupees -= reward.price;
+            walletAfterPayment = gSaveContext.rupees;
         }
         // A native grant may have queued a section save. Drain it while the
         // host stage still quarantines ordinary writes, before final commit.
@@ -596,6 +601,9 @@ static bool FixedReceiptGrant(PlayState* play, const GetItemEntry& entry) {
         CustomMessage message(sStatus);
         message.AutoFormat();
         message.LoadIntoFont();
+    }
+    if (committed && walletAfterPayment < walletBeforePayment) {
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
     }
     sDelivered = true; // Native presentation finishes normally even after rollback.
     return true;

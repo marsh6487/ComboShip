@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_spot11_oasis.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "overlays/actors/ovl_En_Elf/z_en_elf.h"
 #include "objects/object_spot11_obj/object_spot11_obj.h"
@@ -158,6 +159,6 @@ void BgSpot11Oasis_Draw(Actor* thisx, PlayState* play) {
     gSPSegment(POLY_XLU_DISP++, 0x08,
                Gfx_TwoTexWaterScroll(play, 0, 127 - (gameplayFrames % 128), (gameplayFrames * 1) % 128, 32, 32, 1,
                                      gameplayFrames % 128, (gameplayFrames * 1) % 128, 32, 32, -1, 1, 1, 1));
-    gSPDisplayList(POLY_XLU_DISP++, gDesertColossusOasisDL);
+    SceneWater_DrawSurface(play, gDesertColossusOasisDL, false);
     CLOSE_DISPS(play->state.gfxCtx);
 }

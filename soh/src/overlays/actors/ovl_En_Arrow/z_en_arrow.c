@@ -680,6 +680,13 @@ void EnArrow_Draw(Actor* thisx, PlayState* play) {
     u8 alpha;
     f32 scale;
 
+    Player* player = GET_PLAYER(play);
+    // The gun has no visible nocked arrow. Keep the ordinary projectile once released.
+    if (player != NULL && this->actor.parent == &player->actor && player->heldActor == &this->actor &&
+        Player_GetSeasonalAimingWeapon(play, player) != NULL) {
+        return;
+    }
+
     if (this->actor.params <= ARROW_0E ||
         (this->actor.params >= ARROW_SW97_FIRE && this->actor.params <= ARROW_SW97_0E)) {
         Gfx_SetupDL_25Opa(play->state.gfxCtx);

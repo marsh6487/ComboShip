@@ -51,6 +51,28 @@ s32 AdultLink_ShouldHide(void);
 // Submit the OoT adult Link skeleton into POLY_OPA. Call from the top of Player_Draw.
 void AdultLink_Draw(PlayState* play, Player* player);
 
+// Read-only medallion draw state for the actual adult/seasonal skeleton. A
+// per-draw value pairs the two native streams and never updates a spell.
+typedef struct {
+    Vec3f echoTarget;
+    s16 echoYaw;
+    u8 bodyMaterial;
+    u8 bodyOpacity;
+    u8 cosmeticFlags;
+    u8 echoMaterial;
+    u8 echoOpacity;
+    u8 eligible;
+    u8 localBody;
+    u8 stoneVisible;
+    u8 stoneCaustics;
+} AdultMedallionDrawScope;
+
+void Player_AdultMedallionResolve(PlayState* play, Player* player, s32 thirdPerson, AdultMedallionDrawScope* scope);
+void Player_AdultMedallionPush(PlayState* play, const AdultMedallionDrawScope* scope);
+void Player_AdultMedallionFinish(PlayState* play, Player* player, const AdultMedallionDrawScope* scope);
+void Player_AdultMedallionDrawEcho(PlayState* play, Player* player, const FlexSkeletonHeader* rig,
+                                   const AdultMedallionDrawScope* scope, OverrideLimbDrawFlex echoLimb);
+
 // Returns the optional hand-local string for the current adult seasonal bow.
 Gfx* AdultLink_GetSeasonalBowString(PlayState* play, Player* player);
 

@@ -10,8 +10,22 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Edit HUD Layout on direct and texture-backed game panels",
+    "run": "python3 -B tests/hud_layout/run_editor_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Floating pickup counters: lifecycle, projection, inventory and optional native rupee HUD hiding",
     "run": "python3 -B tests/pickup_counter/run_tests.py --sanitize\npython3 -B tests/pickup_counter/run_native_tests.py --sanitize\npython3 -B tests/pickup_counter/run_hud_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Animated current-season HUD badges and transition timing",
+    "run": "c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . -I \"$IMGUI_DIR\" tests/current_season_hud/draw_test.cpp \"$IMGUI_DIR/imgui.cpp\" \"$IMGUI_DIR/imgui_draw.cpp\" \"$IMGUI_DIR/imgui_tables.cpp\" \"$IMGUI_DIR/imgui_widgets.cpp\" -o \"$RUNNER_TEMP/current_season_hud\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/current_season_hud\""
   },
   {
     "suite": "render",
@@ -105,11 +119,18 @@
     "run": "python3 -B scripts/diagnostics/run_kokiri_pose_tests.py"
   },
   {
+    "suite": "world",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Kakariko Purah and Kokiri Irene native placement, talk and lantern",
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/overworld_npcs/run_tests.py --sanitize"
+  },
+  {
     "suite": "equipment",
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Native companions, Command Melody, custom encounters and Banjo decoding",
-    "run": "NLOHMANN_JSON_INCLUDE=\"${NLOHMANN_JSON_INCLUDE:-/usr/include}\" python3 -B -m unittest discover -s tests/partners -v\npython3 -B -m unittest discover -s tests/custom_encounters -v\npython3 -B tests/banjo_rom/run_tests.py --sanitize"
+    "run": "NLOHMANN_JSON_INCLUDE=\"${NLOHMANN_JSON_INCLUDE:-/usr/include}\" python3 -B -m unittest discover -s tests/partners -v\npython3 -B -m unittest discover -s tests/custom_encounters -v\npython3 -B tests/banjo_rom/run_tests.py --sanitize\npython3 -B -m unittest discover -s tools/banjo_hd_roll -v\npython3 -B scripts/assets/build_banjo_hud_labels.py --check"
   },
   {
     "suite": "equipment",
@@ -319,6 +340,13 @@
     "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/seasonal_outfits/run_tests.py"
   },
   {
+    "suite": "systems",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Native OoT and MM seasonal armed-run pose selection",
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/zelda_run/run_tests.py"
+  },
+  {
     "suite": "render",
     "origin": "gate",
     "name": "Complete spin style native rendering and combat, normal and sanitized",
@@ -477,6 +505,30 @@
     "origin": "gate",
     "name": "SW97 medallion spell actor lifetime and casting",
     "run": "python3 -B scripts/diagnostics/run_medallion_cast_textures_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Alternative SW97 forms: Hydromancer, Luminary, Soulweaver, Zephyr, Nightstalker and Pyreborn controls and native hooks",
+    "run": "python3 -B tests/hydromancer_gameplay/run_tests.py\npython3 -B tests/luminary_gameplay/run_tests.py\npython3 -B tests/luminary_native/run_tests.py\npython3 -B tests/soulweaver_gameplay/run_tests.py\npython3 -B tests/soulweaver_native/run_tests.py\npython3 -B tests/zephyr_gameplay/run_tests.py\npython3 -B tests/zephyr_native/run_tests.py\npython3 -B tests/nightstalker_gameplay/run_tests.py\npython3 -B tests/nightstalker_native/run_tests.py\npython3 -B tests/pyreborn_gameplay/run_tests.py\npython3 -B tests/pyreborn_native/run_tests.py\npython3 -B tests/medallion_audio/run_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Cosmetic medallion appearances: ownership, read-only save state, local material and sound-only routing",
+    "run": "python3 -B tests/medallion_cosmetic/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Spiritual Stone VFX ownership, activity, visibility and caustics",
+    "run": "python3 -B tests/spiritual_stone_vfx/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "MM adult and seasonal medallion body scopes, local ability effects and actual-rig echoes",
+    "run": "python3 -B tests/medallion_adult_mm/run_tests.py"
   },
   {
     "suite": "equipment",
@@ -1578,7 +1630,7 @@
     "suite": "systems",
     "origin": "gate",
     "name": "OoT and 2Ship pickup sound routing",
-    "run": "python3 -B scripts/diagnostics/run_pickup_sfx_tests.py"
+    "run": "python3 -B scripts/diagnostics/run_pickup_sfx_tests.py\npython3 -B scripts/diagnostics/run_wallet_sfx_tests.py"
   },
   {
     "suite": "systems",
@@ -1645,6 +1697,24 @@
     "origin": "gate",
     "name": "OoT triangle submission equivalence",
     "run": "python3 scripts/diagnostics/run_gfx_triangle_run_tests.py\nGFX_TRIANGLE_TEST_CXXFLAGS='-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' python3 scripts/diagnostics/run_gfx_triangle_run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Dynamic surface wetness native weather, light and draw-packet guards",
+    "run": "python3 -B scripts/diagnostics/run_soh_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_mm_wet_surface_host_test.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Interactive fog native hosts and seasonal grotto exclusions",
+    "run": "python3 -B scripts/diagnostics/run_soh_fog_host_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py --sanitize\nLIBGL_ALWAYS_SOFTWARE=1 python3 -B tests/seasonal_ground_cover/wet_shader_check.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Alternative SW97 form material isolation and cross-backend shader math",
+    "run": "python3 -B tests/hydromancer_shader/run_tests.py\npython3 -B tests/luminary_shader/run_tests.py\npython3 -B tests/soulweaver_shader/run_tests.py\npython3 -B tests/zephyr_shader/run_tests.py\npython3 -B tests/nightstalker_shader/run_tests.py\npython3 -B tests/pyreborn_shader/run_tests.py"
   },
   {
     "suite": "render",

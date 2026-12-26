@@ -1,4 +1,5 @@
 #include "functions.h"
+#include "hud/WorldCardRange.h"
 #include "overlays/actors/ovl_Door_Warp1/z_door_warp1.h"
 #include "overlays/actors/ovl_En_Door/z_en_door.h"
 #include "scene_exit.h"
@@ -17,7 +18,6 @@
 namespace EntranceMarkerHost {
 namespace {
 constexpr float kAnchorHeight = 42.f;
-constexpr float kSearchDistanceSquared = 300.f * 300.f;
 constexpr u32 kIgnoreEntity = 1u << 1; // The floor ray's COLPOLY_IGNORE_ENTITY flag.
 
 struct ExitFloor {
@@ -146,11 +146,45 @@ s16 BlueWarpSource(s16 scene) {
 
 bool IsClose(const Vec3f& a, const Vec3f& b) {
     const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
-    return dx * dx + dy * dy + dz * dz < kSearchDistanceSquared;
+    return WorldHud::kShuffledCardRange.Contains(dx * dx + dy * dy + dz * dz);
 }
 
 bool IsLiveInRoom(const PlayState* play, const Actor* actor) {
     return actor->update && (actor->room < 0 || actor->room == play->roomCtx.curRoom.num);
+}
+
+Vec3f GraveApproachAnchor(const PlayState* play, const ExitFloor& floor) {
+    Vec3f anchor = floor.center;
+    if (play->sceneNum != SCENE_GRAVEYARD) {
+        return anchor;
+    }
+    const bool royalTomb = floor.entrance == ENTR_ROYAL_FAMILYS_TOMB_0;
+    const bool dampeGrave = floor.entrance == ENTR_WINDMILL_AND_DAMPES_GRAVE_GRAVE;
+    if (!royalTomb && !dampeGrave && floor.entrance != ENTR_GRAVE_WITH_FAIRYS_FOUNTAIN_0 &&
+        floor.entrance != ENTR_REDEAD_GRAVE_0) {
+        return anchor;
+    }
+
+    // The static exit polygon gives the shaft's position and exact shuffled
+    // source even while a lid covers it. Use the nearby lid's home elevation
+    // so the camera ray can reach the card before the grave is pulled open.
+    float bestDistance = 140.f * 140.f;
+    for (const Actor* actor = play->actorCtx.actorLists[ACTORCAT_BG].head; actor; actor = actor->next) {
+        const bool spot02 = actor->id == ACTOR_BG_SPOT02_OBJECTS;
+        const bool lid = royalTomb ? spot02 && actor->params == 2
+                                   : actor->id == ACTOR_BG_HAKA || (dampeGrave && spot02 && actor->params == 1);
+        if (!lid || !IsLiveInRoom(play, actor)) {
+            continue;
+        }
+        const auto& home = actor->home.pos;
+        const float dx = home.x - anchor.x, dz = home.z - anchor.z;
+        const float distance = dx * dx + dz * dz;
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            anchor.y = std::max(floor.center.y, home.y + (royalTomb ? 55.f : 14.f));
+        }
+    }
+    return anchor;
 }
 } // namespace
 
@@ -171,7 +205,7 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
         position.y += kAnchorHeight;
         const float dx = position.x - playerPos.x, dy = position.y - playerPos.y, dz = position.z - playerPos.z;
         const float distanceSq = dx * dx + dy * dy + dz * dz;
-        if (!(distanceSq < kSearchDistanceSquared)) {
+        if (!WorldHud::kShuffledCardRange.Contains(distanceSq)) {
             return;
         }
         const auto found = std::find_if(nearby.begin(), nearby.end(),
@@ -225,8 +259,9 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
     }
 
     for (const auto& floor : GetExitFloors(play)) {
-        if (IsClose(floor.center, playerPos)) {
-            add(PhysicalSource(play, floor.entrance, floor.center), floor.center, false);
+        const Vec3f position = GraveApproachAnchor(play, floor);
+        if (IsClose(position, playerPos)) {
+            add(PhysicalSource(play, floor.entrance, floor.center), position, false);
         }
     }
     for (const auto& anchor : nearby) {

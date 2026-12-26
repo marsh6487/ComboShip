@@ -1,9 +1,11 @@
 #include "../../combo/gui/UiVisibility.h"
 #include "global.h"
+#include "gameplay/banjo/BanjoMask.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #include "tests/test_require.h"
 #include <string.h>
 static int armed, hidden = 1, debugEnabled, moonJump, conflictOverride, minimal;
+static bool banjoEquipped;
 static unsigned toggles, sounds;
 static u16 lastSound;
 static GameInfo gameInfo;
@@ -14,6 +16,9 @@ void Play_Main(GameState *state) {}
 static void playerUpdate(Actor *actor, PlayState *play) {}
 int UiVisibility_IsEnabled(void) { return armed; }
 int UiVisibility_IsHidden(void) { return armed && hidden; }
+bool BanjoMask_IsEquipped(const PlayState* play, const Player* player) {
+  return player == GET_PLAYER(play) && banjoEquipped;
+}
 void UiVisibility_Toggle(void) {
   REQUIRE(armed);
   hidden = !hidden;
@@ -125,6 +130,9 @@ int main(void) {
       REQUIRE(LegacyMapL0(&play, true) == !enabled);
       REQUIRE(LegacyMapL1(&play, true) == !enabled);
       REQUIRE(!LegacyMapL0(&play, false) && !LegacyMapL1(&play, false));
+      banjoEquipped = true;
+      REQUIRE(!LegacyMapL0(&play, true) && !LegacyMapL1(&play, true));
+      banjoEquipped = false;
       REQUIRE(R_MINIMAP_DISABLED == mapDisabled);
     }
   }

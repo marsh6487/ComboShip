@@ -31,13 +31,21 @@ void* Combo_ResolveSym(const char*,const char*) { assert(false); return nullptr;
 #include "soh/Enhancements/randomizer/NeiGiEnergyTexture.h"
 #include "ComboNeiGiResourceOwner.h"
 #include "combo/gameplay/banjo/bk_mesh.h"
+#include "combo/gameplay/PlayerGraphicsSettings.h"
 
 static Gfx opa[8192], xlu[2048], overlay[2048], resource;
 static GraphicsContext gfx;
 static PlayState play;
 static Mtx matrix;
 static int depth;
-static bool missingSparkle, allocationFailure;
+static bool missingSparkle, missingHaze, allocationFailure;
+static bool drawingPlayerShimmer;
+static int swordBeamStyle;
+#ifdef HOST_MM
+static constexpr auto swordBeamCvar = SWORD_BEAM_MM_CVAR;
+#else
+static constexpr auto swordBeamCvar = SWORD_BEAM_OOT_CVAR;
+#endif
 static bool banjoModelAvailable, itemEffects;
 static bool banjoArchiveBase, banjoArchiveAlt, banjoArchiveValid, altAssetsEnabled;
 static int banjoArchiveProbes, banjoRomProbes;
@@ -50,7 +58,7 @@ static constexpr char banjoAsset[] = "__OTR__objects/object_gi_banjo_mask/gGiBan
 #endif
 static bool owlAvailable;
 static std::string owlResourceOwner;
-static int resourceLoads;
+static int resourceLoads, hazeLoads;
 static std::vector<std::vector<Vtx>> arena;
 static std::map<Gfx*, std::vector<Vtx>> vertexLoads;
 struct Transform { float x = 0, y = 0, z = 0, scale = 1; };
@@ -101,13 +109,40 @@ Gfx* ResourceMgr_LoadGfxByName(const char* path) {
     if (strstr(path, "gEffSparklesDL")) ++resourceLoads;
     return missingSparkle && strstr(path, "gEffSparklesDL") ? nullptr : &resource;
 }
+void* ResourceGetDataByName(const char* path) {
+    assert(drawingPlayerShimmer);
+#ifdef HOST_MM
+    const auto hazeTexture = gEffDust5Tex;
+#else
+    const auto hazeTexture = gDust5Tex;
+#endif
+    if (!strcmp(path, hazeTexture)) {
+        ++hazeLoads;
+        return missingHaze ? nullptr : &resource;
+    }
+    assert(!strcmp(path, gEffSparklesDL));
+    return ResourceMgr_LoadGfxByName(path);
+}
+Mtx* SkinMatrix_MtxFToNewMtx(GraphicsContext*, MtxF*) {
+    assert(drawingPlayerShimmer);
+    return allocationFailure ? nullptr : &matrix;
+}
+f32 Player_GetHeight(Player*) { return 44.f; }
+f32 Math_Vec3f_DistXYZ(Vec3f* a, Vec3f* b) {
+    return std::hypot(a->x - b->x, a->y - b->y, a->z - b->z);
+}
 void Matrix_Push() { stack.push_back(transform); ++depth; }
 void Matrix_Pop() { assert(depth > 0); transform = stack.back(); stack.pop_back(); --depth; }
 #ifdef HOST_MM
-void Matrix_Scale(f32 x, f32 y, f32 z, MatrixMode) { assert(x == y && y == z); transform.scale *= x; }
-void Matrix_Translate(f32 x, f32 y, f32 z, MatrixMode) {
+void Matrix_Scale(f32 x, f32 y, f32 z, MatrixMode) {
+    assert((x == y && y == z) || (drawingPlayerShimmer && z == 1 && x <= y));
+    transform.scale *= x;
+}
+void Matrix_Translate(f32 x, f32 y, f32 z, MatrixMode mode) {
+    if (mode == MTXMODE_NEW) transform = {};
     transform.x += x * transform.scale; transform.y += y * transform.scale; transform.z += z * transform.scale;
 }
+void Matrix_Mult(MtxF*, MatrixMode) { assert(drawingPlayerShimmer); }
 Mtx* Matrix_Finalize(GraphicsContext*) { matrixScales.push_back(transform.scale); return &matrix; }
 void Gfx_SetupDL25_Xlu(GraphicsContext*) {}
 void Gfx_SetupDL25_Opa(GraphicsContext*) {}
@@ -115,10 +150,15 @@ void Gfx_SetupDL26_Opa(GraphicsContext*) {}
 void Graph_OpenDisps(Gfx**, Gfx*, GraphicsContext*, const char*, s32) {}
 void Graph_CloseDisps(Gfx**, Gfx*, GraphicsContext*, const char*, s32) {}
 #else
-void Matrix_Scale(f32 x, f32 y, f32 z, u8) { assert(x == y && y == z); transform.scale *= x; }
-void Matrix_Translate(f32 x, f32 y, f32 z, u8) {
+void Matrix_Scale(f32 x, f32 y, f32 z, u8) {
+    assert((x == y && y == z) || (drawingPlayerShimmer && z == 1 && x <= y));
+    transform.scale *= x;
+}
+void Matrix_Translate(f32 x, f32 y, f32 z, u8 mode) {
+    if (mode == MTXMODE_NEW) transform = {};
     transform.x += x * transform.scale; transform.y += y * transform.scale; transform.z += z * transform.scale;
 }
+void Matrix_Mult(MtxF*, u8) { assert(drawingPlayerShimmer); }
 Mtx* Matrix_NewMtx(GraphicsContext*, char*, s32) { matrixScales.push_back(transform.scale); return &matrix; }
 void Gfx_SetupDL_25Xlu(GraphicsContext*) {}
 void Gfx_SetupDL_25Opa(GraphicsContext*) {}
@@ -153,6 +193,7 @@ f32 Math_SinS(s16 a) { return sinf(a * 3.14159265358979323846f / 32768); }
 f32 Math_CosS(s16 a) { return cosf(a * 3.14159265358979323846f / 32768); }
 Color_RGB8 CVarGetColor24(const char*, Color_RGB8 color) { return color; }
 int32_t CVarGetInteger(const char* key, int32_t value) {
+    if (!strcmp(key, swordBeamCvar)) return swordBeamStyle;
     return !strcmp(key, "gEnhancements.SkijerNEI.ItemEffects") ? itemEffects : value;
 }
 int DinFireShield_DrawItem(PlayState*, int16_t) { return 0; }
@@ -330,7 +371,7 @@ static void Reset(int frame) {
     gfx.overlay.d = std::end(overlay);
     play.state.gfxCtx = &gfx; play.gameplayFrames = frame;
     paths.clear(); sparkleTransforms.clear(); stack.clear(); depth = 0; transform = {};
-    arena.clear(); vertexLoads.clear(); resourceLoads = 0;
+    arena.clear(); vertexLoads.clear(); resourceLoads = hazeLoads = 0;
     banjoArchiveBase = banjoArchiveAlt = banjoArchiveValid = altAssetsEnabled = false;
     banjoArchiveProbes = banjoRomProbes = 0;
     matrixScales.clear();
@@ -394,7 +435,61 @@ static std::vector<Vtx> Check(const uint8_t color[4], bool foreign, const char* 
     assert(prim == 0xffffffff && env == 0xffffffff);
     return actual;
 }
+extern "C" void Fixture_DrawPlayerShimmer(PlayState*, Player*, const char*, s32);
+
+static void CheckPlayerShimmer() {
+    Player player{};
+    player.actor.world.pos = {100, 20, 50};
+    drawingPlayerShimmer = true;
+    for (const auto style : { SWORD_BEAM_OFF, SWORD_BEAM_FIERCE_DEITY, SWORD_BEAM_SHADOW }) {
+        for (const bool shadowPlayer : {false, true}) {
+            Reset(21);
+            swordBeamStyle = style;
+            Fixture_DrawPlayerShimmer(&play, &player, swordBeamCvar, shadowPlayer);
+            const bool sparkles = style != SWORD_BEAM_OFF && !shadowPlayer;
+            assert(paths.size() == (sparkles ? 8 : 0) && resourceLoads == (sparkles ? 1 : 0));
+            assert(hazeLoads == (shadowPlayer ? 1 : 0) && vertexLoads.size() == (shadowPlayer ? 6 : 0));
+            assert(depth == 0 && stack.empty() && transform.x == 0 && transform.scale == 1);
+            int pushes = 0, pops = 0, bright = 0, dark = 0, blue = 0, haze = 0;
+            for (const Gfx* cmd = xlu; cmd < gfx.polyXlu.p; ++cmd) {
+                const auto opcode = cmd->words.w0 >> 24;
+                if (opcode == G_MTX) ++pushes;
+                if (opcode == G_POPMTX) ++pops;
+                if (opcode != G_SETPRIMCOLOR) continue;
+                assert((cmd->words.w1 & 0xff) > 0);
+                const auto rgb = cmd->words.w1 >> 8;
+                bright += rgb == 0xff364f;
+                dark += rgb == 0x300613;
+                blue += rgb == 0xaeedff;
+                haze += rgb == 0x362550;
+            }
+            assert(pushes == pops && pushes == paths.size() + vertexLoads.size());
+            assert(bright + dark + blue == paths.size() && haze == vertexLoads.size());
+            if (sparkles && style == SWORD_BEAM_SHADOW) assert(bright > 0 && dark > 0 && blue == 0);
+            if (sparkles && style == SWORD_BEAM_FIERCE_DEITY) assert(blue == 8);
+            for (const auto& mote : sparkleTransforms) {
+                // The fallback follows the actor even with both limb positions unset.
+                assert(std::hypot(mote.x - 100.f, mote.z - 50.f) > 12.f);
+                assert(mote.y > 20.f);
+            }
+        }
+    }
+    missingHaze = true;
+    Reset(21);
+    Fixture_DrawPlayerShimmer(&play, &player, swordBeamCvar, true);
+    assert(paths.size() == 8 && vertexLoads.empty() && hazeLoads == 1 && resourceLoads == 1);
+    Reset(21);
+    missingSparkle = true;
+    Fixture_DrawPlayerShimmer(&play, &player, swordBeamCvar, true);
+    assert(gfx.polyXlu.p == xlu && hazeLoads == 1 && resourceLoads == 1);
+    missingSparkle = missingHaze = false;
+    swordBeamStyle = SWORD_BEAM_OFF;
+    drawingPlayerShimmer = false;
+    puts("PASS player shimmer on either style or Shadow Player, fallback placement, colors and balanced matrices");
+}
+
 int main() {
+    CheckPlayerShimmer();
     // Compile and exercise the actual shared owl renderer in each native host.
     // The archive gate must preserve vanilla rendering without allocating.
     Reset(47);

@@ -87,7 +87,7 @@ def main():
         flags = ["-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-unused-variable"]
         if args.sanitize:
             flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie"]
-        subprocess.run([os.environ.get("CC", "cc"), *flags, "-I", str(ROOT / "soh/include"),
+        subprocess.run([os.environ.get("CC", "cc"), *flags, "-I", str(ROOT), "-I", str(ROOT / "soh/include"),
                         str(path / "native_test.c"), "-lm", "-o", str(path / "native_test")], check=True)
         cases = [args.case] if args.case else CASES
         for case in cases:

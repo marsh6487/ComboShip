@@ -16,6 +16,8 @@
 #include "2s2h/Rando/ItemReceiptText.h"
 #include "ComboPauseTutorialText.h"
 #include "ComboItemReceiptText.h"
+#include "expansions/sw97/sw97_config.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 
 extern "C" {
 #include "z64item.h"
@@ -87,6 +89,12 @@ static const ItemDescEntry sCustomItemDescs[] = {
                     "Swing=fire dmg." },
     { ITEM_CHATEAU_ROMANI, "Drink for infinite magic.\nOne-time consumable." },
     { ITEM_POKEBALL, "Transform into Pikachu.\nPress again to revert." },
+
+    { ITEM_MOONS_TEAR, "Show it to the South Clock Town\nBusiness Scrub. Human, Deku, Goron\nor Zora form." },
+    { ITEM_DEED_LAND, "Trade to the Southern Swamp\nBusiness Scrub as Human, Goron\nor Zora." },
+    { ITEM_DEED_SWAMP, "Trade to the Goron Village\nBusiness Scrub as Deku." },
+    { ITEM_DEED_MOUNTAIN, "Trade to the Zora Hall\nBusiness Scrub as Goron." },
+    { ITEM_DEED_OCEAN, "Trade to the Ikana Canyon\nBusiness Scrub as Zora." },
 
     // Elemental bow and slingshot shots use sSw97ElemDescs below.
 
@@ -206,7 +214,7 @@ static const ItemDescEntry sBossRemainsDescs[] = {
                          "for a thunder\nbolt (4 MP). R+B throws a bombchu." },
     { ITEM_REMAINS_GYORG, "Press its button to wear it.\nSwim like a Zora. In water R calls a\nfish school and B "
                           "holds a whirlpool;\non land R+B calls the fish." },
-    { ITEM_REMAINS_TWINMOLD, "Press its button to wear it.\nIts Dark Link companion is not\nimplemented yet." },
+    { ITEM_REMAINS_TWINMOLD, "Press its equipped button to wear\nor remove the remains." },
 };
 
 static const char* PauseItemDesc_Find(const ItemDescEntry* table, size_t count, u16 itemId) {
@@ -241,6 +249,18 @@ extern "C" const char* PauseItemDesc_Get(u16 itemId, s32 pageIndex) {
         const char* remains = PauseItemDesc_Find(sBossRemainsDescs, ARRAY_COUNT(sBossRemainsDescs), itemId);
         if (remains != NULL) {
             return remains;
+        }
+        if (itemId == ITEM_MEDALLION_FOREST && SW97_MEDALLIONS_ENABLED() &&
+            CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+            return "Zephyr form, 4 MP to enter.\nB: gale. R: vault or air dash.\nHold A to glide. C here equips it.";
+        }
+        if (itemId == ITEM_MEDALLION_FIRE && SW97_MEDALLIONS_ENABLED() &&
+            CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+            return "Pyreborn form, 4 MP to enter.\nB: lash; hold for eruption.\nR: trail; hold for firewall.";
+        }
+        if (itemId == ITEM_MEDALLION_SHADOW && SW97_MEDALLIONS_ENABLED() &&
+            CVarGetInteger("gEnhancements.SkijerNEI.AlternativeSW97Spells", 0)) {
+            return "Nightstalker form, 4 MP to enter.\nB: claw or charged rupture.\nR: step/veil; Z+R: ambush.";
         }
         return PauseItemDesc_Find(sMedallionDescs, ARRAY_COUNT(sMedallionDescs), itemId);
     }

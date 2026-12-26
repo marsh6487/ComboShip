@@ -319,6 +319,180 @@ static void UnscaledHdHeartPiece() {
     assert(gfx.texels[4 * (edge * 3 / 4 * edge + edge / 4) + 3] == 0);
     puts("PASS unscaled 384px Quest Status heart preserves the transparent quarters");
 }
+static void BuiltinShadowEyeAperture() {
+    Texture source;
+    source.Type = TextureType::RGBA32bpp;
+    source.Width = source.Height = 512;
+    source.Flags = TEX_FLAG_LOAD_AS_IMG;
+    source.ImageDataSize = source.Width * source.Height * 4;
+    source.ImageData = new uint8_t[source.ImageDataSize];
+    for (size_t i = 0; i < source.ImageDataSize; i += 4) {
+        source.ImageData[i] = 80;
+        source.ImageData[i + 1] = 130;
+        source.ImageData[i + 2] = 140;
+        source.ImageData[i + 3] = 177;
+    }
+    assert(FindShadowEyeLayout({ source.ImageData, source.ImageDataSize }, source.Width, source.Height) ==
+           ShadowEyeLayout::None);
+    assert(!source.GetShadowVariant());
+    source.ShadowEyeShape = ShadowEyeLayout::YoungOpen;
+    const auto aperture = source.GetShadowVariant();
+    assert(aperture && source.GetShadowVariant() == aperture);
+    const auto offset = (29 * source.Width + 135) * 4;
+    assert(aperture->ImageData[offset] == 0 && aperture->ImageData[offset + 1] == 255 &&
+           aperture->ImageData[offset + 3] == 177);
+    assert(source.ImageData[offset] == 80 && aperture->ImageData[1] == aperture->ImageData[0]);
+    assert(aperture->GetPointerSize() == source.GetPointerSize());
+    const auto coverage = [&](const Texture& texture, int x, int y) {
+        const auto* texel = texture.ImageData + (y * texture.Width + x) * 4;
+        return texel[1] - texel[0];
+    };
+    assert(coverage(*aperture, 143, 77) > 190);
+    assert(coverage(*aperture, 373, 12) > 190);
+    assert(coverage(*aperture, 219, 22) > 190);
+    assert(coverage(*aperture, 355, 12) == 0);
+    // The flare reaches past the lid in the shadow-only material while the
+    // aperture and the original alpha still exclude that texel.
+    const auto* outer = aperture->ImageData + (37 * source.Width + 116) * 4;
+    assert(outer[0] > 30 && outer[1] - outer[0] < 24 && outer[3] == 177);
+
+    const auto glowHeight = [&](int x, int y) {
+        const auto* texel = aperture->ImageData + (y * aperture->Width + x) * 4;
+        return texel[1] - texel[2];
+    };
+    // Nearly the same height on the rendered eyelid, on different UV islands.
+    assert(std::abs(glowHeight(144, 80) - glowHeight(373, 12)) <= 5);
+    assert(std::abs(glowHeight(373, 12) - glowHeight(375, 12)) >= 5);
+
+    assert(IsYoungDinEyeCutout("objects/object_link_child/YoungDinV4SoftEyesPOC1_OOT/Textures/eye_open"));
+    assert(IsYoungDinEyeCutout("objects/object_link_child/YoungDinV4SoftEyesPOC1_MM/Textures/eye_wincing"));
+    assert(!IsYoungDinEyeCutout("objects/object_link_child/OtherModel/Textures/eye_open"));
+    assert(!IsYoungDinEyeCutout("objects/object_link_child/YoungDinV4SoftEyesPOC1_OOT/Face/eye_open"));
+    puts("PASS built-in eye coverage without an archive, alpha preservation and cached material");
+}
+static void BaselineShadowMasks() {
+    Texture eyes;
+    eyes.Type = TextureType::RGBA32bpp;
+    eyes.Width = 1024;
+    eyes.Height = 512;
+    eyes.Flags = TEX_FLAG_LOAD_AS_RAW;
+    eyes.HasBaselineShadowEyes = true;
+    eyes.ImageDataSize = eyes.Width * eyes.Height * 4;
+    eyes.ImageData = new uint8_t[eyes.ImageDataSize]{};
+    const auto at = [](const Texture& texture, int x, int y) {
+        return texture.ImageData + (y * texture.Width + x) * 4;
+    };
+    const auto closed = eyes.GetShadowVariant();
+    assert(closed->HasShadowIrisAlpha && std::equal(eyes.ImageData, eyes.ImageData + eyes.ImageDataSize,
+                                                   closed->ImageData));
+
+    auto eyeInit = std::make_shared<Ship::ResourceInitData>();
+    eyeInit->Path = "objects/object_link_child/YoungDinV4SoftEyesPOC1_OOT/Textures/eye_open";
+    Texture open(eyeInit);
+    open.Type = eyes.Type;
+    open.Width = eyes.Width;
+    open.Height = eyes.Height;
+    open.Flags = eyes.Flags;
+    open.HasBaselineShadowEyes = true;
+    open.ImageDataSize = eyes.ImageDataSize;
+    open.ImageData = new uint8_t[open.ImageDataSize]{};
+    for (int left : { 160, 680 }) {
+        for (int y = 287; y <= 335; ++y) {
+            for (int x = left; x <= left + 78; ++x) {
+                if (y >= 322 || x < left + 14 || x > left + 64) {
+                    at(open, x, y)[3] = 255;
+                }
+            }
+        }
+    }
+    const auto corrected = open.GetShadowVariant();
+    assert(corrected->HasShadowIrisAlpha && corrected->HasShadowEyeCutout &&
+           at(*corrected, 200, 303)[3] == 255 && at(*corrected, 720, 303)[3] == 255 &&
+           at(*corrected, 200, 270)[3] > 200 && at(*corrected, 720, 270)[3] > 200 &&
+           at(*corrected, 161, 270)[3] == 0 && at(*corrected, 200, 260)[3] == 0 &&
+           at(open, 200, 270)[3] == 0 && at(open, 200, 303)[3] == 0);
+    assert(at(*corrected, 200, 278)[2] < at(*corrected, 200, 327)[2] &&
+           at(*corrected, 200, 303)[2] == at(*corrected, 720, 303)[2]);
+    assert(at(*corrected, 170, 260)[0] > 24 && at(*corrected, 170, 260)[3] == 0 &&
+           at(open, 170, 260)[0] == 0);
+
+    for (uint8_t skinAlpha : { 0, 177 }) {
+        Texture adult;
+        adult.Type = eyes.Type;
+        adult.Width = eyes.Width;
+        adult.Height = eyes.Height;
+        adult.Flags = TEX_FLAG_LOAD_AS_IMG;
+        adult.ShadowEyeShape = ShadowEyeLayout::AdultOpen;
+        adult.ImageDataSize = eyes.ImageDataSize;
+        adult.ImageData = new uint8_t[adult.ImageDataSize]{};
+        for (size_t i = 3; i < adult.ImageDataSize; i += 4) {
+            adult.ImageData[i] = skinAlpha;
+        }
+        // Simulate a native highlight outside the new aperture and a hole at
+        // its center. Only the transparent sprite gets a generated alpha.
+        at(adult, 190, 290)[3] = 255;
+        const auto aperture = adult.GetShadowVariant();
+        assert(aperture->HasShadowEyeCutout == (skinAlpha == 0) && !aperture->HasShadowIrisAlpha);
+        assert(at(*aperture, 300, 285)[1] == 255 && at(*aperture, 750, 223)[1] == 255);
+        assert(at(*aperture, 300, 285)[3] == (skinAlpha == 0 ? 255 : skinAlpha) &&
+               at(*aperture, 750, 223)[3] == (skinAlpha == 0 ? 255 : skinAlpha) &&
+               at(*aperture, 190, 290)[3] == (skinAlpha == 0 ? 0 : 255) && at(adult, 300, 285)[3] == skinAlpha);
+        at(adult, 20, 20)[0] = 100;
+        at(adult, 20, 20)[1] = 150;
+        at(adult, 20, 20)[2] = 200;
+        const auto water = adult.GetHydromancerEyeVariant();
+        assert(water && water != aperture && water->HasHydromancerEyeMask);
+        assert(water == adult.GetHydromancerEyeVariant() && aperture == adult.GetShadowVariant());
+        assert(at(*water, 300, 285)[1] == 255 && at(*water, 750, 223)[1] == 255);
+        assert(at(*water, 20, 20)[0] == 141 && at(*water, 20, 20)[1] == 0 &&
+               at(*water, 20, 20)[2] == 0 && at(*water, 20, 20)[3] == skinAlpha);
+        assert(at(adult, 20, 20)[0] == 100 && at(*water, 300, 285)[3] == (skinAlpha == 0 ? 255 : skinAlpha));
+    }
+
+    const auto waterClosed = eyes.GetHydromancerEyeVariant();
+    assert(waterClosed && waterClosed->HasHydromancerEyeMask);
+    for (size_t i = 0; i < waterClosed->ImageDataSize; i += 4) {
+        assert(waterClosed->ImageData[i + 1] == 0 && waterClosed->ImageData[i + 2] == 0);
+    }
+
+    auto hairInit = std::make_shared<Ship::ResourceInitData>();
+    hairInit->Path = "objects/object_link_child/YoungDinV4SoftEyesPOC1_OOT/Cosmetics/Textures/Hair";
+    Texture atlas(hairInit);
+    atlas.Type = TextureType::RGBA32bpp;
+    atlas.Width = atlas.Height = 2048;
+    atlas.Flags = TEX_FLAG_LOAD_AS_RAW;
+    atlas.ImageDataSize = atlas.Width * atlas.Height * 4;
+    atlas.ImageData = new uint8_t[atlas.ImageDataSize]{};
+    atlas.HasBaselineShadowHair = true;
+    at(atlas, 400, 600)[3] = 180;
+    at(atlas, 411, 600)[0] = 180; // red atlas gutter beside an occupied chart
+    at(atlas, 425, 630)[0] = 180; // unrelated red texture region
+    at(atlas, 325, 1280)[3] = 180; // eyelid island on the shared baseline atlas
+    at(atlas, 332, 1800)[3] = 180; // detached brow patch on the shared atlas
+    at(atlas, 720, 933)[3] = 180; // ear skin chart on the shared hair atlas
+    const auto shadow = atlas.GetShadowVariant();
+    assert(shadow->HasBaselineShadowHair && at(*shadow, 400, 600)[2] == 255 &&
+           at(*shadow, 400, 600)[3] == 180 && at(*shadow, 411, 600)[2] > 0 &&
+           at(*shadow, 425, 630)[2] == 0 && at(*shadow, 325, 1280)[2] == 0 &&
+           at(*shadow, 325, 1280)[3] == 180 && at(*shadow, 332, 1800)[2] == 0 &&
+           at(*shadow, 720, 933)[2] == 0 && at(*shadow, 720, 933)[3] == 180 && at(atlas, 411, 600)[2] == 0);
+
+    auto seasonInit = std::make_shared<Ship::ResourceInitData>();
+    seasonInit->Path = "objects/seasonal_outfits/din/adult/summer/SeasonalHead/Textures/Hair";
+    Texture seasonal(seasonInit);
+    seasonal.Type = atlas.Type;
+    seasonal.Width = seasonal.Height = 1024;
+    seasonal.Flags = TEX_FLAG_LOAD_AS_IMG;
+    seasonal.ImageDataSize = seasonal.Width * seasonal.Height * 4;
+    seasonal.ImageData = new uint8_t[seasonal.ImageDataSize]{};
+    seasonal.HasBaselineShadowHair = true;
+    at(seasonal, 46, 476)[3] = 173; // Adult seasonal ear island
+    const auto seasonMask = seasonal.GetShadowVariant();
+    assert(FindShadowHairLayout(seasonInit->Path, seasonal.Width, seasonal.Height) == ShadowHairLayout::AdultSeasonal);
+    assert(at(*seasonMask, 46, 476)[2] == 0 && at(*seasonMask, 46, 476)[3] == 173);
+    assert(at(*seasonMask, 100, 475)[2] == 255 && at(seasonal, 100, 475)[2] == 0);
+    puts("PASS baseline Young Din shadow hair coverage, filled eye aperture and closed blink");
+}
 } // namespace Fast
 
 int main(int argc, char** argv) {
@@ -344,5 +518,7 @@ int main(int argc, char** argv) {
         Fast::LegacyHeartPiece();
         Fast::UnscaledHdHeartPiece();
         Fast::WideDeathFlame();
+        Fast::BuiltinShadowEyeAperture();
+        Fast::BaselineShadowMasks();
     }
 }

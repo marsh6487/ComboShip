@@ -18,13 +18,15 @@
  *  scale/rotate/translate (z_en_js.c). In 2ship an OTR path string can be passed
  *  straight to gSPDisplayList, so no object needs to be spawned/bound.
  *
- *  Phase 3 (action, TEST): while a remains is worn, A does the remains' custom
- *  action instead of the roll. For now BossRemains_TryActionA is a single audible
- *  placeholder that proves the hook fires; the real per-remains actions + friendly
- *  ally summons come next.
+ *  Phase 3 (actions): Odolwa, Goht and Gyorg have their own moves and summons.
+ *  Twinmold's remains can be worn as a mask.
  */
 
 #include "boss_remains.h"
+
+#include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/ShipInit.hpp"
+#include "../../../combo/gameplay/banjo/BanjoMask.h"
 
 #include <libultraship/bridge.h>                      // CVarGetInteger
 #include "2s2h/CustomMessage/PauseItemDescriptions.h" // C-Up description on the quest page
@@ -43,6 +45,9 @@ extern "C" {
 #include "macros.h"
 #include "../../../combo/gameplay/OcarinaItemInput.h"
 #include "variables.h"
+#include "expansions/sm64/sm64_mario.h"
+#include "expansions/ssbb/ssbb_spawn.h"
+#include "mods/transformation_masks/wolf_link_form.h"
 extern SaveContext gSaveContext;
 // Not in functions.h (z_kaleido_collect.c forward-declares them locally too): the C-button /
 // D-pad HUD icon refreshers used after an equip.
@@ -249,7 +254,7 @@ const f32 kMaskTransZ[4] = { 700.0f, 900.0f, 900.0f, 900.0f };
 // 0x4000 == 90° in binang. If the mask ends up rolled the OTHER way, flip kExtraRotZ to -0x4000.
 // Worn-mask placement on Link's head — final values tuned in-game via the (now-removed) menu sliders.
 // Rotation is in degrees; the offset is ADDED to each mask's per-mask base translate; the scale
-// MULTIPLIES each mask's per-mask base scale. Shared by all four remains: the per-mask base arrays
+// MULTIPLIES each mask's per-mask base scale. Shared by all face-mounted remains: the per-mask base arrays
 // above already carry the moon child's per-remain deltas, so one global tweak keeps them consistent.
 constexpr s32 kRotXDeg = 180;
 constexpr s32 kRotYDeg = -90;
@@ -749,17 +754,6 @@ static void BossRemains_TickSummons(PlayState* play, Player* player) {
                 if (CHECK_BTN_ALL(in->cur.button, BTN_R) && CHECK_BTN_ALL(in->press.button, BTN_B)) {
                     BossRemains_GyorgSummonFish(play, player);
                 }
-            }
-            break;
-
-        case 3: // Twinmold — a DARK LINK companion walks with you for as long as the remains is worn. It
-                // self-maintains: if it isn't out (first frame worn, or it got culled), respawn it beside
-                // Link. It fights on its own using whatever weapons the save says Link owns.
-            if (!RemainsAllyLink_IsAlive()) {
-                Vec3f p = player->actor.world.pos;
-                p.x += Math_SinS(yaw) * -60.0f; // step in just behind Link
-                p.z += Math_CosS(yaw) * -60.0f;
-                RemainsAllyLink_Spawn(play, &p, yaw);
             }
             break;
 
@@ -1339,7 +1333,32 @@ static void BossRemains_SyncGohtSword(PlayState* play, Player* player) {
     }
 }
 
+namespace {
+bool Twinmold_CanWear(PlayState* play, Player* player) {
+    return RemainsEnabled() && play != nullptr && player != nullptr && player == GET_PLAYER(play) &&
+           !(player->stateFlags1 & PLAYER_STATE1_DEAD) && CHECK_QUEST_ITEM(QUEST_REMAINS_TWINMOLD) &&
+           player->transformation == PLAYER_FORM_HUMAN && !Sm64Mario_IsActive() &&
+           !BanjoMask_IsEquipped(play, player) && !PikachuForm_IsSelected() && !WolfLinkForm_IsSelected();
+}
+
+void RegisterTwinmoldSessionReset() {
+    const auto reset = [](s16) {
+        if (sWornRemains == ITEM_REMAINS_TWINMOLD) {
+            sWornRemains = ITEM_NONE;
+        }
+    };
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveLoad>(reset);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveInit>(reset);
+}
+
+RegisterShipInitFunc initTwinmoldSession(RegisterTwinmoldSessionReset, {});
+} // namespace
+
 extern "C" void BossRemains_TickInput(PlayState* play, Player* player) {
+    if (sWornRemains == ITEM_REMAINS_TWINMOLD && play != nullptr && player == GET_PLAYER(play) &&
+        !Twinmold_CanWear(play, player)) {
+        sWornRemains = ITEM_NONE;
+    }
     if (!RemainsEnabled() || play == nullptr || player == nullptr) {
         return;
     }
@@ -1347,12 +1366,6 @@ extern "C" void BossRemains_TickInput(PlayState* play, Player* player) {
     // transform / textbox / mask-swap still restores the blade).
     BossRemains_SyncGohtSword(play, player);
 
-    // Twinmold's Dark Link companion only exists while that remains is worn — retire it the moment it comes
-    // off (toggled, swapped for another mask, transformed away). Also before the early returns below.
-    if (((sWornRemains != ITEM_REMAINS_TWINMOLD) || (player->transformation != PLAYER_FORM_HUMAN)) &&
-        RemainsAllyLink_IsAlive()) {
-        RemainsAllyLink_Despawn(play);
-    }
     // No wearing mid-textbox.
     if (play->msgCtx.msgMode != MSGMODE_NONE) {
         return;
@@ -1415,6 +1428,9 @@ extern "C" void BossRemains_TickInput(PlayState* play, Player* player) {
             continue;
         }
         if (!IsRemainsItem(slots[i].item)) {
+            continue;
+        }
+        if (slots[i].item == ITEM_REMAINS_TWINMOLD && !Twinmold_CanWear(play, player)) {
             continue;
         }
         // Toggle: same remains → doff, different/none → don.

@@ -11,6 +11,8 @@
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include "2s2h/Enhancements/Graphics/MMSummerAtmosphere.h"
 #include "2s2h/Enhancements/Graphics/MMWinterAtmosphere.h"
+#include "2s2h/Enhancements/Graphics/MMWetSurface.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "2s2h/Enhancements/Saving/BetterSaveMenu.h"
 #include <libultraship/log/luslog.h> // 2S2H [Port] LUSLOG_ERROR (transition guard)
 #include "regs.h"
@@ -499,6 +501,8 @@ void Play_Destroy(GameState* thisx) {
     ZeldaArena_Cleanup();
 
     MMWeather_Reset();
+    MMWetSurface_Reset();
+    MMFieldEffects_Reset();
     GameInteractor_ExecuteOnPlayDestroy();
 
     // #region 2S2H [General] Making gPlayState available
@@ -1207,6 +1211,8 @@ void Play_UpdateMain(PlayState* this) {
     Environment_Update(this, &this->envCtx, &this->lightCtx, &this->pauseCtx, &this->msgCtx, &this->gameOverCtx,
                        this->state.gfxCtx);
     MMWinterAtmosphere_Update(this);
+    MMWetSurface_Update(this);
+    MMFieldEffects_Update(this);
 
     if (this->sramCtx.status != 0) {
         if (GameInteractor_Should(VB_SAVE_USE_OWL_SAVE_TIMING, gSaveContext.save.isOwlSave)) {
@@ -1298,6 +1304,8 @@ void Play_DrawMain(PlayState* this) {
     Lights* lights;
     Vec3f temp;
     u8 sp25B = false;
+    int drawWetSurface = false;
+    int drawDynamicFog = false;
     f32 zFar;
 
     // #region 2S2H [Port] Frame buffer effects for pause menu
@@ -1516,8 +1524,30 @@ void Play_DrawMain(PlayState* this) {
 
                     Scene_Draw(this);
                     if (this->roomCtx.unk78) {
+                        drawWetSurface = MMWetSurface_Begin(this, &POLY_OPA_DISP);
+                        drawDynamicFog = MMDynamicFog_Begin(this, &POLY_OPA_DISP);
+                        bool drawGrass = MMFieldGrass_Begin(this, &POLY_OPA_DISP);
+                        bool drawWater = this->roomCtx.curRoom.segment != NULL &&
+                                         MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.curRoom.num);
                         Room_Draw(this, &this->roomCtx.curRoom, roomDrawFlags & 3);
+                        if (drawWater) {
+                            MMFieldWater_End(&POLY_XLU_DISP);
+                        }
+                        drawWater = this->roomCtx.prevRoom.segment != NULL &&
+                                    MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.prevRoom.num);
                         Room_Draw(this, &this->roomCtx.prevRoom, roomDrawFlags & 3);
+                        if (drawWater) {
+                            MMFieldWater_End(&POLY_XLU_DISP);
+                        }
+                        if (drawGrass) {
+                            MMFieldGrass_End(&POLY_OPA_DISP);
+                        }
+                        if (drawWetSurface) {
+                            MMWetSurface_End(&POLY_OPA_DISP);
+                        }
+                        if (drawDynamicFog) {
+                            MMDynamicFog_End(&POLY_OPA_DISP);
+                        }
                     }
 
                     if (CVarGetInteger("gEnhancements.Graphics.DisableSceneGeometryDistanceCheck", 0)) {
@@ -1549,6 +1579,14 @@ void Play_DrawMain(PlayState* this) {
 
             if (1) {
                 Actor_DrawAll(this, &this->actorCtx);
+            }
+            // Use the completed opaque room and actors as the reflection source.
+            // No actor, rain, sky or HUD geometry participates as a receiver.
+            if (drawWetSurface) {
+                MMWetSurface_Draw(&POLY_OPA_DISP);
+            }
+            if (drawDynamicFog) {
+                MMDynamicFog_Draw(&POLY_XLU_DISP);
             }
 
             if (1) {
@@ -2371,6 +2409,8 @@ void Play_Init(GameState* thisx) {
     ComboSoloForestMm_NormalizeEntry();
 #endif
     MMWinterAtmosphere_Reset();
+    MMWetSurface_Reset();
+    MMFieldEffects_Reset();
 
     if ((gSaveContext.respawnFlag == -4) || (gSaveContext.respawnFlag == -0x63)) {
         if (CHECK_EVENTINF(EVENTINF_TRIGGER_DAYTELOP)) {

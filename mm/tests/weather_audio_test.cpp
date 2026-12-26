@@ -1,6 +1,7 @@
 #include "2s2h/Enhancements/Audio/MMWeatherAudio.h"
 #include "audio/PickupSfx.h"
 #include "audio/soundfont.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <algorithm>
 #include <array>
@@ -75,6 +76,23 @@ static void MMOptionalSfx_Mix(int16_t* buffer, size_t frames) {
 }
 static void MMOptionalSfx_Reset() {
     optionalCuePending = false;
+}
+static bool banjoCuePending = true;
+static int banjoMixCalls;
+static int banjoResetCalls;
+static float banjoGain;
+void BanjoSfx_Mix(int16_t* buffer, size_t frames, float gain) {
+    ++banjoMixCalls;
+    banjoGain = gain;
+    if (banjoCuePending) {
+        for (size_t i = 0; i < frames * 2; ++i) {
+            buffer[i] += static_cast<int16_t>(500 * gain);
+        }
+    }
+}
+void BanjoSfx_Reset() {
+    ++banjoResetCalls;
+    banjoCuePending = false;
 }
 #ifdef COMBO_BUILD
 static bool pickupCuePending = true;
@@ -163,6 +181,7 @@ int main() {
     MMWeatherAudio_Mix(output, 2);
     assert(output[0] == 1024 && output[1] == 1024 && loads == 1);
     gFscAudioMuted = true;
+    master = sfx = 0.5f;
 #ifdef COMBO_BUILD
     MMAudioTrace::WorkerTrace().SetEnabled(true);
 #endif
@@ -175,6 +194,7 @@ int main() {
     assert(pickupMixCalls == 1 && !pickupCuePending);
 #endif
     assert(midnaMixCalls == 1 && midnaResetCalls == 1 && !midnaVoicePending);
+    assert(banjoMixCalls == 1 && banjoResetCalls == 1 && !banjoCuePending && banjoGain == 0.25f);
     assert(emoteMixCalls == 1 && !optionalCuePending);
     gFscAudioMuted = false;
     for (int channel = 0; channel < 2; ++channel) {
@@ -190,6 +210,7 @@ int main() {
     int16_t active[] = { 21, -21 };
     SubmitWeatherAudio(active, 1);
     assert(played[0] == 221 && played[1] == 179 && emoteMixCalls == 2);
+    assert(banjoMixCalls == 2 && banjoResetCalls == 1 && !banjoCuePending && banjoGain == 1.0f);
 #ifdef COMBO_BUILD
     assert(pickupMixCalls == 2);
 #endif

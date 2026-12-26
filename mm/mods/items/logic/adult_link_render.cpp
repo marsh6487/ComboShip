@@ -20,6 +20,8 @@
  */
 
 #include "adult_link_render.h"
+#include "../../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../../combo/render/SoulweaverMaterial.h"
 #include "../../../../combo/render/sword_element_aura_identity.h"
 #include "weapon_upgrades.h"
 #include "mods/pak_loader/pak_loader.h"
@@ -183,6 +185,10 @@ static Gfx* sDL_FPRightForearm;
 static Gfx* sDL_FPBow;
 static Gfx* sDL_FPHookshot;
 static Gfx* sDL_FPSlingshot;
+static Gfx* sDL_SeasonalFPBow;
+static Gfx* sDL_SeasonalFPBowLeftForearm;
+static Gfx* sDL_SeasonalFPBowRightForearm;
+static Gfx* sDL_SeasonalFPBowStringHand;
 
 // A MOD head mesh binds its own eye/mouth via segments 0x08/0x09 (recomp/Fast64 preserves the vanilla
 // structure). We DISCOVER the mod's eye/mouth textures generically by matching each blink state as a
@@ -235,16 +241,12 @@ static void* sModMouth[PLAYER_MOUTH_MAX];
 static std::string sRigBase;
 
 static Gfx* AdultLink_LoadIndexedDL(const char* path, int* auraModel) {
-    constexpr std::string_view summer = "objects/seasonal_outfits/din/adult/summer/";
     const std::string_view resource(path);
-    // The Din archive can mount after the extension index was built. Resolve
-    // Summer's fitted hand and first-person arm resources through the archive.
-    const bool mountedSummerWrist =
-        sIsSeasonalRig && resource.starts_with(summer) &&
-        (resource.find("Hand", summer.size()) != std::string_view::npos || resource.ends_with("ArmOutNearDL"));
     Gfx* dl = nullptr;
-    if (mountedSummerWrist) {
-        dl = reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(path));
+    if (sIsSeasonalRig && !sRigBase.empty() && resource.starts_with(sRigBase)) {
+        path = PakLoader_GetSeasonalAlias(path + sRigBase.size());
+        if (path != nullptr)
+            dl = reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(path));
     } else if (ResourceMgr_FileExists(path)) {
         dl = ResourceMgr_LoadGfxByName(path);
     }
@@ -315,9 +317,19 @@ static Gfx* AdultLink_SeasonalNativeEquipment(Gfx* nativeDL, Player* swordOwner 
     return dl;
 }
 
+static Gfx* AdultLink_GetSeasonalFirstPersonBow(PlayState* play, Player* player) {
+    if (!sIsSeasonalRig || player != GET_PLAYER(play) || player->unk_AA5 != PLAYER_UNKAA5_3 ||
+        player->transformation != PLAYER_FORM_HUMAN || player->actor.scale.y < 0.0f ||
+        !ResourceMgr_IsAltAssetsEnabled() || player->heldItemAction < PLAYER_IA_BOW ||
+        player->heldItemAction > PLAYER_IA_BOW_LIGHT) {
+        return nullptr;
+    }
+    return sDL_SeasonalFPBow;
+}
+
 extern "C" Gfx* AdultLink_GetSeasonalBowString(PlayState* play, Player* player) {
     if (player != GET_PLAYER(play) || player->unk_AA5 != PLAYER_UNKAA5_3 || !sIsSeasonalRig || sIsChildRig ||
-        !PakLoader_GetSeasonalSkeletonPath())
+        !PakLoader_GetSeasonalSkeletonPath() || AdultLink_GetSeasonalFirstPersonBow(play, player) != nullptr)
         return nullptr;
     return AdultLink_LoadModelDL(ALB("gLinkAdultBowStringDL"));
 }
@@ -487,9 +499,12 @@ static s32 AdultLink_Setup(void) {
         std::string bindBase =
             sIsForm ? (std::string("__OTR__") + formRigBase) : std::string("__OTR__objects/object_link_boy/");
         for (int i = 0; i < PLAYER_EYES_MAX; i++) {
-            std::string probe = probeBase + eyeNames[i];
-            if (ResourceMgr_FileExists(probe.c_str())) {
+            if (sIsSeasonalRig) {
+                sModEyePath[i] = PakLoader_GetSeasonalAlias(eyeNames[i]);
+            } else if (ResourceMgr_FileExists((probeBase + eyeNames[i]).c_str())) {
                 sModEyePath[i] = AdultLink_InternFacePath(bindBase + eyeNames[i]);
+            }
+            if (sModEyePath[i] != nullptr) {
                 if (firstEye < 0) {
                     firstEye = i;
                 }
@@ -500,9 +515,12 @@ static s32 AdultLink_Setup(void) {
             }
         }
         for (int i = 0; i < PLAYER_MOUTH_MAX; i++) {
-            std::string probe = probeBase + mouthNames[i];
-            if (ResourceMgr_FileExists(probe.c_str())) {
+            if (sIsSeasonalRig) {
+                sModMouthPath[i] = PakLoader_GetSeasonalAlias(mouthNames[i]);
+            } else if (ResourceMgr_FileExists((probeBase + mouthNames[i]).c_str())) {
                 sModMouthPath[i] = AdultLink_InternFacePath(bindBase + mouthNames[i]);
+            }
+            if (sModMouthPath[i] != nullptr) {
                 if (firstMouth < 0) {
                     firstMouth = i;
                 }
@@ -558,6 +576,15 @@ static s32 AdultLink_Setup(void) {
     sDL_FPLeftForearm = sDL_FPLeftHand = sDL_FPRightForearm = NULL;
     sDL_FPBow = sDL_FPHookshot = sDL_FPSlingshot = NULL;
     sDL_RHSlingshot = NULL;
+    sDL_SeasonalFPBow = nullptr;
+    if (sIsSeasonalRig) {
+        sDL_SeasonalFPBowLeftForearm = AdultLink_LoadModelDL(ALC("DinAimLeftForearmDL"));
+        sDL_SeasonalFPBowRightForearm = AdultLink_LoadModelDL(ALC("DinAimRightForearmDL"));
+        sDL_SeasonalFPBowStringHand = AdultLink_LoadModelDL(ALC("DinAimStringHandDL"));
+        if (sDL_SeasonalFPBowLeftForearm && sDL_SeasonalFPBowRightForearm && sDL_SeasonalFPBowStringHand) {
+            sDL_SeasonalFPBow = AdultLink_LoadModelDL(ALC("DinAimBowDL"));
+        }
+    }
 
     if (sIsChildRig) {
         sDL_LHOpen = NULL;
@@ -653,6 +680,42 @@ static void AdultLink_ApplyRootTransform(s32 limbIndex, Vec3f* pos) {
         }
         pos->y -= CustomForms_RootDropAfter();
     }
+}
+
+/* Pure skeletal echo callbacks. Mirror the selected rig's actual root
+ * calibration without touching live body positions, colliders or equipment. */
+static s32 AdultLink_MedallionEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, Actor* actor) {
+    (void)dl;
+    (void)rot;
+    Player* p = (Player*)actor;
+    if (limb == PLAYER_LIMB_ROOT) {
+        f32 sxz = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_1))
+                      ? p->ageProperties->unk_08
+                      : 1.0f;
+        f32 sy = (!(p->skelAnime.movementFlags & ANIM_FLAG_4) || (p->skelAnime.movementFlags & ANIM_FLAG_UPDATE_Y))
+                     ? p->ageProperties->unk_08
+                     : 1.0f;
+        pos->x *= sxz;
+        pos->y = pos->y * sy - p->unk_AB8;
+        pos->z *= sxz;
+        Vec3f anchor;
+        // The copied joint array intentionally bypasses continuous skin/spring
+        // state; resolve the accepted seasonal root using the real selected rig.
+        if (PlayerFlexSkin_LoadSeasonalRoot(play, p, sSkel->sh.segment, p->skelAnime.jointTable, &anchor)) {
+            pos->x += anchor.x - p->skelAnime.baseTransl.x * sxz;
+            pos->y += anchor.y - p->skelAnime.baseTransl.y * sy;
+            pos->z += anchor.z - p->skelAnime.baseTransl.z * sxz;
+        }
+        AdultLink_ApplyRootTransform(limb, pos);
+    }
+    return false;
+}
+
+extern "C" void Soulweaver_PoseArm(Player* p, int limb, Vec3s* rot);
+
+static s32 AdultLink_SoulweaverEchoLimb(PlayState* play, s32 limb, Gfx** dl, Vec3f* pos, Vec3s* rot, Actor* actor) {
+    Soulweaver_PoseArm((Player*)actor, limb, rot);
+    return AdultLink_MedallionEchoLimb(play, limb, dl, pos, rot, actor);
 }
 
 static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot, Actor* actor) {
@@ -852,13 +915,35 @@ static s32 AdultLink_OverrideFirstPerson(PlayState* play, s32 limbIndex, Gfx** d
                                          Actor* actor) {
     Gfx* skelDL = *dList;
     Player* p = (Player*)actor;
-    // Native Common still runs once: it writes body-part positions, root/aim
-    // transforms and hand state even for hidden geometry. Never restore body
-    // limbs after the native FP visibility decision.
+    // Native Common still runs once for body-part positions, aim and hand state.
+    // Keep the first-person visibility mask for the torso and all other limbs.
     s32 ret = Player_OverrideLimbDrawGameplayFirstPerson(play, limbIndex, dList, pos, rot, actor);
     AdultLink_ApplyRootTransform(limbIndex, pos);
     if (p->unk_AA5 != PLAYER_UNKAA5_3)
         return ret;
+    if (Gfx* bow = AdultLink_GetSeasonalFirstPersonBow(play, p)) {
+        // Pass the original arm lists to FlexLOD so its skin weights join
+        // both shoulders and elbows through the stock aiming animation.
+        switch (limbIndex) {
+            case PLAYER_LIMB_LEFT_SHOULDER:
+            case PLAYER_LIMB_RIGHT_SHOULDER:
+                *dList = skelDL;
+                break;
+            case PLAYER_LIMB_LEFT_FOREARM:
+                *dList = skelDL != nullptr ? skelDL : sDL_SeasonalFPBowLeftForearm;
+                break;
+            case PLAYER_LIMB_RIGHT_FOREARM:
+                *dList = skelDL != nullptr ? skelDL : sDL_SeasonalFPBowRightForearm;
+                break;
+            case PLAYER_LIMB_LEFT_HAND:
+                *dList = sDL_SeasonalFPBowStringHand;
+                break;
+            case PLAYER_LIMB_RIGHT_HAND:
+                *dList = bow;
+                break;
+        }
+        return ret;
+    }
     if (sIsChildRig) {
         if (sIsSeasonalRig && limbIndex == PLAYER_LIMB_RIGHT_FOREARM) {
             if (Gfx* forearm = AdultLink_LoadModelDL(ALC("gLinkHumanRightForearmDL"))) {
@@ -1058,23 +1143,7 @@ extern "C" s32 AdultLink_ShouldHide(void) {
     return AdultLink_Setup();
 }
 
-extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
-    if (!sReady || sSkel == NULL) {
-        return;
-    }
-
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_GARO) {
-        AdultLink_DrawGaro(play, player);
-        return;
-    }
-
-    static u8 loggedDraw = 0;
-    if (!loggedDraw) {
-        loggedDraw = 1;
-        SPDLOG_INFO("[AdultLink] first AdultLink_Draw (engine path) at pos ({},{},{})", player->actor.world.pos.x,
-                    player->actor.world.pos.y, player->actor.world.pos.z);
-    }
-
+static void AdultLink_BindRenderState(PlayState* play) {
     // Render-state + tunic ENV color. OoT adult Link's tunic/cap/collar material is grayscale, TINTED by
     // the ENV color (a mod that exports OoT adult Link keeps this — its tunic goes BLACK without a green
     // ENV, confirmed). So set the Kokiri-green ENV for both vanilla and mod. Player_DrawImpl opens its own
@@ -1097,6 +1166,26 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
         }
         CLOSE_DISPS(play->state.gfxCtx);
     }
+}
+
+extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
+    if (!sReady || sSkel == NULL) {
+        return;
+    }
+
+    if (CustomForms_ActiveForm() == CUSTOM_FORM_GARO) {
+        AdultLink_DrawGaro(play, player);
+        return;
+    }
+
+    static u8 loggedDraw = 0;
+    if (!loggedDraw) {
+        loggedDraw = 1;
+        SPDLOG_INFO("[AdultLink] first AdultLink_Draw (engine path) at pos ({},{},{})", player->actor.world.pos.x,
+                    player->actor.world.pos.y, player->actor.world.pos.z);
+    }
+
+    AdultLink_BindRenderState(play);
 
     f32 scale = CVarGetFloat("gAdultLink.Scale", ADULT_LINK_SCALE_DEFAULT);
     f32 yOff = CVarGetFloat("gAdultLink.YOffset", 0.0f);
@@ -1180,9 +1269,19 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
         if (focus.z < -4.0f)
             overrideLimbDraw = AdultLink_OverrideFirstPerson;
     }
+    AdultMedallionDrawScope medallion;
+    Player_AdultMedallionResolve(play, player, overrideLimbDraw == AdultLink_OverrideLimb, &medallion);
+    if (medallion.echoMaterial && medallion.echoOpacity) {
+        Player_AdultMedallionDrawEcho(play, player, sSkel, &medallion,
+                                      medallion.echoMaterial == SOULWEAVER_MATERIAL_ECHO ? AdultLink_SoulweaverEchoLimb
+                                                                                         : AdultLink_MedallionEchoLimb);
+        AdultLink_BindRenderState(play);
+    }
+    Player_AdultMedallionPush(play, &medallion);
     Player_DrawImpl(play, sSkel->sh.segment, player->skelAnime.jointTable, sSkel->dListCount, 0, PLAYER_FORM_HUMAN,
                     player->currentBoots, player->actor.shape.face, overrideLimbDraw, AdultLink_PostLimb,
                     &player->actor);
+    Player_AdultMedallionFinish(play, player, &medallion);
 
     for (int i = 0; i < PLAYER_EYES_MAX; i++) {
         sPlayerEyesTextures[PLAYER_FORM_HUMAN][i] = savedEyes[i];

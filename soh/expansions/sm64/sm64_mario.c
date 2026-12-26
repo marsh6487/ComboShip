@@ -1857,21 +1857,17 @@ void Sm64Mario_Draw(PlayState* play, Player* player) {
         .vanish = translucent,
         .eyes = MarioSkin_BlinkFrame(sSm64LocalTicks),
     };
+    CrossoverMeshPose pose = {
+        player, play->state.frames, play->sceneNum, play->roomCtx.curRoom.num, { origin->x, origin->y, origin->z }, 0,
+    };
     // Door and pushing puppets replace the mesh without updating the exported animation state.
-    const bool skinDrawn = !recolor && !sSm64LocalPuppetMesh &&
-                           MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance, &sSm64OutBuffers);
+    const bool skinDrawn =
+        !recolor && !sSm64LocalPuppetMesh &&
+        MarioSkin_TryDraw(play, sSm64RomData, &sSm64OutState, origin, &appearance, &sSm64OutBuffers, &pose);
     if (!skinDrawn) {
         // libsm64 can swap the triangle stream when an action, animation or cap changes.
         const u32 material = translucent | (metalTint << 1) | (wingCap << 2) | (fireActive << 3);
-        const u64 geometryKey = ((u64)sSm64OutState.action << 32) | ((u32)sSm64OutState.animID << 4) | material;
-        const CrossoverMeshPose pose = {
-            player,
-            play->state.frames,
-            play->sceneNum,
-            play->roomCtx.curRoom.num,
-            { origin->x, origin->y, origin->z },
-            geometryKey,
-        };
+        pose.geometryKey = ((u64)sSm64OutState.action << 32) | ((u32)sSm64OutState.animID << 4) | material;
         Sm64Render_DrawMarioMesh(play, &sSm64OutBuffers, dx, dy, dz, translucent, metalTint, wingCap, fireActive,
                                  recolor, tintR, tintG, tintB, NULL, &pose);
     }

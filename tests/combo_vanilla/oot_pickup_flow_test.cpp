@@ -1,3 +1,4 @@
+#include "tests/pickup_sfx/wallet_stub.h"
 // Production adapter + native player/message functions. The runner extracts
 // them unchanged; this fixture controls only external services/frame inputs.
 #include "global.h"

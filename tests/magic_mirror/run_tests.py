@@ -71,7 +71,7 @@ def main():
             pad = re.sub(r"\bthis\b", "current", player[start:end])
             for name in ("CustomItems_BlocksMovement", "func_8082DA90", "TransformMasks_IsTransformed",
                          "MmMaskWear_IsKamaroDancing", "WolfLinkHost_RestorePlayerInput",
-                         "GameInteractor_ExecuteOnPassPlayerInputs", "TransformMasks_FilterB"):
+                         "GameInteractor_ExecuteOnPassPlayerInputs", "Cane_FilterPlayerInput", "TransformMasks_FilterB"):
                 pad = pad.replace(name, "Test" + name)
             pad = "Input ReadNativePromptInput(Player* current, PlayState* play) { Input input{};\n" + pad + "\nreturn input; }"
             wolf = (ROOT / host / "mods/transformation_masks/wolf_link_form.cpp").read_text()

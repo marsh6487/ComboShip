@@ -190,6 +190,7 @@ CustomItemState gCustomItemState = { .timer1 = 0,
                                      .whipExtendYaw = 0,
                                      .whipExtendPitch = 0,
                                      .whipFirstPersonActive = 0,
+                                     .whipSwingSubCamId = SUBCAM_FREE,
                                      // Switch Hook
                                      .switchHookActive = 0,
                                      .switchHookState = 0,
@@ -275,7 +276,7 @@ static void CustomItems_CleanupUnequipped(Player* p, PlayState* play) {
         Handle_LightRod(p, play);
     if (gCustomItemState.dominionRodActive && !IsItemEquipped(ITEM_DOMINION_ROD))
         Handle_DominionRod(p, play);
-    if (gCustomItemState.somariaActive && !IsItemEquipped(ITEM_CANE_OF_SOMARIA))
+    if (!Cane_UltrahandOwnsInput(play) && gCustomItemState.somariaActive && !IsItemEquipped(ITEM_CANE_OF_SOMARIA))
         Handle_CaneOfSomaria(p, play);
     if (gCustomItemState.hyliasGraceActive && !IsItemEquipped(ITEM_HYLIAS_GRACE))
         Handle_HyliasGrace(p, play);
@@ -389,6 +390,8 @@ static void FleetWarp_Tick(Player* p, PlayState* play) {
         sFleetWarpArmed = 0;
     }
 }
+
+void Pacci_UhAbortTick(PlayState* play);
 
 void CustomItems_Update(Player* p, PlayState* play) {
     HGrace_UpdateRoomChange(play);
@@ -747,7 +750,7 @@ void CustomItems_Update(Player* p, PlayState* play) {
     u8 dispatched[8];
     u8 dispatchedCount = 0;
 
-    for (u8 i = 0; i < 8; i++) {
+    for (u8 i = 0; i < 8 && !Cane_UltrahandOwnsInput(play); i++) {
         u8 item = ItemEquip_GetItemOnSlot(i);
         // Skijer's NEI — Bomb Arrows rides the weapon's element flag; the button holds ITEM_BOW or
         // ITEM_FAIRY_SLINGSHOT, which the custom-item range guard below would reject. This clause

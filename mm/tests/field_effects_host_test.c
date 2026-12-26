@@ -1,0 +1,265 @@
+#include "global.h"
+#include "mods/extended_inventory.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
+#include "test_require.h"
+#include <libultraship/bridge/consolevariablebridge.h>
+#include <string.h>
+
+SaveContext gSaveContext;
+static RegEditor regs;
+RegEditor* gRegEditor = &regs;
+static PlayState play;
+static Player player;
+static Camera camera;
+static CollisionHeader header;
+static WaterBox boxes[40];
+static Gfx commands[108];
+static int season, grassEnabled, waterEnabled, density, distance, distant, reflections, lightweight;
+
+int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Enabled")))
+        return grassEnabled;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Density")))
+        return density;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Distance")))
+        return distance;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Distant")))
+        return distant;
+    if (!strcmp(name, MM_FIELD_WATER_CVAR("Enabled")))
+        return waterEnabled;
+    if (!strcmp(name, MM_FIELD_WATER_CVAR("Reflections")))
+        return reflections;
+    if (!strcmp(name, MM_FIELD_WATER_CVAR("Light")))
+        return lightweight;
+    return fallback;
+}
+int MMWeather_SeasonForPlay(const PlayState* p) {
+    return season;
+}
+int MMWeather_IsWinterWater(const PlayState* p) {
+    return season == SEASON_WINTER;
+}
+
+static int Field(Gfx g) {
+    REQUIRE((g.words.w0 >> 24) == G_FIELD_GRASS);
+    return (g.words.w0 >> 16) & 255;
+}
+static int Lo(Gfx g) {
+    return g.words.w0 & 65535;
+}
+
+static void Init(void) {
+    memset(&play, 0, sizeof(play));
+    memset(&player, 0, sizeof(player));
+    memset(&camera, 0, sizeof(camera));
+    memset(&header, 0, sizeof(header));
+    memset(&regs, 0, sizeof(regs));
+    memset(boxes, 0, sizeof(boxes));
+    grassEnabled = waterEnabled = reflections = 1;
+    density = 2;
+    distance = 14;
+    distant = 1;
+    lightweight = 0;
+    season = -1;
+    gSaveContext.gameMode = GAMEMODE_NORMAL;
+    play.sceneId = SCENE_00KEIKOKU;
+    play.roomCtx.curRoom.num = 0;
+    play.skyboxId = SKYBOX_NORMAL_SKY;
+    play.activeCamId = 0;
+    play.cameraPtrs[0] = &camera;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+    play.colCtx.colHeader = &header;
+    header.waterBoxes = boxes;
+    play.envCtx.lightSettings.ambientColor[1] = 70;
+    play.envCtx.lightSettings.light1Color[1] = 100;
+    player.actor.world.pos = (Vec3f){ 100, 200, -300 };
+    player.bodyPartsPos[PLAYER_BODYPART_LEFT_FOOT] = (Vec3f){ -1, 4, 8 };
+    player.bodyPartsPos[PLAYER_BODYPART_RIGHT_FOOT] = (Vec3f){ 11, 14, -18 };
+    camera.eye = (Vec3f){ -150, 25, 350 };
+    R_UPDATE_RATE = 3;
+    MMFieldEffects_Reset();
+}
+
+static void Step(int n) {
+    while (n--) {
+        ++play.gameplayFrames;
+        MMFieldEffects_Update(&play);
+    }
+}
+
+static void Grass(int expected) {
+    Gfx* cursor = commands;
+    int result = MMFieldGrass_Begin(&play, &cursor);
+    REQUIRE(result == expected);
+    if (result) {
+        MMFieldGrass_End(&cursor);
+        REQUIRE(cursor - commands == 8);
+        REQUIRE(Field(commands[0]) == 20 && Lo(commands[0]) == 1 && commands[0].words.w1 == play.sceneId);
+        REQUIRE(Field(commands[1]) == 0 && Field(commands[7]) == 6);
+    } else {
+        REQUIRE(cursor == commands);
+    }
+}
+static void GrottoActorNoop(Actor* actor, PlayState* current) {
+    (void)actor;
+    (void)current;
+}
+
+static void GrottoMouthChecks(void) {
+    Init();
+    // Open native and cross-game mouths, a visible scene exit, hidden types,
+    // closed/dead/invalid/wrong-room actors and a non-mouth actor.
+    Actor mouths[40] = { 0 };
+    for (int i = 0; i < 40; ++i) {
+        Actor* actor = &mouths[i];
+        actor->id = ACTOR_DOOR_ANA;
+        actor->update = actor->draw = GrottoActorNoop;
+        actor->scale.x = .01f;
+        actor->room = 0;
+        actor->world.pos = (Vec3f){ -125, -15, 95 };
+        actor->next = i + 1 < 40 ? &mouths[i + 1] : NULL;
+    }
+    mouths[1].params = 0x800;
+    mouths[2].params = 0x300;
+    mouths[3].params = 0x100;
+    mouths[4].params = 0x200;
+    mouths[5].scale.x = 0.f;
+    mouths[6].update = NULL;
+    mouths[7].world.pos.x = 32768.f;
+    mouths[8].room = 3;
+    mouths[9].id = ACTOR_EN_HOLL;
+    mouths[10].draw = NULL;
+    ActorListEntry* list = &play.actorCtx.actorLists[ACTORCAT_ITEMACTION];
+    list->first = mouths;
+    list->length = 11;
+    Gfx* cursor = commands;
+    REQUIRE(MMFieldGrass_Begin(&play, &cursor));
+    REQUIRE(cursor - commands == 10);
+    for (int i = 7; i < 10; ++i) {
+        REQUIRE(Field(commands[i]) == 21 && (s16)Lo(commands[i]) == -125 && commands[i].words.w1 == 0xfff1005fu);
+    }
+    MMFieldGrass_End(&cursor);
+    REQUIRE(Field(commands[10]) == 6);
+    list->length = 40;
+    // Reset previously filtered actors to exercise the hard packet limit.
+    for (int i = 0; i < 40; ++i) {
+        mouths[i].id = ACTOR_DOOR_ANA;
+        mouths[i].params = 0;
+        mouths[i].scale.x = .01f;
+        mouths[i].room = 0;
+        mouths[i].world.pos.x = -125.f;
+        mouths[i].update = mouths[i].draw = GrottoActorNoop;
+    }
+    cursor = commands;
+    REQUIRE(MMFieldGrass_Begin(&play, &cursor));
+    REQUIRE(cursor - commands == 7 + 32);
+}
+
+static int Water(int room) {
+    Gfx* cursor = commands;
+    if (MMFieldWater_BeginRoom(&play, &cursor, room)) {
+        REQUIRE(Field(commands[0]) == 7);
+        MMFieldWater_End(&cursor);
+        REQUIRE(Field(cursor[-1]) == 8);
+    }
+    return cursor - commands;
+}
+static void Box(int i, int room, int flag19, s16 x, s16 y, s16 z, s16 width, s16 length) {
+    boxes[i].minPos = (Vec3s){ x, y, z };
+    boxes[i].properties = WATERBOX_PROPERTIES(124, 21, room, flag19);
+    boxes[i].xLength = width;
+    boxes[i].zLength = length;
+}
+
+int main(void) {
+    Init();
+    Step(1);
+    Grass(1);
+    REQUIRE(commands[1].words.w1 == 1 && (Lo(commands[1]) & 127) == (2 | (14 << 2)));
+    REQUIRE(Field(commands[2]) == 1 && (s16)Lo(commands[2]) == -150 && commands[2].words.w1 == 0x0019015eu);
+    REQUIRE(Field(commands[3]) == 2 && Lo(commands[3]) == 100 && commands[3].words.w1 == 0x00c8fed4u);
+    REQUIRE(Field(commands[4]) == 3 && (s16)Lo(commands[4]) == -1 && commands[4].words.w1 == 0x00040008u);
+    REQUIRE(Field(commands[5]) == 4 && Lo(commands[5]) == 11 && commands[5].words.w1 == 0x000effeeu);
+    REQUIRE(Field(commands[6]) == 5 && Lo(commands[6]) == 170 && commands[6].words.w1 == 1);
+    const int variants[] = { 3, 0, 1, 2 };
+    for (season = SEASON_SPRING; season <= SEASON_WINTER; ++season) {
+        Grass(1);
+        REQUIRE(((Lo(commands[1]) >> 7) & 3) == variants[season]);
+    }
+    season = -1;
+    MMFieldEffects_Update(&play);
+    Grass(1);
+    REQUIRE(commands[1].words.w1 == 1); // no additional updates/draws
+    R_UPDATE_RATE = 1;
+    Step(3);
+    Grass(1);
+    REQUIRE(commands[1].words.w1 == 2);
+    play.pauseCtx.state = PAUSE_STATE_MAIN;
+    Step(10);
+    Grass(1);
+    REQUIRE(commands[1].words.w1 == 2 && (Lo(commands[1]) & (1 << 9)));
+    play.pauseCtx.state = PAUSE_STATE_OFF;
+    density = 99;
+    distance = -1;
+    distant = 99;
+    Grass(1);
+    REQUIRE((Lo(commands[1]) & 127) == (2 | (14 << 2)) && commands[6].words.w1 == 1);
+    play.sceneId = SCENE_ALLEY;
+    Step(1);
+    Grass(1);
+    REQUIRE(commands[6].words.w1 == 0 && commands[1].words.w1 == 0);
+    play.sceneId = SCENE_INSIDETOWER;
+    Grass(0);
+    play.sceneId = SCENE_00KEIKOKU;
+    grassEnabled = 0;
+    Grass(0);
+    grassEnabled = 1;
+    camera.stateFlags = CAM_STATE_UNDERWATER;
+    Grass(0);
+
+    GrottoMouthChecks();
+
+    Init();
+    Step(4);
+    REQUIRE(Water(0) == 0);
+    header.numWaterBoxes = 6;
+    Box(0, 0, 0, -500, -17, 300, 1200, 600);
+    Box(1, 1, 0, -100, 45, -50, 200, 100);
+    Box(2, WATERBOX_ROOM_ALL, 0, 10, 15, 20, 40, 60);
+    Box(3, 0, 1, 12, 14, 16, 18, 20);
+    Box(4, 0, 0, 0, -32000, 0, 30, 30);
+    Box(5, 0, 0, 0, 0, 0, 0, 30);
+    REQUIRE(Water(0) == 8 && Lo(commands[0]) == (170 | 512) && commands[0].words.w1 == 4);
+    REQUIRE(Field(commands[1]) == 10 && (s32)commands[1].words.w1 == -17);
+    REQUIRE(Field(commands[2]) == 11 && Lo(commands[2]) == 1200 && (s32)commands[2].words.w1 == -500);
+    REQUIRE(Field(commands[3]) == 12 && Lo(commands[3]) == 600 && commands[3].words.w1 == 300);
+    REQUIRE(Field(commands[4]) == 10 && commands[4].words.w1 == 15);
+    REQUIRE(Water(1) == 8 && commands[1].words.w1 == 45);
+    REQUIRE(Water(2) == 5 && commands[1].words.w1 == 15);
+    REQUIRE(Water(-1) == 0 && Water(WATERBOX_ROOM_ALL) == 0);
+    reflections = 0;
+    lightweight = 1;
+    IREG(72) = 1;
+    REQUIRE(Water(0) == 8 && Lo(commands[0]) == (170 | 1024 | 2048));
+    Gfx* cursor = commands;
+    REQUIRE(MMFieldWater_BeginActor(&play, &cursor));
+    MMFieldWater_End(&cursor);
+    REQUIRE(cursor - commands == 2 && Field(commands[0]) == 7 && Field(commands[1]) == 8);
+    REQUIRE(Lo(commands[0]) == (170 | 1024 | 2048 | 4096));
+    season = SEASON_WINTER;
+    REQUIRE(Water(0) == 0);
+    season = -1;
+    play.sceneId = SCENE_20SICHITAI;
+    REQUIRE(Water(0) == 0);
+    play.sceneId = SCENE_00KEIKOKU;
+    waterEnabled = 0;
+    REQUIRE(Water(0) == 0);
+    waterEnabled = 1;
+    header.numWaterBoxes = 40;
+    for (int i = 0; i < 40; ++i)
+        Box(i, 0, 0, 0, 0, 0, 10, 10);
+    REQUIRE(Water(0) == 98); // maximum 32 boxes, plus begin/end
+    puts("PASS MM dynamic field host: full identity, seasonal feet, timing, room flags, signed bounds, actor and "
+         "fallback scopes, visible grotto-mouth exclusions");
+    return 0;
+}

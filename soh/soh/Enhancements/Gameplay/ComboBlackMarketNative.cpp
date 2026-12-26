@@ -1,4 +1,5 @@
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "gameplay/CrossGameTitleCard.h"
 #include "../../../../combo/gui/UiVisibility.h"
 #include "ComboBlackMarketNative.h"
@@ -384,10 +385,15 @@ void ReceiveMarketItem(GetItemEntry entry) {
     SaveManager::Instance->ThreadPoolWait();
     if (!sReceipt.Acknowledge(gSaveContext.fileNum, Seed(), sReceipt.ticket))
         return;
+    const int walletBeforePayment = gSaveContext.rupees;
     gSaveContext.rupees -= sReceipt.price;
+    const int walletAfterPayment = gSaveContext.rupees;
     CommitPurchase(sSession.state, sReceipt.slot);
     sStockRefreshPending = true;
     SaveManager::Instance->SaveSection(gSaveContext.fileNum, SECTION_ID_BASE, false);
+    if (walletAfterPayment < walletBeforePayment) {
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
+    }
 }
 bool Purchase() {
     if (Status(sSelected) != PurchaseResult::Ready) {

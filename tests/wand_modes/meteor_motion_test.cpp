@@ -1,8 +1,10 @@
 // Floor queries and actor allocation are boundaries; EnBom_Move remains native.
 #include "global.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
 #include "mods/items/helpers/target_select_helper.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 
 f32 gSfxDefaultFreqAndVolScale=1;
@@ -24,6 +26,7 @@ void Actor_GetSlopeDirection(CollisionPoly*,Vec3f* normal,s16* yaw) { *normal={}
 s32 Actor_HasParent(Actor* actor,PlayState*) { return actor->parent!=nullptr; }
 s32 Actor_OfferCarry(Actor*,PlayState*) { return 0; }
 void Actor_PlaySfx(Actor*,u16) {}
+void BanjoSfx_Play(BanjoSfxCue) { std::abort(); }
 void Audio_PlaySoundGeneral(u16,Vec3f*,u8,f32*,f32*,s8*) {}
 Actor* TargetSelect_FindNearest(PlayState*,const u8*,s32,TargetSelectFilter,Vec3f*,f32) { return nullptr; }
 void EnBom_WaitForRelease(EnBom*,PlayState*) {}

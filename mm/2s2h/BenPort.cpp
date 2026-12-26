@@ -17,6 +17,7 @@ extern "C" void Horse_ResetMountState(void);
 #include "../../combo/NeiWolfAssetResource.h"
 #include "../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../combo/gameplay/banjo/BanjoSfx.h"
 #include "../../combo/actors/SeasonalOutfits.h"
 #include "BenPort.h"
 #ifdef COMBO_BUILD
@@ -1502,6 +1503,9 @@ void OTRAudio_Thread() {
             MMWeatherAudio_Mix(audio_buffer, totalFrames);
             MMMidnaAudio_Mix(audio_buffer, totalFrames);
             MMOptionalSfx_Mix(audio_buffer, totalFrames);
+            BanjoSfx_Mix(audio_buffer, totalFrames,
+                         CVarGetFloat("gSettings.Audio.MasterVolume", 0.4f) *
+                             CVarGetFloat("gSettings.Audio.SoundEffectsVolume", 1.0f));
 #ifdef COMBO_BUILD
             PickupSfx_Mix(audio_buffer, totalFrames);
 #endif
@@ -1512,6 +1516,7 @@ void OTRAudio_Thread() {
             if (gFscAudioMuted.load(std::memory_order_relaxed)) {
                 MMMidnaAudio_Reset();
                 MMOptionalSfx_Reset();
+                BanjoSfx_Reset();
 #ifdef COMBO_BUILD
                 PickupSfx_Reset();
 #endif
@@ -1581,6 +1586,7 @@ extern "C" void OTRAudio_Exit() {
 #endif
     MMMidnaAudio_Reset();
     MMOptionalSfx_Reset();
+    BanjoSfx_Reset();
 #ifdef COMBO_BUILD
     PickupSfx_Reset();
 #endif

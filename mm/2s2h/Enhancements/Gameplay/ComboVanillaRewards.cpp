@@ -1,4 +1,5 @@
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "global.h"
 #include "ComboExport.h"
 #include "vanilla/ComboVanillaMode.h"
@@ -7,6 +8,7 @@
 #include "entrances/NativeForestResourceData.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/FleetShipCombo/FleetComboIds.h"
 #include "2s2h/Rando/Rando.h"
@@ -554,11 +556,15 @@ bool Transact(const Reward& reward, int slot) {
     if (Host(alreadyOwned ? RewardAction::BeginOwned : RewardAction::Begin, reward, slot) != 1)
         return false;
     bool success = false;
+    int walletBeforePayment = 0;
+    int walletAfterPayment = 0;
     try {
         if (alreadyOwned || Grant(reward)) {
+            walletBeforePayment = gSaveContext.save.saveInfo.playerData.rupees;
             if (!RandoCapacity_InfiniteWallet()) {
                 gSaveContext.save.saveInfo.playerData.rupees -= price;
             }
+            walletAfterPayment = gSaveContext.save.saveInfo.playerData.rupees;
             if (Host(RewardAction::PrepareCapture, reward, slot) == 1) {
                 SaveManager_SaveCurrentForCombo(true);
                 success = Host(RewardAction::Commit, reward, slot) == 1;
@@ -571,6 +577,8 @@ bool Transact(const Reward& reward, int slot) {
         gSaveContext = *backup;
         ExtEquip_ResyncFromSave();
         Host(RewardAction::Abort, reward, slot);
+    } else if (walletAfterPayment < walletBeforePayment) {
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
     }
     return success;
 }
@@ -897,9 +905,22 @@ bool PlaceWorldSeason(PlayState* play, Binding binding, Vec3f& position) {
     return false;
 }
 
+struct {
+    const void* room = nullptr;
+    u32 frame = 0;
+} sWorldSeasonRetry;
+
 void SpawnWorldSeasons() {
     auto* play = gPlayState;
-    if (!Safe(play, true) || !play->sceneSegment || !play->colCtx.colHeader || play->gameplayFrames % 16 != 0) {
+    // Placement only needs a resident room and collision. Apply the normal
+    // interaction gates in UpdateWorldSeason, when the player can claim it.
+    if (!PlayableFile(play) || !MmSceneEntry::RoomReady(play) || !play->sceneSegment || !play->colCtx.colHeader ||
+        play->transitionTrigger == TRANS_TRIGGER_START ||
+        (play->transitionMode != TRANS_MODE_OFF && play->transitionTrigger != TRANS_TRIGGER_END)) {
+        return;
+    }
+    const auto room = play->roomCtx.curRoom.segment;
+    if (sWorldSeasonRetry.room == room && play->gameplayFrames - sWorldSeasonRetry.frame < 16) {
         return;
     }
     for (unsigned index = 0; index < std::size(kRewards); ++index) {
@@ -925,12 +946,15 @@ void SpawnWorldSeasons() {
             }
             Vec3f position{};
             if (PlaceWorldSeason(play, binding, position)) {
-                if (auto* item =
-                        CustomItem::Spawn(position.x, position.y, position.z, 0, CustomItem::GIVE_ITEM_CUTSCENE,
-                                          static_cast<s16>(index), GiveWorldSeason, DrawWorldSeason)) {
+                auto* item = CustomItem::Spawn(position.x, position.y, position.z, 0, CustomItem::GIVE_ITEM_CUTSCENE,
+                                               static_cast<s16>(index), GiveWorldSeason, DrawWorldSeason);
+                if (item) {
                     item->actor.update = UpdateWorldSeason;
+                    break;
                 }
             }
+            // A temporary obstruction or exhausted actor pool can clear later.
+            sWorldSeasonRetry = { room, play->gameplayFrames };
             break;
         }
     }
@@ -940,7 +964,10 @@ void Register() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateMainStart>(Update);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateMainStart>(SpawnWorldSeasons);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnOpenText>(OpenText);
-    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s8, s8) { Reset(); });
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>([](s8, s8) {
+        sWorldSeasonRetry = {};
+        Reset();
+    });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDestroy>(Reset);
 }
 RegisterShipInitFunc init(Register, {});

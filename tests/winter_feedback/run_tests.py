@@ -138,7 +138,12 @@ static PlayState testPlay;
 PlayState* gPlayState = &testPlay;
 SaveContext gSaveContext;
 static int winter = 1, onWater, frozen, foreignAudio = 1, mmCalls, nativeCalls, transformed;
-static int lastSfx;
+static int lastSfx, hydro, cosmetic, ripples;
+u8 Hydromancer_IsActive(Player* p) {return hydro;}
+static int MedallionCosmeticWaterSteps(Player* p) {return cosmetic;}
+// The real HydroFootstep is inactive for cosmetic-only sounds; its guard is
+// also verified by tests/medallion_cosmetic/run_tests.py.
+static void HydroFootstep(Player* p, int heavy) {assert(!heavy); if (hydro) ++ripples;}
 int32_t SeasonWeather_ParticleSeasonForPlay(const PlayState* play) {return winter ? SEASON_WINTER : -1;}
 int MMWeather_SeasonForPlay(const PlayState* play) {return winter ? SEASON_WINTER : -1;}
 u8 RocBoots_OnWater(void) {return onWater;}
@@ -219,7 +224,16 @@ int main(void) {
     STEP(&p, 0.0f);
     assert(lastSfx == NA_SE_PL_WALK_SAND); // standalone without optional MM audio
 #endif
-    puts("PASS snow terrain selection, ice/water priority, boot/form offsets and native fallback");
+    hydro = 1;
+    STEP(&p, 0.0f);
+    assert(lastSfx == NA_SE_PL_WALK_WATER0 && ripples == 1);
+    hydro = 0; cosmetic = 1;
+    STEP(&p, 0.0f);
+    assert(lastSfx == NA_SE_PL_WALK_WATER0 && ripples == 1);
+    cosmetic = 0;
+    STEP(&p, 0.0f);
+    assert(lastSfx != NA_SE_PL_WALK_WATER0 && ripples == 1);
+    puts("PASS snow terrain selection, ice/water priority, boot/form offsets, native fallback and medallion ripples");
 }
 '''.replace('STEP(', step + '(')
     compile_run(host, 'surface', prefix + '\n'.join(funcs) + checks)
@@ -259,7 +273,7 @@ def collision(host):
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #define WATER_SWIM PLAYER_STATE1_IN_WATER
 #endif
-static int winter = 1, boots;
+static int winter = 1, boots, hydro;
 static u8 sRocOnWater;
 static s32 sPrevFloorProperty, sFloorType, sPlayerFloorType, sPlayerFloorEffect;
 static f32 sYDistToFloor, sPlayerYDistToFloor;
@@ -267,6 +281,7 @@ static s16 sFloorShapePitch, sFloorPitchShape;
 static u32 receivedFlags;
 u8 Seasons_WalksOnWater(void) {return winter;}
 u8 RocBoots_IsWorn(void) {return boots;}
+u8 Hydromancer_WalksOnWater(Player* p) {return hydro;}
 u8 GaroForm_WalksOnWater(void) {return 0;}
 s32 MinishTiny_CrawlspacePassthrough(Player* p, PlayState* play) {return 0;}
 bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t result, ...) {return result;}
@@ -334,7 +349,11 @@ int main(void) {
     p.floorSfxOffset = 4;
     CheckSurfacePin(&play, &p);
     assert(p.floorSfxOffset == 4 && !RocBoots_OnFrozenWater());
-    winter = 1; boots = 0;
+    boots = 0; hydro = 1;
+    p.floorSfxOffset = 4;
+    CheckSurfacePin(&play, &p);
+    assert(p.floorSfxOffset == 4 && !RocBoots_OnFrozenWater());
+    hydro = 0; winter = 1;
     p.actor.yDistToWater = -32000;
     CheckSurfacePin(&play, &p);
     assert(!RocBoots_OnFrozenWater()); // shoreline: no stale surface pin

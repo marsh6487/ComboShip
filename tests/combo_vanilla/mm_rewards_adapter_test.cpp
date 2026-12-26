@@ -1,3 +1,4 @@
+#include "tests/pickup_sfx/wallet_stub.h"
 #include "global.h"
 #include "combo/vanilla/ComboVanillaRewards.h"
 #include "2s2h/CustomItem/CustomItem.h"
@@ -244,6 +245,7 @@ int main() {
     seasonMode = NEI_SEASONS_INDIVIDUAL;
     const auto* bottle = FindReward("vanilla.nei.bottomless_bottle");
     assert(bottle && bottle->price == 90);
+    const unsigned walletSounds = sWalletPaymentSounds;
     for (int failure = 0; failure < 3; ++failure) {
         EmptySave();
         EmptyDocument();
@@ -253,6 +255,7 @@ int main() {
         assert(!Transact(*bottle, 0));
         assert(!Nei_Save()->bottomlessBottleMode && gSaveContext.save.saveInfo.playerData.rupees == 99);
         assert(RewardStatus(document, *bottle) == 0 && !receipt.Active());
+        assert(sWalletPaymentSounds == walletSounds);
     }
     EmptySave();
     EmptyDocument();
@@ -261,6 +264,7 @@ int main() {
     assert(RewardStatus(document, *bottle) == 1 && document["mm"]["testRupees"] == 9);
     assert(Transact(*bottle, 0));
     assert(gSaveContext.save.saveInfo.playerData.rupees == 9 && stageCalls == 1);
+    assert(sWalletPaymentSounds == walletSounds + 1);
     EmptySave();
     EmptyDocument();
     Bottle_SetBottomlessOwned(1);

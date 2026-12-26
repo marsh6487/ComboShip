@@ -438,6 +438,17 @@ add_custom_target(combo ALL DEPENDS soh 2ship ComboShip)
 ################################################################################
 # Asset archive generation targets
 ################################################################################
+add_custom_target(
+    PrepareCurrentSeasonHudAssets
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/combo/hud/assets/current_season/v1"
+            "${CMAKE_CURRENT_SOURCE_DIR}/soh/assets/custom/gui/comboship/current_season/v1"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/combo/hud/assets/current_season/v1"
+            "${CMAKE_CURRENT_SOURCE_DIR}/mm/assets/custom/gui/comboship/current_season/v1"
+    COMMENT "Preparing shared Current Season weather art..."
+    VERBATIM)
+
 # ComboShip: gate on new custom-asset path collisions between the two games (issue #97).
 add_custom_target(
     CheckAssetCollisions
@@ -469,7 +480,7 @@ add_custom_target(
     COMMAND ${CMAKE_COMMAND} -DSYSTEM_NAME=${CMAKE_SYSTEM_NAME} -DTARGET_DIR=${CMAKE_SOURCE_DIR}/x64/$<CONFIG> -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DBINARY_DIR=${CMAKE_BINARY_DIR} -DONLYSOHOTR=On -P ${CMAKE_CURRENT_SOURCE_DIR}/CMake/copy-existing-otrs.cmake
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/soh
     COMMENT "Generating soh.o2r..."
-    DEPENDS soh-o2r-packer CheckAssetCollisions)
+    DEPENDS soh-o2r-packer CheckAssetCollisions PrepareCurrentSeasonHudAssets)
 
 add_custom_target(
     Generate2ShipOtr
@@ -483,7 +494,7 @@ add_custom_target(
     COMMAND ${CMAKE_COMMAND} -DSYSTEM_NAME=${CMAKE_SYSTEM_NAME} -DTARGET_DIR="$<TARGET_FILE_DIR:ZAPD>" -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DBINARY_DIR=${CMAKE_BINARY_DIR} -DONLY2SHIPOTR=On -P ${CMAKE_CURRENT_SOURCE_DIR}/CMake/copy-existing-otrs.cmake
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/mm
     COMMENT "Generating 2ship.o2r..."
-    DEPENDS ZAPD CheckAssetCollisions)
+    DEPENDS ZAPD CheckAssetCollisions PrepareCurrentSeasonHudAssets)
 
 include(CMake/NativeForestAssets.cmake)
 include(CMake/CumulativeAssets.cmake)

@@ -1,3 +1,4 @@
+#include "../pickup_sfx/wallet_stub.h"
 #include "global.h"
 #include "ComboGameMode.h"
 #include "2s2h/Enhancements/Gameplay/ComboOpeningForest.h"
@@ -367,6 +368,7 @@ static void TestDeferredPurchases() {
     assert(grants == 0 && writes == 0 && !sReceipt.delivered);
     actor->home.rot.z = ticket;
     sSelected = 1; // The acknowledged receipt retains its original shelf.
+    const unsigned walletSounds = sWalletPaymentSounds;
     GiveMarketReceipt(actor, &play);
     assert(grants == 1 && writes == 1 && sReceipt.delivered);
     assert(persisted["rupees"] == 500 - price && persisted["market"]["state"]["purchased"] == 1);
@@ -374,6 +376,7 @@ static void TestDeferredPurchases() {
     assert(receiptCapturedBeforeGrant && CustomMessage::last.capeVisibilityChoice);
     GiveMarketReceipt(actor, &play);
     assert(grants == 1 && writes == 1 && activeReceiptMessages == 1);
+    assert(sWalletPaymentSounds == walletSounds + 1);
     MarketReceiptDestroyed(actor, &play);
     assert(!sReceiptActor && receiptDestroys == 1 && std::holds_alternative<GIEventNone>(receiptInteractor.currentEvent));
     CancelReceipt(true);
