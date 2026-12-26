@@ -200,10 +200,11 @@ void BgIceTurara_Update(Actor* thisx, PlayState* play) {
 
 void BgIceTurara_Draw(Actor* thisx, PlayState* play) {
     Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
-    const int iceMaterial = play->sceneNum == SCENE_ICE_CAVERN &&
+    const int iceMaterial =
+        play->sceneNum == SCENE_ICE_CAVERN &&
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
-            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
-            play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     Gfx_DrawDListOpa(play, object_ice_objects_DL_0023D0);
     FieldSurface_EndActor(cursor, iceMaterial);
     if (GameInteractor_Should(VB_ICICLE_SETUP_DRAW, true, thisx)) {}

@@ -137,11 +137,11 @@ void BgSpot03Taki_Draw(Actor* thisx, PlayState* play) {
                                   64, 0, 5, 0, 5));
 
     Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
-    const int fallMaterial = !SeasonScene_IsWaterScrollFrozen(play) &&
-        this->state < WATERFALL_OPENING_IDLE &&
+    const int fallMaterial =
+        !SeasonScene_IsWaterScrollFrozen(play) && this->state < WATERFALL_OPENING_IDLE &&
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_FALL,
-            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
-            gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     gSPDisplayList(POLY_XLU_DISP++, object_spot03_object_DL_000B20);
 
     if (this->bufferIndex == 0) {

@@ -607,7 +607,8 @@ void BgDblueWaterfall_Draw(Actor* thisx, PlayState* play) {
         gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x8A, 255, 255, 255, sp38);
         // In-progress transformation fades remain entirely native.
         const int waterfall = this->unk_19E == 255 && !this->unk_19F && !this->unk_1A0 &&
-            !MMWeather_IsWinterWater(play) && MMFieldSurface_BeginActor(play, &POLY_XLU_DISP, FIELD_SURFACE_FALL);
+                              !MMWeather_IsWinterWater(play) &&
+                              MMFieldSurface_BeginActor(play, &POLY_XLU_DISP, FIELD_SURFACE_FALL);
         gSPDisplayList(POLY_XLU_DISP++, gGreatBayTempleObjectWaterfallDL);
         if (waterfall)
             MMFieldWater_End(&POLY_XLU_DISP);
@@ -636,8 +637,8 @@ void BgDblueWaterfall_Draw(Actor* thisx, PlayState* play) {
 
     if (this->unk_1A0 > 0) {
         gDPSetPrimColor(POLY_XLU_DISP++, 0, 0xFF, 255, 255, 255, this->unk_1A0);
-        const int iceMaterial = this->unk_1A0 == 255 &&
-            MMFieldSurface_BeginActor(play, &POLY_XLU_DISP, FIELD_SURFACE_ICE);
+        const int iceMaterial =
+            this->unk_1A0 == 255 && MMFieldSurface_BeginActor(play, &POLY_XLU_DISP, FIELD_SURFACE_ICE);
         gSPDisplayList(POLY_XLU_DISP++, gGreatBayTempleObjectFrozenWaterfallDL);
         if (iceMaterial)
             MMFieldWater_End(&POLY_XLU_DISP);

@@ -236,10 +236,11 @@ void BgIceObjects_Draw(Actor* thisx, PlayState* play) {
     BgIceObjects* this = (BgIceObjects*)thisx;
 
     Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
-    const int iceMaterial = play->sceneNum == SCENE_ICE_CAVERN &&
+    const int iceMaterial =
+        play->sceneNum == SCENE_ICE_CAVERN &&
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
-            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
-            play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     Gfx_DrawDListOpa(play, object_ice_objects_DL_000190);
     FieldSurface_EndActor(cursor, iceMaterial);
 }

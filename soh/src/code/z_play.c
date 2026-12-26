@@ -1717,9 +1717,9 @@ static void Environment_NearbyLights(PlayState* play, const LightPoint* lamps[4]
 static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
     // Reuse the existing bounded deferred opaque pass, not a new framebuffer
     // snapshot for each ice wall draw call.
-    const bool cavernIce = play->sceneNum == SCENE_ICE_CAVERN &&
-        CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) && gSaveContext.gameMode == GAMEMODE_NORMAL &&
-        GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+    const bool cavernIce = play->sceneNum == SCENE_ICE_CAVERN && CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) &&
+                           gSaveContext.gameMode == GAMEMODE_NORMAL && GET_PLAYER(play) != NULL &&
+                           GET_ACTIVE_CAM(play) != NULL && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
     if (!cavernIce && !SurfaceWetness_Enabled(play))
         return false;
     Player* player = GET_PLAYER(play);
@@ -1775,8 +1775,7 @@ static bool DynamicFog_Begin(PlayState* play, Gfx** cursor) {
     // keeps the original thin-mist behavior. Displaced Summer boxes stay out.
     const bool frozen = cold && SeasonScene_IsWaterScrollFrozen(play);
     const CollisionHeader* header = play->colCtx.colHeader;
-    if (header && header->waterBoxes &&
-        header->waterBoxes != PHYSICAL_TO_VIRTUAL(gSegments[0])) {
+    if (header && header->waterBoxes && header->waterBoxes != PHYSICAL_TO_VIRTUAL(gSegments[0])) {
         unsigned count = 0;
         const s32 room = play->roomCtx.curRoom.num;
         const s32 previous = play->roomCtx.prevRoom.num;
@@ -1836,15 +1835,17 @@ static void SceneWater_DrawSurfaceMode(PlayState* play, const void* displayList,
                       !SeasonScene_IsWaterScrollFrozen(play) && gSaveContext.gameMode == GAMEMODE_NORMAL;
     const bool dry = cascade && SeasonScene_DriesRoomPools(play);
     const bool enabled = waterEnabled || fall || dry;
-    const u32 extra = ice ? FIELD_SURFACE_ICE :
-                      fall && cascade ? FIELD_SURFACE_FALL | (waterEnabled ? 0 : FIELD_SURFACE_ONLY) : 0;
+    const u32 extra = ice               ? FIELD_SURFACE_ICE
+                      : fall && cascade ? FIELD_SURFACE_FALL | (waterEnabled ? 0 : FIELD_SURFACE_ONLY)
+                                        : 0;
     Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
     if (enabled) {
         SceneWater_Begin(play, (*cursor)++, true, extra);
         if (dry || lakeImpact) {
             gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY,
                           (dry ? FIELD_ROOM_DRY : 0) | (waterEnabled ? FIELD_ROOM_WATER : 0) |
-                          (lakeImpact && fall ? FIELD_ROOM_FALL : 0), 0);
+                              (lakeImpact && fall ? FIELD_ROOM_FALL : 0),
+                          0);
         }
     }
     if (setupXlu) {
@@ -1889,7 +1890,8 @@ static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
         SceneWater_Begin(play, (*cursor)++, false, ice ? FIELD_SURFACE_ICE : 0);
         gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, policy, 0);
     }
-    if (!water) return begun;
+    if (!water)
+        return begun;
     s32 count = 0;
     if (header != NULL && header->waterBoxes != NULL && header->waterBoxes != PHYSICAL_TO_VIRTUAL(gSegments[0])) {
         for (s32 i = 0; i < header->numWaterBoxes && count < 32; ++i) {
@@ -1909,8 +1911,7 @@ static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
             gSPFieldGrass((*cursor)++, 12, box->zLength, box->zMin);
         }
     }
-    if (!begun && !ice && play->sceneNum == SCENE_HYRULE_FIELD &&
-        (!header || !header->numWaterBoxes)) {
+    if (!begun && !ice && play->sceneNum == SCENE_HYRULE_FIELD && (!header || !header->numWaterBoxes)) {
         // Retain the original, exact Field mesh route for collision-free replacements.
         SceneWater_Begin(play, (*cursor)++, false, SceneWater_IceEnabled(play) ? FIELD_SURFACE_ICE : 0);
         return true;

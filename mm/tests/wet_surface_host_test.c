@@ -34,8 +34,12 @@ int32_t CVarGetInteger(const char* name, int32_t fallback) {
 int MMWeather_SeasonForPlay(const PlayState* p) {
     return season;
 }
-u8 Seasons_SeasonCount(void) { return 0; }
-u8 Seasons_GetSeason(void) { return SEASON_OFF; }
+u8 Seasons_SeasonCount(void) {
+    return 0;
+}
+u8 Seasons_GetSeason(void) {
+    return SEASON_OFF;
+}
 int MMWeather_IsWinterWater(const PlayState* p) {
     return season == SEASON_WINTER;
 }

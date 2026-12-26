@@ -99,8 +99,7 @@ extern "C" s32 SeasonScene_IsWaterScrollFrozen(const PlayState* play) {
 // Hylia's movable lake remains actor-owned; authored static pools dry too.
 extern "C" s32 SeasonScene_DriesRoomPools(const PlayState* play) {
     return play && gSaveContext.gameMode == GAMEMODE_NORMAL && SeasonScene_Active() &&
-           Seasons_GetSeason() == SEASON_SUMMER && play->sceneNum != SCENE_GROTTOS &&
-           !ZorasDomain_IsAlwaysThawed(play);
+           Seasons_GetSeason() == SEASON_SUMMER && play->sceneNum != SCENE_GROTTOS && !ZorasDomain_IsAlwaysThawed(play);
 }
 
 /**

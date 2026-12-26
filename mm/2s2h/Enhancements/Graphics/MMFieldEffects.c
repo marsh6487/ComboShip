@@ -158,15 +158,13 @@ void MMFieldGrass_End(Gfx** cursor) {
 }
 
 static int IceEnabled(const PlayState* play) {
-    return CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) && MMWeather_IsWinterWater(play) &&
-           Seasons_SeasonCount() && Seasons_GetSeason() == SEASON_WINTER;
+    return CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) && MMWeather_IsWinterWater(play) && Seasons_SeasonCount() &&
+           Seasons_GetSeason() == SEASON_WINTER;
 }
 
 static int WaterEnabled(const PlayState* play, Gfx** cursor) {
-    return play && cursor && *cursor && gSaveContext.gameMode == GAMEMODE_NORMAL &&
-           play->sceneId != SCENE_20SICHITAI &&
-           (IceEnabled(play) ||
-            (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) && !MMWeather_IsWinterWater(play)));
+    return play && cursor && *cursor && gSaveContext.gameMode == GAMEMODE_NORMAL && play->sceneId != SCENE_20SICHITAI &&
+           (IceEnabled(play) || (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) && !MMWeather_IsWinterWater(play)));
 }
 
 static void BeginWater(const PlayState* play, Gfx* command, int actor) {

@@ -144,10 +144,11 @@ void BgHakaWater_Draw(Actor* thisx, PlayState* play) {
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     // Retain the native animated fade as the well drains.
     Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
-    const int fallMaterial = temp >= 49.9f && !SeasonScene_IsWaterScrollFrozen(play) &&
+    const int fallMaterial =
+        temp >= 49.9f && !SeasonScene_IsWaterScrollFrozen(play) &&
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_FALL,
-            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
-            play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     gSPDisplayList(POLY_XLU_DISP++, gBotwWaterFallDL);
     FieldSurface_EndActor(cursor, fallMaterial);
 

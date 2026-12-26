@@ -34,8 +34,10 @@ static const void* registeredHeader;
 const void* sZorasDomainEntranceTextures[] = { gZorasDomainDayEntranceTex, gZorasDomainNightEntranceTex };
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
-    if (!strcmp(name, "gEnhancements.Graphics.DynamicIce")) return dynamicIce;
-    if (!strcmp(name, "gEnhancements.Graphics.DynamicWaterfalls")) return dynamicFalls;
+    if (!strcmp(name, "gEnhancements.Graphics.DynamicIce"))
+        return dynamicIce;
+    if (!strcmp(name, "gEnhancements.Graphics.DynamicWaterfalls"))
+        return dynamicFalls;
     if (!strcmp(name, CVAR_ENHANCEMENT("FieldWater.Enabled"))) {
         return dynamicWater;
     }
@@ -408,8 +410,7 @@ static void RoomSurfaces(void) {
     gfx.polyXlu.p = translucent;
     SceneWater_DrawSurface(&play, scroll, false);
     REQUIRE(gfx.polyXlu.p == translucent + 4 && HasList(translucent, gfx.polyXlu.p, scroll));
-    REQUIRE((translucent[0].words.w0 & FIELD_SURFACE_ACTOR) &&
-            !(translucent[0].words.w0 & FIELD_SURFACE_FALL) &&
+    REQUIRE((translucent[0].words.w0 & FIELD_SURFACE_ACTOR) && !(translucent[0].words.w0 & FIELD_SURFACE_FALL) &&
             (translucent[1].words.w0 & 65535) == FIELD_ROOM_FALL);
     dynamicWater = 1;
     gfx.polyXlu.p = translucent;

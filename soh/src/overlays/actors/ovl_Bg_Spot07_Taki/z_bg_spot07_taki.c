@@ -135,8 +135,9 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
         gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
         Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
         const int iceMaterial = FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
-            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
-            frames, play->pauseCtx.state || play->pauseCtx.debugState);
+                                                        play->envCtx.lightSettings.ambientColor[1] +
+                                                            play->envCtx.lightSettings.light1Color[1],
+                                                        frames, play->pauseCtx.state || play->pauseCtx.debugState);
         if (this->dyna.actor.params == 0) {
             gSPDisplayList(POLY_OPA_DISP++, object_spot07_object_DL_001CF0);
         } else {
@@ -174,8 +175,9 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
     } else {
         Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
         const int iceMaterial = FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
-            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
-            frames, play->pauseCtx.state || play->pauseCtx.debugState);
+                                                        play->envCtx.lightSettings.ambientColor[1] +
+                                                            play->envCtx.lightSettings.light1Color[1],
+                                                        frames, play->pauseCtx.state || play->pauseCtx.debugState);
         if (this->dyna.actor.params == 0) {
             gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_001F68);
         } else {
