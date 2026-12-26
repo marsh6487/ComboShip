@@ -26,15 +26,15 @@ int main(void) {
  for (int step=0; step<3; ++step) {
   hidden=step==1; gfx.polyOpa.p=buffer;
   DayTelop_Draw(&day);
-  assert(hidden ? gfx.polyOpa.p==buffer : gfx.polyOpa.p>buffer);
+  assert(gfx.polyOpa.p>buffer);
   DayTelop_Main(&day.state);
   assert(day.transitionCountdown==119-step && clears==step+1);
  }
  gSaveContext.save.day=9; hidden=0; gfx.polyOpa.p=buffer;
  DayTelop_Draw(&day); int normal=gfx.polyOpa.p-buffer;
  hidden=1; gfx.polyOpa.p=buffer; DayTelop_Draw(&day);
- assert(gfx.polyOpa.p>buffer && gfx.polyOpa.p-buffer<normal);
- puts("PASS MM dawn cards: hidden text, live countdown/clear, retained new-day white transition and restore");
+ assert(gfx.polyOpa.p-buffer==normal);
+ puts("PASS MM dawn cards: visible throughout True Hidden UI, live countdown/clear and retained new-day white transition");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='mm-ui-dawn-') as directory:

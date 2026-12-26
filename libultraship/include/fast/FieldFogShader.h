@@ -10,7 +10,9 @@ float fogSceneDistance(vec2 uv) {
 }
 vec3 fogLight(vec3 p,vec3 ray) {
     // Keep a cool muted night tint, while adapting to native sky/fog color.
-    vec3 ambient=mix(vec3(.29,.31,.43),params[6].xyz,.38);
+    bool cold=params[6].w>3.5;
+    vec3 ambient=cold ? mix(vec3(.66,.82,.88),params[6].xyz,.20)
+                      : mix(vec3(.29,.31,.43),params[6].xyz,.38);
     for(int i=0;i<4;++i) {
         vec4 lamp=params[8+i];
         if(lamp.w<=0.) continue;
@@ -36,6 +38,7 @@ vec4 mistSurface(vec2 uv) {
     float timeSec=params[0].w;
     float amount=clamp(params[7].x,0.,1.);
     float rain=clamp(params[7].y,0.,1.);
+    bool cold=params[6].w>3.5;
     float transmittance=1.;
     vec3 scatter=vec3(0.,0.,0.);
     // Small deterministic, screen-anchored offset avoids hard marching bands
@@ -64,14 +67,22 @@ vec4 mistSurface(vec2 uv) {
         // away; do not scatter mist from underneath the lake.
         if(water>.75 && ray.z<0. && above<-.07 && eye.z>ground.r*inv) break;
         if(above<-.055 || above>1.9) continue;
-        vec2 wind=vec2(-.0105,.0054)*timeSec;
+        vec2 wind=(cold ? vec2(-.025,.012) : vec2(-.0105,.0054))*timeSec;
         vec2 q=p.xy*.057+wind;
         float coarse=fogNoiseAt(q*.52+vec2(.13,.71)).b;
         float ribbons=fogNoiseAt(vec2(q.x*.83+q.y*.15,q.y*1.27)-wind*.22).a;
         float fine=fogNoiseAt(q*1.91+vec2(.31,.43)).b;
         float pocket=smoothstep(.27,.74,coarse*.59+ribbons*.30+fine*.11);
+        if(cold) {
+            // Wisps stretch over the frozen ground. A disjoint second
+            // flow field makes rolling banks, rather than uniform haze.
+            float roll=fogNoiseAt(vec2(q.x*.64+q.y*.24,q.y*1.85)*1.36+
+                          vec2(.39,-.16)-wind*.52).b;
+            pocket=smoothstep(.22,.74,coarse*.36+ribbons*.37+roll*.22+fine*.05);
+        }
         float damp=max(water,clamp(-moisture,0.,1.)*.6);
         float thickness=mix(.40,.65,damp)*mix(.56,1.40,pocket)+.12*rain;
+        if(cold) thickness=mix(.28,.83,pocket);
         float vertical=smoothstep(-.055,.035,above)*exp(-max(0.,above)/(thickness*.78));
         vertical*=1.-smoothstep(thickness*.8,thickness*2.1+.12,above);
         float density=mix(.075,1.24,pow(pocket,1.30))*(1.+.22*damp+.20*rain);
@@ -81,7 +92,13 @@ vec4 mistSurface(vec2 uv) {
         // The carved wake has a subtle thicker outer rim and decays in world
         // space; the player does not carry a permanent screen-space hole.
         float rim=smoothstep(.045,.16,wake)*(1.-smoothstep(.16,.37,wake));
-        density*=max(0.,1.-.95*wake+.16*rim);
+        if(cold) {
+            // Low wisps part around moving feet and gather into a faint
+            // rolling fringe. The larger CPU wake remains world anchored.
+            float lifted=smoothstep(.08,.42,wake)*(1.-smoothstep(.42,.72,wake));
+            density*=1.72*max(0.,1.-1.12*wake+.32*rim);
+            density+=lifted*vertical*.18;
+        } else density*=max(0.,1.-.95*wake+.16*rim);
         density*=amount*.82*vertical*smoothstep(.025,.9,ground.b)*smoothstep(.0,.045,min(edge.x,edge.y));
         if(density>.0005) {
             float nextT=exp(-density*ds);

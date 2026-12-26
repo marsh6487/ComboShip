@@ -18,6 +18,16 @@ namespace {
 namespace CurrentSeasonHudHost {
 constexpr char kWindowName[] = "OoT Current Season Graphic";
 
+uint32_t sSceneSerial = 0;
+
+uint32_t SceneSerial() {
+    return sSceneSerial;
+}
+
+int SceneId(const PlayState* play) {
+    return play->sceneNum;
+}
+
 bool IsEditing() {
     return OotHudLayout_IsEditing();
 }
@@ -35,5 +45,7 @@ bool IsForeground() {
 #include "hud/CurrentSeasonHudWindow.inc"
 
 static RegisterShipInitFunc currentSeasonHudInit([] {
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>(
+        [](int16_t) { ++CurrentSeasonHudHost::sSceneSerial; });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawEnd>(EnsureCurrentSeasonHud);
 });

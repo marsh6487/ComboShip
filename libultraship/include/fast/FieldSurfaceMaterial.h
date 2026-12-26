@@ -1,0 +1,20 @@
+#pragma once
+
+// Additional flags in the existing 16-bit FieldWater begin packet (field 7).
+// Shared by both native hosts and Fast3D; older packets retain their meaning.
+#define FIELD_SURFACE_ACTOR 4096u
+#define FIELD_SURFACE_ICE 8192u
+#define FIELD_SURFACE_FALL 16384u
+// With ICE: explicit ice-only display list, all nondegenerate faces.
+// With FALL: only the steep waterfall faces, no horizontal liquid replacement.
+#define FIELD_SURFACE_ONLY 32768u
+
+#define FIELD_SURFACE_ICE_CVAR "gEnhancements.Graphics.DynamicIce"
+#define FIELD_SURFACE_FALL_CVAR "gEnhancements.Graphics.DynamicWaterfalls"
+
+// Field 38 extends an explicitly bracketed room/cascade without changing the
+// 16-bit begin packet. Drying is seasonal gameplay, independent of shaders.
+#define FIELD_SURFACE_POLICY 38u
+#define FIELD_ROOM_DRY 1u
+#define FIELD_ROOM_FALL 2u
+#define FIELD_ROOM_WATER 4u

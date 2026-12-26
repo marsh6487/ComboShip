@@ -62,7 +62,7 @@ static int Draw(void) {
         return 0;
     }
     assert(Field(commands[0]) == 26 && Field(commands[1]) == 27 && Field(commands[2]) == 28);
-    assert(Lo(commands[2]) == 0 &&
+    assert(Lo(commands[2]) == ((season == 3 || play.sceneNum == SCENE_ICE_CAVERN) ? 2u : 0u) &&
            commands[2].words.w1 == (((u32)(u16)play.sceneNum << 16) | (u16)play.roomCtx.curRoom.num));
     return cursor - commands;
 }
@@ -119,7 +119,18 @@ int main(void) {
     frozen = 1;
     season = 3;
     Step();
-    assert(Draw() == 6 && (Lo(commands[0]) >> 8) == 0);
+    assert(Draw() == 9 && (Lo(commands[0]) >> 8) == 0 && Field(commands[6]) == 34 && Lo(commands[6]) == 1);
+    season = 1;
+    frozen = 0;
+    play.sceneNum = SCENE_ICE_CAVERN;
+    play.envCtx.indoors = 1;
+    Step();
+    assert(Draw() == 9 && Lo(commands[2]) == 2 && (Lo(commands[0]) >> 8) == 0);
+    play.sceneNum = SCENE_FOREST_TEMPLE;
+    Step();
+    assert(Draw() == 0);
+    play.sceneNum = SCENE_ICE_CAVERN;
+    Step();
     camera.unk_14C = 0x100;
     Step();
     assert(Draw() == 0);

@@ -91,6 +91,12 @@ int main() {
         const auto recovered = Season::Place(360.0f, smallClip, clamped->offsetX - 4, clamped->offsetY + 4, display);
         assert(recovered && recovered->bounds.Right() < smallClip.Right() && recovered->bounds.y > smallClip.y);
     }
+    const auto travel = Season::Place(720.0f, clip, 0, 0, Season::kGraphicAndName, Season::Style::Travel);
+    assert(travel);
+    CheckRect(travel->bounds, { 56, 94, Season::kTravelWidth, Season::kTravelHeight + 22 });
+    const auto travelSmall = Season::Place(240.0f, { 0, 0, 160, 100 }, -9999, 9999,
+                                          Season::kGraphicAndName, Season::Style::Travel);
+    assert(travelSmall && Near(travelSmall->bounds.x, 0) && Near(travelSmall->bounds.Bottom(), 100));
     assert(!Season::Place(0.0f, clip, 0, 0, { true, false }));
     assert(!Season::Place(720.0f, { 0, 0, 0, 0 }, 0, 0, { false, true }));
     assert(!Season::Place(720.0f, clip, 0, 0, { false, false }));

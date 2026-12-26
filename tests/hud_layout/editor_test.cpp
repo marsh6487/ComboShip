@@ -1,6 +1,7 @@
 // Run the real editor button, hit testing, release and Done in a headless game panel.
 #include "tests/test_require.h"
 #include "combo/hud/CurrentSeasonHudDraw.h"
+#include "combo/gui/WhatsNew.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -230,6 +231,22 @@ int main() {
         click(840, 70); // Done
         checkStopped();
     }
+
+    // The travel version has an independent anchor and drag settings; switching
+    // to the original animation must not relocate that user's old layout.
+    settings[Season::kStyleCvar] = static_cast<int>(Season::Style::Travel);
+    start();
+    const auto travelAnchor = Season::Place(720, { 80, 48, 1280, 720 }, 0, 0, Season::kGraphicAndName,
+                                            Season::Style::Travel);
+    REQUIRE(travelAnchor);
+    REQUIRE(travelAnchor->bounds.x < 120 && travelAnchor->bounds.y < 180);
+    const auto& travelBox = travelAnchor->bounds;
+    drag(travelBox.x + travelBox.width / 2, travelBox.y + travelBox.height / 2, 38, 22);
+    REQUIRE(settings.at(Season::kTravelOffsetXCvar) == 38 && settings.at(Season::kTravelOffsetYCvar) == 22);
+    REQUIRE(settings.at(Season::kOffsetXCvar) == -96 && settings.at(Season::kOffsetYCvar) == -66);
+    click(840, 70);
+    checkStopped();
+    settings[Season::kStyleCvar] = static_cast<int>(Season::Style::Persistent);
 
     // The saved graphic remains draggable after reopening on a pillarboxed image.
     window->fb = 1;

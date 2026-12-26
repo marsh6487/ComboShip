@@ -121,6 +121,22 @@ struct CheckboxOptions {
                                      rf'AddWidget\(path, {label}_LABEL, WIDGET_CVAR_\w+\)\s*'
                                      rf'\.CVar\({label}_{suffix}_CVAR\)')
 
+    def test_recent_environment_controls_on_both_native_menus(self):
+        for host, path in (("oot", "soh/soh/SohGui/SohMenuEnhancements.cpp"),
+                           ("mm", "mm/2s2h/BenGui/BenMenu.cpp")):
+            with self.subTest(host=host):
+                source = (ROOT / path).read_text()
+                self.assertRegex(source, r'AddWidget\(path, CurrentSeasonHud::kStyleLabel, WIDGET_CVAR_COMBOBOX\)\s*'
+                                         r'\.CVar\(CurrentSeasonHud::kStyleCvar\)')
+                for option in ("DynamicIce", "DynamicWaterfalls"):
+                    self.assertEqual(source.count(f'.CVar("gEnhancements.Graphics.{option}")'), 1)
+                for suffix in ("FieldGrass.Enabled", "FieldGrass.Density", "FieldGrass.Distance",
+                               "FieldGrass.Distant", "FieldWater.Enabled", "FieldWater.Reflections",
+                               "FieldWater.Light", "DynamicSurfaceWetness", "DynamicFog", "DynamicFogDensity"):
+                    registration = (f'.CVar(CVAR_ENHANCEMENT("{suffix}"))' if host == "oot"
+                                    else f'.CVar("gEnhancements.Graphics.{suffix}")')
+                    self.assertEqual(source.count(registration), 1, registration)
+
     def test_native_toggle_registration(self):
         for path in ("soh/soh/SohGui/SohMenuSettings.cpp", "mm/2s2h/BenGui/BenMenu.cpp"):
             with self.subTest(host=path), tempfile.TemporaryDirectory() as temporary:

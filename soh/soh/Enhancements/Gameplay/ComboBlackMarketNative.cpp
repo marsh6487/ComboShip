@@ -1,7 +1,6 @@
 #ifdef COMBO_BUILD
 #include "audio/PickupSfx.h"
 #include "gameplay/CrossGameTitleCard.h"
-#include "../../../../combo/gui/UiVisibility.h"
 #include "ComboBlackMarketNative.h"
 #include "ComboBlackMarketItems.h"
 #include "ComboGameMode.h"
@@ -1009,9 +1008,7 @@ void RegisterNativeMarket() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawEnd>([] {
         RestoreRoomMagic();
         DrawMarket();
-        if (!UiVisibility_IsHidden()) {
-            DrawBrowseCursor();
-        }
+        DrawBrowseCursor();
         DrawExterior();
     });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDestroy>([] {

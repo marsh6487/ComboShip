@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_icefloe.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "objects/object_icefloe/object_icefloe.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED)
@@ -173,7 +174,11 @@ void BgIcefloe_Update(Actor* thisx, PlayState* play) {
 void BgIcefloe_Draw(Actor* thisx, PlayState* play) {
     BgIcefloe* this = (BgIcefloe*)thisx;
 
+    Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
+    const int iceMaterial = MMFieldSurface_BeginActor(play, cursor, FIELD_SURFACE_ICE);
     Gfx_DrawDListOpa(play, gIcefloeIcePlatformDL);
+    if (iceMaterial)
+        MMFieldWater_End(cursor);
 }
 
 void BgIcefloe_Reset(void) {

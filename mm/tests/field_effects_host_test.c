@@ -15,8 +15,13 @@ static CollisionHeader header;
 static WaterBox boxes[40];
 static Gfx commands[108];
 static int season, grassEnabled, waterEnabled, density, distance, distant, reflections, lightweight;
+static int savedWinter, iceEnabled, fallsEnabled;
+u8 Seasons_SeasonCount(void) { return savedWinter ? 1 : 0; }
+u8 Seasons_GetSeason(void) { return savedWinter ? SEASON_WINTER : SEASON_OFF; }
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (!strcmp(name, FIELD_SURFACE_ICE_CVAR)) return iceEnabled;
+    if (!strcmp(name, FIELD_SURFACE_FALL_CVAR)) return fallsEnabled;
     if (!strcmp(name, MM_FIELD_GRASS_CVAR("Enabled")))
         return grassEnabled;
     if (!strcmp(name, MM_FIELD_GRASS_CVAR("Density")))
@@ -248,6 +253,26 @@ int main(void) {
     REQUIRE(Lo(commands[0]) == (170 | 1024 | 2048 | 4096));
     season = SEASON_WINTER;
     REQUIRE(Water(0) == 0);
+    iceEnabled = 1;
+    REQUIRE(Water(0) == 0); // preview only
+    savedWinter = 1;
+    REQUIRE(Water(0) == 8 && (Lo(commands[0]) & FIELD_SURFACE_ICE));
+    waterEnabled = 0;
+    REQUIRE(Water(0) == 8);
+    cursor = commands;
+    REQUIRE(MMFieldSurface_BeginActor(&play, &cursor, FIELD_SURFACE_ICE));
+    MMFieldWater_End(&cursor);
+    REQUIRE(cursor - commands == 2 &&
+            (Lo(commands[0]) & (FIELD_SURFACE_ACTOR | FIELD_SURFACE_ICE | FIELD_SURFACE_ONLY)) ==
+            (FIELD_SURFACE_ACTOR | FIELD_SURFACE_ICE | FIELD_SURFACE_ONLY));
+    cursor = commands;
+    REQUIRE(!MMFieldSurface_BeginActor(&play, &cursor, FIELD_SURFACE_FALL));
+    fallsEnabled = 1;
+    REQUIRE(MMFieldSurface_BeginActor(&play, &cursor, FIELD_SURFACE_FALL));
+    MMFieldWater_End(&cursor);
+    REQUIRE(cursor - commands == 2 && (Lo(commands[0]) & FIELD_SURFACE_FALL));
+    iceEnabled = savedWinter = fallsEnabled = 0;
+    waterEnabled = 1;
     season = -1;
     play.sceneId = SCENE_20SICHITAI;
     REQUIRE(Water(0) == 0);

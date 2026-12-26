@@ -209,6 +209,9 @@ static bool GuiWindowAllowedWhenUiHidden(const std::string& name, bool menuVisib
     if (label == "FileBrowser" || label == "Modal Window") {
         return true; // Application recovery and queued modal/file-picker requests.
     }
+    if (name == "OoT Current Season Graphic" || name == "MM Current Season Graphic") {
+        return true; // The independently enabled season/weather card stays available.
+    }
     if (name == "2ship (MM)") {
         // Legacy standalone FleetShip displays the guest GAME framebuffer here,
         // including its transition fades. Its passive UI is filtered by the host.

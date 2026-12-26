@@ -173,11 +173,12 @@ int main() {
     trueHiddenUI = true;
     Tick();
     TitleCard_Draw(&play.state, &card);
-    Require(graphics.overlay.p == beforeHiddenDraw && card.durationTimer < beforeHiddenDuration,
-            "True Hidden must suppress the routed OoT place card while native title duration continues");
+    Require(graphics.overlay.p > beforeHiddenDraw && card.durationTimer < beforeHiddenDuration,
+            "True Hidden must retain the routed OoT place card while native title duration continues");
+    auto* beforeRevealedDraw = graphics.overlay.p;
     trueHiddenUI = false;
     TitleCard_Draw(&play.state, &card);
-    Require(graphics.overlay.p > beforeHiddenDraw, "revealing UI must restore the routed OoT place card");
+    Require(graphics.overlay.p > beforeRevealedDraw, "revealing UI must leave the routed OoT place card visible");
     for (int i = 0; i < 240; ++i) Tick();
     Require(!CardActive(), "a visit must finish its title without restarting each frame");
     Require(!std::memcmp(&before, &gSaveContext, sizeof(before)),

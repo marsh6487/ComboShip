@@ -85,13 +85,13 @@ static void check(void (*draw)(PlayState *), bool hide, bool navigation) {
 }
 static void drawTitle(PlayState *play) { Actor actor = {0}; EnMag_Draw(&actor, play); }
 int main(void) {
-    check(Message_Draw, false, false);
-    check(Message_Draw, true, false);
-    check(Message_Draw, false, false); // No stale hidden state after toggling back.
+    check(Message_Draw, false, true);
+    check(Message_Draw, true, true);
+    check(Message_Draw, false, true); // No stale hidden state after toggling back.
     check(drawTitle, false, true);
     check(drawTitle, true, true);
     check(drawTitle, false, true);
-    puts("PASS MM title stays visible while hidden; messages remain suppressed, draw state and allocations live");
+    puts("PASS MM title and narrative messages stay visible while hidden; draw state and allocations live");
 }
 '''
 

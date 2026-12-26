@@ -34,6 +34,8 @@ int32_t CVarGetInteger(const char* name, int32_t fallback) {
 int MMWeather_SeasonForPlay(const PlayState* p) {
     return season;
 }
+u8 Seasons_SeasonCount(void) { return 0; }
+u8 Seasons_GetSeason(void) { return SEASON_OFF; }
 int MMWeather_IsWinterWater(const PlayState* p) {
     return season == SEASON_WINTER;
 }
@@ -113,7 +115,7 @@ static int DrawFog(void) {
         return 0;
     }
     REQUIRE(Field(commands[0]) == 26 && Field(commands[1]) == 27 && Field(commands[2]) == 28);
-    REQUIRE(Lo(commands[2]) == 1 &&
+    REQUIRE(Lo(commands[2]) == (season == SEASON_WINTER ? 3u : 1u) &&
             commands[2].words.w1 == (((u32)(u16)play.sceneId << 16) | (u16)play.roomCtx.curRoom.num));
     MMDynamicFog_End(&cursor);
     MMDynamicFog_Draw(&cursor);
@@ -324,7 +326,7 @@ int main(void) {
     season = SEASON_WINTER;
     play.roomCtx.curRoom.num = 0;
     Step(1);
-    REQUIRE(DrawFog() == 8 && Rain() == 0);
+    REQUIRE(DrawFog() == 11 && Rain() == 0 && Field(commands[6]) == 34 && Lo(commands[6]) == 1);
     camera.stateFlags = CAM_STATE_UNDERWATER;
     Step(1);
     REQUIRE(DrawFog() == 0);

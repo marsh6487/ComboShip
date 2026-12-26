@@ -17,6 +17,16 @@ namespace {
 namespace CurrentSeasonHudHost {
 constexpr char kWindowName[] = "MM Current Season Graphic";
 
+uint32_t sSceneSerial = 0;
+
+uint32_t SceneSerial() {
+    return sSceneSerial;
+}
+
+int SceneId(const PlayState* play) {
+    return play->sceneId;
+}
+
 bool IsEditing() {
     return MmHudLayout_IsEditing();
 }
@@ -34,5 +44,7 @@ bool IsForeground() {
 #include "hud/CurrentSeasonHudWindow.inc"
 
 static RegisterShipInitFunc currentSeasonHudInit([] {
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSceneInit>(
+        [](s8, s8) { ++CurrentSeasonHudHost::sSceneSerial; });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawWorldEnd>(EnsureCurrentSeasonHud);
 });

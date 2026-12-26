@@ -7,7 +7,6 @@
 #include "../../../../../combo/render/NightstalkerMaterial.h"
 #include "../../../../../combo/render/PyrebornMaterial.h"
 #include "scene_exit.h"
-#include "ui_visibility.h"
 #include "soh/Enhancements/audio/SeasonWeather.h"
 #include "audio/TwilightPrincessTargeting.h"
 #include "mods/partners/Partners.h"
@@ -15713,10 +15712,9 @@ void Player_Draw(Actor* thisx, PlayState* play2) {
         Gfx* pictoOvl = OVERLAY_DISP;
         Picto_EmitCapture(play, &pictoOvl);
         OVERLAY_DISP = pictoOvl;
-        OotUiDrawScope uiScope = OotUi_BeginDraw(play->state.gfxCtx);
+        // The active photo/viewfinder must remain available for keep/discard navigation.
         Picto_DrawPhoto(play, &pictoOvl);
         OVERLAY_DISP = pictoOvl;
-        OotUi_EndDraw(play->state.gfxCtx, uiScope);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);

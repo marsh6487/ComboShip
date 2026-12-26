@@ -1,4 +1,5 @@
 #pragma once
+#include "fast/FieldSurfaceMaterial.h"
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -19,7 +20,7 @@ inline constexpr unsigned FogTile = 128;
 struct Vertex {
     float clip[4];
     float world[3]; // east, north, up in 60-unit lengths
-    float material = 0.f; // 0=native water, 1=turf, 2=stone/tile, 3=soil
+    float material = 0.f; // 0=water, 1=turf, 2=stone/tile, 3=soil, 4=ice, 5=fall, 6=opaque ice
 };
 struct Uniforms {
     float eyeTime[4], rightX[4], upY[4], forwardLight[4];
@@ -49,6 +50,44 @@ struct Pool {
     }
 };
 
+// These exact material resources were inspected in the authored archives and
+// native water lists. Do not use name substrings (e.g. waterfall rock, wet
+// cliff, or an unrelated mod's pool). Flow includes lips and impact foam.
+enum class WaterRole { Unknown, Pool, Mixed, Fall, PerimeterFall, Foam, Ice };
+inline WaterRole Role(std::string_view p) {
+    if (p.starts_with("__OTR__")) p.remove_prefix(7);
+    if (p.starts_with("@oot:")) p.remove_prefix(5);
+    if (p.starts_with("alt/")) p.remove_prefix(4);
+    using R=WaterRole;
+    // December continuous cliff/waterfall add-on; distinct from the bridge curtain.
+    if (p=="custom/cor/lake_hylia_continuous_cliff/waterfall_tex") return R::PerimeterFall;
+    if (p=="custom/cor/lake_hylia_great_bay_curtain/curtain_tex" ||
+        p=="custom/cor/kokiri_graveyard_passage/waterfall_tex" ||
+        p=="scenes/shared/spot09_scene/spot09_sceneTex_00F160" ||
+        p=="objects/object_spot07_object/object_spot07_object_Tex_004930") return R::Fall;
+    if (p=="custom/cor/lake_hylia_continuous_cliff/foam_tex" ||
+        p=="custom/cor/lake_hylia_splash_impact/whitewater_tex" ||
+        p=="custom/cor/lake_hylia_splash_impact/spray_tex" ||
+        p=="custom/cor/lake_hylia_splash_impact/droplets_tex" ||
+        p=="custom/cor/lake_hylia_great_bay_curtain/impact_tex" ||
+        p=="custom/cor/kokiri_graveyard_passage/whitewater_tex" ||
+        p=="custom/cor/kokiri_graveyard_passage/spray_tex" ||
+        p=="scenes/shared/spot04_scene/s04_kawa_03_3DA00" ||
+        p=="scenes/shared/spot04_scene/spot04_room_0Tex_019290" ||
+        p=="scenes/shared/spot04_scene/spot04_room_0Tex_019A90" ||
+        p=="scenes/shared/spot09_scene/spot09_sceneTex_00E960" ||
+        p=="objects/object_spot07_object/object_spot07_object_Tex_004130" ||
+        p=="objects/object_spot07_object/object_spot07_object_Tex_005130") return R::Foam;
+    if (p=="scenes/shared/spot04_scene/spot04_room_0Tex_018A90" ||
+        p=="scenes/shared/spot09_scene/spot09_sceneTex_00E160" ||
+        p=="objects/object_spot07_object/object_spot07_object_Tex_003930") return R::Mixed;
+    if (p=="scenes/shared/spot04_scene/s04_kawa_02_3CF80") return R::Fall;
+    if (p=="scenes/shared/spot04_scene/s04_kawa_01_3C500" ||
+        p=="scenes/shared/spot10_scene/spot10_room_3Tex_0052A8") return R::Pool;
+    if (p=="objects/object_spot07_object/object_spot07_object_Tex_005530" ||
+        p=="objects/object_spot07_object/object_spot07_object_Tex_005D30") return R::Ice;
+    return R::Unknown;
+}
 struct Batch {
     Uniforms params{};
     std::vector<Vertex> vertices;
@@ -61,9 +100,17 @@ struct Batch {
     float seconds = 0, light = 1;
     std::array<Pool, 32> pools{};
     unsigned count = 0, next = 0;
-    bool actor = false;
+    bool actor = false, ice = false, waterfall = false, surfaceOnly = false;
+    uint16_t policy = 0;
+    bool hasPolicy = false;
+    void Policy(uint16_t flags) {
+        if (!active) return;
+        hasPolicy=true;
+        policy=flags & (FIELD_ROOM_DRY|FIELD_ROOM_FALL|FIELD_ROOM_WATER);
+    }
     void Reset() {
-        active = actor = false;
+        active = actor = ice = waterfall = surfaceOnly = hasPolicy = false;
+        policy = 0;
         slots = count = next = 0;
         vertices.clear();
         fogGrid.clear();
@@ -123,6 +170,56 @@ struct Batch {
         }
         return false;
     }
+    // A separate classifier for explicitly bracketed ice/falls. Frozen
+    // seasonal pools still require the proven horizontal water selector.
+    // Never infer a waterfall from an unscoped steep wall.
+    template <typename V>
+    float Material(const V& a, const V& b, const V& c, bool original, bool textured,
+                   std::string_view texture, bool opaque) const {
+        if (!hasPolicy && !ice && !waterfall)
+            return IsSurface(a,b,c,original,textured,texture) ? 0.f : -1.f;
+        const float ux=b.wx-a.wx, uy=b.wy-a.wy, uz=b.wz-a.wz;
+        const float vx=c.wx-a.wx, vy=c.wy-a.wy, vz=c.wz-a.wz;
+        const float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+        const float lateral=nx*nx+nz*nz, lengthSquared=lateral+ny*ny;
+        if (!(lengthSquared>.0001f) || !std::isfinite(lengthSquared)) return -1.f;
+        // -2 is an intentional native triangle omission, not a shader draw.
+        // Preserve steep mixed faces, entire authored curtains/runoff and foam.
+        if (hasPolicy) {
+            const auto role=textured ? Role(texture) : WaterRole::Unknown;
+            const bool steep=lateral>4.f*ny*ny;
+            const bool horizontal=lateral<=.16f*ny*ny;
+            const bool pool=(role==WaterRole::Pool || role==WaterRole::Mixed) && horizontal;
+            const bool fall=role==WaterRole::Fall || role==WaterRole::PerimeterFall || (role==WaterRole::Mixed && steep);
+            if ((policy & FIELD_ROOM_DRY) && (pool || original)) return -2.f;
+            // 5.0625 uses the same fall shader with a scene-scale distance fade.
+            if (!actor && (policy & FIELD_ROOM_FALL) && fall && !opaque)
+                return role==WaterRole::PerimeterFall ? 5.0625f : 5.f;
+            // Scoped impact/whitewater uses the native composite as the
+            // opacity mask: no new solid quad across a transparent spray.
+            if (role==WaterRole::Foam)
+                return !opaque && ((policy & FIELD_ROOM_FALL) || waterfall) ? 5.25f : -1.f;
+            if (!actor && fall) return -1.f;
+            if (!actor && pool && ice && !opaque) return 4.f;
+            if (!actor && pool && (policy & FIELD_ROOM_WATER) && !opaque) return 0.f;
+            if (!(policy & FIELD_ROOM_WATER) && !ice && !waterfall) return -1.f;
+        }
+        if (ice) {
+            if (actor && surfaceOnly) return opaque ? 6.f : 4.f;
+            // Explicit actor water lists and collision-bounded room surfaces
+            // can become ice, but not unrelated opaque banks or walls.
+            // OoT's seasonal substitution uses this exact texture; only undo
+            // the old native liquid foam exclusion for the ice branch.
+            const bool frozenTex=texture.ends_with("/object_spot07_object_Tex_005530");
+            const bool pool=IsSurface(a,b,c,original,textured,frozenTex ? std::string_view{} : texture);
+            return !opaque && pool ? 4.f : -1.f;
+        }
+        if (waterfall && actor && Role(texture)==WaterRole::Foam) return opaque ? -1.f : 5.25f;
+        if (waterfall && actor && (lateral>4.f*ny*ny || Role(texture)==WaterRole::Fall || Role(texture)==WaterRole::PerimeterFall))
+            return opaque ? -1.f : Role(texture)==WaterRole::PerimeterFall ? 5.0625f : 5.f;
+        return !surfaceOnly && IsSurface(a,b,c,original,textured,texture) ? 0.f : -1.f;
+    }
+    bool OverlayMode() const { return !vertices.empty() && vertices.front().material > 3.5f; }
     void Begin(uint32_t flags, uint32_t tick, float interpolation) {
         Reset();
         active = true;
@@ -130,7 +227,10 @@ struct Batch {
             std::fill_n(params.lightPosition[i],4,0.f);
             std::fill_n(params.lightColor[i],4,0.f);
         }
-        actor = (flags & 4096) != 0;
+        actor = (flags & FIELD_SURFACE_ACTOR) != 0;
+        ice = (flags & FIELD_SURFACE_ICE) != 0;
+        waterfall = (flags & FIELD_SURFACE_FALL) != 0;
+        surfaceOnly = (flags & FIELD_SURFACE_ONLY) != 0;
         lightMode = (flags & 2048) != 0;
         reflect = !lightMode && (flags & 512) != 0;
         light = std::clamp(float(flags & 511) / 205.f, .30f, 1.06f);

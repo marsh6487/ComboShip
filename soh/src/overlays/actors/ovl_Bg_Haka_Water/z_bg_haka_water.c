@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_haka_water.h"
+#include "render/FieldSurfaceHost.h"
 #include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_hakach_objects/object_hakach_objects.h"
@@ -141,7 +142,14 @@ void BgHakaWater_Draw(Actor* thisx, PlayState* play) {
     gDPPipeSync(POLY_XLU_DISP++);
     gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255, 255, (u8)(5.1f * temp));
     gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    // Retain the native animated fade as the well drains.
+    Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+    const int fallMaterial = temp >= 49.9f && !SeasonScene_IsWaterScrollFrozen(play) &&
+        FieldSurface_BeginActor(cursor, FIELD_SURFACE_FALL,
+            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+            play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     gSPDisplayList(POLY_XLU_DISP++, gBotwWaterFallDL);
+    FieldSurface_EndActor(cursor, fallMaterial);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

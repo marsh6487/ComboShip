@@ -352,6 +352,172 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     return vec4(clamp(color,0.,1.),1.);
 }
 )wet";
+// Material overlays preserve native geometry, illumination, tint and depth.
+// Static ice has crystalline veins/frost and view-dependent clear glints;
+// vertical liquid has gravity-aligned ribbons and broken descending foam.
+inline constexpr char IceCascade[] = R"surface(
+vec3 surfaceNormal(vec3 world,vec3 viewDir) {
+    vec3 n=cross(dFdx(world),dFdy(world));
+    n/=max(.00001,length(n));
+    return dot(n,viewDir)<0. ? -n : n;
+}
+vec2 crystalHash(vec2 p) {
+    return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);
+}
+// Nearest crystal nucleus and bisector distance. Return a fixed per-cell
+// facet seed rather than a scrolling noise field. Two differently rotated
+// scales suggest internal glacial fractures beneath the polished face.
+vec4 crystalFacet(vec2 p) {
+    vec2 cell=floor(p), rel=fract(p), seed=vec2(0.,0.);
+    float first=10., second=10.;
+    vec2 closest=vec2(0.,0.), runner=vec2(0.,0.);
+    for(int i=-1;i<=1;++i) for(int j=-1;j<=1;++j) {
+        vec2 o=vec2(float(i),float(j));
+        vec2 h=crystalHash(cell+o);
+        vec2 delta=o+.13+.74*h-rel;
+        float d=dot(delta,delta);
+        if(d<first) {
+            second=first; runner=closest; first=d; closest=delta; seed=h;
+        } else if(d<second) {second=d; runner=delta;}
+    }
+    float seam=.5*(second-first)/max(.08,length(runner-closest));
+    return vec4(seed, max(0.,seam),sqrt(first));
+}
+vec3 surfaceRefraction(vec2 uv,vec2 shift,float d,vec3 base) {
+    vec2 q=uv+shift;
+    if(anyOutside(q,params[5].xy,abs(params[5].zw))) return base;
+    float z=distanceAt(q);
+    // Only bend light through the surface, never pull foreground geometry
+    // across the edge. Limit shifts to a few pixels at normal distances.
+    if(z<d-.035-.006*d) return base;
+    return sceneAt(q);
+}
+vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind) {
+    vec3 base=sceneAt(uv);
+    vec3 eye=params[0].xyz-world;
+    float d=-dot(eye,params[3].xyz);
+    // The authored Lake Hylia cliff spans thousands of world units.
+    // Preserve the same waterfall material across the lake, not only at its foot.
+    bool wideFall=kind>5.03 && kind<5.10;
+    if(d<=.01 || d>(wideFall ? 185. : 125.)) return vec4(base,1.);
+    float captured=distanceAt(uv);
+    // Opaque native ice is replayed only at equal scene depth; translucent
+    // native sheets use hardware LEQUAL and a foreground rejection.
+    if(captured<d-.025-.004*d || (kind>5.5 && abs(captured-d)>.026+.006*d))
+        return vec4(base,1.);
+    vec3 v=eye/max(.0001,length(eye));
+    vec3 n=surfaceNormal(world,v);
+    if(length(n)<.1) return vec4(base,1.);
+    float facing=clamp(dot(n,v),0.,1.);
+    float light=params[3].w;
+    float fade=wideFall ? 1.-smoothstep(85.,185.,d) : 1.-smoothstep(22.,70.,d);
+    vec2 axis=vec2(n.y,-n.x);
+    axis=length(axis)>.001 ? normalize(axis) : vec2(1.,0.);
+    // Keep adjacent triangles consistently oriented across a two-sided sheet.
+    if(axis.x<0. || (abs(axis.x)<.001 && axis.y<0.)) axis=-axis;
+    if(kind>4.5 && kind<5.5) {
+        // Aerated water: coherent falling ribbons, a slower transparent core
+        // and fast thin surface fragmentation. Scene material remains visible
+        // in deep moving blue-green troughs, not uniformly painted cyan.
+        vec2 p=vec2(dot(world.xy,axis),world.z);
+        float t=params[0].w;
+        if(kind>5.1) {
+            // Known impact/spray geometry already has native alpha/tint. Use
+            // the native composite to gate new white highlights so transparent
+            // borders and gaps never become an opaque flat rectangle.
+            vec4 billow=waveAt(world.xy*.17+vec2(t*.19,-t*.12));
+            vec4 bubbles=waveAt(world.xy*.69+vec2(-t*.45,t*.34));
+            float lum=dot(base,vec3(.24,.53,.23));
+            float mask=smoothstep(.44,.84,lum);
+            float froth=smoothstep(.40,.77,billow.b*.64+bubbles.b*.36);
+            vec3 mist=mix(base,vec3(.79,.94,.97),.20+froth*.54);
+            return vec4(clamp(mix(base,mist,mask*fade*.88),0.,1.),1.);
+        }
+        vec4 volume=waveAt(p*vec2(.055,.019)+vec2(0.,t*.13));
+        vec4 bent=waveAt(p*vec2(.13,.027)+vec2(0.,t*.30));
+        vec2 flow=vec2(p.x+(volume.r-.5)*.48+(bent.r-.5)*.10,p.y);
+        vec4 mass=waveAt(flow*vec2(.15,.019)+vec2(0.,t*.26));
+        vec4 curtain=waveAt(flow*vec2(.39,.030)+vec2(mass.r*.07,t*.52));
+        vec4 strands=waveAt(flow*vec2(.91,.045)+vec2(curtain.r*.06,t*.88));
+        vec4 pearls=waveAt(flow*vec2(1.49,.15)+vec2(0.,t*1.21));
+        // A broad irregular flow envelope is broken by narrow foam ribbons.
+        // No single sine-pattern stripe repeats across the entire sheet.
+        float body=smoothstep(.16,.81,volume.b*.28+mass.b*.72);
+        float sheet=smoothstep(.27,.73,mass.b*.35+curtain.b*.54+strands.b*.11);
+        float crest=smoothstep(.34,.76,body*.26+sheet*.46+strands.b*.28);
+        float lace=smoothstep(.47,.82,curtain.b*.29+strands.b*.54+pearls.b*.17);
+        float silver=clamp(.12+crest*.93+lace*.48,0.,1.);
+        float rim=pow(1.-facing,2.4);
+        vec2 shift=vec2(curtain.r-.5,strands.g-.5)*(.020+.015*rim)/(1.+.10*d);
+        vec3 transmitted=surfaceRefraction(uv,shift,d,base);
+        vec3 clear=mix(vec3(.025,.16,.22),vec3(.20,.60,.65),body);
+        clear=mix(clear,transmitted*vec3(.44,.86,.97),.24*(1.-sheet));
+        // Almost white air entrained in falling water; only deep channels
+        // stay dark. Highlights have a longer, less plastic roughness lobe.
+        vec3 foam=mix(vec3(.69,.86,.89),vec3(.96,.99,1.),lace);
+        vec3 color=mix(clear,foam,silver);
+        vec3 ripple=normalize(n+vec3(axis,0.)*(curtain.r-.5)*.72+
+                                vec3(0.,0.,(strands.g-.5)*.27));
+        vec3 halfV=normalize(v+normalize(vec3(-.37,.54,.76)));
+        float glint=pow(clamp(dot(ripple,halfV),0.,1.),34.);
+        float fineSpark=pow(clamp(dot(ripple,halfV),0.,1.),92.);
+        color+=vec3(.33,.55,.60)*(glint*.46+fineSpark*.45+rim*.19);
+        color=color*(.72+.28*light)+waterLocalGlint(world,ripple,v)*.60;
+        return vec4(clamp(mix(base,color,fade*.94),0.,1.),1.);
+    }
+    // One continuous translucent glacier, with irregular pale fractures
+    // embedded below the polished skin. This is shared by frozen Winter
+    // water, ice actors and explicitly identified cavern ice surfaces.
+    vec2 p=abs(n.z)>.68 ? world.xy : vec2(dot(world.xy,axis),world.z);
+    vec4 cloud=waveAt(p*.033+vec2(.17,.39));
+    vec4 depthCloud=waveAt(p*.076+vec2(.31,.63));
+    vec4 micro=waveAt(p*.56+vec2(.21,.37));
+    // Large, disrupted crack network: pale wispy fractures are not tile
+    // boundaries. Break individual sections with a second low-frequency
+    // field, and distort the second tier at a different orientation.
+    vec2 p0=p*vec2(.38,.49)+(depthCloud.rg-.5)*.19;
+    vec4 fracture=crystalFacet(p0);
+    vec2 rot=vec2(dot(p,vec2(.82,.57)),dot(p,vec2(-.57,.82)));
+    vec4 branch=crystalFacet(rot*vec2(.93,1.24)+vec2(4.2,1.9)+(cloud.rg-.5)*.23);
+    float px=max(.003,min(.08,length(dFdx(p0))+length(dFdy(p0))));
+    float seam=1.-smoothstep(.003,.013+px*.34,fracture.z);
+    float veil=1.-smoothstep(.011,.047+px*.33,fracture.z);
+    float branchLine=1.-smoothstep(.002,.011+px*.25,branch.z);
+    float breakUp=smoothstep(.24,.70,depthCloud.b*.54+micro.b*.28+fracture.x*.18);
+    float whiteCrack=(seam*.52+veil*.21)*breakUp+branchLine*.24*smoothstep(.34,.76,cloud.b);
+    // Deep clear blue pockets and suspended, softly diffused frost, without
+    // hard cell-to-cell color jumps. Native surface shading survives below.
+    float cloudy=smoothstep(.22,.80,cloud.b*.55+depthCloud.b*.45);
+    float frozenGrain=smoothstep(.56,.82,micro.b*.61+depthCloud.b*.39);
+    float rim=pow(1.-facing,3.);
+    vec3 deep=vec3(.075,.28,.42);
+    vec3 pale=vec3(.38,.70,.77);
+    vec3 ice=mix(deep,pale,cloudy);
+    ice=mix(ice,vec3(.65,.84,.88),frozenGrain*.35);
+    vec2 shift=(depthCloud.rg-.5)*(.009+.011*rim)/(1.+.08*d);
+    vec3 refracted=surfaceRefraction(uv,shift,d,base);
+    ice=mix(ice,refracted*vec3(.76,.95,1.02),.34);
+    ice+=vec3(.30,.48,.53)*whiteCrack;
+    // Faint granular inclusions and fine scuffs catch gently glancing light.
+    vec3 tangent=normalize(vec3(axis,0.));
+    vec3 bitangent=normalize(cross(n,tangent));
+    vec3 normal=normalize(n+tangent*(micro.r-.5)*.20+bitangent*(micro.g-.5)*.18+
+                          tangent*(depthCloud.r-.5)*.11);
+    vec3 halfV=normalize(v+normalize(vec3(-.34,.63,.70)));
+    float shine=pow(clamp(dot(normal,halfV),0.,1.),74.);
+    float gloss=pow(clamp(dot(normal,halfV),0.,1.),15.);
+    vec3 color=ice*(.68+.32*light);
+    color+=vec3(.29,.43,.48)*(gloss*.20+shine*.67+rim*.40)*light;
+    color+=waterLocalGlint(world,normal,v)*.76;
+    // Preserve differently colored native ice (including warm magic lights).
+    // Strongly red material is never globally recolored blue.
+    float red=smoothstep(.075,.29,base.r-max(base.g,base.b));
+    color=mix(color,base+vec3(.39,.23,.28)*(whiteCrack+shine*.50),red*.96);
+    color=mix(base,color,fade*.87);
+
+    return vec4(clamp(color,0.,1.),1.);
+}
+)surface";
 inline std::string Source(bool dx, bool msaa = false, bool fog = false) {
     std::string s = dx && msaa ? "#define WATER_MS 1\n" : "";
     s += dx ? DXPrefix : GLPrefix;
@@ -380,8 +546,9 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
 )water";
     s += Surface;
     s += WetSurface;
-    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass); return waterSurface(uv,i.pointWS);}"
-            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass); else outputColor=waterSurface(uv,place); }";
+    s += IceCascade;
+    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>3.5) return iceCascadeSurface(uv,i.pointWS,i.surfaceClass); if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass); return waterSurface(uv,i.pointWS);}"
+            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(surfaceClass>3.5) outputColor=iceCascadeSurface(uv,place,surfaceClass); else if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass); else outputColor=waterSurface(uv,place); }";
     return s;
 }
 } // namespace Fast::FieldWater

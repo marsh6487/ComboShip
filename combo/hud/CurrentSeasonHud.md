@@ -3,12 +3,23 @@
 The Current Season Graphic shows the active Rod of Seasons selection in the
 bottom-right corner by default. You can show the weather animation, the season
 name, or both. When both are on, the name sits below the animation.
+These options remain visible in True Hidden UI during ordinary exploration.
+
+**Weather Card Style** adds an optional **Travel Card**: a scalable enamel
+season compass that enters from the right when a scene or room becomes ready,
+or the active season changes, rests in the upper left, then slides out left.
+The brief motion pauses during menus and does not repeatedly trigger in one room.
+The card has original artwork for each season; it does not use the animation
+atlas. Text-only mode continues to use the persistent name.
 
 Open **Enhancements → Cosmetics Editor → HUD Placement** in OoT or
 **Enhancements → HUD Editor** in 2Ship. Expand **Current Season Graphic** to
 change what it displays, enter X/Y offsets, or reset it to the bottom right.
-The controls share the saved position with **Edit HUD Layout**. Offsets are
-relative to the bottom-right corner. Negative X moves left and negative Y moves up.
+The controls share the saved position with **Edit HUD Layout**. Each style
+has its own independent offsets, so switching styles never moves an existing
+layout. Persistent offsets are relative to the bottom-right corner; negative X
+moves left and negative Y moves up. Travel offsets start near the upper-left
+corner below normal hearts; positive X moves right and positive Y moves down.
 
 The default art uses the weather get-item effects. To change the art after
 installing a build, place a mod archive in the game's mods directory. The

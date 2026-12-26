@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_spot07_taki.h"
+#include "render/FieldSurfaceHost.h"
 #include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_spot07_object/object_spot07_object.h"
@@ -132,11 +133,16 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
     if (isFrozen) {
         Gfx_SetupDL_25Opa(play->state.gfxCtx);
         gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+        Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
+        const int iceMaterial = FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
+            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+            frames, play->pauseCtx.state || play->pauseCtx.debugState);
         if (this->dyna.actor.params == 0) {
             gSPDisplayList(POLY_OPA_DISP++, object_spot07_object_DL_001CF0);
         } else {
             gSPDisplayList(POLY_OPA_DISP++, object_spot07_object_DL_003210);
         }
+        FieldSurface_EndActor(cursor, iceMaterial);
     }
     Gfx_SetupDL_25Xlu(play->state.gfxCtx);
 
@@ -155,7 +161,7 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_XLU_DISP++, 0x0A,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * 3) & 0x1FF), 32, 128, 1,
                                           frames * 0, ((frames * 3) & 0x1FF), 32, 128, 0, 3, 0, 3));
-            SceneWater_DrawSurface(play, object_spot07_object_DL_000460, false);
+            SceneWater_DrawCascade(play, object_spot07_object_DL_000460, false);
         } else {
             gSPSegment(POLY_XLU_DISP++, 0x09,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * -1) & 0x7F), 32, 32, 1,
@@ -163,12 +169,19 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_XLU_DISP++, 0x0A,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * 3) & 0x1FF), 32, 128, 1,
                                           frames * 0, ((frames * 3) & 0x1FF), 32, 128, 0, 3, 0, 3));
-            SceneWater_DrawSurface(play, object_spot07_object_DL_000BE0, false);
+            SceneWater_DrawCascade(play, object_spot07_object_DL_000BE0, false);
         }
-    } else if (this->dyna.actor.params == 0) {
-        gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_001F68);
     } else {
-        gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_0032D8);
+        Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+        const int iceMaterial = FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
+            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+            frames, play->pauseCtx.state || play->pauseCtx.debugState);
+        if (this->dyna.actor.params == 0) {
+            gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_001F68);
+        } else {
+            gSPDisplayList(POLY_XLU_DISP++, object_spot07_object_DL_0032D8);
+        }
+        FieldSurface_EndActor(cursor, iceMaterial);
     }
     CLOSE_DISPS(play->state.gfxCtx);
 }

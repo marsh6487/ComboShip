@@ -23,7 +23,7 @@ def bind(lib, name, restype, *args):
     return f
 
 
-def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None):
+def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_preview=None, surface_motion=None, cold_preview=None, cold_motion=None, surface_scene=None):
     egl = C.CDLL("libEGL.so.1")
     gl = C.CDLL("libGL.so.1")
 
@@ -44,7 +44,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None):
         display, ints(0x3033, 1, 0x3040, 8, 0x3024, 8, 0x3023, 8,
                       0x3022, 8, 0x3025, 24, 0x3038), C.byref(cfg), 1, C.byref(cnt)
     ) and cnt.value
-    surf = e("CreatePbufferSurface", P, P, P, P)(display, cfg, ints(0x3057, 640 if preview else 192, 0x3056, 432 if preview else 144, 0x3038))
+    surf = e("CreatePbufferSurface", P, P, P, P)(display, cfg, ints(0x3057, 640 if preview or surface_preview or surface_motion or cold_preview or cold_motion else 192, 0x3056, 432 if preview or surface_preview or surface_motion or cold_preview or cold_motion else 144, 0x3038))
     ctx = e("CreateContext", P, P, P, P, P)(display, cfg, None, ints(0x3098, 3, 0x30FB, 2, 0x3038))
     assert surf and ctx and e("MakeCurrent", U, P, P, P, P)(display, surf, surf, ctx)
     print("OpenGL:", g("GetString", S, U)(0x1F02).decode())
@@ -75,6 +75,8 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None):
         assert g("GetUniformLocation", I, U, S)(prog, b"fogTex") >= 0
         print("PASS exact production GLSL 150 fog compilation and link")
         fog_pixel_fixture(g,prog,waves)
+        if cold_preview or cold_motion:
+            fog_pixel_fixture(g,prog,waves,surface_scene,cold_preview,cold_motion)
         if backend is not None:
             test = C.CDLL(str(backend)).field_fog_gl_backend_test
             test.restype, test.argtypes = None, []
@@ -83,6 +85,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None):
         assert g("GetAttribLocation", I, U, S)(prog, b"materialClass") >= 0
         print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
         pixel_fixture(g,prog,waves)
+        surface_scene = ice_cascade_fixture(g,prog,waves,surface_preview,surface_motion)
         if preview:
             pixel_fixture(g,prog,waves,preview)
     for s in shaders:
@@ -92,6 +95,200 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None):
     e("DestroyContext", U, P, P)(display, ctx)
     e("DestroySurface", U, P, P)(display, surf)
     e("Terminate", U, P)(display)
+    return surface_scene
+
+
+def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
+    """Render the production ice/fall shader on original geometric receivers.
+    A simple analytic color/depth snapshot stands in for the native scene.
+    Test depth preservation, static frozen detail and moving falling water.
+    """
+    import numpy as np
+    w,h=(640,432) if preview or motion else (192,144)
+    eye=np.array([0.,-4.8,2.25])
+    forward=np.array([0.,1.,-.16]); forward/=np.linalg.norm(forward)
+    right=np.array([1.,0.,0.]); up=np.cross(right,forward)
+    sx,sy=1.35*h/w,1.35
+    near,far=.1,100.; A=(far+near)/(far-near); Bz=-2*far*near/(far-near)
+    xv,yv=np.meshgrid((np.arange(w)+.5)/w*2-1,(np.arange(h)+.5)/h*2-1)
+    dirs=forward+xv[...,None]*right/sx+yv[...,None]*up/sy
+    ground=np.minimum(far,-eye[2]/np.minimum(dirs[...,2],-.00001))
+    pos=eye+dirs*ground[...,None]
+    back=(5.-eye[1])/np.maximum(dirs[...,1],.00001)
+    backpos=eye+dirs*back[...,None]
+    wall=(back<ground)&(backpos[...,2]<4.8)
+    depth=np.where(wall,back,ground)
+    rgb=np.zeros((h,w,4),np.uint8)
+    rgb[...,:3]=(36,47,59); rgb[...,3]=255
+    noise=(np.sin(pos[...,0]*16.2+pos[...,1]*24.5)+np.sin(pos[...,0]*41.3-pos[...,1]*33.5))*4.
+    gravel=np.array([73,83,89])+noise[...,None]
+    floor=(ground<far*.95)&~wall
+    rgb[floor,:3]=np.clip(gravel[floor],0,255).astype(np.uint8)
+    ledge=(abs(pos[...,0])<3.75)&(pos[...,1]>-3.65)&(pos[...,1]<4.02)&floor
+    # Generic pale, authored-style base surface, not a texture from a game.
+    ice_base=np.array([94.,136.,157.])+(np.sin(pos[...,0]*3.8+pos[...,1]*4.4)*7+
+                 np.sin(pos[...,0]*12.6-pos[...,1]*8.2)*4)[...,None]
+    rgb[ledge,:3]=np.clip(ice_base[ledge],0,255).astype(np.uint8)
+    stone=np.array([68.,88.,106.])+(np.sin(backpos[...,0]*14+backpos[...,2]*6)*6+
+            np.sin(backpos[...,0]*29-backpos[...,2]*11)*3)[...,None]
+    rgb[wall,:3]=np.clip(stone[wall],0,255).astype(np.uint8)
+    # Waterfall curtain stands in front of a rock wall. Native-style tint is
+    # already composited into the synthetic scene before the shader overlay.
+    fallD=(4.4-eye[1])/np.maximum(dirs[...,1],.00001)
+    fallpos=eye+dirs*fallD[...,None]
+    fall=(fallD<depth)&(abs(fallpos[...,0])<2.40)&(fallpos[...,2]>.05)&(fallpos[...,2]<4.25)
+    fallbase=np.array([83.,135.,148.])+(np.sin(fallpos[...,0]*10.8)*10+
+             np.sin(fallpos[...,0]*19.4+fallpos[...,2]*1.2)*5)[...,None]
+    rgb[fall,:3]=np.clip(fallbase[fall],0,255).astype(np.uint8)
+    depth[fall]=fallD[fall]
+    # Original foreground rock spire: must remain untouched even though it
+    # projects across both receivers.
+    def rock(lo,hi,col):
+        nonzero=np.where(abs(dirs)<1.e-8,1.e-8,dirs)
+        a=(np.array(lo)-eye)/nonzero; b=(np.array(hi)-eye)/nonzero
+        ent=np.minimum(a,b); ext=np.maximum(a,b)
+        t=ent.max(axis=-1); axis=ent.argmax(axis=-1)
+        hit=(t>0)&(ext.min(axis=-1)>t)&(t<depth)
+        shade=np.choose(axis,[.80,.96,1.07])
+        xyz=eye+dirs*t[...,None]
+        tex=1.+.06*np.sin(xyz[...,0]*23.+xyz[...,2]*11.+xyz[...,1]*19.)
+        rgb[hit,:3]=np.clip(np.array(col)[None,None,:]*shade[...,None]*tex[...,None],0,255)[hit].astype(np.uint8)
+        depth[hit]=t[hit]
+        return hit
+    rock((2.48,3.55,0),(3.72,5.2,2.85),(79,96,110))
+    rock((-4.0,3.5,0),(-2.52,5.2,3.9),(79,94,109))
+    occluder=rock((.72,1.7,0),(1.2,2.10,1.85),(69,78,85))
+    depth_image=np.ascontiguousarray((A+Bz/depth+1)*.5,dtype=np.float32)
+    textures=(U*3)(); g("GenTextures",None,I,P)(3,textures)
+    location=lambda name:g("GetUniformLocation",I,U,S)(prog,name.encode())
+    g("UseProgram",None,U)(prog)
+    for i,name in enumerate(("sceneTex","depthTex","waveTex")):
+        g("ActiveTexture",None,U)(0x84C0+i); g("BindTexture",None,U,U)(0x0DE1,textures[i])
+        for key in (0x2801,0x2800):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2601 if i==2 else 0x2600)
+        for key in (0x2802,0x2803):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2901 if i==2 else 0x812F)
+        fmt,inner,ty,data,tw,th=(
+            (0x1908,0x8058,0x1401,rgb.ctypes.data,w,h) if i==0 else
+            (0x1903,0x822E,0x1406,depth_image.ctypes.data,w,h) if i==1 else
+            (0x1908,0x8058,0x1401,C.cast(C.c_char_p(waves),P),256,256))
+        g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,inner,tw,th,0,fmt,ty,data)
+        g("Uniform1i",None,I,I)(location(name),i)
+    verts=[]
+    def quad(a,b,c,d,kind):
+        for p in (a,b,c,a,c,d):
+            p=np.array(p); inc=p-eye; z=inc@forward
+            verts.append([inc@right*sx,inc@up*sy,A*z+Bz,z,*p,kind])
+    quad((-3.75,-3.65,0),(3.75,-3.65,0),(3.75,4.02,0),(-3.75,4.02,0),6.)
+    quad((-2.4,4.4,.05),(2.4,4.4,.05),(2.4,4.4,4.25),(-2.4,4.4,4.25),5.)
+    verts=np.asarray(verts,dtype=np.float32); va,vb=U(),U()
+    g("GenVertexArrays",None,I,P)(1,C.byref(va));g("BindVertexArray",None,U)(va.value)
+    g("GenBuffers",None,I,P)(1,C.byref(vb));g("BindBuffer",None,U,U)(0x8892,vb.value)
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    for name,n,off in (("position",4,0),("world",3,16),("materialClass",1,28)):
+        i=g("GetAttribLocation",I,U,S)(prog,name.encode())
+        g("EnableVertexAttribArray",None,U)(i)
+        g("VertexAttribPointer",None,U,I,U,U,I,P)(i,n,0x1406,0,32,off)
+    params=np.zeros((16,4),dtype=np.float32)
+    params[0]=(*eye,.5);params[1]=(*right,sx);params[2]=(*up,sy);params[3]=(*forward,.90)
+    params[4]=(A,Bz,1/w,1/h);params[5]=(.5,.5,.5,.5);params[6]=(.27,.32,.39,0.)
+    # Match the real overlay backend: native depth is attached for LEQUAL
+    # while the shader reads a separate captured depth texture. Without the
+    # hardware test, the reconstruction tolerance can hit a near-contact
+    # occluder at the ice surface, which is not a valid backend simulation.
+    fbo=U(); attachments=(U*2)()
+    g("GenFramebuffers",None,I,P)(1,C.byref(fbo))
+    g("BindFramebuffer",None,U,U)(0x8D40,fbo.value)
+    g("GenTextures",None,I,P)(2,attachments)
+    g("ActiveTexture",None,U)(0x84C0+3)
+    # Analytic camera rays and rasterized triangles differ by a few float
+    # ULPs. Give the known receiver pixels that numerical slack ONLY in
+    # the hardware attachment; keep occluders and sampled depth unchanged.
+    # The real backend replays the same rasterized vertices, so it doesn't
+    # need this synthetic-fixture adjustment.
+    receiver=(ledge & (abs(depth-ground)<1.e-4)) | (fall & (abs(depth-fallD)<1.e-4))
+    hardware_depth=np.ascontiguousarray(np.where(receiver,
+        np.minimum(1.,depth_image+8*np.spacing(depth_image)),depth_image),dtype=np.float32)
+    for i,(internal,fmt,ty,data,attachment) in enumerate((
+        (0x8058,0x1908,0x1401,None,0x8CE0),
+        (0x8CAC,0x1902,0x1406,hardware_depth.ctypes.data,0x8D00),
+    )):
+        g("BindTexture",None,U,U)(0x0DE1,attachments[i])
+        g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,internal,w,h,0,fmt,ty,data)
+        g("FramebufferTexture2D",None,U,U,U,U,I)(0x8D40,attachment,0x0DE1,attachments[i],0)
+    assert g("CheckFramebufferStatus",U,U)(0x8D40)==0x8CD5
+    g("Viewport",None,I,I,I,I)(0,0,w,h)
+    g("Enable",None,U)(0x0B71);g("DepthFunc",None,U)(0x0203)
+    g("DepthMask",None,B)(False);g("Disable",None,U)(0x0BE2)
+    def draw(time):
+        params[0,3]=time
+        g("Uniform4fv",None,I,I,P)(location("params[0]"),16,params.ctypes.data)
+        F=C.c_float
+        g("ClearColor",None,F,F,F,F)(0,0,0,0);g("Clear",None,U)(0x4000)
+        g("DrawArrays",None,U,I,I)(0x0004,0,12)
+        image=np.empty_like(rgb)
+        g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,image.ctypes.data)
+        return np.where(image[...,3:4]>0,image[...,:3],rgb[...,:3]).astype(np.int16)
+    a=draw(.5);b=draw(.86);base=rgb[...,:3].astype(np.int16)
+    clear_ice=ledge&(abs(depth-ground)<1.e-4)
+    clear_fall=fall&(abs(depth-fallD)<1.e-4)
+    assert np.count_nonzero((np.max(abs(a-base),axis=-1)>4)&clear_ice)>150
+    assert np.count_nonzero((np.max(abs(a-base),axis=-1)>4)&clear_fall)>150
+    assert np.max(abs(a-b)[clear_ice])<=1, "frozen ice must stay still"
+    assert np.count_nonzero((np.max(abs(a-b),axis=-1)>3)&clear_fall)>100, "waterfall must flow"
+    assert np.max(abs(a-base)[occluder])<=1, "no material applied over foreground occluder"
+    print("PASS production ice/cascade pixels: opaque authored depth, static ice, moving gravity-aligned flow, occluder")
+    # Same projection and hardware depth, 10x world scale. The far cliff
+    # now sits ~5,400 units from camera, where an ordinary fall faded out.
+    # Scale inverse projection depth consistently, then compare only fall pixels.
+    verts[:,4:7]*=10.
+    params[0,:3]*=10.;params[4,1]*=10.
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    short=draw(.5)
+    verts[6:,7]=5.0625
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    distant=draw(.5);moving=draw(.86)
+    assert np.max(abs(short[clear_fall]-base[clear_fall]))<=1, "ordinary distant fall should fade"
+    assert np.count_nonzero((np.max(abs(distant-base),axis=-1)>4)&clear_fall)>150, "perimeter cascade remains visible at lake scale"
+    assert np.count_nonzero((np.max(abs(distant-moving),axis=-1)>3)&clear_fall)>100, "distant cascade still flows"
+    assert np.max(abs(distant-base)[occluder])<=1, "distant cascade respects depth"
+    verts[:,4:7]/=10.;verts[6:,7]=5.
+    params[0,:3]/=10.;params[4,1]/=10.
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    print("PASS distant Lake Hylia curtain: visible and flowing at ~5400 world units, preserved depth")
+    if preview:
+        from PIL import Image,ImageDraw,ImageFont
+        path=Path(preview);path.parent.mkdir(parents=True,exist_ok=True)
+        gap=8; labelh=34
+        sheet=Image.new("RGB",(2*w+gap,h+labelh+62),(19,23,29))
+        pen=ImageDraw.Draw(sheet); font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",17)
+        small=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",14)
+        for n,(im,label) in enumerate(((base,"Original synthetic native-like material"),(a,"Dynamic Ice + Waterfall • production shader"))):
+            x=n*(w+gap);pen.text((x+9,8),label,font=font,fill=(235,240,243))
+            sheet.paste(Image.fromarray(im.astype(np.uint8)[::-1]),(x,labelh))
+        pen.text((10,h+labelh+10),"OFFLINE GPU MATERIAL DIAGNOSTIC • stationary crystal seams & frost / descending translucent water ribbons",font=small,fill=(222,229,234))
+        pen.text((10,h+labelh+31),"Original generic geometry/color/depth snapshot; not an in-game capture or new authored game mesh.",font=small,fill=(169,193,206))
+        sheet.save(path)
+        print("Wrote ice/cascade material review:",path)
+    if motion:
+        from PIL import Image,ImageDraw,ImageFont
+        path=Path(motion); path.mkdir(parents=True,exist_ok=True)
+        font=ImageFont.truetype("DejaVuSans.ttf",15)
+        for frame in range(72):
+            image=Image.new("RGB",(w,h+58),(19,23,29))
+            image.paste(Image.fromarray(draw(frame/24.).astype(np.uint8)[::-1]),(0,32))
+            pen=ImageDraw.Draw(image)
+            pen.text((10,8),"Production shader • waterfall flow / static crystalline ice",font=font,fill=(235,240,243))
+            pen.text((10,h+39),"Offline synthetic geometry • not an in-game capture",font=font,fill=(169,193,206))
+            image.save(path/f"frame_{frame:03d}.png")
+        print("Wrote 72 production material motion frames:",path)
+    g("BindFramebuffer",None,U,U)(0x8D40,0)
+    g("Disable",None,U)(0x0B71);g("DepthMask",None,B)(True)
+    g("DeleteFramebuffers",None,I,P)(1,C.byref(fbo))
+    g("DeleteTextures",None,I,P)(2,attachments)
+    g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va))
+    g("DeleteTextures",None,I,P)(3,textures)
+    return dict(w=w,h=h,eye=eye,right=right,up=up,forward=forward,sx=sx,sy=sy,dirs=dirs,A=A,Bz=Bz,depth=depth,base=a)
 
 
 def pixel_fixture(g,prog,waves,preview=None):
@@ -294,7 +491,7 @@ def pixel_fixture(g,prog,waves,preview=None):
     g("DeleteTextures",None,I,P)(3,textures)
 
 
-def fog_pixel_fixture(g,prog,waves):
+def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     """Render exact shared fullscreen fog against a synthetic depth/color
     snapshot; test off, foreground clipping, local lights, waking, water and
     deterministic advection. No game geometry or protected assets are used."""
@@ -320,6 +517,15 @@ def fog_pixel_fixture(g,prog,waves):
     wall=(wallD<ground)&(abs(wp[...,0])<.21)&(wp[...,2]>1.)&(wp[...,2]<2.9)
     sceneD=np.where(wall,wallD,ground)
     rgb=np.empty((h,w,4),np.uint8); rgb[:]=(35,65,35,255); rgb[wall]=(200,40,20,255)
+    if scene is not None:
+        w,h=scene["w"],scene["h"]
+        eye,forward,right,up=scene["eye"],scene["forward"],scene["right"],scene["up"]
+        sx,sy,A,Bz,dirs=scene["sx"],scene["sy"],scene["A"],scene["Bz"],scene["dirs"]
+        sceneD=scene["depth"]
+        ground=np.minimum(100.,-eye[2]/np.minimum(dirs[...,2],-.00001))
+        pos=eye+dirs*ground[...,None]
+        wall=np.zeros_like(sceneD,dtype=bool)
+        rgb=np.empty((h,w,4),np.uint8);rgb[...,:3]=scene["base"];rgb[...,3]=255
     depth=np.ascontiguousarray((A+Bz/sceneD+1)*.5,dtype=np.float32)
     terrain=np.zeros((128,128,4),np.float32);terrain[...,2]=1.
     gy,gx=np.meshgrid((np.arange(128)+.5)*.5-32,(np.arange(128)+.5)*.5-32,indexing="ij")
@@ -354,17 +560,20 @@ def fog_pixel_fixture(g,prog,waves):
     low=ground<43.
     clear=low&~wall
     base=rgb[...,:3].astype(np.int16)
-    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True):
+    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None):
         terrain.fill(0.)
         terrain[...,2]=1. if valid else 0.
         terrain[...,1]=1. if water else 0.
         if wake: terrain[...,3]=np.clip(1.2-np.hypot(gx*.4,gy*.18),0.,1.)
+        if wake_map is not None: terrain[...,3]=wake_map
+        if scene is not None:
+            terrain[...,2]=((abs(gx)<3.8)&(gy>-3.7)&(gy<4.1)).astype(np.float32)
         g("ActiveTexture",None,U)(0x84C3);g("BindTexture",None,U,U)(0x0DE1,textures[3])
         g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,128,128,0x1908,0x1406,terrain.ctypes.data)
         u=np.zeros((16,4),np.float32)
         u[0]=(*eye,time);u[1]=(*right,sx);u[2]=(*up,sy);u[3]=(*forward,1)
         u[4]=(A,Bz,1/w,1/h);u[5]=(.5,.5,.5,.5)
-        u[6]=(.29,.31,.43,3.);u[7]=(amount,.3,-32.,-32.)
+        u[6]=(.29,.31,.43,4. if cold else 3.);u[7]=(amount,.3,-32.,-32.)
         if light is not None: u[8]=(light,1.,.65,5.);u[12]=(1.,.65,.2,0.)
         loc=g("GetUniformLocation",I,U,S)(prog,b"params[0]")
         g("Uniform4fv",None,I,I,P)(loc,16,u.ctypes.data)
@@ -373,6 +582,61 @@ def fog_pixel_fixture(g,prog,waves):
         g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,frame.ctypes.data)
         assert g("GetError",U)()==0
         return frame[...,:3].astype(np.int16)
+    if scene is not None:
+        from PIL import Image,ImageDraw,ImageFont
+        font=ImageFont.truetype("DejaVuSans.ttf",16)
+        def position(t):
+            return np.array([-2.6+min(1.,max(0.,t)/2.6)*4.3,-.6,0.])
+        def proxy(t):
+            p=position(t)
+            # Original capsule-like moving marker represented by three analytic spheres,
+            # with actual ray depth so the fog cannot paint in front of occluders.
+            rr=rgb.copy(); dep=sceneD.copy()
+            aa=(dirs*dirs).sum(-1)
+            for z,r,col in ((.35,.32,(34,61,74)),(.78,.30,(42,85,101)),(1.14,.21,(123,160,169))):
+                center=p+np.array([0.,0.,z]); delta=center-eye
+                bb=(dirs*delta).sum(-1); cc=(delta*delta).sum()-r*r
+                disc=bb*bb-aa*cc
+                d=(bb-np.sqrt(np.maximum(0.,disc)))/aa
+                hit=(disc>=0)&(d>0)&(d<dep)
+                hitpos=eye+dirs*d[...,None]
+                normal=(hitpos-center)/r
+                shade=np.clip(.70+.30*normal[...,2]-.15*normal[...,1],.46,1.12)
+                rr[hit,:3]=(np.array(col)*shade[...,None])[hit].astype(np.uint8)
+                dep[hit]=d[hit]
+            dd=np.ascontiguousarray((A+Bz/dep+1)*.5,dtype=np.float32)
+            for i,arr,fmt,ty in ((0,rr,0x1908,0x1401),(1,dd,0x1903,0x1406)):
+                g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,textures[i])
+                g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,w,h,fmt,ty,arr.ctypes.data)
+        def frame(t,interact=True):
+            proxy(t)
+            m=np.zeros((128,128),np.float32)
+            if interact:
+                for k in range(13):
+                    age=k*.14; p=position(t-age)
+                    if t-age<0: continue
+                    radius=1.35+age*.34
+                    strength=.96*max(0.,1-age/2.4)
+                    d=np.hypot(gx-p[0],gy-p[1])/radius
+                    m=np.maximum(m,strength*np.clip(1-d*d,0.,1.)**2)
+            return Image.fromarray(draw(time=t,cold=True,wake_map=m).astype(np.uint8)[::-1])
+        if preview:
+            sheet=Image.new("RGB",(2*w+8,h+87),(19,23,29)); pen=ImageDraw.Draw(sheet)
+            for i,(label,img) in enumerate((("Cold mist • without disturbance",frame(1.65,False)),("Cold mist • moving proxy & wake",frame(1.65,True)))):
+                x=i*(w+8); pen.text((x+10,8),label,font=font,fill=(235,240,243));sheet.paste(img,(x,34))
+            pen.text((10,h+45),"Production cold mist over the shared crystalline material • original geometry and synthetic wake grid",font=font,fill=(220,229,236))
+            pen.text((10,h+65),"Offline GPU diagnostic, not an in-game frame. Actual runtime wake packet tested separately.",font=font,fill=(177,193,205))
+            sheet.save(preview)
+        if motion:
+            path=Path(motion);path.mkdir(parents=True,exist_ok=True)
+            for i in range(64):
+                img=Image.new("RGB",(w,h+58),(19,23,29));img.paste(frame(i/24.),(0,32))
+                pen=ImageDraw.Draw(img);pen.text((10,8),"Production cold mist • moving proxy clears a low trail",font=font,fill=(235,240,243))
+                pen.text((10,h+39),"Offline synthetic geometry / grid • not in-game capture",font=font,fill=(177,193,205))
+                img.save(path/f"frame_{i:03d}.png")
+        print("Wrote cold mist diagnostic")
+        g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
+        return
     off=draw(0.)
     assert np.max(abs(off-base))<=1, "Fog off must equal original colors"
     fog=draw()
@@ -391,6 +655,12 @@ def fog_pixel_fixture(g,prog,waves):
     assert lum[clear&(pos[...,0]>.5)].mean()<0
     animated=draw(time=6.)
     assert np.sum(np.any(animated!=fog,axis=-1)&clear)>100, "World noise advects on logic time"
+    cold=draw(cold=True)
+    cold_wake=draw(cold=True,wake=True)
+    assert np.abs(cold-base)[clear].mean()>np.abs(fog-base)[clear].mean(), "Cold mist should be visible over frozen ground"
+    assert np.abs(cold_wake-base)[clear].mean()<np.abs(cold-base)[clear].mean(), "Cold wake must clear mist"
+    assert np.max(abs(cold[wall]-base[wall]))<=3, "Cold mist must obey foreground depth"
+    assert np.max(abs(draw(0.,cold=True)-base))<=1
     print(f"PASS fog pixel fixture: {np.sum(delta[clear]>10)} affected ground pixels, depth cap, no-receiver/off exact, wake, thinner open water, moving lights and advection")
     g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
 
@@ -430,6 +700,10 @@ def compile_hlsl(sources):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview",type=Path,help="optional original courtyard shader review PNG")
+    parser.add_argument("--surface-preview",type=Path,help="optional original ice/cascade material review PNG")
+    parser.add_argument("--surface-motion",type=Path,help="optional 72-frame production shader animation directory")
+    parser.add_argument("--cold-preview",type=Path,help="optional cold ice mist comparison PNG (use with surface preview)")
+    parser.add_argument("--cold-motion",type=Path,help="optional cold mist motion frames (use with surface preview)")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -454,14 +728,14 @@ int main() {
                         "-I"+str(ROOT/"libultraship/include"),
                         str(source), "-o", str(d/"emit")], check=True)
         subprocess.run([str(d/"emit")], cwd=d, check=True)
-        compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview)
+        scene=compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview, surface_preview=args.surface_preview, surface_motion=args.surface_motion)
         backend = d/"gl_backend.so"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-shared", "-fPIC",
                         "-I"+str(ROOT/"libultraship/include"),
                         str(ROOT/"tests/seasonal_ground_cover/field_fog_gl_backend_test.cpp"),
                         "-l:libGL.so.1", "-o", str(backend)], check=True)
         compile_gl((d/"vs.glsl").read_bytes(), (d/"fog.glsl").read_bytes(), (d/"waves.bin").read_bytes(),
-                   fog=True, backend=backend)
+                   fog=True, backend=backend, cold_preview=args.cold_preview, cold_motion=args.cold_motion, surface_scene=scene)
         compile_hlsl([(p.stem,p.read_bytes()) for p in (d/"direct.hlsl",d/"ms.hlsl",d/"fog_direct.hlsl",d/"fog_ms.hlsl")])
 
 

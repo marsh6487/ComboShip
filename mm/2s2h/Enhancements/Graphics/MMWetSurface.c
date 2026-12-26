@@ -250,10 +250,11 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
     if (!FieldFogHost_PointValid(position.x, position.y, position.z))
         return false;
     const u16 amount = FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85));
-    const u16 rain = MMWeather_SeasonForPlay(play) == SEASON_WINTER ? 0 : Rain(play);
+    const bool cold = MMWeather_SeasonForPlay(play) == SEASON_WINTER;
+    const u16 rain = cold ? 0 : Rain(play);
     gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
     gSPFieldGrass((*cursor)++, 27, (u16)(s16)position.x, PackPair((s16)position.y, (s16)position.z));
-    gSPFieldGrass((*cursor)++, 28, 1, ((u32)(u16)play->sceneId << 16) | (u16)play->roomCtx.curRoom.num);
+    gSPFieldGrass((*cursor)++, 28, cold ? 3 : 1, ((u32)(u16)play->sceneId << 16) | (u16)play->roomCtx.curRoom.num);
     ChosenLight lights[MM_WET_SURFACE_LIGHTS];
     NearbyLights(play, lights);
     for (u16 i = 0; i < MM_WET_SURFACE_LIGHTS; ++i) {
@@ -270,7 +271,8 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
 
     // Water is an independent receiver even when the dynamic water option is off.
     const CollisionHeader* header = play->colCtx.colHeader;
-    if (!MMWeather_IsWinterWater(play) && header && header->waterBoxes) {
+    const bool frozen = cold && MMWeather_IsWinterWater(play);
+    if (header && header->waterBoxes) {
         unsigned count = 0;
         for (int i = 0; i < header->numWaterBoxes && count < 32; ++i) {
             const WaterBox* box = &header->waterBoxes[i];
@@ -282,7 +284,7 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
                 continue;
             }
             ++count;
-            gSPFieldGrass((*cursor)++, 34, 0, (s32)box->minPos.y);
+            gSPFieldGrass((*cursor)++, 34, frozen ? 1 : 0, (s32)box->minPos.y);
             gSPFieldGrass((*cursor)++, 35, box->xLength, (s32)box->minPos.x);
             gSPFieldGrass((*cursor)++, 36, box->zLength, (s32)box->minPos.z);
         }

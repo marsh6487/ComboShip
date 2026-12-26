@@ -102,7 +102,7 @@ int main(void) {
       unsigned oldWarp = warpCalls;
       Play_DrawOverlayElements(&play);
       unsigned expected = (warp == 0) + 4 + (warp != 0);
-      unsigned visible = hidden ? 1 : expected;
+      unsigned visible = hidden ? expected - 1 : expected;
       REQUIRE(pauseCalls == oldPause + (warp == 0));
       REQUIRE(hudCalls == oldHud + 1 && messageCalls == oldMessage + 1 &&
               lightsCalls == oldLights + 1);
@@ -127,11 +127,11 @@ int main(void) {
   Play_DrawOverlayElements(&play);
   REQUIRE(gfx.overlay.p ==
           overlay +
-              5); /* Four native exit-fade commands plus world warp effect. */
+              8); /* Four fade commands, message, box and warp/world effects (no passive HUD). */
   bool fadeFound = false;
   for (Gfx *command = overlay; command < gfx.overlay.p; ++command)
     fadeFound |= (command->words.w0 >> 24) == G_FILLRECT;
   REQUIRE(fadeFound);
-  puts("PASS native OoT overlay boundary: hidden HUD/message/pause/warp/box "
-       "draws retain state and tail allocations");
+  puts("PASS native OoT overlay boundary: passive HUD hidden, message/pause/warp/box "
+       "visible, state and tail allocations retained");
 }

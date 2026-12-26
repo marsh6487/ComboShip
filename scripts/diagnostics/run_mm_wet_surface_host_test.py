@@ -36,7 +36,9 @@ def main():
         run([str(field_executable)])
         for source in ("mm/src/code/z_play.c",
                        "mm/src/overlays/actors/ovl_Bg_Fu_Mizu/z_bg_fu_mizu.c",
-                       "mm/src/overlays/actors/ovl_Bg_Goron_Oyu/z_bg_goron_oyu.c"):
+                       "mm/src/overlays/actors/ovl_Bg_Goron_Oyu/z_bg_goron_oyu.c",
+                       "mm/src/overlays/actors/ovl_Bg_Dblue_Waterfall/z_bg_dblue_waterfall.c",
+                       "mm/src/overlays/actors/ovl_Bg_Icefloe/z_bg_icefloe.c"):
             run([*compiler, *flags, "-fsyntax-only", str(ROOT / source)])
     native = (ROOT / "mm/src/code/z_play.c").read_text()
     scene = native.index("Scene_Draw(this);", native.index("void Play_DrawMain"))

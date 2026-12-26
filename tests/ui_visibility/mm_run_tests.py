@@ -9,6 +9,7 @@ for name in ['mm_input_test.py','mm_draw_test.py','mm_interface_test.py','mm_but
              'mm_autosave_test.py',
              'mm_title_card_test.py',
              'mm_daytelop_test.py',
+             'mm_modal_test.py',
              'mm_diagnostics_test.py',
              'mm_native_syntax.py']:
     subprocess.run([sys.executable,'-B',str(Path(__file__).with_name(name))],cwd=ROOT,check=True)

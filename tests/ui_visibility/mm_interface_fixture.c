@@ -23,7 +23,9 @@ static int minimal, enabled, hidden, minimapDisabled;
 static bool banjoEquipped;
 static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
     minigames, timers;
-static int photoStarts, compressed, hooks;
+static int photoStarts, compressed, hooks, storyDraws;
+static Gfx* storyCommand;
+static Gfx* clockCommand;
 static int keyStrip, keyStripRight, keyIconDraws, keyDigitDraws;
 static int pickupCounter, hideWallet, rupeeIconDraws, rupeeLayoutRecords;
 static Color_RGBA8 rupeeIconPrim;
@@ -119,6 +121,8 @@ void Interface_DrawAButton(PlayState *play) { ++aLabels; }
 void Interface_DrawPauseMenuEquippingIcons(PlayState *play) {}
 void Interface_DrawClock(PlayState *play) {
   ++clocks;
+  clockCommand = play->state.gfxCtx->overlay.p;
+  clockCommand->words.w0 = 0x12345678u;
   ++play->state.gfxCtx->overlay.p;
 }
 void Interface_DrawPerfectLetters(PlayState *play) {}
@@ -138,7 +142,11 @@ void Play_CompressI8ToI5(void *input, void *output, size_t size) {
 void Prerender_DrawBackground2D(Gfx **p, void *image, void *tlut, u16 width,
                                 u16 height, u8 fmt, u8 siz, u16 tt, u16 tw,
                                 f32 x, f32 y, f32 scaleX, f32 scaleY,
-                                u32 flags) {}
+                                u32 flags) {
+  ++storyDraws;
+  storyCommand = (*p)++;
+  storyCommand->words.w0 = 0x12344321u;
+}
 uint32_t SysUcode_GetUCode(void) { return 0; }
 s16 Inventory_GetSkullTokenCount(s16 scene) { return 0; }
 bool MmHudLayout_IsEditing(void) { return layoutEditing; }
@@ -307,10 +315,30 @@ int main(void) {
     Interface_Draw(&play);
     assert(photoStarts == oldPhoto + 1 && sPictoState == PICTO_BOX_STATE_PHOTO);
     assert(clocks == oldClock + 1 && hearts == 4 && buttons == 3);
-    assert(hidden ? gfx.overlay.p == start : gfx.overlay.p > start);
+    assert(gfx.overlay.p > start); // The active keep/discard photo remains visible.
     play.actorCtx.flags &= ~ACTORCTX_FLAG_PICTO_BOX_ON;
     Interface_Draw(&play);
     assert(compressed == hide + 1 && sPictoState == PICTO_BOX_STATE_OFF);
+    // Returning to gameplay restores passive suppression without changing the bit.
+    start = gfx.overlay.p;
+    Interface_Draw(&play);
+    assert(hidden ? gfx.overlay.p == start : gfx.overlay.p > start);
+    assert(UiVisibility_IsHidden() == hidden);
+    // Lens controls render only in the native pictograph lens state.
+    sPictoState = PICTO_BOX_STATE_LENS;
+    start = gfx.overlay.p;
+    Interface_Draw(&play);
+    assert(gfx.overlay.p > start);
+    sPictoState = PICTO_BOX_STATE_OFF;
+    // Grandmother's story image is retained; no HUD commands leak around it.
+    play.interfaceCtx.storyDmaStatus = STORY_DMA_DONE;
+    int priorStory = storyDraws;
+    start = gfx.overlay.p;
+    Interface_Draw(&play);
+    assert(storyDraws == priorStory + 1 && storyCommand >= start && storyCommand < gfx.overlay.p);
+    assert(storyCommand->words.w0 == 0x12344321u);
+    if (hidden) assert(clockCommand >= gfx.overlay.p);
+    play.interfaceCtx.storyDmaStatus = STORY_DMA_IDLE;
     play.interfaceCtx.screenFillAlpha = 80;
     start = gfx.overlay.p;
     Interface_Draw(&play);
@@ -373,5 +401,5 @@ int main(void) {
   puts("PASS native rupee icon colors, editor layout, optional hiding and shop override");
   puts("PASS dungeon key strip uses the Keys editor position and visibility");
   puts("PASS complete MM Interface_Draw: Minimal conditions, True priority, "
-       "photo/clock progress, fade and restore");
+       "story/photo retention, passive HUD/clock suppression, fade and restore");
 }

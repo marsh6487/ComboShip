@@ -23,25 +23,37 @@ inline bool DrawPlacementControls() {
         changed = true;
     }
 
-    int x = CVarGetInteger(kOffsetXCvar, 0);
-    int y = CVarGetInteger(kOffsetYCvar, 0);
+    int presentation = static_cast<int>(ReadStyle(CVarGetInteger(kStyleCvar, 0)));
+    const auto style = EffectiveStyle(presentation, { showGraphic || !showName, showName });
+    const auto* xCvar = OffsetX(style);
+    const auto* yCvar = OffsetY(style);
+    int x = CVarGetInteger(xCvar, 0);
+    int y = CVarGetInteger(yCvar, 0);
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
     if (ImGui::InputInt("X Offset", &x)) {
-        CVarSetInteger(kOffsetXCvar, x);
+        CVarSetInteger(xCvar, x);
         changed = true;
     }
-    ImGui::SetItemTooltip("Negative values move left from the bottom-right anchor.");
+    ImGui::SetItemTooltip(style == Style::Travel ? "Positive values move right from the upper-left anchor."
+                                                 : "Negative values move left from the bottom-right anchor.");
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
     if (ImGui::InputInt("Y Offset", &y)) {
-        CVarSetInteger(kOffsetYCvar, y);
+        CVarSetInteger(yCvar, y);
         changed = true;
     }
-    ImGui::SetItemTooltip("Negative values move up from the bottom-right anchor.");
+    ImGui::SetItemTooltip(style == Style::Travel ? "Positive values move down from the upper-left anchor."
+                                                 : "Negative values move up from the bottom-right anchor.");
     if (ImGui::Button("Reset Position") && (x != 0 || y != 0)) {
-        CVarSetInteger(kOffsetXCvar, 0);
-        CVarSetInteger(kOffsetYCvar, 0);
+        CVarSetInteger(xCvar, 0);
+        CVarSetInteger(yCvar, 0);
         changed = true;
     }
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    if (ImGui::Combo(kStyleLabel, &presentation, kStyleNames.data(), static_cast<int>(kStyleNames.size()))) {
+        CVarSetInteger(kStyleCvar, presentation);
+        changed = true;
+    }
+    ImGui::SetItemTooltip("%s", kStyleTooltip);
     ImGui::PopID();
     return changed;
 }

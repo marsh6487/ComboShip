@@ -19,7 +19,7 @@ SaveContext gSaveContext;
 PlayState* gPlayState;
 int zoraWaterLook;
 uintptr_t gSegments[NUM_SEGMENTS];
-static int dynamicWater;
+static int dynamicWater, dynamicIce, dynamicFalls;
 static int alwaysThawed, legacyIce, registrations, deletions, alive[2], causticY;
 static int previewSeason = -2, waterScrolls, frozenWaterScrolls;
 static PlayState play;
@@ -34,6 +34,8 @@ static const void* registeredHeader;
 const void* sZorasDomainEntranceTextures[] = { gZorasDomainDayEntranceTex, gZorasDomainNightEntranceTex };
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (!strcmp(name, "gEnhancements.Graphics.DynamicIce")) return dynamicIce;
+    if (!strcmp(name, "gEnhancements.Graphics.DynamicWaterfalls")) return dynamicFalls;
     if (!strcmp(name, CVAR_ENHANCEMENT("FieldWater.Enabled"))) {
         return dynamicWater;
     }
@@ -174,15 +176,20 @@ static void CheckDraw(BgSpot07Taki* actor, int frozen) {
     int markers = 0;
     for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
         if (cmd->words.w0 >> 24 == G_FIELD_GRASS) {
-            REQUIRE(((cmd->words.w0 >> 16) & 255) == (markers ? 8 : 7));
+            const int field = (cmd->words.w0 >> 16) & 255;
+            if (field == FIELD_SURFACE_POLICY) {
+                REQUIRE(SeasonScene_DriesRoomPools(&play) && (cmd->words.w0 & FIELD_ROOM_DRY));
+                continue;
+            }
+            REQUIRE(field == (markers ? 8 : 7));
             if (!markers) {
                 REQUIRE(cmd->words.w0 & 4096);
-                REQUIRE(cmd[1].words.w1 == (uintptr_t)water);
+                REQUIRE(cmd[SeasonScene_DriesRoomPools(&play) ? 2 : 1].words.w1 == (uintptr_t)water);
             }
             ++markers;
         }
     }
-    REQUIRE(markers == (dynamicWater && !frozen ? 2 : 0));
+    REQUIRE(markers == ((dynamicWater || SeasonScene_DriesRoomPools(&play)) && !frozen ? 2 : 0));
     REQUIRE(HasList(opaque, gfx.polyOpa.p, ice) == frozen);
     REQUIRE(alive[type] == frozen);
     REQUIRE(!memcmp(&gSaveContext, &saveBefore, sizeof(gSaveContext)));
@@ -341,6 +348,7 @@ static void RoomSurfaces(void) {
             FieldGrass_InScene(SCENE_ZORAS_RIVER) && FieldGrass_InScene(SCENE_LON_LON_RANCH) &&
             !FieldGrass_InScene(SCENE_ZORAS_DOMAIN) && !FieldGrass_InScene(SCENE_STABLE));
     Configure(0, -1, 0, 0);
+    play.sceneNum = SCENE_HYRULE_FIELD;
     WaterBox boxes[] = {
         { .room = 3, .xMin = 70000, .ySurface = -115, .zMin = -73000, .xLength = 200, .zLength = 530 },
         { .room = -1, .xLength = 80, .zLength = 80, .ySurface = -32000 },
@@ -362,7 +370,81 @@ static void RoomSurfaces(void) {
     cursor = translucent;
     REQUIRE(!SceneWater_BeginRoom(&play, &cursor, 2) && cursor == translucent);
     REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 4);
+    // Only saved Winter, not a weather preview, receives seasonal ice packets.
+    dynamicIce = 1;
+    dynamicWater = 0;
+    Configure(0, SEASON_WINTER, 0, 0);
+    play.sceneNum = SCENE_ZORAS_RIVER;
+    play.colCtx.colHeader = &header;
+    cursor = translucent;
+    REQUIRE(SceneWater_Enabled(&play) && SceneWater_BeginRoom(&play, &cursor, 0));
+    REQUIRE(cursor == translucent + 4 && (translucent[0].words.w0 & FIELD_SURFACE_ICE));
+    Configure(0, SEASON_SPRING, 0, 0);
+    play.sceneNum = SCENE_ZORAS_RIVER;
+    previewSeason = SEASON_WINTER;
+    REQUIRE(!SceneWater_Enabled(&play));
+    previewSeason = -2;
+    Configure(0, SEASON_WINTER, 1, 0);
+    REQUIRE(!SceneWater_Enabled(&play));
+    dynamicIce = 0;
+    dynamicWater = 1;
     play.colCtx.colHeader = NULL;
+    // Authored waterfalls have no waterbox; falling water is independent of
+    // horizontal dynamic water. Summer drying is independent of ALL shaders.
+    dynamicWater = 0;
+    dynamicIce = 0;
+    dynamicFalls = 1;
+    Configure(0, SEASON_SPRING, 0, 0);
+    const int scenes[] = { SCENE_LAKE_HYLIA, SCENE_KOKIRI_FOREST, SCENE_GERUDO_VALLEY, SCENE_ZORAS_DOMAIN };
+    for (unsigned i = 0; i < ARRAY_COUNT(scenes); ++i) {
+        play.sceneNum = scenes[i];
+        cursor = translucent;
+        REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 2);
+        REQUIRE((translucent[1].words.w0 & 65535) == FIELD_ROOM_FALL);
+    }
+    // The author's impact subtree is nested in the native high-water
+    // display list. Route its exact texture identities when only falls are on.
+    play.sceneNum = SCENE_LAKE_HYLIA;
+    gfx.polyXlu.p = translucent;
+    SceneWater_DrawSurface(&play, scroll, false);
+    REQUIRE(gfx.polyXlu.p == translucent + 4 && HasList(translucent, gfx.polyXlu.p, scroll));
+    REQUIRE((translucent[0].words.w0 & FIELD_SURFACE_ACTOR) &&
+            !(translucent[0].words.w0 & FIELD_SURFACE_FALL) &&
+            (translucent[1].words.w0 & 65535) == FIELD_ROOM_FALL);
+    dynamicWater = 1;
+    gfx.polyXlu.p = translucent;
+    SceneWater_DrawSurface(&play, scroll, false);
+    REQUIRE(gfx.polyXlu.p == translucent + 4 &&
+            (translucent[1].words.w0 & 65535) == (FIELD_ROOM_FALL | FIELD_ROOM_WATER));
+    dynamicWater = 0;
+    dynamicFalls = 0;
+    gfx.polyXlu.p = translucent;
+    SceneWater_DrawSurface(&play, scroll, false);
+    REQUIRE(gfx.polyXlu.p == translucent + 1);
+    dynamicFalls = 1;
+    dynamicIce = 1;
+    Configure(0, SEASON_WINTER, 0, 0);
+    play.sceneNum = SCENE_LAKE_HYLIA;
+    gfx.polyXlu.p = translucent;
+    SceneWater_DrawSurface(&play, scroll, false);
+    REQUIRE(gfx.polyXlu.p == translucent + 4 && (translucent[0].words.w0 & FIELD_SURFACE_ICE) &&
+            (translucent[1].words.w0 & 65535) == FIELD_ROOM_WATER);
+    dynamicIce = 0;
+    dynamicFalls = 0;
+    Configure(0, SEASON_SUMMER, 0, 0);
+    for (unsigned i = 0; i < ARRAY_COUNT(scenes); ++i) {
+        play.sceneNum = scenes[i];
+        cursor = translucent;
+        REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 2);
+        REQUIRE((translucent[1].words.w0 & 65535) == FIELD_ROOM_DRY);
+    }
+    play.sceneNum = SCENE_GROTTOS;
+    cursor = translucent;
+    REQUIRE(!SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent);
+    Configure(0, SEASON_SUMMER, 1, 0);
+    REQUIRE(!SceneWater_BeginRoom(&play, &cursor, 0));
+    dynamicWater = 1;
+    puts("PASS authored room policies without water boxes; dry pools independent of shader toggles");
 }
 
 static void GrottoActorNoop(Actor* actor, PlayState* current) {

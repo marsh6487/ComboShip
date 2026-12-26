@@ -1622,6 +1622,14 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, CurrentSeasonHud::kShowNameLabel, WIDGET_CVAR_CHECKBOX)
         .CVar(CurrentSeasonHud::kShowNameCvar)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(CurrentSeasonHud::kShowNameTooltip));
+    static const std::unordered_map<int32_t, const char*> seasonCardStyles = {
+        { 0, CurrentSeasonHud::kStyleNames[0] }, { 1, CurrentSeasonHud::kStyleNames[1] }
+    };
+    AddWidget(path, CurrentSeasonHud::kStyleLabel, WIDGET_CVAR_COMBOBOX)
+        .CVar(CurrentSeasonHud::kStyleCvar)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CurrentSeasonHud::kEnabledCvar, 0); })
+        .Options(
+            ComboboxOptions().ComboMap(&seasonCardStyles).DefaultIndex(0).Tooltip(CurrentSeasonHud::kStyleTooltip));
     AddWidget(path, "Match HUD Key to Dungeon Color", WIDGET_CVAR_CHECKBOX)
         .CVar(DUNGEON_KEY_HUD_COLOR_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -1948,6 +1956,16 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Gradual rain puddles, drying and moving point-light reflections on supported outdoor ground and "
             "Clock Town paving. Requires a supported renderer."));
+    AddWidget(path, "Dynamic Ice", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicIce")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add crystalline highlights and frosted depth to supported existing ice and frozen seasonal surfaces. "
+            "Does not freeze liquid water or change collision."));
+    AddWidget(path, "Dynamic Waterfalls", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicWaterfalls")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add directional flowing water and foam to supported native waterfall surfaces. "
+            "Preserves existing geometry and collision."));
     AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.DynamicFog")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -2741,10 +2759,11 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, "True Hidden UI", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.TrueHiddenUI")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Press L while controlling Link to hide or show game UI and passive overlays, including messages "
-            "and pause menus. Menu and dialogue L inputs do not toggle visibility. Startup and file selection "
-            "remain visible. Takes priority over Minimal UI. Open application settings remain available; "
-            "turn this off here to return to your Minimal UI and minimap preferences."));
+            "Press L while controlling Link to hide or show the normal gameplay HUD and passive overlays. "
+            "Pause menus, dialogue, native day and location announcements, and the enabled weather card remain "
+            "visible. Menu and dialogue L inputs do not toggle visibility. Takes priority over Minimal UI. "
+            "Open the application menu to change settings or turn off to return to your Minimal UI and minimap "
+            "preferences."));
 
     // HUD Editor
     path = { "Enhancements", "HUD Editor", SECTION_COLUMN_1 };

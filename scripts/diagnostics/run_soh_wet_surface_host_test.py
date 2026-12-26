@@ -23,7 +23,13 @@ with tempfile.TemporaryDirectory(prefix="soh-wet-surface-") as temp:
     subprocess.run([*compiler,*flags,str(ROOT/"soh/tests/surface_wetness_state_test.c"),"-o",exe],check=True)
     subprocess.run([exe],check=True)
     for mode in (flags, [flag for flag in flags if flag != "-DCOMBO_BUILD"]):
-        subprocess.run([*compiler,*mode,"-fsyntax-only",str(ROOT/"soh/src/code/z_play.c")],check=True)
+        for source in ("src/code/z_play.c", "src/overlays/actors/ovl_Bg_Spot03_Taki/z_bg_spot03_taki.c",
+                       "src/overlays/actors/ovl_Bg_Spot07_Taki/z_bg_spot07_taki.c",
+                       "src/overlays/actors/ovl_Bg_Haka_Water/z_bg_haka_water.c",
+                       "src/overlays/actors/ovl_Bg_Ice_Objects/z_bg_ice_objects.c",
+                       "src/overlays/actors/ovl_Bg_Ice_Turara/z_bg_ice_turara.c",
+                       "src/overlays/actors/ovl_Bg_Ice_Shutter/z_bg_ice_shutter.c"):
+            subprocess.run([*compiler,*mode,"-fsyntax-only",str(ROOT/"soh"/source)],check=True)
 src = (ROOT/"soh/src/code/z_play.c").read_text()
 begin = src.index("wetSurface = (roomDrawFlags & 1) && SurfaceWetness_Begin")
 scene = src.index("Scene_Draw(play);",begin)

@@ -9952,7 +9952,8 @@ void Interface_Draw(PlayState* play) {
     s16 counterDigits[RUPEE_COUNTER_MAX_DIGITS];
     s16 magicAlpha;
     bool fullUi = Interface_IsFullUi(play);
-    MmUiDrawState uiDraw = MmUiDraw_Begin(play->state.gfxCtx, UiVisibility_IsHidden());
+    const bool hidePassiveUi = UiVisibility_IsHidden();
+    MmUiDrawState uiDraw = MmUiDraw_Begin(play->state.gfxCtx, hidePassiveUi);
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -9966,49 +9967,58 @@ void Interface_Draw(PlayState* play) {
         Interface_SetOrthoView(interfaceCtx);
 
         GameInteractor_ExecuteOnInterfaceDrawStart();
+    }
 
-        // Draw Grandma's Story
-        if (interfaceCtx->storyDmaStatus == STORY_DMA_DONE) {
-            gSPSegment(OVERLAY_DISP++, 0x07, interfaceCtx->storySegment);
+    CLOSE_DISPS(play->state.gfxCtx);
+    MmUiDraw_End(play->state.gfxCtx, uiDraw);
 
-            // #region 2S2H [Cosmetic] Account for different aspect ratios than 4:3
-            // When larger we want to render an additional black rectangle behind the 2d image
-            // to simulate black bars on the side that cover up the world
-            s16 newX = OTRGetRectDimensionFromLeftEdge(0);
-            if (newX < 0) {
-                gDPSetRenderMode(OVERLAY_DISP++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
-                gDPSetCombineMode(OVERLAY_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
-                gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 0, 0, 0, 255);
-                gDPFillWideRectangle(OVERLAY_DISP++, newX, 0, OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH),
-                                     SCREEN_HEIGHT);
-            }
-            // #endregion
+    // Grandma's Story is a narrative screen, not the passive gameplay HUD.
+    if (pauseCtx->debugEditor == DEBUG_EDITOR_NONE && interfaceCtx->storyDmaStatus == STORY_DMA_DONE) {
+        OPEN_DISPS(play->state.gfxCtx);
+        gSPSegment(OVERLAY_DISP++, 0x07, interfaceCtx->storySegment);
 
-            Gfx_SetupDL39_Opa(play->state.gfxCtx);
-
-            gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
-            gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
-
-            // Load in Grandma's Story
-            gSPLoadUcodeL(OVERLAY_DISP++, ucode_s2dex);
-            gfx = OVERLAY_DISP;
-            Prerender_DrawBackground2D(&gfx, sStoryTextures[interfaceCtx->storyType],
-                                       sStoryTLUTs[interfaceCtx->storyType], SCREEN_WIDTH, SCREEN_HEIGHT, G_IM_FMT_CI,
-                                       G_IM_SIZ_8b, 0x8000, 0x100, 0.0f, 0.0f, 1.0f, 1.0f, 0);
-            OVERLAY_DISP = gfx;
-            gSPLoadUcode(OVERLAY_DISP++, SysUcode_GetUCode());
-
-            gDPPipeSync(OVERLAY_DISP++);
-
-            // Fill the screen with a black rectangle
+        // #region 2S2H [Cosmetic] Account for different aspect ratios than 4:3
+        // When larger we want to render an additional black rectangle behind the 2d image
+        // to simulate black bars on the side that cover up the world
+        s16 newX = OTRGetRectDimensionFromLeftEdge(0);
+        if (newX < 0) {
             gDPSetRenderMode(OVERLAY_DISP++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
             gDPSetCombineMode(OVERLAY_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
-            gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 0, 0, 0, R_STORY_FILL_SCREEN_ALPHA);
-            // #region 2S2H [Cosmetic] Account for different aspect ratios than 4:3
+            gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 0, 0, 0, 255);
             gDPFillWideRectangle(OVERLAY_DISP++, newX, 0, OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH),
                                  SCREEN_HEIGHT);
         }
+        // #endregion
 
+        Gfx_SetupDL39_Opa(play->state.gfxCtx);
+
+        gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
+
+        // Load in Grandma's Story
+        gSPLoadUcodeL(OVERLAY_DISP++, ucode_s2dex);
+        gfx = OVERLAY_DISP;
+        Prerender_DrawBackground2D(&gfx, sStoryTextures[interfaceCtx->storyType], sStoryTLUTs[interfaceCtx->storyType],
+                                   SCREEN_WIDTH, SCREEN_HEIGHT, G_IM_FMT_CI, G_IM_SIZ_8b, 0x8000, 0x100, 0.0f, 0.0f,
+                                   1.0f, 1.0f, 0);
+        OVERLAY_DISP = gfx;
+        gSPLoadUcode(OVERLAY_DISP++, SysUcode_GetUCode());
+
+        gDPPipeSync(OVERLAY_DISP++);
+
+        // Fill the screen with a black rectangle
+        gDPSetRenderMode(OVERLAY_DISP++, G_RM_XLU_SURF, G_RM_XLU_SURF2);
+        gDPSetCombineMode(OVERLAY_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 0, 0, 0, R_STORY_FILL_SCREEN_ALPHA);
+        // #region 2S2H [Cosmetic] Account for different aspect ratios than 4:3
+        gDPFillWideRectangle(OVERLAY_DISP++, newX, 0, OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT);
+        CLOSE_DISPS(play->state.gfxCtx);
+    }
+
+    uiDraw = MmUiDraw_Begin(play->state.gfxCtx, hidePassiveUi);
+
+    OPEN_DISPS(play->state.gfxCtx);
+    if (pauseCtx->debugEditor == DEBUG_EDITOR_NONE) {
         if (fullUi ||
             gSaveContext.save.saveInfo.playerData.health != gSaveContext.save.saveInfo.playerData.healthCapacity) {
             LifeMeter_Draw(play);
@@ -10460,6 +10470,14 @@ void Interface_Draw(PlayState* play) {
         Interface_DrawMinigameIcons(play);
         Interface_DrawTimers(play);
     }
+
+    CLOSE_DISPS(play->state.gfxCtx);
+    MmUiDraw_End(play->state.gfxCtx, uiDraw);
+
+    // Active pictograph controls and the keep/discard preview are modal UI.
+    // They must remain visible even when the passive HUD is suppressed.
+    OPEN_DISPS(play->state.gfxCtx);
+
     // Draw pictograph focus icons
     if (sPictoState == PICTO_BOX_STATE_LENS) {
 
@@ -10561,10 +10579,6 @@ void Interface_Draw(PlayState* play) {
         }
     }
 
-    CLOSE_DISPS(play->state.gfxCtx);
-    MmUiDraw_End(play->state.gfxCtx, uiDraw);
-
-    OPEN_DISPS(play->state.gfxCtx);
     // Keep the native whole-screen gameover fade separate from UI visibility.
     // Draw over the entire screen (used in gameover)
     if (interfaceCtx->screenFillAlpha != 0) {

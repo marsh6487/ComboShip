@@ -1159,6 +1159,13 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CurrentSeasonHud::kShowNameCvar)
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(CurrentSeasonHud::kShowNameTooltip));
+    static const std::map<int32_t, const char*> seasonCardStyles = { { 0, CurrentSeasonHud::kStyleNames[0] },
+                                                                     { 1, CurrentSeasonHud::kStyleNames[1] } };
+    AddWidget(path, CurrentSeasonHud::kStyleLabel, WIDGET_CVAR_COMBOBOX)
+        .CVar(CurrentSeasonHud::kStyleCvar)
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CurrentSeasonHud::kEnabledCvar, 0); })
+        .Options(ComboboxOptions().ComboMap(seasonCardStyles).DefaultIndex(0).Tooltip(CurrentSeasonHud::kStyleTooltip));
     AddWidget(path, "Match HUD Key to Dungeon Color", WIDGET_CVAR_CHECKBOX)
         .CVar(DUNGEON_KEY_HUD_COLOR_CVAR)
         .RaceDisable(false)
@@ -1185,9 +1192,10 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "True Hidden UI", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("TrueHiddenUI"))
         .Options(CheckboxOptions().Tooltip(
-            "Press L while controlling Link to hide or show game UI, including pause menus and dialogue.\n"
-            "Menu and dialogue L inputs do not toggle visibility. Startup and file selection remain visible.\n"
-            "Takes priority over Minimal UI while enabled."));
+            "Press L while controlling Link to hide or show the normal gameplay HUD and passive overlays.\n"
+            "Pause menus, dialogue, native story and location announcements, and the enabled weather card remain "
+            "visible. Menu and dialogue L inputs do not toggle visibility. Takes priority over Minimal UI. "
+            "Open the application menu to change settings."));
     AddWidget(path, "Disable Hot/Underwater Warning Text", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableTunicWarningText"))
         .Options(CheckboxOptions().Tooltip("Disables warning text when you don't have the Goron/Zora Tunic on "
@@ -1350,6 +1358,18 @@ void SohMenu::AddMenuEnhancements() {
             "Rain gradually wets eligible outdoor ground, forming shallow reflective patches with ripples. "
             "Surfaces dry gradually; eligible ground also reflects nearby moving lights, even when dry. "
             "Uses desktop OpenGL or D3D11; separate from Dynamic Water."));
+    AddWidget(path, "Dynamic Ice", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicIce")
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add crystalline highlights and frosted depth to supported existing ice and frozen seasonal surfaces. "
+            "Does not freeze liquid water or change collision."));
+    AddWidget(path, "Dynamic Waterfalls", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicWaterfalls")
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add directional flowing water and foam to supported native waterfall surfaces. "
+            "Preserves existing geometry and collision."));
     AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DynamicFog"))
         .RaceDisable(false)

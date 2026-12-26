@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CurrentSeasonHudDraw.h"
+#include "../gui/WhatsNew.h"
 #include "CurrentSeasonHudTexture.h"
 #include "HudLayoutGeometry.h"
 #include "HudLayoutNative.h"
@@ -62,7 +63,13 @@ class Editor {
     void DrawStartButton() {
         const bool available = mCanEdit();
         ImGui::BeginDisabled(!available);
-        if (ImGui::Button("Edit HUD Layout")) {
+        bool pressed;
+        {
+            WhatsNew::Scope accent(nullptr, "Edit HUD Layout", CVarGetInteger(WhatsNew::kEnabledCvar, 1) != 0,
+                                   !available);
+            pressed = ImGui::Button("Edit HUD Layout");
+        }
+        if (pressed) {
             Start();
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -236,16 +243,19 @@ class Editor {
         // Keep a draggable sample available with both HUD settings disabled.
         const Season::DisplayOptions seasonDisplay{ CVarGetInteger(Season::kEnabledCvar, 0) || !showSeasonName,
                                                     showSeasonName };
-        const auto seasonPlacement = Season::Place(imageRect.height, clip, CVarGetInteger(Season::kOffsetXCvar, 0),
-                                                   CVarGetInteger(Season::kOffsetYCvar, 0), seasonDisplay);
+        const auto seasonStyle = Season::EffectiveStyle(CVarGetInteger(Season::kStyleCvar, 0), seasonDisplay);
+        const auto seasonPlacement =
+            Season::Place(imageRect.height, clip, CVarGetInteger(Season::OffsetX(seasonStyle), 0),
+                          CVarGetInteger(Season::OffsetY(seasonStyle), 0), seasonDisplay, seasonStyle);
         if (seasonPlacement) {
             const auto bounds = transform->ToNative(seasonPlacement->bounds);
             entries[HUD_LAYOUT_CURRENT_SEASON] =
                 Element{ Season::kLabel,
                          bounds,
-                         { Season::kOffsetXCvar, Season::kOffsetYCvar, nullptr, seasonPlacement->offsetX,
-                           seasonPlacement->offsetY, 0, Season::kBoundsWidth / bounds.width,
-                           seasonDisplay.Height() / bounds.height } };
+                         { Season::OffsetX(seasonStyle), Season::OffsetY(seasonStyle), nullptr,
+                           seasonPlacement->offsetX, seasonPlacement->offsetY, 0,
+                           Season::Width(seasonStyle) / bounds.width,
+                           Season::Height(seasonStyle, seasonDisplay) / bounds.height } };
         }
         if (mFocus != HUD_LAYOUT_COUNT && !entries[mFocus]) {
             mFocus = HUD_LAYOUT_COUNT;
@@ -307,10 +317,14 @@ class Editor {
                 if (!Season::HasGraphic(season)) {
                     season = 0;
                 }
-                const auto texture = seasonDisplay.showGraphic ? Season::LoadWeatherTexture(mGui.lock(), season)
-                                                               : static_cast<ImTextureID>(0);
-                Season::DrawInBounds(draw, box, season, ImGui::GetTime() + Season::kEntranceSeconds, seasonDisplay,
-                                     texture);
+                if (seasonStyle == Season::Style::Travel) {
+                    Season::DrawTravelInBounds(draw, box, season, seasonDisplay.showName);
+                } else {
+                    const auto texture = seasonDisplay.showGraphic ? Season::LoadWeatherTexture(mGui.lock(), season)
+                                                                   : static_cast<ImTextureID>(0);
+                    Season::DrawInBounds(draw, box, season, ImGui::GetTime() + Season::kEntranceSeconds, seasonDisplay,
+                                         texture);
+                }
             } else if (sample) {
                 DrawPreview(*draw, static_cast<HudLayoutId>(i), box);
             }

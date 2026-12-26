@@ -24,9 +24,9 @@ int main(void) {
   TitleCard_Update(&state,&card);
   TitleCard_Draw(&state,&card);
   assert(card.durationTimer==9-step);
-  assert(hidden ? gfx.overlay.p==overlay : gfx.overlay.p>overlay);
+  assert(gfx.overlay.p>overlay);
  }
- puts("PASS native MM title cards: normal, hidden, restored; duration continues");
+ puts("PASS native MM title cards stay visible through hidden-mode toggles; duration continues");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='mm-ui-titlecard-') as directory:

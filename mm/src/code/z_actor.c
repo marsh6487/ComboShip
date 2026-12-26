@@ -1084,9 +1084,7 @@ void TitleCard_Update(GameState* gameState, TitleCardContext* titleCtx) {
 }
 
 void TitleCard_Draw(GameState* gameState, TitleCardContext* titleCtx) {
-    if (UiVisibility_IsHidden()) {
-        return;
-    }
+    // Place/boss titles remain visible with True Hidden UI.
     if (titleCtx->alpha != 0) {
         s32 width = titleCtx->width;
         s32 height = titleCtx->height;

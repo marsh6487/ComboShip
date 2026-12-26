@@ -36,7 +36,8 @@ class RecordingBackend : public BackendDefaults {
     bool recording = true;
 #ifdef GFX_HAS_FIELD_WATER
     bool acceptWater = true;
-    size_t waterVertices = 0;
+    size_t waterVertices = 0, materialDraws = 0, nativeBeforeMaterial = 0;
+    float lastMaterial = 0.f;
 #ifdef GFX_HAS_FIELD_WETNESS
     size_t wetVertices = 0, wetDraws = 0, opaqueBeforeWet = 0;
     FieldWater::Uniforms wetParams{};
@@ -48,6 +49,12 @@ class RecordingBackend : public BackendDefaults {
     std::vector<std::array<float,4>> fogMap;
 #endif
     bool DrawFieldWater(const FieldWater::Batch& batch) override {
+        if (batch.OverlayMode()) {
+            ++materialDraws;
+            nativeBeforeMaterial=triangles;
+            lastMaterial=batch.vertices.front().material;
+            assert(!batch.lightMode && "ice/fall always read native snapshot");
+        }
 #ifdef GFX_HAS_FIELD_FOG
         if (batch.FogMode()) {
             ++fogDraws;
@@ -2193,6 +2200,198 @@ static void fieldWaterTest() {
         w.pools[0].x = 0;
         require(!w.IsSurface(a,b,c,false,true,pool), "Lost Woods still requires the pool bounds");
     }
+    {
+        using B=FieldWater::Batch;
+        struct P { float wx, wy, wz; };
+        const P a{0,0,0}, b{60,0,0}, flat{0,0,60}, steep{0,60,0}, outside{600,0,600};
+        B w;
+        w.Begin(205|FIELD_SURFACE_ACTOR|FIELD_SURFACE_FALL|FIELD_SURFACE_ONLY,0,0);
+        require(w.Material(a,b,steep,false,true,"known fall",false)==5.f &&
+                w.Material(a,b,flat,false,true,"known fall",false)<0.f &&
+                w.Material(a,b,a,false,true,"known fall",false)<0.f,
+                "fall is restricted to steep nondegenerate faces in exclusive actor list");
+        w.Begin(205|FIELD_SURFACE_ACTOR|FIELD_SURFACE_FALL,0,0);
+        require(w.Material(a,b,flat,false,true,"water",false)==0.f,
+                "cascade may retain horizontal liquid path when separately enabled");
+        w.Begin(205|FIELD_SURFACE_ACTOR|FIELD_SURFACE_ICE|FIELD_SURFACE_ONLY,0,0);
+        require(w.Material(a,b,steep,false,true,"ice block",true)==6.f &&
+                w.Material(a,b,flat,false,true,"frozen ice",false)==4.f,
+                "authored ice covers explicit opaque or translucent faces");
+        w.Begin(205|FIELD_SURFACE_ICE,0,0);
+        w.Bounds(10,0,0); w.Bounds(11,100,-5); w.Bounds(12,100,-5);
+        require(w.Material(a,b,flat,false,true,"object/object_spot07_object_Tex_005530",false)==4.f &&
+                w.Material(a,b,steep,false,true,"ordinary bank",false)<0.f &&
+                w.Material(outside,P{660,0,600},P{600,0,660},false,true,"other room",false)<0.f &&
+                w.Material(a,b,flat,false,true,"opaque bank",true)<0.f,
+                "seasonal ice is restricted to actual horizontal pool bounds");
+        w.Begin(205|FIELD_SURFACE_FALL,0,0);
+        require(w.Material(a,b,steep,false,true,"unscoped wall",false)<0.f,
+                "no arbitrary waterfall walls");
+        w.Begin(205,0,0);
+        w.Policy(FIELD_ROOM_DRY|FIELD_ROOM_FALL);
+        for (const auto fall : {"custom/cor/lake_hylia_great_bay_curtain/curtain_tex",
+                               "custom/cor/kokiri_graveyard_passage/waterfall_tex",
+                               "scenes/shared/spot04_scene/s04_kawa_02_3CF80",
+                               "scenes/shared/spot09_scene/spot09_sceneTex_00F160",
+                               "objects/object_spot07_object/object_spot07_object_Tex_004930"}) {
+            require(w.Material(a,b,steep,false,true,fall,false)==5.f &&
+                    w.Material(a,b,flat,false,true,fall,false)==5.f,
+                    "authored curtain and lip remain flowing in Summer without waterbox");
+        }
+        constexpr auto perimeter="custom/cor/lake_hylia_continuous_cliff/waterfall_tex";
+        require(w.Material(a,b,steep,false,true,perimeter,false)==5.0625f &&
+                w.Material(a,b,flat,false,true,perimeter,false)==5.0625f &&
+                w.Material(a,b,steep,false,true,perimeter,true)==-1.f,
+                "perimeter waterfall and horizontal top lip receive distant cascade material, not opaque geometry");
+        constexpr auto cliffFoam="custom/cor/lake_hylia_continuous_cliff/foam_tex";
+        require(w.Material(a,b,flat,false,true,cliffFoam,false)==5.25f &&
+                w.Material(a,b,steep,false,true,"custom/cor/lake_hylia_continuous_cliff/canopy_tex",false)==-1.f,
+                "perimeter foam is scoped and foliage never becomes water");
+        for (const auto pool : {"alt/scenes/shared/spot04_scene/s04_kawa_01_3C500",
+                               "scenes/shared/spot10_scene/spot10_room_3Tex_0052A8",
+                               "scenes/shared/spot09_scene/spot09_sceneTex_00E160",
+                               "objects/object_spot07_object/object_spot07_object_Tex_003930"})
+            require(w.Material(a,b,flat,false,true,pool,false)==-2.f,
+                    "verified authored pool dries without waterbox/shader");
+        require(w.Material(a,b,steep,false,true,"scenes/shared/spot09_scene/spot09_sceneTex_00E160",false)==5.f,
+                "mixed river resources preserve steep falling water");
+        require(w.Material(a,b,flat,false,true,"custom/cor/lake_hylia_great_bay_curtain/impact_tex",false)==5.25f &&
+                w.Material(a,b,flat,false,true,"other/custom/cor/lake_hylia_great_bay_curtain/curtain_tex",false)==-1.f,
+                "impact foam enhanced in scope and foreign namespace ignored");
+        w.Policy(FIELD_ROOM_DRY);
+        require(w.Material(a,b,flat,false,true,"custom/cor/lake_hylia_great_bay_curtain/impact_tex",false)==-1.f,
+                "Summer dry policy alone preserves native impact foam");
+        require(w.Material(a,b,flat,false,true,"scenes/shared/spot06_scene/s06_uvwater_01_50381___Copie",true)==-1.f,
+                "Lake Hylia opaque caustic floor/wall remains native, never a dry pool");
+        require(w.Material(a,b,flat,false,true,perimeter,false)==-1.f &&
+                w.Material(a,b,flat,false,true,cliffFoam,false)==-1.f,
+                "perimeter stays native when Summer dries pools with waterfalls disabled");
+        constexpr auto lakeWater="objects/object_spot06_objects/gLakeHyliaWaterTex";
+        for (const auto impact : {"custom/cor/lake_hylia_splash_impact/whitewater_tex",
+                                  "custom/cor/lake_hylia_splash_impact/spray_tex",
+                                  "custom/cor/lake_hylia_splash_impact/droplets_tex"}) {
+            w.Begin(205|FIELD_SURFACE_ACTOR,0,0);
+            w.Policy(FIELD_ROOM_FALL);
+            require(w.Material(a,b,flat,false,true,impact,false)==5.25f &&
+                    w.Material(a,b,steep,false,true,impact,false)==5.25f &&
+                    w.Material(a,b,flat,false,true,lakeWater,false)==-1.f &&
+                    w.Material(a,b,steep,false,true,lakeWater,false)==-1.f,
+                    "lake actor-only fall option routes exact splash, not ordinary lake water");
+            w.Policy(FIELD_ROOM_FALL|FIELD_ROOM_WATER);
+            require(w.Material(a,b,flat,false,true,lakeWater,false)==0.f &&
+                    w.Material(a,b,flat,false,true,impact,false)==5.25f,
+                    "independent liquid and lake impact material");
+            w.Begin(205|FIELD_SURFACE_ACTOR|FIELD_SURFACE_ICE,0,0);
+            w.Policy(FIELD_ROOM_WATER);
+            require(w.Material(a,b,flat,false,true,lakeWater,false)==4.f &&
+                    w.Material(a,b,flat,false,true,impact,false)==-1.f,
+                    "Winter freezes the pool, not decorative impact geometry");
+        }
+        w.Reset();
+        require(!w.ice && !w.waterfall && !w.surfaceOnly && !w.active && !w.policy && !w.hasPolicy,"surface scope reset");
+    }
+    for (unsigned test=0; test<6; ++test) {
+        Fixture f;
+        configure(f,test==1?3:1); // true alpha for waterfall only
+        auto& g=f.gfx;
+        auto& rsp=*g.mRsp;
+        auto& r=*g.mRdp;
+        g.mCurDimensions.width=1280; g.mCurDimensions.height=720;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f; rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1.f;
+        rsp.P_matrix[3][1]=-104.f; rsp.P_matrix[3][2]=-12.f;
+        for(unsigned i=0;i<3;++i) {
+            auto& v=rsp.loaded_vertices[i];
+            v.wx=i==1?60.f:0.f;
+            v.wz=test==1?0.f:i==2?60.f:0.f;
+            v.wy=test==1&&i==2?60.f:0.f;
+        }
+        if (test==3) r.other_mode_l |= CVG_X_ALPHA;
+        if (test==4) r.other_mode_l &= ~Z_UPD;
+        if (test==5) g.mFbActive=true;
+        if (test==2) f.backend.acceptWater=false;
+        F3DGfx cmd{}; auto cursor=&cmd;
+        const unsigned flags=205|2048|FIELD_SURFACE_ACTOR|FIELD_SURFACE_ONLY|
+                             (test==1?FIELD_SURFACE_FALL:FIELD_SURFACE_ICE);
+        cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(7u<<16)|flags; cmd.words.w1=12;
+        gfx_field_grass_handler_custom(&g,&cursor);
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(8u<<16); cmd.words.w1=0;
+        gfx_field_grass_handler_custom(&g,&cursor);
+        require(f.backend.triangles==1,"native surface always submitted exactly once");
+        require(f.backend.materialDraws==(test<3?1u:0u),"ice/fall overlay eligibility and safe fallback");
+        if(test<3) require(f.backend.nativeBeforeMaterial==1 && f.backend.lastMaterial==(test==1?5.f:6.f),
+                           "overlay reads actual native draw and tagged material");
+        require(g.mFieldProbe.water==(test<2),"overlay support and failure accounting");
+    }
+    // Exercise the real command decoder and native triangle submission when
+    // the enhancement is OFF. A dry room filters only the known pool.
+    for (unsigned test=0; test<5; ++test) {
+        Fixture f; configure(f,3);
+        auto& g=f.gfx; auto& r=*g.mRdp; auto& rsp=*g.mRsp;
+        rsp.modelview_matrix_stack_size=1;
+        auto tex=std::make_shared<Texture>();
+        tex->init->Path=test==1 ? "custom/cor/lake_hylia_great_bay_curtain/curtain_tex" :
+                       test==2 ? "unrelated/pool_tex" : "scenes/shared/spot04_scene/s04_kawa_01_3C500";
+        r.loaded_texture[0].raw_tex_metadata.resource=tex;
+        for (unsigned i=0;i<3;++i) {
+            auto& v=rsp.loaded_vertices[i];
+            v.wx=i==1?60.f:0.f; v.wz=i==2?60.f:0.f; v.wy=0;
+        }
+        F3DGfx cmd{}; auto cursor=&cmd;
+        auto packet=[&](unsigned field,unsigned flags) {
+            cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(field<<16)|flags;
+            cmd.words.w1=0; gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        packet(7,205);
+        packet(FIELD_SURFACE_POLICY,test==3?0:FIELD_ROOM_DRY);
+        if(test==4) g.mFbActive=true;
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        packet(8,0);
+        require(f.backend.triangles==(test==0?0u:1u),"Summer authored pool native omission, no fall or offscreen removal");
+        require(!g.mFieldWater.active && !g.mFieldWater.hasPolicy,"room policy closes");
+    }
+    // Mirror the perimeter O2R's actual translucent render state, native
+    // room vs high-water actor packet, and texture metadata path.
+    for (unsigned test=0;test<5;++test) {
+        Fixture f; configure(f,3);
+        auto& g=f.gfx; auto& r=*g.mRdp; auto& rsp=*g.mRsp;
+        g.mCurDimensions.width=1280; g.mCurDimensions.height=720;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f; rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1.f;
+        rsp.P_matrix[3][1]=-104.f; rsp.P_matrix[3][2]=-12.f;
+        r.other_mode_l=G_RM_PASS|G_RM_AA_ZB_XLU_SURF2;
+        auto tex=std::make_shared<Texture>();
+        tex->init->Path=test==2 ? "custom/cor/lake_hylia_splash_impact/whitewater_tex" :
+                        test==3 ? "custom/cor/lake_hylia_continuous_cliff/canopy_tex" :
+                                  "custom/cor/lake_hylia_continuous_cliff/waterfall_tex";
+        r.loaded_texture[0].raw_tex_metadata.resource=tex;
+        for (unsigned i=0;i<3;++i) {
+            auto& v=rsp.loaded_vertices[i];
+            v.wx=i==1?60.f:0.f;
+            v.wy=test==0&&i==2?60.f:0.f;
+            v.wz=test!=0&&i==2?60.f:0.f;
+        }
+        F3DGfx cmd{}; auto cursor=&cmd;
+        auto packet=[&](unsigned field,unsigned flags) {
+            cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(field<<16)|flags;
+            cmd.words.w1=12; gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        packet(7,205|(test==2?FIELD_SURFACE_ACTOR:0));
+        packet(FIELD_SURFACE_POLICY,FIELD_ROOM_DRY|(test!=4?FIELD_ROOM_FALL:0));
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        packet(8,0);
+        require(f.backend.triangles==1,"perimeter/lip/spray/canopy never omitted in Summer");
+        require(f.backend.materialDraws==(test<3?1u:0u),"exact perimeter room and actor impact routing");
+        if(test<3) require(f.backend.lastMaterial==(test==2?5.25f:5.0625f),"perimeter and impact native-first labels");
+    }
+    std::cout << "PASS exact Lake Hylia perimeter room curtain/lip, raised-water splash, Summer preservation, distant cascade class\n";
+    std::cout << "PASS ice/cascade scopes, depth/alpha guards, native-first material and fallback\n";
     FieldWater::FrameProbe probe;
     for (int i=0;i<=180;++i) {
         probe.Start(); probe.mode=512; probe.water=i%2;
@@ -2209,6 +2408,21 @@ static void fieldWaterTest() {
 #ifdef GFX_HAS_FIELD_WETNESS
 static void fieldWetnessTest() {
     using FieldWetness::Material;
+    require(Material("@oot:alt/scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00AB30_cor_clear_ice",4)==6u &&
+            Material("scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50",4)==6u &&
+            Material("scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_005110",4)==0u &&
+            Material("custom/prelude/ice_doukutu_scene/cor_wall_mist_density",4)==0u &&
+            Material("@mm:scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50",4)==0u,
+            "exact cavern ice identities, no rock or mist or wrong-game bleed");
+    {
+        FieldWetness::Capture ice;
+        ice.Begin(255,0); ice.Floor(4,0);
+        struct V { float wx,wy,wz,x=0,y=0,z=0,w=1; };
+        V a{0,0,0}, b{60,0,0}, c{0,60,0};
+        require(ice.Eligible(a,b,c,6) && !ice.Eligible(a,b,c,2) && !ice.Eligible(a,b,a,6),
+                "opaque glacial room includes walls and excludes unrelated or degenerate geometry");
+    }
+
     require(Material("__OTR__@oot:alt/scenes/shared/spot06_scene/s06_yuka_01_60F80",false)==1 &&
             Material("scenes/shared/spot06_scene/s06_iseki_01_1C600",false)==2 &&
             Material("scenes/shared/spot06_scene/s06_hatake_01_15D00",false)==3 &&
@@ -2310,7 +2524,7 @@ static void fieldWetnessTest() {
 
 #ifdef GFX_HAS_FIELD_FOG
 static void fieldFogTest() {
-    for (unsigned test=0;test<13;++test) {
+    for (unsigned test=0;test<14;++test) {
         Fixture f;
         configure(f,1);
         auto& g=f.gfx;
@@ -2339,12 +2553,12 @@ static void fieldFogTest() {
         };
         cmd(26,test==12?0:(220|(150<<8)),100);
         cmd(27,uint16_t(-15),uint16_t(-12)); // x=-.25, y=.2, z=0 (signed)
-        if (test!=2) cmd(28,test==8?2:test==1,0x30001);
+        if (test!=2) cmd(28,test==8?4:test==13?2:test==1,0x30001);
         cmd(31,0,(uint32_t(uint16_t(-60))<<16)|120);
         cmd(32,0,(uint32_t(uint16_t(-180))<<16)|300);
         cmd(33,0,0x96C8FF);
-        if (test==1) {
-            cmd(34,0,-30);
+        if (test==1 || test==13) {
+            cmd(34,test==13?1:0,-30);
             cmd(35,120,240);
             cmd(36,180,-120);
         }
@@ -2358,13 +2572,13 @@ static void fieldFogTest() {
         if (test==9) f.backend.acceptWater=false;
         cmd(30,0,0);
         cmd(30,0,0); // consume once even on unsupported backend
-        const bool expected=test==0||test==1||test==9||test==10;
+        const bool expected=test==0||test==1||test==9||test==10||test==13;
         require(f.backend.fogDraws==size_t(expected),"scope/depth/game/camera/fallback gates");
         require(f.backend.fogVertices==(expected?3u:0u),"one fullscreen primitive");
         if (expected) {
             require(f.backend.opaqueBeforeFog==2,"fog uses fully submitted scene including actor");
             require(f.backend.fogMap.size()==FieldWater::FogTile*FieldWater::FogTile,"bounded grid");
-            require(f.backend.fogParams.fog[3]==3.f &&
+            require(f.backend.fogParams.fog[3]==(test==13?4.f:3.f) &&
                     f.backend.fogParams.eyeTime[3]==5.f,"mode and frozen native clock");
             require(f.backend.fogParams.lightPosition[0][0]==-1.f &&
                     f.backend.fogParams.lightPosition[0][1]==3.f &&

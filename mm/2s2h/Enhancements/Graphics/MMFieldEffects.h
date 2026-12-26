@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ultra64.h"
+#include "fast/FieldSurfaceMaterial.h"
 
 #define MM_FIELD_GRASS_CVAR(name) "gEnhancements.Graphics.FieldGrass." name
 #define MM_FIELD_WATER_CVAR(name) "gEnhancements.Graphics.FieldWater." name
@@ -19,6 +20,7 @@ void MMFieldGrass_End(Gfx** cursor);
 int MMFieldWater_BeginRoom(struct PlayState* play, Gfx** cursor, int room);
 // For explicitly reviewed actor display lists containing water only.
 int MMFieldWater_BeginActor(struct PlayState* play, Gfx** cursor);
+int MMFieldSurface_BeginActor(struct PlayState* play, Gfx** cursor, unsigned mode);
 void MMFieldWater_End(Gfx** cursor);
 #ifdef __cplusplus
 }

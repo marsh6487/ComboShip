@@ -34,13 +34,14 @@ struct Capture {
     };
     FieldWater::Batch batch;
     bool open = false, closed = false, scoped = false, playerReady = false, hasCamera = false;
-    bool historyValid = false;
+    bool historyValid = false, cold = false;
     unsigned missingFrames = 0;
     uint32_t tick = 0, previousTick = 0, sceneKey = 0;
     unsigned game = 0, triangles = 0, rasterCells = 0, sampleCount = 0;
     unsigned waterBoxes = 0, nextBound = 0;
     Point player{}, previous{}, origin{};
     FieldWater::Pool pendingPool{};
+    bool pendingIce = false;
     std::array<uint8_t,4> lightFields{};
     std::array<float,16> projection{};
     std::array<Sample,HistoryTicks> trail{};
@@ -102,11 +103,14 @@ struct Capture {
     }
 
     void Context(unsigned sourceGame,uint32_t identity) {
-        if (!open || !playerReady || scoped || sourceGame > 1u) return;
-        const bool continuation=historyValid && sourceGame==game && identity==sceneKey &&
+        if (!open || !playerReady || scoped || sourceGame > 3u) return;
+        const bool newCold=(sourceGame & 2u)!=0;
+        sourceGame &= 1u;
+        const bool continuation=historyValid && newCold==cold && sourceGame==game && identity==sceneKey &&
             tick>=previousTick && tick-previousTick<=HistoryTicks && DistanceSquared(player,previous)<36.f;
         if (!continuation) ResetHistory();
         game=sourceGame;
+        cold=newCold;
         sceneKey=identity;
         if (!continuation || tick!=previousTick) {
             unsigned n=0;
@@ -222,6 +226,7 @@ struct Capture {
         if (!Capturing() || waterBoxes>=32 || value<-32768 || value>32767) return;
         if (field==34) {
             pendingPool.y=float(value);
+            pendingIce=cold && (extent & 1u);
             nextBound=35;
         } else if (field==35 && nextBound==35 && extent) {
             pendingPool.x=float(value);
@@ -237,7 +242,7 @@ struct Capture {
                     const Bounds b=GridBounds(pendingPool.x/60.f,
                         -(pendingPool.z+pendingPool.depth)/60.f,(pendingPool.x+pendingPool.width)/60.f,-pendingPool.z/60.f);
                     if (Spend(b)) for (int y=b.y0;y<=b.y1;++y) for (int x=b.x0;x<=b.x1;++x)
-                        SetCell(unsigned(x),unsigned(y),h,true);
+                        SetCell(unsigned(x),unsigned(y),h,!pendingIce);
                 }
             }
             nextBound=0;
@@ -327,9 +332,9 @@ struct Capture {
         for (unsigned i=0;i<sampleCount;++i) {
             const float age=float(tick-trail[i].tick)*.05f;
             const float strength=std::exp(-age*1.8f)*(1.f-age/2.4f);
-            if (strength>0.f) Disturb(trail[i].p,1.15f+age*.20f,strength);
+            if (strength>0.f) Disturb(trail[i].p,cold ? 1.25f+age*.34f : 1.15f+age*.20f,strength);
         }
-        Disturb(player,1.0f,.96f);
+        Disturb(player,cold ? 1.35f : 1.0f,.96f);
         for (const auto& pulse:pulses) if (pulse.strength>0.f && tick>=pulse.tick && tick-pulse.tick<HistoryTicks) {
             const float age=float(tick-pulse.tick)*.05f;
             const float ring=age*3.3f;
@@ -347,7 +352,7 @@ struct Capture {
         }
         if (!batch.Camera(p,aspect,view,fog)) return false;
         for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j) projection[i*4+j]=p[i][j];
-        batch.params.fog[3]=3.f;
+        batch.params.fog[3]=cold ? 4.f : 3.f;
         hasCamera=true;
         return true;
     }

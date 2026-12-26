@@ -5,6 +5,8 @@
  */
 
 #include "z_bg_spot03_taki.h"
+#include "render/FieldSurfaceHost.h"
+#include "mods/season_water_scroll.h"
 #include "objects/object_spot03_object/object_spot03_object.h"
 #include "soh/ResourceManagerHelpers.h"
 
@@ -134,6 +136,12 @@ void BgSpot03Taki_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, gameplayFrames * 5, 64, 64, 1, 0, gameplayFrames * 5, 64,
                                   64, 0, 5, 0, 5));
 
+    Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+    const int fallMaterial = !SeasonScene_IsWaterScrollFrozen(play) &&
+        this->state < WATERFALL_OPENING_IDLE &&
+        FieldSurface_BeginActor(cursor, FIELD_SURFACE_FALL,
+            play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+            gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     gSPDisplayList(POLY_XLU_DISP++, object_spot03_object_DL_000B20);
 
     if (this->bufferIndex == 0) {
@@ -149,6 +157,7 @@ void BgSpot03Taki_Draw(Actor* thisx, PlayState* play) {
                                   -gameplayFrames, gameplayFrames * 3, 64, 64, 1, 3, -1, 3));
 
     gSPDisplayList(POLY_XLU_DISP++, object_spot03_object_DL_001580);
+    FieldSurface_EndActor(cursor, fallMaterial);
 
     CLOSE_DISPS(play->state.gfxCtx);
 

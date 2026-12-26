@@ -1,5 +1,6 @@
 #include "MMFieldEffects.h"
 #include "global.h"
+#include "render/FieldSurfaceHost.h"
 #include "mods/extended_inventory.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -156,10 +157,16 @@ void MMFieldGrass_End(Gfx** cursor) {
     gSPFieldGrass((*cursor)++, 6, 0, 0);
 }
 
+static int IceEnabled(const PlayState* play) {
+    return CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) && MMWeather_IsWinterWater(play) &&
+           Seasons_SeasonCount() && Seasons_GetSeason() == SEASON_WINTER;
+}
+
 static int WaterEnabled(const PlayState* play, Gfx** cursor) {
-    return play && cursor && *cursor && CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) &&
-           gSaveContext.gameMode == GAMEMODE_NORMAL && !MMWeather_IsWinterWater(play) &&
-           play->sceneId != SCENE_20SICHITAI;
+    return play && cursor && *cursor && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+           play->sceneId != SCENE_20SICHITAI &&
+           (IceEnabled(play) ||
+            (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) && !MMWeather_IsWinterWater(play)));
 }
 
 static void BeginWater(const PlayState* play, Gfx* command, int actor) {
@@ -170,7 +177,9 @@ static void BeginWater(const PlayState* play, Gfx* command, int actor) {
         flags |= 1024;
     if (CVarGetInteger(MM_FIELD_WATER_CVAR("Light"), 0))
         flags |= 2048;
-    gSPFieldGrass(command, 7, flags | (actor ? 4096 : 0), Tick(play));
+    if (IceEnabled(play))
+        flags |= FIELD_SURFACE_ICE;
+    gSPFieldGrass(command, 7, flags | (actor ? FIELD_SURFACE_ACTOR : 0), Tick(play));
 }
 
 int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
@@ -181,7 +190,7 @@ int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
 }
 
 int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
-    // Keep MM's poisoned swamp and Winter water presentation native.
+    // Poisoned swamp and unsaved Winter previews remain native.
     if (!WaterEnabled(play, cursor) || room < 0 || room >= WATERBOX_ROOM_ALL) {
         return false;
     }
@@ -205,6 +214,12 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
         gSPFieldGrass((*cursor)++, 12, box->zLength, (s32)box->minPos.z);
     }
     return count != 0;
+}
+
+int MMFieldSurface_BeginActor(PlayState* play, Gfx** cursor, unsigned mode) {
+    if (!play || gSaveContext.gameMode != GAMEMODE_NORMAL)
+        return false;
+    return FieldSurface_BeginActor(cursor, mode, Brightness(play), Tick(play), Paused(play));
 }
 
 void MMFieldWater_End(Gfx** cursor) {

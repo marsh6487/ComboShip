@@ -197,16 +197,26 @@ void Interpreter::Flush() {
         mRapi->SetToonLighting(mRsp->toon_light_dir, mRsp->toon_light_color, mRsp->toon_ambient);
         // With no reused vertices the records already form the exact expanded
         // stream. Avoid an extra index upload/map when it cannot save anything.
-        const bool waterDrawn = !mFieldWater.vertices.empty() &&
-                                mFieldWater.vertices.size() == 3 * mBufVboNumTris &&
-                                mRapi->DrawFieldWater(mFieldWater);
+        const bool matching = !mFieldWater.vertices.empty() &&
+                              mFieldWater.vertices.size() == 3 * mBufVboNumTris;
+        const bool overlay = matching && mFieldWater.OverlayMode();
+        const bool waterDrawn = matching && !overlay && mRapi->DrawFieldWater(mFieldWater);
         if (waterDrawn) mFieldProbe.water = true;
-        mFieldWater.vertices.clear();
         if (!waterDrawn && mBufUsesIndices && mBufIndexedVertices < mBufIndexLen) {
             mRapi->DrawIndexedTriangles(mBufVbo, mBufVboLen, mBufIndices, mBufIndexLen, mBufVertexStride);
         } else if (!waterDrawn) {
             mRapi->DrawTriangles(mBufVbo, mBufVboLen, mBufVboNumTris);
         }
+        if (overlay) {
+            // Native color AND depth are already written. The private material
+            // pass reads this completed surface and augments it with no depth
+            // writes. Failure therefore leaves the original draw untouched.
+            const bool lite = mFieldWater.lightMode;
+            mFieldWater.lightMode = false; // ice/falls require the scene snapshot
+            if (mRapi->DrawFieldWater(mFieldWater)) mFieldProbe.water = true;
+            mFieldWater.lightMode = lite;
+        }
+        mFieldWater.vertices.clear();
         mBufVboLen = 0;
         mBufVboNumTris = 0;
     }
@@ -2981,17 +2991,34 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         // Keep the stock records in the same batch for unsupported backends,
         // changed packs, invalid camera state and views from underneath.
         const auto init = primaryTexture ? primaryTexture->GetInitData() : nullptr;
-        bool surface = !is_rect && mRsp->modelview_matrix_stack_size &&
-                       mFieldWater.IsSurface(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
-                                             usedTextures[0] || usedTextures[1],
-                                             init ? std::string_view(init->Path) : std::string_view{});
-        if (surface && mFieldWater.vertices.empty()) {
-            surface = mFieldWater.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color);
+        float material = !is_rect && mRsp->modelview_matrix_stack_size ?
+            mFieldWater.Material(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
+                                 usedTextures[0] || usedTextures[1],
+                                 init ? std::string_view(init->Path) : std::string_view{}, !use_alpha) : -1.f;
+        // Seasonal omission is independent of enhanced rendering support.
+        // Do not suppress unrelated framebuffer, UI, or non-room triangles.
+        if (material == -2.f) {
+            if (!mFbActive && !useModelOpacity && !mHydromancerMode && mShaderStack.empty() &&
+                (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & Z_CMP)) return;
+            material = -1.f;
         }
-        surface = surface && mFieldWater.params.eyeTime[2] * 60.f > (v1->wy + v2->wy + v3->wy) / 3.f;
-        if (mBufVboLen && surface != !mFieldWater.vertices.empty()) Flush();
-        if (surface) {
-            for (auto* v : v_arr) mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1);
+        // Overlays are restricted to actual scene depth, with no procedural
+        // alpha-test holes, player material override, or synthetic prim depth.
+        if (material > 3.5f &&
+            (mFbActive || useModelOpacity || mHydromancerMode || !mShaderStack.empty() ||
+             !(mRsp->geometry_mode & G_ZBUFFER) || !(mRdp->other_mode_l & Z_CMP) ||
+             (mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) ||
+             (mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) ||
+             (mRdp->other_mode_l & ZMODE_DEC) == ZMODE_DEC ||
+             (material > 5.5f && !(mRdp->other_mode_l & Z_UPD)))) material = -1.f;
+        if (material >= 0.f && mFieldWater.vertices.empty() &&
+            !mFieldWater.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) material = -1.f;
+        if (material == 0.f && !(mFieldWater.params.eyeTime[2] * 60.f > (v1->wy + v2->wy + v3->wy) / 3.f))
+            material = -1.f;
+        if (mBufVboLen && ((material >= 0.f) != !mFieldWater.vertices.empty() ||
+            (material >= 0.f && mFieldWater.vertices.front().material != material))) Flush();
+        if (material >= 0.f) {
+            for (auto* v : v_arr) mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1,material);
         }
     }
     mBufIndexable = indexable;
@@ -5697,6 +5724,11 @@ void Interpreter::DrawFieldGrass() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field == FIELD_SURFACE_POLICY) {
+        gfx->Flush();
+        gfx->mFieldWater.Policy(uint16_t(w.w0));
+        return false;
+    }
     if (field >= 26 && field <= 37) {
         auto& fog = gfx->mFieldFog;
         const auto flags=uint16_t(w.w0);

@@ -12,7 +12,7 @@ namespace Fast::FieldWetness {
 inline unsigned Material(std::string_view path, unsigned mode) {
     const bool mm=mode==1 || mode==2;
     const bool urban=mode==1 || mode==3;
-    if (mode>3) return 0;
+    if (mode>4) return 0;
     if (path.starts_with("__OTR__")) path.remove_prefix(7);
     if (path.starts_with("@mm:")) {
         if (!mm) return 0;
@@ -22,6 +22,33 @@ inline unsigned Material(std::string_view path, unsigned mode) {
         path.remove_prefix(5);
     }
     if (path.starts_with("alt/")) path.remove_prefix(4);
+    if (mode==4) {
+        // Exact authored/non-MQ cavern glacial materials inspected in the
+        // R2 overhaul and clear-ice floor add-on. Exclude the opaque baked
+        // atlas, rocky banks, carved door/puzzle tiles, props and wall mist.
+        constexpr std::string_view prefix="scenes/nonmq/ice_doukutu_scene/";
+        if (!path.starts_with(prefix)) return 0;
+        path.remove_prefix(prefix.size());
+        constexpr std::string_view ice[]={
+            "cor_ice_cavern_wolfos_floor",
+            "ice_doukutu_room_0Tex_002F50","ice_doukutu_room_0Tex_005F50","ice_doukutu_room_0Tex_007678",
+            "ice_doukutu_room_1Tex_004110","ice_doukutu_room_1Tex_007110","ice_doukutu_room_1Tex_008110",
+            "ice_doukutu_room_1Tex_009110","ice_doukutu_room_1Tex_00AB30","ice_doukutu_room_1Tex_00AB30_cor_clear_ice",
+            "ice_doukutu_room_1Tex_00BD30",
+            "ice_doukutu_room_2Tex_001730","ice_doukutu_room_2Tex_002730","ice_doukutu_room_2Tex_003AF8","ice_doukutu_room_2Tex_004AF8",
+            "ice_doukutu_room_3Tex_003208","ice_doukutu_room_3Tex_003A08","ice_doukutu_room_3Tex_006090",
+            "ice_doukutu_room_4Tex_0028E0","ice_doukutu_room_4Tex_0030E0","ice_doukutu_room_4Tex_0038E0",
+            "ice_doukutu_room_4Tex_004650","ice_doukutu_room_4Tex_005650",
+            "ice_doukutu_room_5Tex_004648","ice_doukutu_room_5Tex_005E48","ice_doukutu_room_5Tex_007878",
+            "ice_doukutu_room_6Tex_0029B0","ice_doukutu_room_6Tex_0039B0",
+            "ice_doukutu_room_7Tex_001758","ice_doukutu_room_7Tex_0050E8",
+            "ice_doukutu_room_9Tex_0044A0","ice_doukutu_room_9Tex_005CA0","ice_doukutu_room_9Tex_006CA0","ice_doukutu_room_9Tex_007690",
+            "ice_doukutu_room_10Tex_001A28","ice_doukutu_room_10Tex_002A28","ice_doukutu_room_10Tex_003BD8",
+            "ice_doukutu_room_11Tex_003128","ice_doukutu_room_11Tex_004848",
+            "ice_doukutu_sceneTex_0100C0","ice_doukutu_sceneTex_0108C0"
+        };
+        return std::find(std::begin(ice),std::end(ice),path)!=std::end(ice) ? 6u : 0u;
+    }
     auto contains = [&](std::string_view s) { return path.find(s) != path.npos; };
     if (contains("water") || contains("Water") || contains("kawa") || contains("foam") ||
         contains("snow") || contains("Snow") || contains("ice_") || contains("object_") ||
@@ -101,7 +128,7 @@ struct Capture {
         batch.params.wetness[1] = float(amounts >> 8) / 255.f;
     }
     void Floor(unsigned mode, int32_t value) {
-        if (!open || hasCamera || mode > 3 || value < -32767 || value > 32767) return;
+        if (!open || hasCamera || mode > 4 || value < -32767 || value > 32767) return;
         materialMode = mode;
         clockTown = mode == 1 || mode == 3;
         floor = float(value);
@@ -142,6 +169,14 @@ struct Capture {
         };
         if (!valid(a) || !valid(b) || !valid(c)) return false;
         float lo = std::min({a.wy,b.wy,c.wy}), hi = std::max({a.wy,b.wy,c.wy});
+        if (materialMode==4) {
+            if (material!=6u) return false;
+            const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
+            const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
+            const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            const float area=nx*nx+ny*ny+nz*nz;
+            return std::isfinite(area) && area>.0001f;
+        }
         // Near the occupied plaza floor: do not polish roofs/awning tops or
         // hidden underground floors. OoT has rolling terrain, so a wider band.
         const float band = clockTown ? 135.f : 450.f;
@@ -174,7 +209,7 @@ struct Capture {
     template <typename V>
     void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d) {
         if (!hasCamera || batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
-        if (batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+        if (materialMode!=4 && batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
         batch.Add(a,invertY,d3d,float(material));
         batch.Add(b,invertY,d3d,float(material));
         batch.Add(c,invertY,d3d,float(material));

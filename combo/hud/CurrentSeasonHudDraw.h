@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CurrentSeasonHud.h"
+#include "CurrentSeasonHudTravelDraw.h"
 #include "PickupCounterDraw.h"
 
 namespace CurrentSeasonHud {
