@@ -21,8 +21,7 @@ static int Eligible(const PlayState* play) {
     if (!play || !CVarGetInteger(MM_WET_SURFACE_CVAR, 0) || !MMFieldEffects_IsOutdoorScene(play->sceneId) ||
         gSaveContext.gameMode != GAMEMODE_NORMAL || play->gameOverCtx.state != GAMEOVER_INACTIVE ||
         play->roomCtx.curRoom.num < 0 || play->transitionTrigger != TRANS_TRIGGER_OFF ||
-        play->transitionMode != TRANS_MODE_OFF || play->soaringCsOrSoTCsPlaying ||
-        play->csCtx.state != CS_STATE_IDLE ||
+        play->transitionMode != TRANS_MODE_OFF || play->soaringCsOrSoTCsPlaying || play->csCtx.state != CS_STATE_IDLE ||
         (play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_3) || play->envCtx.skyboxDisabled ||
         play->activeCamId < 0 || play->activeCamId >= NUM_CAMS || !GET_ACTIVE_CAM(play) ||
         (GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER)) {
@@ -207,8 +206,7 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         }
         gSPFieldGrass((*cursor)++, 14, i, PackPair(light->x, light->y));
         gSPFieldGrass((*cursor)++, 15, i, PackPair(light->z, light->radius));
-        gSPFieldGrass((*cursor)++, 16, i, ((u32)light->color[0] << 16) |
-                      ((u32)light->color[1] << 8) | light->color[2]);
+        gSPFieldGrass((*cursor)++, 16, i, ((u32)light->color[0] << 16) | ((u32)light->color[1] << 8) | light->color[2]);
     }
     return true;
 }

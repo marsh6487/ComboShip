@@ -23,11 +23,21 @@ static Gfx commands[32];
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
     return strcmp(name, MM_WET_SURFACE_CVAR) == 0 ? option : fallback;
 }
-int MMWeather_SeasonForPlay(const PlayState* p) { return season; }
-int MMWeather_IsWinterWater(const PlayState* p) { return season == SEASON_WINTER; }
-int MMWeather_RainDensity(void) { return density; }
-int MMWeather_SeasonClearsRain(void) { return suppress; }
-u32 Environment_GetStormState(PlayState* p) { return storm; }
+int MMWeather_SeasonForPlay(const PlayState* p) {
+    return season;
+}
+int MMWeather_IsWinterWater(const PlayState* p) {
+    return season == SEASON_WINTER;
+}
+int MMWeather_RainDensity(void) {
+    return density;
+}
+int MMWeather_SeasonClearsRain(void) {
+    return suppress;
+}
+u32 Environment_GetStormState(PlayState* p) {
+    return storm;
+}
 
 static void Init(void) {
     memset(&play, 0, sizeof(play));
@@ -52,11 +62,21 @@ static void Init(void) {
     MMWetSurface_Reset();
 }
 
-static int Field(Gfx g) { return (g.words.w0 >> 16) & 255; }
-static int Lo(Gfx g) { return g.words.w0 & 65535; }
-static int Wet(void) { return Lo(commands[0]) & 255; }
-static int Rain(void) { return Lo(commands[0]) >> 8; }
-static u32 Tick(void) { return commands[0].words.w1; }
+static int Field(Gfx g) {
+    return (g.words.w0 >> 16) & 255;
+}
+static int Lo(Gfx g) {
+    return g.words.w0 & 65535;
+}
+static int Wet(void) {
+    return Lo(commands[0]) & 255;
+}
+static int Rain(void) {
+    return Lo(commands[0]) >> 8;
+}
+static u32 Tick(void) {
+    return commands[0].words.w1;
+}
 
 static int Draw(void) {
     Gfx* cursor = commands;
@@ -66,7 +86,8 @@ static int Draw(void) {
         return 0;
     }
     REQUIRE((commands[0].words.w0 >> 24) == G_FIELD_GRASS);
-    REQUIRE(Field(commands[0]) == 13 && Field(commands[1]) == 19 && Lo(commands[1]) == (MMFieldEffects_IsClockTown(play.sceneId) ? 1 : 2));
+    REQUIRE(Field(commands[0]) == 13 && Field(commands[1]) == 19 &&
+            Lo(commands[1]) == (MMFieldEffects_IsClockTown(play.sceneId) ? 1 : 2));
     MMWetSurface_End(&cursor);
     MMWetSurface_Draw(&cursor);
     REQUIRE(Field(cursor[-2]) == 17 && Field(cursor[-1]) == 18);
@@ -220,6 +241,7 @@ int main(void) {
     MMWetSurface_Reset();
     REQUIRE(Draw() == 0);
 
-    puts("PASS MM wet surface host: rain presentation, accumulated wetness and drying, pause/replay, light packets and floor scope, scene resets");
+    puts("PASS MM wet surface host: rain presentation, accumulated wetness and drying, pause/replay, light packets and "
+         "floor scope, scene resets");
     return 0;
 }

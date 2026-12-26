@@ -114,8 +114,8 @@ int MMFieldGrass_Begin(PlayState* play, Gfx** cursor) {
     const int season = MMWeather_SeasonForPlay(play);
     const int variant = season == SEASON_SPRING ? 3 : season == SEASON_AUTUMN ? 1 : season == SEASON_WINTER ? 2 : 0;
     const u32 flags = (density >= 1 && density <= 3 ? density : 2) |
-                      ((distance >= 6 && distance <= 20 ? distance : 14) << 2) |
-                      (variant << 7) | (Paused(play) << 9) | (((u32)play->sceneId & 63) << 10);
+                      ((distance >= 6 && distance <= 20 ? distance : 14) << 2) | (variant << 7) | (Paused(play) << 9) |
+                      (((u32)play->sceneId & 63) << 10);
     // Full scene identity prevents collisions between the MM districts, which
     // exceed the six-bit legacy scene field, and between the two game hosts.
     gSPFieldGrass((*cursor)++, 20, 1, (u32)play->sceneId);
@@ -140,14 +140,18 @@ static int WaterEnabled(const PlayState* play, Gfx** cursor) {
 
 static void BeginWater(const PlayState* play, Gfx* command, int actor) {
     u32 flags = Brightness(play);
-    if (CVarGetInteger(MM_FIELD_WATER_CVAR("Reflections"), 1)) flags |= 512;
-    if (Paused(play)) flags |= 1024;
-    if (CVarGetInteger(MM_FIELD_WATER_CVAR("Light"), 0)) flags |= 2048;
+    if (CVarGetInteger(MM_FIELD_WATER_CVAR("Reflections"), 1))
+        flags |= 512;
+    if (Paused(play))
+        flags |= 1024;
+    if (CVarGetInteger(MM_FIELD_WATER_CVAR("Light"), 0))
+        flags |= 2048;
     gSPFieldGrass(command, 7, flags | (actor ? 4096 : 0), Tick(play));
 }
 
 int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
-    if (!WaterEnabled(play, cursor)) return false;
+    if (!WaterEnabled(play, cursor))
+        return false;
     BeginWater(play, (*cursor)++, true);
     return true;
 }

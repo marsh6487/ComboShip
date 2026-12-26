@@ -1526,13 +1526,13 @@ void Play_DrawMain(PlayState* this) {
                         drawWetSurface = MMWetSurface_Begin(this, &POLY_OPA_DISP);
                         bool drawGrass = MMFieldGrass_Begin(this, &POLY_OPA_DISP);
                         bool drawWater = this->roomCtx.curRoom.segment != NULL &&
-                            MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.curRoom.num);
+                                         MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.curRoom.num);
                         Room_Draw(this, &this->roomCtx.curRoom, roomDrawFlags & 3);
                         if (drawWater) {
                             MMFieldWater_End(&POLY_XLU_DISP);
                         }
                         drawWater = this->roomCtx.prevRoom.segment != NULL &&
-                            MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.prevRoom.num);
+                                    MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.prevRoom.num);
                         Room_Draw(this, &this->roomCtx.prevRoom, roomDrawFlags & 3);
                         if (drawWater) {
                             MMFieldWater_End(&POLY_XLU_DISP);

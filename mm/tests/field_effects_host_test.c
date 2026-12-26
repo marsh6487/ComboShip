@@ -17,23 +17,36 @@ static Gfx commands[108];
 static int season, grassEnabled, waterEnabled, density, distance, distant, reflections, lightweight;
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
-    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Enabled"))) return grassEnabled;
-    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Density"))) return density;
-    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Distance"))) return distance;
-    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Distant"))) return distant;
-    if (!strcmp(name, MM_FIELD_WATER_CVAR("Enabled"))) return waterEnabled;
-    if (!strcmp(name, MM_FIELD_WATER_CVAR("Reflections"))) return reflections;
-    if (!strcmp(name, MM_FIELD_WATER_CVAR("Light"))) return lightweight;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Enabled")))
+        return grassEnabled;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Density")))
+        return density;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Distance")))
+        return distance;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("Distant")))
+        return distant;
+    if (!strcmp(name, MM_FIELD_WATER_CVAR("Enabled")))
+        return waterEnabled;
+    if (!strcmp(name, MM_FIELD_WATER_CVAR("Reflections")))
+        return reflections;
+    if (!strcmp(name, MM_FIELD_WATER_CVAR("Light")))
+        return lightweight;
     return fallback;
 }
-int MMWeather_SeasonForPlay(const PlayState* p) { return season; }
-int MMWeather_IsWinterWater(const PlayState* p) { return season == SEASON_WINTER; }
+int MMWeather_SeasonForPlay(const PlayState* p) {
+    return season;
+}
+int MMWeather_IsWinterWater(const PlayState* p) {
+    return season == SEASON_WINTER;
+}
 
 static int Field(Gfx g) {
     REQUIRE((g.words.w0 >> 24) == G_FIELD_GRASS);
     return (g.words.w0 >> 16) & 255;
 }
-static int Lo(Gfx g) { return g.words.w0 & 65535; }
+static int Lo(Gfx g) {
+    return g.words.w0 & 65535;
+}
 
 static void Init(void) {
     memset(&play, 0, sizeof(play));
@@ -43,7 +56,11 @@ static void Init(void) {
     memset(&regs, 0, sizeof(regs));
     memset(boxes, 0, sizeof(boxes));
     grassEnabled = waterEnabled = reflections = 1;
-    density = 2; distance = 14; distant = 1; lightweight = 0; season = -1;
+    density = 2;
+    distance = 14;
+    distant = 1;
+    lightweight = 0;
+    season = -1;
     gSaveContext.gameMode = GAMEMODE_NORMAL;
     play.sceneId = SCENE_00KEIKOKU;
     play.roomCtx.curRoom.num = 0;
@@ -127,7 +144,9 @@ int main(void) {
     Grass(1);
     REQUIRE(commands[1].words.w1 == 2 && (Lo(commands[1]) & (1 << 9)));
     play.pauseCtx.state = PAUSE_STATE_OFF;
-    density = 99; distance = -1; distant = 99;
+    density = 99;
+    distance = -1;
+    distant = 99;
     Grass(1);
     REQUIRE((Lo(commands[1]) & 127) == (2 | (14 << 2)) && commands[6].words.w1 == 1);
     play.sceneId = SCENE_ALLEY;
@@ -161,7 +180,9 @@ int main(void) {
     REQUIRE(Water(1) == 8 && commands[1].words.w1 == 45);
     REQUIRE(Water(2) == 5 && commands[1].words.w1 == 15);
     REQUIRE(Water(-1) == 0 && Water(WATERBOX_ROOM_ALL) == 0);
-    reflections = 0; lightweight = 1; IREG(72) = 1;
+    reflections = 0;
+    lightweight = 1;
+    IREG(72) = 1;
     REQUIRE(Water(0) == 8 && Lo(commands[0]) == (170 | 1024 | 2048));
     Gfx* cursor = commands;
     REQUIRE(MMFieldWater_BeginActor(&play, &cursor));
@@ -178,8 +199,10 @@ int main(void) {
     REQUIRE(Water(0) == 0);
     waterEnabled = 1;
     header.numWaterBoxes = 40;
-    for (int i = 0; i < 40; ++i) Box(i, 0, 0, 0, 0, 0, 10, 10);
+    for (int i = 0; i < 40; ++i)
+        Box(i, 0, 0, 0, 0, 0, 10, 10);
     REQUIRE(Water(0) == 98); // maximum 32 boxes, plus begin/end
-    puts("PASS MM dynamic field host: full identity, seasonal feet, timing, room flags, signed bounds, actor and fallback scopes");
+    puts("PASS MM dynamic field host: full identity, seasonal feet, timing, room flags, signed bounds, actor and "
+         "fallback scopes");
     return 0;
 }

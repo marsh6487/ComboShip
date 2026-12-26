@@ -1920,13 +1920,16 @@ void BenMenu::AddEnhancements() {
         .CVar("gEnhancements.Graphics.FieldGrass.Distance")
         .Options(IntSliderOptions().Min(6).Max(20).DefaultValue(14).Format("%d").Tooltip(
             "Lower this to reduce distant grass work."));
-    static const std::unordered_map<int32_t, const char*> distantGrassOptions = {
-        { 0, "Off" }, { 1, "Light" }, { 2, "Dense" }
-    };
+    static const std::unordered_map<int32_t, const char*> distantGrassOptions = { { 0, "Off" },
+                                                                                  { 1, "Light" },
+                                                                                  { 2, "Dense" } };
     AddWidget(path, "Termina Field Distant Grass", WIDGET_CVAR_COMBOBOX)
         .CVar("gEnhancements.Graphics.FieldGrass.Distant")
-        .Options(ComboboxOptions().ComboMap(&distantGrassOptions).DefaultIndex(1).Tooltip(
-            "Adds a third grass layer beyond the usual distance. Light is recommended for performance."));
+        .Options(
+            ComboboxOptions()
+                .ComboMap(&distantGrassOptions)
+                .DefaultIndex(1)
+                .Tooltip("Adds a third grass layer beyond the usual distance. Light is recommended for performance."));
     AddWidget(path, "Dynamic Water", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.FieldWater.Enabled")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

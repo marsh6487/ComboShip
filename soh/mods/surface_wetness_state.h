@@ -14,16 +14,18 @@ typedef struct {
 static inline void OotSurfaceWetness_Reset(OotSurfaceWetnessState* state) {
     *state = (OotSurfaceWetnessState){ 0 };
 }
-static inline void OotSurfaceWetness_Update(OotSurfaceWetnessState* state, uint32_t frame,
-                                           bool enabled, bool paused, uint8_t rain) {
+static inline void OotSurfaceWetness_Update(OotSurfaceWetnessState* state, uint32_t frame, bool enabled, bool paused,
+                                            uint8_t rain) {
     if (!enabled) {
         OotSurfaceWetness_Reset(state);
         return;
     }
-    if (state->initialized && state->lastFrame == frame) return;
+    if (state->initialized && state->lastFrame == frame)
+        return;
     state->initialized = true;
     state->lastFrame = frame;
-    if (paused) return;
+    if (paused)
+        return;
     ++state->tick;
     state->rain = rain;
     if (rain > 4) {
