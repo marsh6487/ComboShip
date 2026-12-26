@@ -2132,7 +2132,7 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if (((mFieldGrass.active || mFieldWater.active || (mHydromancerMode && mHydromancerMode != 9)) &&
+        if (((mFieldGrass.active || mFieldWater.active || mFieldWetness.open || (mHydromancerMode && mHydromancerMode != 9)) &&
              mRsp->modelview_matrix_stack_size) ||
             ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
@@ -2894,11 +2894,37 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     if (mFieldGrass.active && mRsp->modelview_matrix_stack_size && !is_rect && usedTextures[0] && primaryTexture) {
         const auto& metadata=mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
         const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
-        if (metadata.fieldGrass || (init && FieldGrass::IsGround(init->Path))) {
+        const bool mm=mFieldGrass.IsMM();
+        const bool validSurface=!mm || (!use_alpha && !useModelOpacity && !mHydromancerMode &&
+            !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
+            (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+            !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+            !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)));
+        if (validSurface && (metadata.fieldGrassFamily == (mm ? 2 : 1) ? metadata.fieldGrass :
+                             init && FieldGrass::IsGround(init->Path,mm))) {
             auto world=[](const LoadedVertex* v) {
                 return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
             };
             mFieldGrass.AddGround(world(v1),world(v2),world(v3));
+        }
+    }
+
+    // Capture only static, real-depth opaque terrain. Draw normal material first;
+    // the later private pass samples the completed opaque frame, including actors.
+    if (mFieldWetness.open && !mFbActive && !is_rect && !use_alpha && !useModelOpacity &&
+        !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
+        (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+        !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
+        (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC && usedTextures[0] && primaryTexture) {
+        const auto& meta = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
+        const auto init = meta.resource ? meta.resource->GetInitData() : nullptr;
+        const unsigned family = mFieldWetness.materialMode + 1;
+        const unsigned material = meta.wetSurfaceFamily == family ? meta.wetSurfaceMaterial :
+                                  init ? FieldWetness::Material(init->Path,mFieldWetness.materialMode) : 0;
+        if (mFieldWetness.Eligible(*v1,*v2,*v3,material) &&
+            mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
+            mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1);
         }
     }
 
@@ -3442,7 +3468,13 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
     mRdp->texture_to_load.siz = size;
     mRdp->texture_to_load.width = width;
     mRdp->texture_to_load.tex_flags = texFlags;
-    rawTexMetdata.fieldGrass = mFieldGrass.active && rawTexMetdata.resource && texPath && FieldGrass::IsGround(texPath);
+    rawTexMetdata.fieldGrassFamily = mFieldGrass.active && rawTexMetdata.resource && texPath ?
+                                    (mFieldGrass.IsMM() ? 2 : 1) : 0;
+    rawTexMetdata.fieldGrass = rawTexMetdata.fieldGrassFamily && FieldGrass::IsGround(texPath,mFieldGrass.IsMM());
+    rawTexMetdata.wetSurfaceFamily = (mFieldWetness.open && rawTexMetdata.resource && texPath) ?
+                                   (mFieldWetness.materialMode + 1) : 0;
+    rawTexMetdata.wetSurfaceMaterial = rawTexMetdata.wetSurfaceFamily ?
+                                     FieldWetness::Material(texPath,mFieldWetness.materialMode) : 0;
     rawTexMetdata.autumnForestLayer = rawTexMetdata.resource && texPath ? AutumnForestLayer(texPath) : 0;
     rawTexMetdata.zoraCosmeticLayer = rawTexMetdata.resource && texPath ? ZoraCosmeticLayer(texPath) : 0;
     mRdp->texture_to_load.raw_tex_metadata = rawTexMetdata;
@@ -5644,6 +5676,23 @@ void Interpreter::DrawFieldGrass() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field >= 13 && field <= 19) {
+        auto& wet = gfx->mFieldWetness;
+        if (field == 13) wet.Begin(uint16_t(w.w0),uint32_t(w.w1));
+        else if (field >= 14 && field <= 16) wet.Light(field,uint16_t(w.w0),uint32_t(w.w1));
+        else if (field == 17) wet.End();
+        else if (field == 19) wet.Floor(uint16_t(w.w0),int32_t(w.w1));
+        else if (field == 18) {
+            // Flush pending opaque actor triangles before taking the one snapshot.
+            if (wet.Ready() && !gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) &&
+                wet.Viewport(gfx->mRenderingState.viewport)) {
+                gfx->Flush();
+                gfx->mRapi->DrawFieldWater(wet.batch);
+            }
+            wet.Reset(); // Unsupported/native fallback already drew untouched.
+        }
+        return false;
+    }
     if (field == 9) {
         gfx->mFieldProbe.mode = (w.w0 & 65535) | (uint32_t(w.w1) << 16);
         return false;
@@ -7310,6 +7359,7 @@ static void gfx_step(Interpreter* gfx) {
 void Interpreter::SpReset() {
     mFieldGrass.ResetScope();
     mFieldWater.Reset();
+    mFieldWetness.Reset();
     mFieldProbe.Start();
     mTriangleState.valid = false;
     mIndexedVertexMask = 0;

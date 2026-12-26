@@ -9,12 +9,78 @@
 
 namespace Fast::FieldGrass {
 
+// MM uses the reviewed seasonal ground identities, not every recolored plant.
+// Keep alpha/detail/canopy textures out; only the native room pass may capture.
+inline bool MMGround(std::string_view path) {
+    if (!path.starts_with("scenes/nonmq/")) return false;
+    path.remove_prefix(13);
+    const size_t slash=path.find('/');
+    if (slash==path.npos) return false;
+    auto scene=path.substr(0,slash), leaf=path.substr(slash+1);
+    if (scene.ends_with("_scene")) scene.remove_suffix(6);
+    if (!leaf.starts_with(scene)) return false;
+    auto suffix=leaf.substr(scene.size());
+    if (!suffix.starts_with("Tex_") && !suffix.starts_with("_room_")) return false;
+    constexpr std::string_view turf[] = {
+        "Z2_00KEIKOKUTex_01BE50",
+        "Z2_00KEIKOKUTex_01C650",
+        "Z2_00KEIKOKUTex_01DE50",
+        "Z2_00KEIKOKUTex_027050",
+        "Z2_00KEIKOKUTex_02C050",
+        "Z2_10YUKIYAMANOMURA2_room_00Tex_0101C8",
+        "Z2_10YUKIYAMANOMURA2_room_00Tex_0109C8",
+        "Z2_17SETUGEN2Tex_004DD0",
+        "Z2_17SETUGEN2Tex_0055D0",
+        "Z2_20SICHITAI_room_00Tex_0137B8",
+        "Z2_20SICHITAI2Tex_00C8F0",
+        "Z2_20SICHITAI2_room_00Tex_013628",
+        "Z2_20SICHITAI2_room_01Tex_00DB48",
+        "Z2_22DEKUCITYTex_009020",
+        "Z2_22DEKUCITYTex_00A020",
+        "Z2_22DEKUCITYTex_00A420",
+        "Z2_22DEKUCITYTex_00AC20",
+        "Z2_24KEMONOMITITex_002F30",
+        "Z2_26SARUNOMORITex_00A9C0",
+        "Z2_30GYOSONTex_00DD30",
+        "Z2_30GYOSONTex_00E530",
+        "Z2_31MISAKITex_00D550",
+        "Z2_35TAKITex_00CCC0",
+        "Z2_ALLEYTex_0050E0",
+        "Z2_ALLEYTex_0058E0",
+        "Z2_BACKTOWNTex_005A40",
+        "Z2_BACKTOWNTex_006240",
+        "Z2_BACKTOWNTex_00C1E0",
+        "Z2_BACKTOWNTex_00CDE0",
+        "Z2_F01Tex_00A540",
+        "Z2_F01Tex_00BD40",
+        "Z2_F01Tex_00ED40",
+        "Z2_F01Tex_00F540",
+        "Z2_F01Tex_0144C0",
+        "Z2_F01Tex_01BA00",
+        "Z2_IKANA_room_00Tex_014440",
+        "Z2_IKANA_room_00Tex_014C40",
+        "Z2_IKANA_room_04Tex_0032C8",
+        "Z2_IKANA_room_04Tex_003AC8",
+        "Z2_IKANAMAETex_002850",
+        "Z2_IKANAMAETex_006050",
+        "Z2_ROMANYMAETex_001EB0",
+    };
+    return std::find(std::begin(turf),std::end(turf),leaf)!=std::end(turf);
+}
+
 // Match complete turf textures in the nine enabled OoT scenes. In particular
 // exclude the mixed dirt edges, masonry, roads, roofs and canopy atlases.
-inline bool IsGround(std::string_view path) {
+inline bool IsGround(std::string_view path, bool mm=false) {
     if (path.starts_with("__OTR__")) path.remove_prefix(7);
-    if (path.starts_with("@oot:")) path.remove_prefix(5);
+    if (path.starts_with("@oot:")) {
+        if (mm) return false;
+        path.remove_prefix(5);
+    } else if (path.starts_with("@mm:")) {
+        if (!mm) return false;
+        path.remove_prefix(4);
+    }
     if (path.starts_with("alt/")) path.remove_prefix(4);
+    if (mm) return MMGround(path);
     if (path == "custom/prelude/spot00_scene/s00_yuka_04_85D00" ||
         path == "custom/prelude/spot01_scene/recipe8_tex0" ||
         path == "custom/skiejer_forest/textures/lw_yuka_02_39C00" ||
@@ -233,7 +299,9 @@ struct Random {
 struct Meadow {
     bool active=false;
     int slot=0;
-    unsigned scene=0;
+    unsigned scene=0, pendingScene=0;
+    bool hasPendingScene=false;
+    bool IsMM() const { return (scene & 0x10000u)!=0; }
     Ground ground;
     DistantGround distantGround;
     Trail trail;
@@ -249,16 +317,25 @@ struct Meadow {
         ground.Add(a,b,c);
         if (settings.distant) distantGround.Add(a,b,c);
     }
-    void ResetScope() { active=false; slot=0; }
+    void ResetScope() { active=false; slot=0; hasPendingScene=false; }
     // Each field is a single self-contained command. Malformed or interrupted
     // sequences cannot read past a display list or into the next scene.
     bool Command(uint32_t w0, uint32_t w1) {
         int code=(w0>>16)&255;
         uint32_t lo=w0&65535;
-        if (!code) {
+        if (code==20) {
             ResetScope();
-            if (scene != (lo >> 10)) trail.count = 0;
-            scene = lo >> 10;
+            if (lo<=1 && w1<=65535) {
+                hasPendingScene=true;
+                pendingScene=(lo<<16)|w1;
+            }
+            return false;
+        }
+        if (!code) {
+            const unsigned identity=hasPendingScene ? pendingScene : (lo>>10);
+            ResetScope();
+            if (scene != identity) trail.count = 0;
+            scene = identity;
             input.tick=w1;
             settings.density=std::clamp(int(lo&3),1,3);
             settings.distance=std::clamp(int((lo>>2)&31),6,20);
@@ -358,6 +435,102 @@ struct Meadow {
         return count;
     }
 
+    // Autumn litter is actual ground cover, rather than recolored grass.
+    // Samples stay anchored to the verified turf triangle: no foliage on
+    // roads, walls, shore, or swimming surfaces.
+    template<class Emit> int DrawAutumnLeaves(const Camera& camera, const Sample& s, float t,
+                                              float interpolation, Emit& emit) const {
+        const float radius = float(settings.distance);
+        const int cap = NearBudget();
+        int count = 0;
+        ground.Visit([&](int ix, int iz, int head) {
+            const V cell{ix+.5f-s.eye.x, 0, iz+.5f-s.eye.z};
+            const float range = std::sqrt(Sq(cell));
+            if (range > radius+1 || !ground.Visible(head,cell,s.eye,camera)) return true;
+            const float lod = Smooth((range-2.f)/std::max(3.f,radius*.54f));
+            const uint32_t seed = Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 0x4f6f7be3u);
+            // Broad drifts separated by exposed ground, not a uniform carpet.
+            const float drift = .5f+.25f*std::sin(ix*.83f+std::cos(iz*.7f))+
+                                .25f*std::sin(iz*1.18f-ix*.51f);
+            // Concentrate leaf litter into thick drifts while preserving
+            // irregular exposed areas. Fewer samples in the distant band.
+            const float cluster=Smooth((drift-.18f)*1.82f);
+            const float wide=std::sqrt(std::max(1.f,camera.tanX/.71f));
+            const float samples=settings.density*(7.f+96.f*cluster)*(1.f-.86f*lod)/wide;
+            for (int i=0; i<samples; ++i) {
+                Random rng{Hash(seed+uint32_t(i))|1u};
+                const float ux=(seed&1023)*(1.f/1024)+i*.75487767f+.08f*rng();
+                const float uz=((seed>>10)&1023)*(1.f/1024)+i*.56984029f+.08f*rng();
+                const float x=ix+ux-std::floor(ux), z=iz+uz-std::floor(uz);
+                const auto* plane=ground.At(head,x,z);
+                if (!plane) continue;
+                const V p{x,plane->Y(x,z),z}, e=p-s.eye;
+                const float d=Dot(e,camera.forward);
+                if (d<-.15f || std::abs(Dot(e,camera.right))>d*camera.tanX+.3f ||
+                    std::abs(Dot(e,camera.up))>d*camera.tanY+.3f) continue;
+                const float dist=std::sqrt(Sq(e));
+                const float fade=Smooth((radius-dist)*4.f/radius)*Smooth(samples-i);
+                if (fade<=0.f) continue;
+                const float angle=6.283185f*rng();
+                const V dir{std::cos(angle),0,std::sin(angle)}, side{-dir.z,0,dir.x};
+                const float gust=Square(.5f+.5f*std::sin(x*2.3f-z*.65f-t*3.4f));
+                // Sample the swept footpath only close enough to have contact.
+                const V force = Square(x-s.player.x)+Square(z-s.player.z)<4.f
+                                    ? trail.Bend(p,s,interpolation) : V{};
+                const float press=Sat(force.y);
+                // Folded, pointed leaf silhouette with a raised central
+                // vein; tip curls in wind and a footstep kicks it slightly.
+                const bool detailed = dist < 6.f;
+                const int cost = detailed ? 8 : 2;
+                if (count+cost>cap) return false;
+                const float size=(.035f+.063f*rng())*(1.f+lod*.4f)*fade;
+                const float width=size*(.43f+.22f*rng());
+                V offset=V{force.x,0,force.z}*(.025f*press);
+                const V base=p+offset;
+                const std::array<V,6> rim={base-dir*size,base-dir*(size*.32f)+side*width,
+                    base+dir*(size*.34f)+side*(width*.76f),base+dir*size,
+                    base+dir*(size*.34f)-side*(width*.76f),base-dir*(size*.32f)-side*width};
+                bool fits=true;
+                for (auto v:rim) if (!plane->Contains(v.x,v.z)) { fits=false; break; }
+                if (!fits) continue;
+                const float layer=(Hash(seed+uint32_t(i)*41u)&255u)*(1.f/255.f)*.022f*cluster;
+                auto terrain=[&](V v,float lift) {
+                    v.y=plane->Y(v.x,v.z)+.009f+layer+lift;
+                    return v;
+                };
+                const V shades[]={{.74f,.29f,.065f},{.99f,.62f,.12f},{.58f,.15f,.055f},
+                                  {.84f,.44f,.10f},{.46f,.25f,.10f}};
+                V c=shades[std::min(4,int(rng()*5.f))]*settings.light*(.76f+.24f*rng());
+                const float curl=size*(.07f+.13f*gust+.22f*press);
+                // Stable small height variation lets overlapping leaves read
+                // as layered litter rather than coplanar flashing decals.
+                const V mid=terrain(base,curl*.42f);
+                if (!detailed) {
+                    emit(Vertex{terrain(rim[0],0),c*.8f},Vertex{terrain(rim[2],curl),c},
+                         Vertex{terrain(rim[4],curl*.3f),c*.89f});
+                    emit(Vertex{terrain(rim[2],curl),c},Vertex{terrain(rim[3],curl),c*1.05f},
+                         Vertex{terrain(rim[4],curl*.3f),c*.89f});
+                } else {
+                    for (int k=0;k<6;++k) {
+                        const int next=(k+1)%6;
+                        emit(Vertex{mid,c*1.12f},Vertex{terrain(rim[k], k==3?curl:0),c*(k<3?.85f:1.f)},
+                             Vertex{terrain(rim[next],next==3?curl:0),c*(next<3?.85f:1.f)});
+                    }
+                    // Narrow tapered midrib follows the raised fold.
+                    const V stem=terrain(rim[0],.001f), tip=terrain(rim[3],curl+.002f);
+                    const V vein=c*1.24f;
+                    emit(Vertex{stem,vein},Vertex{mid-side*(width*.07f)+V{0,.002f,0},vein},
+                         Vertex{mid+side*(width*.07f)+V{0,.002f,0},vein});
+                    emit(Vertex{mid-side*(width*.07f)+V{0,.002f,0},vein},
+                         Vertex{mid+side*(width*.07f)+V{0,.002f,0},vein},Vertex{tip,vein});
+                }
+                count+=cost;
+            }
+            return true;
+        });
+        return count;
+    }
+
     template<class Emit> int Draw(const Camera& camera, float interpolation, Emit emit) const {
         if (!trail.count) return 0;
         float f=settings.paused ? 1.f : Sat(interpolation);
@@ -365,8 +538,10 @@ struct Meadow {
         const float t=(float(s.tick)+f)*.05f;
         const float radius=float(settings.distance);
         const int tier=settings.density;
-        const int clumps=tier==1 ? 44 : tier==2 ? 90 : 128;
-        const int blades=tier==1 ? 4 : tier==2 ? 6 : 7;
+        if (settings.season==1) return DrawAutumnLeaves(camera,s,t,f,emit);
+        const bool spring=settings.season==3;
+        const int clumps=spring ? (tier==1 ? 30 : tier==2 ? 58 : 85) : (tier==1 ? 44 : tier==2 ? 90 : 128);
+        const int blades=spring ? (tier==1 ? 2 : 3) : (tier==1 ? 4 : tier==2 ? 6 : 7);
         const int cap=NearBudget();
         // Wider views and longer ranges spread distant samples out. Keep
         // the full density around the player before hitting the hard cap.
@@ -430,7 +605,11 @@ struct Meadow {
                 V wind{force.x+.12f+.94f*gust+.105f*flutter+.10f*std::sin(x*2.3f+y*1.7f-5*t),0,
                        force.z-.23f*gust-.145f*std::cos(a+y*2.1f)-.08f*std::sin(x*9-y*7-t*6)};
                 float height=(.21f+.065f*patch+.08f*(rng()-.5f))*(winter?.73f:1.f);
-                bool flower=rng()<(.009f*133/clumps) && !winter;
+                // Spring has blooming beds in spatially coherent patches.
+                // Off/summer/winter retain the exact original RNG and blade geometry.
+                const float bed=spring ? Smooth((.5f+.28f*std::sin(x*.91f+std::sin(z*.82f))+
+                    .22f*std::cos(z*1.48f-x*.51f)-.36f)*2.8f) : 0.f;
+                bool flower=rng()<(spring ? .035f+.47f*bed : .009f*133/clumps) && !winter;
                 float angle=6.283185f*rng();
                 float dx=std::cos(angle), dz=std::sin(angle);
                 float shade=settings.light*(1-.22f*press)*(1-shadow);
@@ -444,7 +623,10 @@ struct Meadow {
                 for (int j=0;j<blades;++j) {
                     bool bloom=flower && j<2 && distance<9;
                     bool curve=distance<curveLimit;
-                    int cost=(curve?3:1)+(bloom?5:0);
+                    const bool roundedBloom=spring && distance<4.5f;
+                    const int rimVertices=roundedBloom?6:4;
+                    const int discVertices=roundedBloom?10:5;
+                    int cost=(curve?3:1)+(bloom?(spring?5*rimVertices+discVertices:5):0);
                     if (triangles+cost>cap) return false;
                     triangles+=cost;
                     V dir{dx,0,dz};
@@ -461,16 +643,18 @@ struct Meadow {
                         V spreadBase = base + dir * (.105f + .22f * scatter);
                         if (plane->Contains(spreadBase.x,spreadBase.z)) base = Mix(base,spreadBase,fill);
                     }
+                    if (spring && !plane->Contains(base.x,base.z)) base=p;
                     base.y=plane->Y(base.x,base.z)-.01f;
                     float heightFactor=.64f+.64f*rng();
                     float h=height*(bloom?1.42f:heightFactor);
+                    if (spring && !bloom) h*=.57f;
                     V bend=wind+dir*(.14f+.44f*rng());
                     float vertical=1/std::sqrt(1+.74f*Sq(bend));
                     V shift=bend*(h*.96f*vertical);
                     V top=base+shift+up*(h*vertical);
                     float width=(.007f+.006f*rng())*widthScale;
                     width *= 1.f + fill * .91f;
-                    if (bloom) width=.0025f*widthScale;
+                    if (bloom) width=(spring?.004f:.0025f)*widthScale;
                     float rotation=Dot(shift,camera.right)*4.5f*Sat(.45f-camera.forward.y);
                     V edge=(camera.right-camera.up*rotation)*(width/std::sqrt(1+rotation*rotation));
                     float hue=Sat(.49f+.26f*patch+.53f*(rng()-.5f)+.19f*gust);
@@ -499,7 +683,51 @@ struct Meadow {
                         right.color=left.color;
                         emit(left,right,tip);
                     }
-                    if (bloom) {
+                    if (bloom && spring) {
+                        // Rounded, spoon-shaped petals with a softly cupped
+                        // perimeter. Close flowers get a six-edge petal fan
+                        // and a ten-sided disc; distant flowers halve detail.
+                        // Both are actual world-oriented geometry.
+                        const V colors[]={{.98f,.90f,.96f},{.98f,.58f,.72f},{.86f,.72f,1.f},
+                                          {1.f,.86f,.32f},{1.f,.98f,.87f}};
+                        const V petal=colors[Hash(seed/3u)%5]*shade;
+                        const V center=V{1.f,.68f,.13f}*shade;
+                        const float size=(.063f+.026f*hue)*Smooth(9-distance)*fade;
+                        const float turn=angle+j*2.399963f;
+                        auto point=[&](V axis,V side,float along,float across,float lift) {
+                            const V q=(axis*along+side*across)*size;
+                            return top+q+V{0,lift*size+.23f*q.x-.18f*q.z,0};
+                        };
+                        for (int k2=0;k2<5;++k2) {
+                            const float angle2=turn+k2*1.256637f;
+                            const V axis{std::cos(angle2),0,std::sin(angle2)}, side{-axis.z,0,axis.x};
+                            const V petalMid=point(axis,side,.64f,0,.10f);
+                            const V foot=point(axis,side,.20f,0,.04f);
+                            const V left=point(axis,side,.57f,-.34f,.14f);
+                            const V leftTip=point(axis,side,.91f,-.28f,.25f);
+                            const V tipPos=point(axis,side,1.07f,0,.30f);
+                            const V rightTip=point(axis,side,.91f,.28f,.25f);
+                            const V right=point(axis,side,.57f,.34f,.14f);
+                            const std::array<V,6> nearRim{foot,left,leftTip,tipPos,rightTip,right};
+                            const std::array<V,4> farRim{foot,leftTip,tipPos,rightTip};
+                            for (int k3=0;k3<rimVertices;++k3) {
+                                const int n=(k3+1)%rimVertices;
+                                const V p0=roundedBloom?nearRim[k3]:farRim[k3];
+                                const V p1=roundedBloom?nearRim[n]:farRim[n];
+                                const V c0=k3==0?petal*.74f:petal*1.04f;
+                                const V c1=n==0?petal*.74f:petal*1.04f;
+                                emit(Vertex{petalMid,petal*.94f},Vertex{p0,c0},Vertex{p1,c1});
+                            }
+                        }
+                        const V disc=top+V{0,size*.18f,0};
+                        for (int k2=0;k2<discVertices;++k2) {
+                            const float a0=turn+k2*(6.283185f/discVertices);
+                            const float a1=turn+(k2+1)*(6.283185f/discVertices);
+                            const V v0=point({std::cos(a0),0,std::sin(a0)}, {},.27f,0,.13f);
+                            const V v1=point({std::cos(a1),0,std::sin(a1)}, {},.27f,0,.13f);
+                            emit(Vertex{disc,center*1.08f},Vertex{v0,center},Vertex{v1,center});
+                        }
+                    } else if (bloom) {
                         V petal=(seed%3==0?V{1,.99f,.88f}:seed%3==1?V{1,.74f,.14f}:
                                  settings.season==3?V{1,.62f,.8f}:V{.66f,.60f,1})*shade;
                         float size=(.016f+.013f*hue)*Smooth(9-distance)*fade;

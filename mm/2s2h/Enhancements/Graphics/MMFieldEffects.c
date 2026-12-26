@@ -1,0 +1,184 @@
+#include "MMFieldEffects.h"
+#include "global.h"
+#include "mods/extended_inventory.h"
+#include "2s2h/Enhancements/Audio/MMWeather.h"
+#include <libultraship/bridge/consolevariablebridge.h>
+#include <string.h>
+
+typedef struct {
+    const PlayState* owner;
+    int scene;
+    u32 lastFrame, ticks60;
+    int frameValid;
+} FieldClock;
+static FieldClock sClock;
+
+int MMFieldEffects_IsClockTown(int scene) {
+    switch (scene) {
+        case SCENE_TOWN:
+        case SCENE_ICHIBA:
+        case SCENE_BACKTOWN:
+        case SCENE_CLOCKTOWER:
+        case SCENE_ALLEY:
+            return true;
+        default:
+            return false;
+    }
+}
+
+int MMFieldEffects_IsOutdoorScene(int scene) {
+    switch (scene) {
+        case SCENE_00KEIKOKU:
+        case SCENE_F01:
+        case SCENE_ROMANYMAE:
+        case SCENE_20SICHITAI:
+        case SCENE_20SICHITAI2:
+        case SCENE_24KEMONOMITI:
+        case SCENE_26SARUNOMORI:
+        case SCENE_22DEKUCITY:
+        case SCENE_10YUKIYAMANOMURA:
+        case SCENE_10YUKIYAMANOMURA2:
+        case SCENE_17SETUGEN:
+        case SCENE_17SETUGEN2:
+        case SCENE_11GORONNOSATO:
+        case SCENE_11GORONNOSATO2:
+        case SCENE_30GYOSON:
+        case SCENE_31MISAKI:
+        case SCENE_35TAKI:
+        case SCENE_IKANA:
+        case SCENE_IKANAMAE:
+        case SCENE_BOTI:
+            return true;
+        default:
+            return MMFieldEffects_IsClockTown(scene);
+    }
+}
+
+static int Paused(const PlayState* play) {
+    return IS_PAUSED(&play->pauseCtx) || IREG(72) != 0;
+}
+
+void MMFieldEffects_Reset(void) {
+    memset(&sClock, 0, sizeof(sClock));
+}
+
+void MMFieldEffects_Update(PlayState* play) {
+    if (!play || gSaveContext.gameMode != GAMEMODE_NORMAL) {
+        MMFieldEffects_Reset();
+        return;
+    }
+    if (sClock.owner != play || sClock.scene != play->sceneId ||
+        (sClock.frameValid && play->gameplayFrames < sClock.lastFrame)) {
+        MMFieldEffects_Reset();
+        sClock.owner = play;
+        sClock.scene = play->sceneId;
+    }
+    if (Paused(play) || (sClock.frameValid && play->gameplayFrames == sClock.lastFrame)) {
+        return;
+    }
+    sClock.frameValid = true;
+    sClock.lastFrame = play->gameplayFrames;
+    sClock.ticks60 += CLAMP(R_UPDATE_RATE, 1, 3);
+}
+
+static u32 Tick(const PlayState* play) {
+    return sClock.owner == play && sClock.scene == play->sceneId ? sClock.ticks60 / 3 : 0;
+}
+
+static int Brightness(const PlayState* play) {
+    const CurrentEnvLightSettings* light = &play->envCtx.lightSettings;
+    return light->ambientColor[1] + light->light1Color[1];
+}
+
+static s16 Coord(float x) {
+    return (x >= -32767.0f && x <= 32767.0f) ? (s16)x : 0;
+}
+
+static void Point(Gfx* command, u8 slot, Vec3f p) {
+    gSPFieldGrass(command, slot, (u16)Coord(p.x), ((u32)(u16)Coord(p.y) << 16) | (u16)Coord(p.z));
+}
+
+int MMFieldGrass_Begin(PlayState* play, Gfx** cursor) {
+    if (!play || !cursor || !*cursor || !CVarGetInteger(MM_FIELD_GRASS_CVAR("Enabled"), 0) ||
+        !MMFieldEffects_IsOutdoorScene(play->sceneId) || gSaveContext.gameMode != GAMEMODE_NORMAL ||
+        play->gameOverCtx.state != GAMEOVER_INACTIVE || play->roomCtx.curRoom.num < 0 ||
+        (play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_3) || play->envCtx.skyboxDisabled ||
+        play->activeCamId < 0 || play->activeCamId >= NUM_CAMS || !GET_ACTIVE_CAM(play) ||
+        (GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER) || !GET_PLAYER(play)) {
+        return false;
+    }
+    const Player* player = GET_PLAYER(play);
+    const int density = CVarGetInteger(MM_FIELD_GRASS_CVAR("Density"), 2);
+    const int distance = CVarGetInteger(MM_FIELD_GRASS_CVAR("Distance"), 14);
+    const int distant = play->sceneId == SCENE_00KEIKOKU ? CVarGetInteger(MM_FIELD_GRASS_CVAR("Distant"), 1) : 0;
+    const int season = MMWeather_SeasonForPlay(play);
+    const int variant = season == SEASON_SPRING ? 3 : season == SEASON_AUTUMN ? 1 : season == SEASON_WINTER ? 2 : 0;
+    const u32 flags = (density >= 1 && density <= 3 ? density : 2) |
+                      ((distance >= 6 && distance <= 20 ? distance : 14) << 2) |
+                      (variant << 7) | (Paused(play) << 9) | (((u32)play->sceneId & 63) << 10);
+    // Full scene identity prevents collisions between the MM districts, which
+    // exceed the six-bit legacy scene field, and between the two game hosts.
+    gSPFieldGrass((*cursor)++, 20, 1, (u32)play->sceneId);
+    gSPFieldGrass((*cursor)++, 0, flags, Tick(play));
+    Point((*cursor)++, 1, GET_ACTIVE_CAM(play)->eye);
+    Point((*cursor)++, 2, player->actor.world.pos);
+    Point((*cursor)++, 3, player->bodyPartsPos[PLAYER_BODYPART_LEFT_FOOT]);
+    Point((*cursor)++, 4, player->bodyPartsPos[PLAYER_BODYPART_RIGHT_FOOT]);
+    gSPFieldGrass((*cursor)++, 5, Brightness(play), distant >= 0 && distant <= 2 ? distant : 1);
+    return true;
+}
+
+void MMFieldGrass_End(Gfx** cursor) {
+    gSPFieldGrass((*cursor)++, 6, 0, 0);
+}
+
+static int WaterEnabled(const PlayState* play, Gfx** cursor) {
+    return play && cursor && *cursor && CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) &&
+           gSaveContext.gameMode == GAMEMODE_NORMAL && !MMWeather_IsWinterWater(play) &&
+           play->sceneId != SCENE_20SICHITAI;
+}
+
+static void BeginWater(const PlayState* play, Gfx* command, int actor) {
+    u32 flags = Brightness(play);
+    if (CVarGetInteger(MM_FIELD_WATER_CVAR("Reflections"), 1)) flags |= 512;
+    if (Paused(play)) flags |= 1024;
+    if (CVarGetInteger(MM_FIELD_WATER_CVAR("Light"), 0)) flags |= 2048;
+    gSPFieldGrass(command, 7, flags | (actor ? 4096 : 0), Tick(play));
+}
+
+int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
+    if (!WaterEnabled(play, cursor)) return false;
+    BeginWater(play, (*cursor)++, true);
+    return true;
+}
+
+int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
+    // Keep MM's poisoned swamp and Winter water presentation native.
+    if (!WaterEnabled(play, cursor) || room < 0 || room >= WATERBOX_ROOM_ALL) {
+        return false;
+    }
+    const CollisionHeader* header = play->colCtx.colHeader;
+    if (!header || !header->waterBoxes) {
+        return false;
+    }
+    int count = 0;
+    for (int i = 0; i < header->numWaterBoxes && count < 32; ++i) {
+        const WaterBox* box = &header->waterBoxes[i];
+        const int boxRoom = WATERBOX_ROOM(box->properties);
+        if ((boxRoom != room && boxRoom != WATERBOX_ROOM_ALL) || (box->properties & WATERBOX_FLAG_19) ||
+            box->minPos.y <= BGCHECK_Y_MIN || box->xLength <= 0 || box->zLength <= 0) {
+            continue;
+        }
+        if (count++ == 0) {
+            BeginWater(play, (*cursor)++, false);
+        }
+        gSPFieldGrass((*cursor)++, 10, 0, (s32)box->minPos.y);
+        gSPFieldGrass((*cursor)++, 11, box->xLength, (s32)box->minPos.x);
+        gSPFieldGrass((*cursor)++, 12, box->zLength, (s32)box->minPos.z);
+    }
+    return count != 0;
+}
+
+void MMFieldWater_End(Gfx** cursor) {
+    gSPFieldGrass((*cursor)++, 8, 0, 0);
+}

@@ -37,7 +37,22 @@ class RecordingBackend : public BackendDefaults {
 #ifdef GFX_HAS_FIELD_WATER
     bool acceptWater = true;
     size_t waterVertices = 0;
+#ifdef GFX_HAS_FIELD_WETNESS
+    size_t wetVertices = 0, wetDraws = 0, opaqueBeforeWet = 0;
+    FieldWater::Uniforms wetParams{};
+    float wetMaterial = 0;
+#endif
     bool DrawFieldWater(const FieldWater::Batch& batch) override {
+#ifdef GFX_HAS_FIELD_WETNESS
+        if (batch.params.fog[3] > 1.5f) {
+            wetVertices += batch.vertices.size();
+            ++wetDraws;
+            opaqueBeforeWet = triangles;
+            wetParams = batch.params;
+            wetMaterial = batch.vertices.empty() ? 0 : batch.vertices[0].material;
+            return acceptWater;
+        }
+#endif
         waterVertices += batch.vertices.size();
         return acceptWater;
     }
@@ -2175,6 +2190,108 @@ static void fieldWaterTest() {
 }
 #endif
 
+#ifdef GFX_HAS_FIELD_WETNESS
+static void fieldWetnessTest() {
+    using FieldWetness::Material;
+    require(Material("__OTR__@oot:alt/scenes/shared/spot06_scene/s06_yuka_01_60F80",false)==1 &&
+            Material("scenes/shared/spot06_scene/s06_iseki_01_1C600",false)==2 &&
+            Material("scenes/shared/spot06_scene/s06_hatake_01_15D00",false)==3 &&
+            Material("@mm:alt/scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000",true)==2,
+            "known Lake Hylia materials and scoped Clock Town family");
+    require(!Material("scenes/shared/spot06_scene/s06_uvwater_01_50381___Copie",false) &&
+            !Material("scenes/shared/spot06_scene/s06_kabe_01_26E00",false) &&
+            !Material("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_007A40",true) &&
+            !Material("objects/object_link_child/boots",true) &&
+            !Material("scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000",false) &&
+            !Material("scenes/nonmq/Z2_TOWN/snow_tile",true), "reject unrelated, snow, water, and foliage");
+    require(Material("@mm:alt/scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50",2)==1 &&
+            Material("scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000",2)==3 &&
+            Material("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_005A40",1)==1 &&
+            Material("@oot:scenes/shared/market_day_scene/paving",3)==2 &&
+            !Material("@oot:scenes/shared/spot06_scene/s06_yuka_01_60F80",2) &&
+            !Material("scenes/nonmq/Z2_00KEIKOKU/water",2),
+            "both games have turf, outdoor wet-ground, and supported plaza modes");
+    for (unsigned test=0;test<17;++test) {
+        Fixture f;
+        configure(f,1);
+        auto& g=f.gfx;
+        auto& r=*g.mRdp;
+        auto& rsp=*g.mRsp;
+        g.mCurDimensions.width=1280; g.mCurDimensions.height=720;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f; rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1.f;
+        rsp.P_matrix[3][1]=-104.f; rsp.P_matrix[3][2]=-12.f;
+        auto texture=std::make_shared<Texture>();
+        texture->init->Path=test==3 ? "scenes/nonmq/Z2_TOWN/water" :
+            test==14 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50" :
+            test==15 ? "scenes/shared/market_day_scene/paving" :
+            test==16 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000" :
+            "scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000";
+        r.loaded_texture[0].raw_tex_metadata.resource=texture;
+        for(unsigned i=0;i<3;++i) {
+            auto& v=rsp.loaded_vertices[i];
+            v.wx= i==1 ? 60.f : 0.f;
+            v.wz= i==2 ? 60.f : 0.f;
+            v.wy=test==4 ? 500.f : test==5 && i==1 ? 90.f : 0.f;
+        }
+        if(test==6) r.other_mode_l |= CVG_X_ALPHA;
+        if(test==7) r.other_mode_l &= ~Z_UPD;
+        if(test==8) g.mFbActive=true;
+        if(test==9) rsp.P_matrix[3][2]=0;
+        F3DGfx command{}; auto cursor=&command;
+        auto cmd=[&](unsigned field,unsigned lo,unsigned w1) {
+            command.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(field<<16)|(lo&65535);
+            command.words.w1=w1;
+            gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        cmd(13,test==1||test==2||test==12||test==15 ? 0 : (190 | (204<<8)),120);
+        if(test!=10) cmd(19,test==14||test==16 ? 2 : test==15 ? 3 : 1,0);
+        if(test==0) {
+            // Canonical material identity survives an HD payload redirect.
+            const auto canonical=texture->init->Path;
+            texture->init->Path="custom/hd/redirected_png";
+            g.GfxDpSetTextureImage(G_IM_FMT_RGBA,G_IM_SIZ_32b,64,canonical.c_str(),0,r.loaded_texture[0].raw_tex_metadata,nullptr);
+            r.loaded_texture[0].raw_tex_metadata=r.texture_to_load.raw_tex_metadata;
+        }
+        if(test==1 || test==11 || test==12 || test==15) {
+            cmd(14,0,(unsigned(uint16_t(-60))<<16)|120);
+            cmd(15,0,(unsigned(uint16_t(-180))<<16)|300);
+            if(test!=12) cmd(16,0,0x96C8FF);
+        }
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        require(f.backend.wetDraws==0,"wet surface must not replace original opaque draw");
+        cmd(17,0,0);
+        if(test==13) g.SpReset();
+        else {
+            // Actor, using the same material identity for a worst-case check:
+            // the capture bracket is closed, so it cannot become another receiver.
+            g.GfxSpTri1(0,1,2,false);
+            if(test==11) f.backend.acceptWater=false;
+            cmd(18,0,0);
+        }
+        const bool expect=test==0 || test==1 || test==11 || test>=14;
+        require(f.backend.wetDraws==unsigned(expect) &&
+                f.backend.wetVertices==(expect?3u:0u),"one bounded deferred wet pass or stock-only output");
+        if(expect) {
+            require(f.backend.opaqueBeforeWet==2 && f.backend.wetMaterial==(test==14?1.f:test==16?3.f:2.f) &&
+                    f.backend.wetParams.eyeTime[3]==6.f, "late pass after actor and original terrain");
+            if(test==1 || test==11 || test==15)
+                require(f.backend.wetParams.lightPosition[0][0]==-1.f &&
+                        f.backend.wetParams.lightPosition[0][1]==3.f &&
+                        f.backend.wetParams.lightPosition[0][2]==2.f &&
+                        f.backend.wetParams.lightPosition[0][3]==5.f &&
+                        f.backend.wetParams.lightColor[0][2]==1.f,"signed real light coordinates and color");
+        }
+        require(!g.mFieldWetness.open && !g.mFieldWetness.closed && g.mFieldWetness.batch.vertices.empty(),
+                "reset/consume packet; no frame or actor scope leak");
+        g.Flush();
+    }
+    std::cout << "PASS deferred wet ground: material, slope, depth, late actor snapshot, dry lights, signed packets and reset guards\n";
+}
+#endif
+
 #ifdef GFX_HAS_FIELD_GRASS
 static void fieldGrassTest() {
     using namespace Fast::FieldGrass;
@@ -2224,6 +2341,31 @@ static void fieldGrassTest() {
             !IsGround("scenes/shared/spot06_scene/spot06_sceneTex_0170B8") &&
             !IsGround("@mm:scenes/shared/spot06_scene/s06_yuka_01_60F80"),
             "Lake Hylia excludes mixed atlases, sand, stone, water and MM");
+    const auto termina="scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50";
+    require(IsGround(termina,true) && !IsGround(termina) &&
+            IsGround("__OTR__@mm:alt/scenes/nonmq/Z2_00KEIKOKU_scene/Z2_00KEIKOKUTex_01BE50",true) &&
+            IsGround("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_005A40",true) &&
+            !IsGround("scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_034098",true) &&
+            !IsGround("scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_021650",true) &&
+            !IsGround("@oot:scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50",true),
+            "MM canonical turf and alias; exclude detail, canopy and other game");
+    {
+        Meadow meadow;
+        meadow.Command(20u<<16,73);
+        meadow.Command(0,20);
+        require(meadow.scene==73 && !meadow.IsMM(),"full OoT scene ID");
+        meadow.trail.count=2;
+        meadow.Command(20u<<16|1u,73);
+        meadow.Command(0,21);
+        require(meadow.scene==0x10049 && meadow.IsMM() && meadow.trail.count==0,"cross-game trail reset");
+        meadow.trail.count=2;
+        meadow.Command(20u<<16|1u,73);
+        meadow.Command(0,22);
+        require(meadow.trail.count==2,"same scene preserves contact history");
+        meadow.Command(20u<<16|1u,137);
+        meadow.Command(0,23);
+        require(meadow.trail.count==0,"full scene ID prevents 6-bit alias");
+    }
     for (int tier=1; tier<=3; ++tier) {
         Fixture f;
         configure(f,1);
@@ -2247,8 +2389,9 @@ static void fieldGrassTest() {
             cmd.words.w1=value;
             gfx_field_grass_handler_custom(&g,&cursor);
         };
-        auto frame=[&](const char* path,uint32_t tick, bool paused=false, unsigned distant=0) {
-            command(0,tier|(14<<2)|(unsigned(paused)<<9),tick);
+        auto frame=[&](const char* path,uint32_t tick, bool paused=false, unsigned distant=0, unsigned season=0, bool mm=false) {
+            if (mm) command(20,1,73);
+            command(0,tier|(14<<2)|(season<<7)|(unsigned(paused)<<9),tick);
             command(1,0,60<<16);
             for (int j=2;j<=4;++j) command(j,-12,65536-150);
             command(5,205,distant);
@@ -2292,6 +2435,34 @@ static void fieldGrassTest() {
                 "packed RGB shader matches the submitted vertex format");
 #endif
         require(frame(path,21)==grass, "same tick is deterministic");
+        const float originalInterpolation=g.mInterpolationT;
+        for (unsigned season=1;season<=3;++season) {
+            const auto variant=frame(path,21,false,0,season);
+            require(!variant.empty() && variant!=grass, "each seasonal cover has distinct geometry");
+            require(std::all_of(variant.begin(),variant.end(),[](uint32_t bits) {
+                float value;
+                std::memcpy(&value,&bits,sizeof(value));
+                return std::isfinite(value);
+            }), "seasonal cover emits finite coordinates and colors");
+            require(variant==frame(path,21,false,0,season), "seasonal ground cover is spatially deterministic");
+            require(frame("scenes/shared/spot00_scene/s00_road_01_41180",21,false,0,season).empty(),
+                    "seasonal cover respects material boundaries");
+            require(frame(path,22,false,0,season)!=variant,"seasonal animation advances");
+            const auto frozen=frame(path,23,true,0,season);
+            g.mInterpolationT=.7f;
+            require(frame(path,23,true,0,season)==frozen,"seasonal cover pauses");
+            g.mInterpolationT=originalInterpolation;
+        }
+        // The accepted white winter grass still uses its ordinary two-layer
+        // rendering and the Hyrule Field optional distant cover.
+        const auto winterNear=frame(path,30,false,0,2);
+        const auto winterFar=frame(path,30,false,1,2);
+        require(winterFar.size()>winterNear.size() &&
+                std::equal(winterNear.begin(),winterNear.end(),winterFar.begin()),
+                "winter retains original near stream and distant grass");
+        // Restore the same two input samples as the original reference.
+        frame("scenes/shared/spot00_scene/s00_road_01_41180",20);
+        require(frame(path,21)==grass, "switching season restores original summer stream");
         require(frame("alt/scenes/shared/spot06_scene/s06_yuka_01_60F80",21)==grass &&
                 frame("scenes/shared/spot06_scene/spot06_sceneTex_0184B8",21)==grass,
                 "Lake Hylia native and replaced turf submits the same grass");
@@ -2311,6 +2482,16 @@ static void fieldGrassTest() {
         g.mInterpolationT=.7f;
         require(frame(path,23,true)==paused,"paused wind and player");
         require(frame("unrelated",24,false,1).empty(), "no stale near or distant geometry");
+        for(unsigned season=0;season<4;++season) {
+            const auto oot=frame(path,40,false,0,season);
+            const auto mm=frame(termina,40,false,0,season,true);
+            require(!mm.empty() && mm==oot && g.mFieldGrass.IsMM(),
+                    "same exact seasonal vertex stream in both games");
+            require(frame(path,40,false,0,season,true).empty(),"MM cannot capture OoT terrain");
+        }
+        r.other_mode_l &= ~Z_UPD;
+        require(frame(termina,41,false,0,0,true).empty(),"MM never covers non-depth-writing geometry");
+        r.other_mode_l |= Z_UPD;
         command(0,0,0);
         command(5,0,0);
         require(!g.mFieldGrass.active,"interrupted field command");
@@ -2349,6 +2530,9 @@ int main(int argc, char** argv) {
     if (!reference) fieldGrassTest();
 #ifdef GFX_HAS_FIELD_WATER
     if (!reference) fieldWaterTest();
+#ifdef GFX_HAS_FIELD_WETNESS
+    if (!reference) fieldWetnessTest();
+#endif
 #endif
 #endif
     if (!reference) indexedSubmissionTest();

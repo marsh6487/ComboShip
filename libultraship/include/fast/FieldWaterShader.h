@@ -38,21 +38,24 @@ inline std::vector<uint8_t> Waves() {
 inline constexpr char GLVertex[] = R"water(#version 150
 in vec4 position;
 in vec3 world;
+in float materialClass;
 out vec3 place;
-void main() { gl_Position = position; place = world; }
+flat out float surfaceClass;
+void main() { gl_Position = position; place = world; surfaceClass = materialClass; }
 )water";
 
 inline constexpr char GLPrefix[] = R"water(#version 150
 uniform sampler2D sceneTex, depthTex, waveTex;
-uniform vec4 params[7];
+uniform vec4 params[16];
 in vec3 place;
+flat in float surfaceClass;
 out vec4 outputColor;
 float readZ(vec2 q) { return textureLod(depthTex,q,0.).r; }
 vec3 sceneAt(vec2 q) { return textureLod(sceneTex,q,0.).rgb; }
 vec4 waveAt(vec2 q) { return texture(waveTex,q); }
 )water";
 inline constexpr char DXPrefix[] = R"water(
-cbuffer Water : register(b0) { float4 params[7]; };
+cbuffer Water : register(b0) { float4 params[16]; };
 Texture2D<float4> sceneTex : register(t0);
 Texture2D<float4> waveTex : register(t2);
 SamplerState borderSampler : register(s0);
@@ -66,14 +69,17 @@ float readZ(float2 q) { return depthTex.Load(int3(q/params[4].zw,0)); }
 #endif
 float3 sceneAt(float2 q) { return sceneTex.SampleLevel(borderSampler,q,0).rgb; }
 float4 waveAt(float2 q) { return waveTex.Sample(waveSampler,q); }
-struct Stream { float4 pos : SV_POSITION; float3 pointWS : TEXCOORD0; };
-Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0) {
-    Stream o; o.pos = position; o.pointWS = world; return o;
+struct Stream { float4 pos : SV_POSITION; float3 pointWS : TEXCOORD0; nointerpolation float surfaceClass : TEXCOORD1; };
+Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0, float materialClass : TEXCOORD1) {
+    Stream o; o.pos = position; o.pointWS = world; o.surfaceClass = materialClass; return o;
 }
 #define vec2 float2
 #define vec3 float3
 #define vec4 float4
 #define mix lerp
+#define fract frac
+#define dFdx ddx
+#define dFdy ddy
 )water";
 
 // Both backends use [0,1] depth snapshots. March in projected space where
@@ -170,6 +176,162 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     return vec4(mix(color,params[6].xyz,smoothstep(29.,129.,d)*.8),1.);
 }
 )water";
+// Deferred land-only pass. The caller captures eligible opaque ground and
+// submits after opaque scene and actors. Sample that completed scene once:
+// puddles can reflect visible geometry, not just a generic sky texture.
+inline constexpr char WetSurface[] = R"wet(
+float wetHash(vec2 p) {
+    return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
+}
+vec3 wetScenePoint(vec2 q,float d) {
+    vec2 p=(q-params[5].xy)/params[5].zw;
+    return params[0].xyz+d*(params[3].xyz+params[1].xyz*p.x/params[1].w
+                                           +params[2].xyz*p.y/params[2].w);
+}
+vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
+    vec4 vp=params[5];
+    // Finite ray segment supports upward, grazing and camera-facing rays.
+    // Reciprocal depth is linear over the resulting projected segment.
+    float along=dot(params[3].xyz,ray);
+    float reach=min(36.,14.+d*.8);
+    if(along<0.) reach=min(reach,.87*d/max(.0001,-along));
+    float farD=d+reach*along;
+    if(farD<=.01 || reach<.03) return vec4(0.,0.,0.,0.);
+    vec3 end=world+reach*ray-params[0].xyz;
+    vec2 endUV=vp.xy+vp.zw*vec2(dot(params[1].xyz,end)*params[1].w,
+                               dot(params[2].xyz,end)*params[2].w)/farD;
+    vec2 delta=endUV-uv;
+    vec2 edge=min(vec2(.499,.499),abs(vp.zw));
+    if(dot(delta,delta)<.000004) return vec4(0.,0.,0.,0.);
+    float nearInv=1./d, farInv=1./farD;
+    float last=0.;
+    // A fixed 14 probes, and refine only the first valid crossing.
+    for(int i=1;i<=14;++i) {
+        float t=float(i)/14.;
+        float k=t*t; // more samples near the foot of the reflected object
+        vec2 q=uv+delta*k;
+        if(anyOutside(q,vp.xy,edge)) break;
+        float testD=distanceAt(q);
+        float rayD=1./mix(nearInv,farInv,k);
+        if(testD<rayD && testD<170. && testD>.01 &&
+           dot(wetScenePoint(q,testD)-world,groundNormal)>.045) {
+            for(int j=0;j<4;++j) {
+                float m=(last+k)*.5;
+                vec2 mq=uv+delta*m;
+                float md=distanceAt(mq);
+                if(md<1./mix(nearInv,farInv,m) &&
+                   dot(wetScenePoint(mq,md)-world,groundNormal)>.045) k=m;
+                else last=m;
+            }
+            q=uv+delta*k;
+            testD=distanceAt(q);
+            rayD=1./mix(nearInv,farInv,k);
+            float gap=abs(rayD-testD);
+            float thickness=.09+.021*rayD;
+            vec2 border=edge-abs(q-vp.xy);
+            float confidence=smoothstep(.0,.035,min(border.x,border.y))*
+                (1.-smoothstep(thickness,thickness*3.5,gap));
+            confidence*=smoothstep(.025,.10,dot(wetScenePoint(q,testD)-world,groundNormal));
+            if(confidence>.001) return vec4(sceneAt(q),confidence);
+        }
+        last=k;
+    }
+    return vec4(0.,0.,0.,0.);
+}
+vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
+    vec3 base=sceneAt(uv);
+    vec3 incident=worldPos-params[0].xyz;
+    float d=dot(incident,params[3].xyz);
+    // Depth equality guards the delayed replay against foreground actors,
+    // transparent holes, and tiles that were covered by a later opaque draw.
+    // LEQUAL still tests actual raster coverage with the unchanged positions.
+    if(d<=.01 || d>100. || abs(distanceAt(uv)-d)>.026+.006*d)
+        return vec4(base,1.);
+    float wet=clamp(params[7].x,0.,1.);
+    float rain=clamp(params[7].y,0.,1.);
+    vec3 rawNormal=cross(dFdx(worldPos),dFdy(worldPos));
+    vec3 n=rawNormal/max(.00001,length(rawNormal));
+    if(n.z<0.) n=-n;
+    if(n.z<.2) n=vec3(0.,0.,1.);
+    vec3 viewDir=-incident/max(.0001,length(incident));
+    if(dot(n,viewDir)<=0.) return vec4(base,1.);
+    float turf=material<1.5?1.:0.;
+    float soil=material>2.5?1.:0.;
+    vec2 p=worldPos.xy;
+    float timeSec=params[0].w;
+    float fade=1.-smoothstep(19.,48.,d);
+    // Damp surface remains opaque with its original paving, dirt and grass
+    // texture. Depression field is world-anchored and never follows camera.
+    float absorb=.14+.10*turf+.14*soil;
+    vec3 color=base*(1.-wet*absorb);
+    float pool=0.;
+    vec3 wetNormal=n;
+    float rings=0.;
+    if(wet>.27 && turf<.5 && fade>.001) {
+        float depression=waveAt(p*.024).b*.72+
+            waveAt(vec2(.8*p.x-.6*p.y,.6*p.x+.8*p.y)*.051).b*.28;
+        float threshold=mix(.86,.40,wet)+.10*soil;
+        pool=smoothstep(threshold,threshold+.055,depression)*
+             smoothstep(.34,.70,wet)*smoothstep(.91,.99,n.z)*fade;
+        if(pool>.001) {
+            // Small radial rain impacts with deterministic locations and
+            // independent phases. No motion when the logic clock is paused.
+            vec2 grid=p*3.5, cell=floor(grid);
+            vec2 origin=vec2(.30+.40*wetHash(cell+vec2(7.,13.)),
+                              .30+.40*wetHash(cell+vec2(21.,-11.)));
+            vec2 rel=fract(grid)-origin;
+            float rad=length(rel);
+            float phase=fract(timeSec*1.25+wetHash(cell+vec2(18.,31.)));
+            float ringDist=rad-mix(.025,.27,phase);
+            rings=(1.-smoothstep(.009,.036,abs(ringDist)))*
+                  (1.-smoothstep(.48,1.,phase))*rain;
+            vec2 radial=rel/max(.002,rad);
+            vec2 micro=(waveAt(p*.27+vec2(.038,-.031)*timeSec).rg-.5)*.015;
+            vec2 ripple=radial*sin(ringDist*95.)*rings*.065;
+            wetNormal=normalize(n+vec3((micro+ripple)*pool,0.));
+            float facing=clamp(dot(viewDir,wetNormal),0.,1.);
+            float fresnel=.045+.955*pow(1.-facing,4.);
+            vec3 ray=reflect(-viewDir,wetNormal);
+            vec4 refl=wetReflection(uv,worldPos,ray,n,d);
+            // An invalid/off-screen ray contributes a subdued ambient film
+            // only. Do not substitute a uniform bright mirror over tiles.
+            color*=1.-pool*(.065+.035*soil);
+            vec3 ambient=mix(color,params[6].xyz,.24);
+            vec3 reflected=mix(ambient,refl.rgb,refl.a);
+            float grout=.50+.50*smoothstep(.04,.23,dot(base,vec3(.2126,.7152,.0722)));
+            float weight=pool*(.25+.58*fresnel)*grout*(1.-.40*soil);
+            color=mix(color,reflected,weight);
+            color+=vec3(.024,.027,.030)*rings*pool;
+        }
+    }
+    // Four actual, world-space point lights selected by the game. Their
+    // attenuation and camera-dependent half-vector put the highlights at
+    // the reflected light position, not a sprite glued under its emitter.
+    for(int i=0;i<4;++i) {
+        vec4 lamp=params[8+i];
+        float radius=lamp.w;
+        if(radius<=0.) continue;
+        vec3 toLight=lamp.xyz-worldPos;
+        float dist=length(toLight);
+        if(dist>=radius || dot(n,toLight)<=0. || dist<.002) continue;
+        vec3 lightDir=toLight/dist;
+        vec3 lightColor=params[12+i].rgb;
+        float falloff=1.-dist/radius;
+        float strength=falloff*falloff*clamp(dot(n,lightDir),0.,1.);
+        // Restrained on dry paving (which may already have native lighting).
+        color+=base*lightColor*strength*(.12+.08*wet)*(1.-.30*turf);
+        if(turf<.5) {
+            vec3 hv=lightDir+viewDir;
+            hv/=max(.0001,length(hv));
+            float drySpec=pow(clamp(dot(hv,n),0.,1.),18.)*.035;
+            float filmSpec=pow(clamp(dot(hv,wetNormal),0.,1.),38.)*wet*.17;
+            float puddleSpec=pow(clamp(dot(hv,wetNormal),0.,1.),96.)*pool*1.55;
+            color+=lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
+        }
+    }
+    return vec4(clamp(color,0.,1.),1.);
+}
+)wet";
 inline std::string Source(bool dx, bool msaa = false) {
     std::string s = dx && msaa ? "#define WATER_MS 1\n" : "";
     s += dx ? DXPrefix : GLPrefix;
@@ -180,8 +342,9 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
 }
 )water";
     s += Surface;
-    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {return waterSurface(i.pos.xy*params[4].zw,i.pointWS);}"
-            : "void main(){ outputColor=waterSurface(gl_FragCoord.xy*params[4].zw,place); }";
+    s += WetSurface;
+    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass); return waterSurface(uv,i.pointWS);}"
+            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass); else outputColor=waterSurface(uv,place); }";
     return s;
 }
 } // namespace Fast::FieldWater

@@ -1701,6 +1701,12 @@
   {
     "suite": "render",
     "origin": "gate",
+    "name": "Dynamic surface wetness native weather, light and draw-packet guards",
+    "run": "python3 -B scripts/diagnostics/run_soh_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_mm_wet_surface_host_test.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
     "name": "Alternative SW97 form material isolation and cross-backend shader math",
     "run": "python3 -B tests/hydromancer_shader/run_tests.py\npython3 -B tests/luminary_shader/run_tests.py\npython3 -B tests/soulweaver_shader/run_tests.py\npython3 -B tests/zephyr_shader/run_tests.py\npython3 -B tests/nightstalker_shader/run_tests.py\npython3 -B tests/pyreborn_shader/run_tests.py"
   },

@@ -159,6 +159,8 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
         flags = shlex.split(os.environ.get("GFX_TRIANGLE_TEST_CXXFLAGS", "-O3"))
         if "mFieldWater" in header:
             flags += ["-DGFX_HAS_FIELD_WATER=1"]
+        if "mFieldWetness" in header:
+            flags += ["-DGFX_HAS_FIELD_WETNESS=1"]
         if "mFieldGrass" in header:
             flags += ["-DGFX_HAS_FIELD_GRASS=1"]
         if "mIndexedTrianglesEnabled" in header:

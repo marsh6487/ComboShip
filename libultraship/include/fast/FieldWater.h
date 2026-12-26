@@ -11,13 +11,21 @@ namespace Fast::FieldWater {
 // spot00_room_0Vtx_014828 in the translucent 014E28 list. The same vertex
 // resource is used by alternate time-of-day setups. Never match by tint.
 inline constexpr uint64_t SurfaceHash = 0xb9cdbe68a4388a87ULL;
+// A deferred wet ground pass reuses the private water GPU state, but never
+// replaces native water batches. Its cap bounds CPU capture + GPU upload.
+inline constexpr size_t MaxWetTriangles = 8192;
+inline constexpr int UniformCount = 16;
 struct Vertex {
     float clip[4];
     float world[3]; // east, north, up in 60-unit lengths
+    float material = 0.f; // 0=native water, 1=turf, 2=stone/tile, 3=soil
 };
 struct Uniforms {
     float eyeTime[4], rightX[4], upY[4], forwardLight[4];
     float depthMode[4], viewport[4], fog[4];
+    float wetness[4]; // amount, rain amount, reserved, reserved
+    float lightPosition[4][4]; // east, north, up, radius in 60-unit lengths (0=disabled)
+    float lightColor[4][4]; // normalized RGB, reserved
     void Target(float width, float height, bool flip) {
         depthMode[2] = 1.f / width;
         depthMode[3] = 1.f / height;
@@ -28,7 +36,9 @@ struct Uniforms {
         viewport[3] *= (flip ? -.5f : .5f) / height;
     }
 };
-static_assert(sizeof(Uniforms) == 112 && sizeof(Vertex) == 28);
+static_assert(sizeof(Uniforms) == UniformCount*16 && sizeof(Vertex) == 32);
+static_assert(offsetof(Uniforms, wetness) == 7*16 && offsetof(Uniforms, lightPosition) == 8*16 &&
+              offsetof(Uniforms, lightColor) == 12*16 && offsetof(Vertex,material) == 28);
 // Live room water bounds are copied into the frame. Never dereference game
 // memory from interpolated frames or retain a collision pointer across warps.
 struct Pool {
@@ -157,9 +167,9 @@ struct Batch {
         params.fog[3]=lightMode ? -1.f : (reflect ? 1.f : 0.f);
         return true;
     }
-    template <typename V> void Add(const V& v, bool invertY, bool d3d) {
+    template <typename V> void Add(const V& v, bool invertY, bool d3d, float material = 0.f) {
         vertices.push_back({{v.x, invertY ? -v.y : v.y, d3d ? .5f*(v.z+v.w) : v.z, v.w},
-                            {v.wx/60.f, -v.wz/60.f, v.wy/60.f}});
+                            {v.wx/60.f, -v.wz/60.f, v.wy/60.f}, material});
     }
 };
 // End-of-present intervals include pacing and waits. This is not a GPU timer.

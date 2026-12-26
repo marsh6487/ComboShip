@@ -1906,6 +1906,45 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().Tooltip(
             "Disables Grottos rotating with the Camera. To be used in conjuction with mods that want to "
             "replace grottos with 3D objects."));
+    AddWidget(path, "Grass and Water", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Dynamic Grass", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.FieldGrass.Enabled")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Decorative windblown grass in supported outdoor areas. Spring flower beds, summer grass, autumn "
+            "fallen leaves and original white winter grass."));
+    AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
+        .CVar("gEnhancements.Graphics.FieldGrass.Density")
+        .Options(IntSliderOptions().Min(1).Max(3).DefaultValue(2).Format("%d").Tooltip(
+            "1 favors performance, 2 balances detail and speed, 3 gives the densest coverage."));
+    AddWidget(path, "Grass Draw Distance", WIDGET_CVAR_SLIDER_INT)
+        .CVar("gEnhancements.Graphics.FieldGrass.Distance")
+        .Options(IntSliderOptions().Min(6).Max(20).DefaultValue(14).Format("%d").Tooltip(
+            "Lower this to reduce distant grass work."));
+    static const std::unordered_map<int32_t, const char*> distantGrassOptions = {
+        { 0, "Off" }, { 1, "Light" }, { 2, "Dense" }
+    };
+    AddWidget(path, "Termina Field Distant Grass", WIDGET_CVAR_COMBOBOX)
+        .CVar("gEnhancements.Graphics.FieldGrass.Distant")
+        .Options(ComboboxOptions().ComboMap(&distantGrassOptions).DefaultIndex(1).Tooltip(
+            "Adds a third grass layer beyond the usual distance. Light is recommended for performance."));
+    AddWidget(path, "Dynamic Water", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.FieldWater.Enabled")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Adds animated ripples, refraction, caustics and shoreline foam to supported native water surfaces. "
+            "Requires a supported desktop renderer."));
+    AddWidget(path, "Water Reflections", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.FieldWater.Reflections")
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Reflects visible scenery when Dynamic Water is enabled. Turn off to reduce GPU cost."));
+    AddWidget(path, "Lightweight Water", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.FieldWater.Light")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Keep animated water and glints. Skips reflections, refraction and shoreline foam for performance."));
+    AddWidget(path, "Dynamic Surface Wetness", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicSurfaceWetness")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Gradual rain puddles, drying and moving point-light reflections on supported outdoor ground and "
+            "Clock Town paving. Requires a supported renderer."));
     AddWidget(path, "Motion Blur", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Motion Blur Mode", WIDGET_CVAR_COMBOBOX)
         .CVar("gEnhancements.Graphics.MotionBlur.Mode")

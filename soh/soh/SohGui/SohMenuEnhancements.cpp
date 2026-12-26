@@ -1306,7 +1306,8 @@ void SohMenu::AddMenuEnhancements() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Adds windblown grass in Hyrule Field, Kokiri Forest, Sacred Forest Meadow, Lost Woods, Kakariko, "
             "the Graveyard, Zora's River, Lon Lon Ranch and Lake Hylia. "
-            "Decorative grass cannot be cut."));
+            "Spring flower beds, summer grass, autumn fallen leaves and the original white winter grass. "
+            "Decorative ground cover cannot be cut."));
     AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("FieldGrass.Density"))
         .RaceDisable(false)
@@ -1342,6 +1343,13 @@ void SohMenu::AddMenuEnhancements() {
         .Options(
             CheckboxOptions().DefaultValue(false).Tooltip("Keep animated water and sun glints. Skips reflections, "
                                                           "refraction and shoreline foam for better performance."));
+    AddWidget(path, "Dynamic Surface Wetness", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DynamicSurfaceWetness"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Rain gradually wets eligible outdoor ground, forming shallow reflective patches with ripples. "
+            "Surfaces dry gradually; eligible ground also reflects nearby moving lights, even when dry. "
+            "Uses desktop OpenGL or D3D11; separate from Dynamic Water."));
     AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Measure"))
         .RaceDisable(false)

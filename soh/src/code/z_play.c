@@ -7,6 +7,7 @@
 #include "global.h"
 #include "mods/items/helpers/timestop_helper.h"
 #include "mods/scene_water.h"
+#include "mods/surface_wetness_state.h"
 #include "mods/season_water_scroll.h"
 #include "soh/unbound/SceneDB.h"
 #include "vt.h"
@@ -70,6 +71,34 @@ UNK_TYPE D_8012D1F4 = 0; // unused
 Input* D_8012D1F8 = NULL;
 
 PlayState* gPlayState;
+static OotSurfaceWetnessState sSurfaceWetness;
+static bool FieldGrass_InScene(s32 scene);
+
+static bool SurfaceWetness_Urban(s32 scene) {
+    return scene == SCENE_MARKET_ENTRANCE_DAY || scene == SCENE_MARKET_ENTRANCE_NIGHT ||
+           scene == SCENE_MARKET_ENTRANCE_RUINS || scene == SCENE_BACK_ALLEY_DAY ||
+           scene == SCENE_BACK_ALLEY_NIGHT || scene == SCENE_MARKET_DAY ||
+           scene == SCENE_MARKET_NIGHT || scene == SCENE_MARKET_RUINS || scene == SCENE_SKIEJER_MARKET;
+}
+
+static bool SurfaceWetness_Enabled(PlayState* play) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("DynamicSurfaceWetness"), 0) &&
+           (FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)) &&
+           !play->envCtx.indoors && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+           GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL &&
+           !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+}
+
+static void SurfaceWetness_Update(PlayState* play) {
+    const bool winter = SeasonWeather_SeasonForPlay(play) == 3;
+    const unsigned density = winter || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
+    const unsigned rain = density >= 30 ? 255 : density * 255 / 30;
+    OotSurfaceWetness_Update(&sSurfaceWetness, play->state.frames, SurfaceWetness_Enabled(play),
+                             play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0, (u8)rain);
+    // Keep winter's accepted white grass/native snow. Dry local light remains available.
+    if (winter) { sSurfaceWetness.film = 0; sSurfaceWetness.rain = 0; }
+}
+
 s16 firstInit = 0;
 // Actor id assigned to EnPartner (Ivan) when ActorDB registers it at boot; read by IvanCoop and
 // Hylia's Grace to spawn/find him. Lost in the upstream merge, which rewrote this globals block.
@@ -271,6 +300,7 @@ Gfx* Play_SetFog(PlayState* play, Gfx* gfx) {
 }
 
 void Play_Destroy(GameState* thisx) {
+    OotSurfaceWetness_Reset(&sSurfaceWetness);
     DinsFireSfx_UpdateContext(NULL);
     ComboEmotes_Reset();
 #ifdef COMBO_BUILD
@@ -452,6 +482,7 @@ u8 CheckBridgeRewardCount() {
 }
 
 void Play_Init(GameState* thisx) {
+    OotSurfaceWetness_Reset(&sSurfaceWetness);
     PlayState* play = (PlayState*)thisx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
     uintptr_t zAlloc;
@@ -1490,6 +1521,7 @@ skip:
     PLAY_LOG(3816);
     Environment_Update(play, &play->envCtx, &play->lightCtx, &play->pauseCtx, &play->msgCtx, &play->gameOverCtx,
                        play->state.gfxCtx);
+    SurfaceWetness_Update(play);
 }
 
 void Play_DrawOverlayElements(PlayState* play) {
@@ -1567,6 +1599,7 @@ static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
                 ((play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0) << 9);
     OPEN_DISPS(gfxCtx);
     flags |= ((u32)play->sceneNum & 63) << 10;
+    gSPFieldGrass(POLY_OPA_DISP++, 20, 0, (u32)play->sceneNum);
     gSPFieldGrass(POLY_OPA_DISP++, 0, flags, play->gameplayFrames);
     FieldGrass_Point(POLY_OPA_DISP++, 1, play->view.eye);
     FieldGrass_Point(POLY_OPA_DISP++, 2, player->actor.world.pos);
@@ -1576,6 +1609,55 @@ static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
     s32 distant = play->sceneNum == SCENE_HYRULE_FIELD ? CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distant"), 1) : 0;
     gSPFieldGrass(POLY_OPA_DISP++, 5, brightness, (distant >= 0 && distant <= 2) ? distant : 1);
     CLOSE_DISPS(gfxCtx);
+}
+
+// Inline packet only. Keep closest real local lights, with no actor-owned
+// pointers in the display list. This is independent of native point lighting.
+static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
+    if (!SurfaceWetness_Enabled(play)) return false;
+    Player* player = GET_PLAYER(play);
+    f32 floor = player->actor.floorHeight;
+    if (!(floor > BGCHECK_Y_MIN && floor <= 32767.f)) floor = player->actor.world.pos.y;
+    if (!(floor > BGCHECK_Y_MIN && floor <= 32767.f)) return false;
+    const LightPoint* lamps[4] = { NULL, NULL, NULL, NULL };
+    f32 distances[4] = { 0.f, 0.f, 0.f, 0.f };
+    bool glows[4] = { false, false, false, false };
+    const Vec3f eye = GET_ACTIVE_CAM(play)->eye;
+    unsigned visited = 0;
+    for (LightNode* node = play->lightCtx.listHead; node && visited++ < 64; node = node->next) {
+        if (!node->info || (node->info->type != LIGHT_POINT_GLOW && node->info->type != LIGHT_POINT_NOGLOW)) continue;
+        const LightPoint* light = &node->info->params.point;
+        if (light->radius <= 0 || !(light->color[0] || light->color[1] || light->color[2])) continue;
+        f32 dx=light->x-eye.x, dy=light->y-eye.y, dz=light->z-eye.z;
+        f32 d2=dx*dx+dy*dy+dz*dz, reach=800.f+(light->radius<1200 ? light->radius : 1200);
+        if (!(d2 <= reach*reach)) continue;
+        bool glow = node->info->type == LIGHT_POINT_GLOW;
+        bool duplicate = false;
+        for (unsigned i=0;i<4 && lamps[i];++i) {
+            if (light->x!=lamps[i]->x || light->y!=lamps[i]->y || light->z!=lamps[i]->z) continue;
+            if (!glow || glows[i]) { duplicate=true; break; }
+            for (unsigned j=i;j<3;++j) {
+                lamps[j]=lamps[j+1]; distances[j]=distances[j+1]; glows[j]=glows[j+1];
+            }
+            lamps[3]=NULL;
+            break;
+        }
+        if (duplicate) continue;
+        for (unsigned i=0;i<4;++i) if (!lamps[i] || (glow!=glows[i] ? glow : d2<distances[i])) {
+            for (unsigned j=3;j>i;--j) { distances[j]=distances[j-1]; glows[j]=glows[j-1]; lamps[j]=lamps[j-1]; }
+            distances[i]=d2; glows[i]=glow; lamps[i]=light; break;
+        }
+    }
+    if (!(OotSurfaceWetness_Packet(&sSurfaceWetness) & 255) && !lamps[0]) return false;
+    gSPFieldGrass((*cursor)++, 13, OotSurfaceWetness_Packet(&sSurfaceWetness), sSurfaceWetness.tick);
+    gSPFieldGrass((*cursor)++, 19, SurfaceWetness_Urban(play->sceneNum) ? 3 : 0, (s32)floor);
+    for (unsigned i=0;i<4 && lamps[i];++i) {
+        const LightPoint* light=lamps[i];
+        gSPFieldGrass((*cursor)++, 14, i, ((u32)(u16)(s16)light->x << 16) | (u16)(s16)light->y);
+        gSPFieldGrass((*cursor)++, 15, i, ((u32)(u16)(s16)light->z << 16) | (u16)light->radius);
+        gSPFieldGrass((*cursor)++, 16, i, ((u32)light->color[0]<<16) | ((u32)light->color[1]<<8) | light->color[2]);
+    }
+    return true;
 }
 
 static bool SceneWater_Enabled(PlayState* play) {
@@ -1653,6 +1735,7 @@ void Play_Draw(PlayState* play) {
     GraphicsContext* gfxCtx = play->state.gfxCtx;
     Lights* sp228;
     Vec3f sp21C;
+    bool wetSurface = false;
 
     // #region SOH [Port] Frame buffer effects for pause menu
     // Track render size when paused and that a copy was performed
@@ -1884,6 +1967,7 @@ void Play_Draw(PlayState* play) {
                 } else {
                     roomDrawFlags = HREG(84);
                 }
+                wetSurface = (roomDrawFlags & 1) && SurfaceWetness_Begin(play, &POLY_OPA_DISP);
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
                     Scene_Draw(play);
@@ -1933,6 +2017,9 @@ void Play_Draw(PlayState* play) {
                     }
                     FrameTiming_EndNamedSpan("play_draw_detail", "room_previous", roomSpan);
                 }
+                if (wetSurface) {
+                    gSPFieldGrass(POLY_OPA_DISP++, 17, 0, 0);
+                }
             }
         }
 
@@ -1970,6 +2057,11 @@ void Play_Draw(PlayState* play) {
             Actor_DrawAll(play, &play->actorCtx);
         }
 
+        // The main OPA list now contains scene and actor geometry. Reflect that
+        // snapshot, not the earlier room-only buffer; translucent weather follows.
+        if (wetSurface) {
+            gSPFieldGrass(POLY_OPA_DISP++, 18, 0, 0);
+        }
         FrameTiming_EndNamedSpan("play_draw", "actors", drawPhase);
         drawPhase = FrameTiming_BeginSpan();
 

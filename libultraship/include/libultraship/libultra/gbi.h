@@ -178,6 +178,10 @@
 #define G_FIELD_GRASS 0x2f
 
 // Inline data only. Replayed display lists never dereference a player or scene pointer.
+// Wet-ground subcommands: 13 begin (lo=wet|rain<<8, w1=20Hz tick), 19 floor
+// (lo=0 OoT terrain/1 MM town/2 MM terrain/3 OoT town, w1=signed floor Y), 14/15/16 point lights
+// (lo=slot, w1=XY/Z-radius/RGB), 17 end static capture, 18 late opaque draw.
+// Grass subcommand 20 precedes 0 (lo=game 0 OoT/1 MM, w1=full scene ID).
 #define gSPFieldGrass(pkt, field, lo, value)                               \
     do {                                                                    \
         Gfx* _g = (Gfx*)(pkt);                                              \

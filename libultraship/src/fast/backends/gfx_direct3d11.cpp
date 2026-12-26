@@ -848,7 +848,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     auto& dst = mTextures[fb.texture_id];
     auto& w = mFieldWaterPass;
     if (!fb.render_target_view || (!batch.lightMode && !fb.depth_stencil_srv) || !fb.depth_stencil_view || !dst.texture ||
-        !mD3dCompile || batch.vertices.empty() || batch.vertices.size() > TRIANGLE_BATCH_MAX_TRIANGLES * 3)
+        !mD3dCompile || batch.vertices.empty() ||
+        batch.vertices.size() > (batch.params.fog[3] > 1.5f ? FieldWater::MaxWetTriangles : TRIANGLE_BATCH_MAX_TRIANGLES) * 3)
         return false;
     const bool ms = fb.msaa_level > 1;
     if (w.failed && ms == w.msaa) return false;
@@ -875,13 +876,14 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
             return false;
         D3D11_INPUT_ELEMENT_DESC attrs[] = {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+            { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0 }
         };
-        if (FAILED(mDevice->CreateInputLayout(attrs, 2, vs->GetBufferPointer(), vs->GetBufferSize(),
+        if (FAILED(mDevice->CreateInputLayout(attrs, 3, vs->GetBufferPointer(), vs->GetBufferSize(),
                                               w.layout.GetAddressOf()))) return false;
         D3D11_BUFFER_DESC bd{};
         bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-        bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * TRIANGLE_BATCH_MAX_TRIANGLES;
+        bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * FieldWater::MaxWetTriangles;
         bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.vb.GetAddressOf()))) return false;

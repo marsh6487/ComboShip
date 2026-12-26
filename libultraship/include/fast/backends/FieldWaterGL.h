@@ -37,6 +37,7 @@ struct GLPass {
         program=glCreateProgram();
         glAttachShader(program,vs); glAttachShader(program,fs);
         glBindAttribLocation(program,0,"position"); glBindAttribLocation(program,1,"world");
+        glBindAttribLocation(program,2,"materialClass");
         glLinkProgram(program);
         glDeleteShader(vs); glDeleteShader(fs);
         GLint ok = 0;
@@ -49,9 +50,10 @@ struct GLPass {
         glUniform1i(glGetUniformLocation(program,"waveTex"),2);
         glGenVertexArrays(1,&vao); glGenBuffers(1,&buffer);
         glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,buffer);
-        glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
+        glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2);
         glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,sizeof(Vertex),nullptr);
         glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,world)));
+        glVertexAttribPointer(2,1,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,material)));
         glGenFramebuffers(1,&fbo); glGenTextures(3,images);
         for (int i=0;i<3;++i) {
             glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,images[i]);
@@ -90,7 +92,7 @@ struct GLPass {
         }
     };
     bool Draw(const Batch& b, int w, int h, bool invertY) {
-        if (failed || w<=0 || h<=0 || b.vertices.empty()) return false;
+        if (failed || w<=0 || h<=0 || b.vertices.empty() || b.vertices.size()>MaxWetTriangles*3) return false;
         State saved;
         if (!program && !Init()) { Release(); failed=true; return false; }
         for(int i=0;i<3;++i) { glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,images[i]); }
@@ -120,7 +122,7 @@ struct GLPass {
         // Inverted GL targets flip clip Y but keep the viewport origin.
         u.Target(float(w),float(h),false);
         if (invertY) u.viewport[3]*=-1;
-        glUniform4fv(params,7,u.eyeTime);
+        glUniform4fv(params,UniformCount,u.eyeTime);
         glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,buffer);
         glBufferData(GL_ARRAY_BUFFER,b.vertices.size()*sizeof(Vertex),b.vertices.data(),GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES,0,GLsizei(b.vertices.size()));

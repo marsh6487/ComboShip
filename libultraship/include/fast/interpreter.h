@@ -24,6 +24,7 @@
 #include "fast/VertexInterpolation.h"
 #include "fast/medallion_eye_flames.h"
 #include "fast/FieldGrass.h"
+#include "fast/FieldWetness.h"
 #include "ship/resource/Resource.h"
 
 // TODO figure out why changing these to 640x480 makes the game only render in a quarter of the window
@@ -310,6 +311,9 @@ struct RawTexMetadata {
     bool fieldGrass = false;
     bool playerEyeSegment = false;
     std::shared_ptr<Fast::Texture> shadowOriginal = {};
+    uint8_t wetSurfaceMaterial = 0; // Canonical render-tile identity, including redirected HD replacements.
+    uint8_t wetSurfaceFamily = 0; // Material mode + 1; zero means unknown.
+    uint8_t fieldGrassFamily = 0; // 1=OoT, 2=MM, 0=unknown.
 };
 
 #define MAX_LIGHTS 32
@@ -630,6 +634,7 @@ class Interpreter {
     void DrawMedallionEyeFlames();
     FieldWater::FrameProbe mFieldProbe;
     FieldWater::Batch mFieldWater;
+    FieldWetness::Capture mFieldWetness;
     FieldGrass::Meadow mFieldGrass;
     void DrawFieldGrass();
     // SOH [Enhancement] Actor shadow: draw all volumes accumulated this frame (batched z-fail stencil +
