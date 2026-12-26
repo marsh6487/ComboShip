@@ -25,6 +25,7 @@ def run(out, sanitize):
     getters += extract(ROOT / "soh/src/code/z_bg_item.c", ["DynaPolyActor_Init"])
     getters += extract(rod, ["Seasons_WalksOnWater"])
     getters += extract(ROOT / "soh/src/code/z_play.c", [
+        "FieldGrass_Coord", "FieldGrass_Point", "FieldGrass_GrottoMouths",
         "FieldGrass_InScene", "SceneWater_Enabled", "SceneWater_Begin",
         "SceneWater_DrawSurface", "SceneWater_BeginRoom",
     ])

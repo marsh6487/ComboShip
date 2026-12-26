@@ -161,6 +161,8 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             flags += ["-DGFX_HAS_FIELD_WATER=1"]
         if "mFieldWetness" in header:
             flags += ["-DGFX_HAS_FIELD_WETNESS=1"]
+        if "mFieldFog" in header:
+            flags += ["-DGFX_HAS_FIELD_FOG=1"]
         if "mFieldGrass" in header:
             flags += ["-DGFX_HAS_FIELD_GRASS=1"]
         if "mIndexedTrianglesEnabled" in header:

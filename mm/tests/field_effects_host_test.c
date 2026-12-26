@@ -100,6 +100,61 @@ static void Grass(int expected) {
         REQUIRE(cursor == commands);
     }
 }
+static void GrottoActorNoop(Actor* actor, PlayState* current) {
+    (void)actor;
+    (void)current;
+}
+
+static void GrottoMouthChecks(void) {
+    Init();
+    // Open native and cross-game mouths, a visible scene exit, hidden types,
+    // closed/dead/invalid/wrong-room actors and a non-mouth actor.
+    Actor mouths[40] = { 0 };
+    for (int i = 0; i < 40; ++i) {
+        Actor* actor = &mouths[i];
+        actor->id = ACTOR_DOOR_ANA;
+        actor->update = actor->draw = GrottoActorNoop;
+        actor->scale.x = .01f;
+        actor->room = 0;
+        actor->world.pos = (Vec3f){ -125, -15, 95 };
+        actor->next = i + 1 < 40 ? &mouths[i + 1] : NULL;
+    }
+    mouths[1].params = 0x800;
+    mouths[2].params = 0x300;
+    mouths[3].params = 0x100;
+    mouths[4].params = 0x200;
+    mouths[5].scale.x = 0.f;
+    mouths[6].update = NULL;
+    mouths[7].world.pos.x = 32768.f;
+    mouths[8].room = 3;
+    mouths[9].id = ACTOR_EN_HOLL;
+    mouths[10].draw = NULL;
+    ActorListEntry* list = &play.actorCtx.actorLists[ACTORCAT_ITEMACTION];
+    list->first = mouths;
+    list->length = 11;
+    Gfx* cursor = commands;
+    REQUIRE(MMFieldGrass_Begin(&play, &cursor));
+    REQUIRE(cursor - commands == 10);
+    for (int i = 7; i < 10; ++i) {
+        REQUIRE(Field(commands[i]) == 21 && (s16)Lo(commands[i]) == -125 && commands[i].words.w1 == 0xfff1005fu);
+    }
+    MMFieldGrass_End(&cursor);
+    REQUIRE(Field(commands[10]) == 6);
+    list->length = 40;
+    // Reset previously filtered actors to exercise the hard packet limit.
+    for (int i = 0; i < 40; ++i) {
+        mouths[i].id = ACTOR_DOOR_ANA;
+        mouths[i].params = 0;
+        mouths[i].scale.x = .01f;
+        mouths[i].room = 0;
+        mouths[i].world.pos.x = -125.f;
+        mouths[i].update = mouths[i].draw = GrottoActorNoop;
+    }
+    cursor = commands;
+    REQUIRE(MMFieldGrass_Begin(&play, &cursor));
+    REQUIRE(cursor - commands == 7 + 32);
+}
+
 static int Water(int room) {
     Gfx* cursor = commands;
     if (MMFieldWater_BeginRoom(&play, &cursor, room)) {
@@ -162,6 +217,8 @@ int main(void) {
     camera.stateFlags = CAM_STATE_UNDERWATER;
     Grass(0);
 
+    GrottoMouthChecks();
+
     Init();
     Step(4);
     REQUIRE(Water(0) == 0);
@@ -203,6 +260,6 @@ int main(void) {
         Box(i, 0, 0, 0, 0, 0, 10, 10);
     REQUIRE(Water(0) == 98); // maximum 32 boxes, plus begin/end
     puts("PASS MM dynamic field host: full identity, seasonal feet, timing, room flags, signed bounds, actor and "
-         "fallback scopes");
+         "fallback scopes, visible grotto-mouth exclusions");
     return 0;
 }

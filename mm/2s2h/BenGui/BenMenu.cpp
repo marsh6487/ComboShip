@@ -1948,6 +1948,15 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Gradual rain puddles, drying and moving point-light reflections on supported outdoor ground and "
             "Clock Town paving. Requires a supported renderer."));
+    AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicFog")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Low-lying outdoor mist drifts with the wind, parts around the player and reacts to local lights. "
+            "Independent of Dynamic Grass, Water and Surface Wetness. Uses supported desktop renderers."));
+    AddWidget(path, "Fog Density", WIDGET_CVAR_SLIDER_INT)
+        .CVar("gEnhancements.Graphics.DynamicFogDensity")
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(85).Format("%d").Tooltip(
+            "Mist density as a percentage; lower values retain more of the water and terrain."));
     AddWidget(path, "Motion Blur", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Motion Blur Mode", WIDGET_CVAR_COMBOBOX)
         .CVar("gEnhancements.Graphics.MotionBlur.Mode")

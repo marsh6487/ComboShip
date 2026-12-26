@@ -11,17 +11,25 @@
 SaveContext gSaveContext;
 static RegEditor regs;
 RegEditor* gRegEditor = &regs;
-static int option, density, suppress, season;
+static int option, density, suppress, season, fogOption, fogDensity;
 static u32 storm;
 static PlayState play;
-static Actor player;
+static Player player;
 static Camera camera;
 static LightInfo info[8];
 static LightNode nodes[8];
-static Gfx commands[32];
+static Gfx commands[160];
+static CollisionHeader fogCollision;
+static WaterBox fogBoxes[3];
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
-    return strcmp(name, MM_WET_SURFACE_CVAR) == 0 ? option : fallback;
+    if (strcmp(name, MM_WET_SURFACE_CVAR) == 0)
+        return option;
+    if (strcmp(name, MM_DYNAMIC_FOG_CVAR) == 0)
+        return fogOption;
+    if (strcmp(name, MM_DYNAMIC_FOG_DENSITY_CVAR) == 0)
+        return fogDensity;
+    return fallback;
 }
 int MMWeather_SeasonForPlay(const PlayState* p) {
     return season;
@@ -47,17 +55,20 @@ static void Init(void) {
     memset(info, 0, sizeof(info));
     memset(nodes, 0, sizeof(nodes));
     option = 1;
+    fogOption = 0;
+    fogDensity = 85;
     density = suppress = 0;
     season = -1;
     storm = STORM_STATE_OFF;
     gSaveContext.gameMode = GAMEMODE_NORMAL;
     play.sceneId = SCENE_ICHIBA;
     play.roomCtx.curRoom.num = 0;
+    play.roomCtx.prevRoom.num = -1;
     play.skyboxId = SKYBOX_NORMAL_SKY;
     play.activeCamId = 0;
     play.cameraPtrs[0] = &camera;
-    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player;
-    player.floorHeight = -123.2f;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+    player.actor.floorHeight = -123.2f;
     R_UPDATE_RATE = 3;
     MMWetSurface_Reset();
 }
@@ -91,6 +102,22 @@ static int Draw(void) {
     MMWetSurface_End(&cursor);
     MMWetSurface_Draw(&cursor);
     REQUIRE(Field(cursor[-2]) == 17 && Field(cursor[-1]) == 18);
+    return cursor - commands;
+}
+
+static int DrawFog(void) {
+    Gfx* cursor = commands;
+    memset(commands, 0, sizeof(commands));
+    if (!MMDynamicFog_Begin(&play, &cursor)) {
+        REQUIRE(cursor == commands);
+        return 0;
+    }
+    REQUIRE(Field(commands[0]) == 26 && Field(commands[1]) == 27 && Field(commands[2]) == 28);
+    REQUIRE(Lo(commands[2]) == 1 &&
+            commands[2].words.w1 == (((u32)(u16)play.sceneId << 16) | (u16)play.roomCtx.curRoom.num));
+    MMDynamicFog_End(&cursor);
+    MMDynamicFog_Draw(&cursor);
+    REQUIRE(Field(cursor[-2]) == 29 && Field(cursor[-1]) == 30);
     return cursor - commands;
 }
 
@@ -186,10 +213,10 @@ int main(void) {
     info[1].params.point.x = -20;
     Step(1);
     REQUIRE(Draw() == 16 && commands[5].words.w1 == 0xffec0050u);
-    player.floorHeight = NAN;
-    player.world.pos.y = 13;
+    player.actor.floorHeight = NAN;
+    player.actor.world.pos.y = 13;
     REQUIRE(Draw() == 16 && (s32)commands[1].words.w1 == 13);
-    player.world.pos.y = NAN;
+    player.actor.world.pos.y = NAN;
     REQUIRE(Draw() == 0);
 
     // Scope must strictly exclude indoor, submerged, transition, disabled option,
@@ -240,6 +267,73 @@ int main(void) {
     REQUIRE(Draw() == 0);
     MMWetSurface_Reset();
     REQUIRE(Draw() == 0);
+
+    // Fog-only mode, native lights and bounded collision water packets.
+    Init();
+    option = 0;
+    fogOption = 1;
+    fogDensity = 100;
+    density = 60;
+    player.actor.world.pos = (Vec3f){ -10.f, -20.f, 30.f };
+    AddLight(0, LIGHT_POINT_GLOW, -25, 80, -31, 123, 255, 240, 225);
+    memset(&fogCollision, 0, sizeof(fogCollision));
+    memset(fogBoxes, 0, sizeof(fogBoxes));
+    fogBoxes[0].minPos = (Vec3s){ -100, -40, -200 };
+    fogBoxes[0].xLength = 400;
+    fogBoxes[0].zLength = 300;
+    fogBoxes[1] = fogBoxes[0];
+    fogBoxes[1].properties = 1 << 13; // unrelated room
+    fogBoxes[2] = fogBoxes[0];
+    fogBoxes[2].properties = WATERBOX_FLAG_19;
+    fogCollision.numWaterBoxes = 3;
+    fogCollision.waterBoxes = fogBoxes;
+    play.colCtx.colHeader = &fogCollision;
+    Step(1);
+    REQUIRE(Draw() == 0); // wetness option remains genuinely off
+    REQUIRE(DrawFog() == 11 && Lo(commands[0]) == 65535 && Tick() == 1);
+    REQUIRE(Lo(commands[1]) == (u16)-10 && commands[1].words.w1 == 0xffec001eu);
+    REQUIRE(Field(commands[3]) == 31 && commands[3].words.w1 == 0xffe70050u);
+    REQUIRE(Field(commands[4]) == 32 && commands[4].words.w1 == 0xffe1007bu);
+    REQUIRE(Field(commands[5]) == 33 && commands[5].words.w1 == 0xfff0e1u);
+    REQUIRE(Field(commands[6]) == 34 && (s32)commands[6].words.w1 == -40);
+    REQUIRE(Field(commands[7]) == 35 && Lo(commands[7]) == 400 && (s32)commands[7].words.w1 == -100);
+    REQUIRE(Field(commands[8]) == 36 && Lo(commands[8]) == 300 && (s32)commands[8].words.w1 == -200);
+    player.meleeWeaponState = 1;
+    Step(1);
+    REQUIRE(DrawFog() == 12 && Field(commands[6]) == 37 && Lo(commands[6]) == 105);
+    REQUIRE(commands[6].words.w1 == Tick());
+    MMWetSurface_Update(&play); // repeated update/draw emits same stable pulse id
+    REQUIRE(DrawFog() == 12 && Field(commands[6]) == 37);
+    Step(1);
+    REQUIRE(DrawFog() == 11); // no second pulse during the same swing
+    player.meleeWeaponState = 0;
+    player.stateFlags1 = PLAYER_STATE1_CHARGING_SPIN_ATTACK;
+    Step(1);
+    player.meleeWeaponState = 1;
+    player.stateFlags1 = 0;
+    Step(1);
+    REQUIRE(DrawFog() == 12 && Field(commands[6]) == 37 && Lo(commands[6]) == 255);
+    const u32 fogTick = Tick();
+    play.pauseCtx.state = PAUSE_STATE_MAIN;
+    Step(5);
+    REQUIRE(DrawFog() == 12 && Tick() == fogTick);
+    play.pauseCtx.state = PAUSE_STATE_OFF;
+    play.roomCtx.curRoom.num = 2;
+    Step(1);
+    REQUIRE(DrawFog() == 8 && Tick() == 1); // no old pulse and no unrelated boxes
+    season = SEASON_WINTER;
+    play.roomCtx.curRoom.num = 0;
+    Step(1);
+    REQUIRE(DrawFog() == 8 && Rain() == 0);
+    camera.stateFlags = CAM_STATE_UNDERWATER;
+    Step(1);
+    REQUIRE(DrawFog() == 0);
+    camera.stateFlags = 0;
+    fogOption = 0;
+    Step(1);
+    REQUIRE(DrawFog() == 0);
+    puts("PASS MM interactive fog host: independent option, signed player/water/light packets, scoped clock and attack "
+         "edges");
 
     puts("PASS MM wet surface host: rain presentation, accumulated wetness and drying, pause/replay, light packets and "
          "floor scope, scene resets");

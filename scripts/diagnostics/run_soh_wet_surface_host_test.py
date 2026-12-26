@@ -22,7 +22,8 @@ with tempfile.TemporaryDirectory(prefix="soh-wet-surface-") as temp:
     exe = str(Path(temp)/"wet-host")
     subprocess.run([*compiler,*flags,str(ROOT/"soh/tests/surface_wetness_state_test.c"),"-o",exe],check=True)
     subprocess.run([exe],check=True)
-    subprocess.run([*compiler,*flags,"-fsyntax-only",str(ROOT/"soh/src/code/z_play.c")],check=True)
+    for mode in (flags, [flag for flag in flags if flag != "-DCOMBO_BUILD"]):
+        subprocess.run([*compiler,*mode,"-fsyntax-only",str(ROOT/"soh/src/code/z_play.c")],check=True)
 src = (ROOT/"soh/src/code/z_play.c").read_text()
 begin = src.index("wetSurface = (roomDrawFlags & 1) && SurfaceWetness_Begin")
 scene = src.index("Scene_Draw(play);",begin)

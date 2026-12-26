@@ -1,6 +1,7 @@
 #include "MMWetSurface.h"
 #include "global.h"
 #include "MMFieldEffects.h"
+#include "../../../../combo/render/FieldFogHost.h"
 #include "mods/extended_inventory.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -16,18 +17,29 @@ typedef struct {
     u8 rain;
 } WetState;
 static WetState sState;
+static FieldFogHostState sFieldFog;
 
-static int Eligible(const PlayState* play) {
-    if (!play || !CVarGetInteger(MM_WET_SURFACE_CVAR, 0) || !MMFieldEffects_IsOutdoorScene(play->sceneId) ||
-        gSaveContext.gameMode != GAMEMODE_NORMAL || play->gameOverCtx.state != GAMEOVER_INACTIVE ||
-        play->roomCtx.curRoom.num < 0 || play->transitionTrigger != TRANS_TRIGGER_OFF ||
-        play->transitionMode != TRANS_MODE_OFF || play->soaringCsOrSoTCsPlaying || play->csCtx.state != CS_STATE_IDLE ||
+static int OutdoorEligible(const PlayState* play) {
+    if (!play || !MMFieldEffects_IsOutdoorScene(play->sceneId) || gSaveContext.gameMode != GAMEMODE_NORMAL ||
+        play->gameOverCtx.state != GAMEOVER_INACTIVE || play->roomCtx.curRoom.num < 0 ||
+        play->transitionTrigger != TRANS_TRIGGER_OFF || play->transitionMode != TRANS_MODE_OFF ||
+        play->soaringCsOrSoTCsPlaying || play->csCtx.state != CS_STATE_IDLE ||
         (play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_3) || play->envCtx.skyboxDisabled ||
         play->activeCamId < 0 || play->activeCamId >= NUM_CAMS || !GET_ACTIVE_CAM(play) ||
         (GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER)) {
         return false;
     }
     return true;
+}
+
+static int Eligible(const PlayState* play) {
+    return CVarGetInteger(MM_WET_SURFACE_CVAR, 0) && OutdoorEligible(play);
+}
+
+static int FogEligible(const PlayState* play) {
+    return CVarGetInteger(MM_DYNAMIC_FOG_CVAR, 0) &&
+           FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85)) != 0 && OutdoorEligible(play) &&
+           GET_PLAYER(play) != NULL;
 }
 
 // Mirror the native rain presentation order, not just its underlying maximum:
@@ -142,16 +154,26 @@ static int FloorHeight(const PlayState* play, s32* floor) {
 
 void MMWetSurface_Reset(void) {
     memset(&sState, 0, sizeof(sState));
+    FieldFogHost_Reset(&sFieldFog);
 }
 
 void MMWetSurface_Update(PlayState* play) {
+    if (FogEligible(play)) {
+        const Player* player = GET_PLAYER(play);
+        FieldFogHost_Update(&sFieldFog, play, play->sceneId, play->roomCtx.curRoom.num, play->gameplayFrames,
+                            CLAMP(R_UPDATE_RATE, 1, 3), IS_PAUSED(&play->pauseCtx) || IREG(72) != 0,
+                            player->meleeWeaponState > 0,
+                            (player->stateFlags1 & PLAYER_STATE1_CHARGING_SPIN_ATTACK) != 0);
+    } else {
+        FieldFogHost_Reset(&sFieldFog);
+    }
     if (!Eligible(play)) {
-        MMWetSurface_Reset();
+        memset(&sState, 0, sizeof(sState));
         return;
     }
     if (sState.owner != play || sState.scene != play->sceneId || sState.room != play->roomCtx.curRoom.num ||
         (sState.frameValid && play->gameplayFrames < sState.lastFrame)) {
-        MMWetSurface_Reset();
+        memset(&sState, 0, sizeof(sState));
         sState.owner = play;
         sState.scene = play->sceneId;
         sState.room = play->roomCtx.curRoom.num;
@@ -217,4 +239,61 @@ void MMWetSurface_End(Gfx** cursor) {
 
 void MMWetSurface_Draw(Gfx** cursor) {
     gSPFieldGrass((*cursor)++, 18, 0, 0);
+}
+
+int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
+    if (!cursor || !*cursor || !FogEligible(play) || !sFieldFog.valid || sFieldFog.owner != play ||
+        sFieldFog.scene != play->sceneId || sFieldFog.room != play->roomCtx.curRoom.num) {
+        return false;
+    }
+    const Vec3f position = GET_PLAYER(play)->actor.world.pos;
+    if (!FieldFogHost_PointValid(position.x, position.y, position.z))
+        return false;
+    const u16 amount = FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85));
+    const u16 rain = MMWeather_SeasonForPlay(play) == SEASON_WINTER ? 0 : Rain(play);
+    gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
+    gSPFieldGrass((*cursor)++, 27, (u16)(s16)position.x, PackPair((s16)position.y, (s16)position.z));
+    gSPFieldGrass((*cursor)++, 28, 1, ((u32)(u16)play->sceneId << 16) | (u16)play->roomCtx.curRoom.num);
+    ChosenLight lights[MM_WET_SURFACE_LIGHTS];
+    NearbyLights(play, lights);
+    for (u16 i = 0; i < MM_WET_SURFACE_LIGHTS; ++i) {
+        const LightPoint* light = lights[i].point;
+        if (!light)
+            continue;
+        gSPFieldGrass((*cursor)++, 31, i, PackPair(light->x, light->y));
+        gSPFieldGrass((*cursor)++, 32, i, PackPair(light->z, light->radius));
+        gSPFieldGrass((*cursor)++, 33, i, ((u32)light->color[0] << 16) | ((u32)light->color[1] << 8) | light->color[2]);
+    }
+    if (sFieldFog.pulseStrength != 0) {
+        gSPFieldGrass((*cursor)++, 37, sFieldFog.pulseStrength, sFieldFog.pulseTick);
+    }
+
+    // Water is an independent receiver even when the dynamic water option is off.
+    const CollisionHeader* header = play->colCtx.colHeader;
+    if (!MMWeather_IsWinterWater(play) && header && header->waterBoxes) {
+        unsigned count = 0;
+        for (int i = 0; i < header->numWaterBoxes && count < 32; ++i) {
+            const WaterBox* box = &header->waterBoxes[i];
+            const int room = WATERBOX_ROOM(box->properties);
+            if ((room != WATERBOX_ROOM_ALL && room != play->roomCtx.curRoom.num &&
+                 (play->roomCtx.prevRoom.num < 0 || room != play->roomCtx.prevRoom.num)) ||
+                (box->properties & WATERBOX_FLAG_19) || box->minPos.y <= BGCHECK_Y_MIN || box->xLength <= 0 ||
+                box->zLength <= 0) {
+                continue;
+            }
+            ++count;
+            gSPFieldGrass((*cursor)++, 34, 0, (s32)box->minPos.y);
+            gSPFieldGrass((*cursor)++, 35, box->xLength, (s32)box->minPos.x);
+            gSPFieldGrass((*cursor)++, 36, box->zLength, (s32)box->minPos.z);
+        }
+    }
+    return true;
+}
+
+void MMDynamicFog_End(Gfx** cursor) {
+    gSPFieldGrass((*cursor)++, 29, 0, 0);
+}
+
+void MMDynamicFog_Draw(Gfx** cursor) {
+    gSPFieldGrass((*cursor)++, 30, 0, 0);
 }

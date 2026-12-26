@@ -1707,6 +1707,12 @@
   {
     "suite": "render",
     "origin": "gate",
+    "name": "Interactive fog native hosts and seasonal grotto exclusions",
+    "run": "python3 -B scripts/diagnostics/run_soh_fog_host_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py --sanitize\nLIBGL_ALWAYS_SOFTWARE=1 python3 -B tests/seasonal_ground_cover/wet_shader_check.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
     "name": "Alternative SW97 form material isolation and cross-backend shader math",
     "run": "python3 -B tests/hydromancer_shader/run_tests.py\npython3 -B tests/luminary_shader/run_tests.py\npython3 -B tests/soulweaver_shader/run_tests.py\npython3 -B tests/zephyr_shader/run_tests.py\npython3 -B tests/nightstalker_shader/run_tests.py\npython3 -B tests/pyreborn_shader/run_tests.py"
   },

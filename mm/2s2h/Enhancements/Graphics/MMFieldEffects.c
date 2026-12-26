@@ -98,6 +98,29 @@ static void Point(Gfx* command, u8 slot, Vec3f p) {
     gSPFieldGrass(command, slot, (u16)Coord(p.x), ((u32)(u16)Coord(p.y) << 16) | (u16)Coord(p.z));
 }
 
+static void GrottoMouths(const PlayState* play, Gfx** cursor) {
+    const ActorListEntry* list = &play->actorCtx.actorLists[ACTORCAT_ITEMACTION];
+    const Actor* actor = list->first;
+    int emitted = 0;
+    for (int i = 0; actor && i < list->length && emitted < 32; ++i, actor = actor->next) {
+        // MM additionally has visible Door_Ana scene exits (type 0x300).
+        const int type = actor->params & 0x300;
+        if (actor->id != ACTOR_DOOR_ANA || !actor->update || !actor->draw || type == 0x100 || type == 0x200 ||
+            !(actor->scale.x > 0.f) ||
+            (actor->room >= 0 && actor->room != play->roomCtx.curRoom.num &&
+             actor->room != play->roomCtx.prevRoom.num)) {
+            continue;
+        }
+        const Vec3f p = actor->world.pos;
+        if (!(p.x >= -32767.f && p.x <= 32767.f && p.y >= -32767.f && p.y <= 32767.f && p.z >= -32767.f &&
+              p.z <= 32767.f)) {
+            continue;
+        }
+        Point((*cursor)++, 21, p);
+        ++emitted;
+    }
+}
+
 int MMFieldGrass_Begin(PlayState* play, Gfx** cursor) {
     if (!play || !cursor || !*cursor || !CVarGetInteger(MM_FIELD_GRASS_CVAR("Enabled"), 0) ||
         !MMFieldEffects_IsOutdoorScene(play->sceneId) || gSaveContext.gameMode != GAMEMODE_NORMAL ||
@@ -125,6 +148,7 @@ int MMFieldGrass_Begin(PlayState* play, Gfx** cursor) {
     Point((*cursor)++, 3, player->bodyPartsPos[PLAYER_BODYPART_LEFT_FOOT]);
     Point((*cursor)++, 4, player->bodyPartsPos[PLAYER_BODYPART_RIGHT_FOOT]);
     gSPFieldGrass((*cursor)++, 5, Brightness(play), distant >= 0 && distant <= 2 ? distant : 1);
+    GrottoMouths(play, cursor);
     return true;
 }
 

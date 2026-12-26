@@ -1,10 +1,20 @@
-// Execute Play_Destroy with the real Wolf and SSBB cleanup at the arena boundary.
+// Execute Play_Destroy with real environmental state resets and Wolf/SSBB cleanup at the arena boundary.
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 #include "combo/audio/DinsFireSfx.h"
+// These production C headers use {0} for aggregate reset. Suppress the C++
+// missing-field warning locally, while keeping strict warnings in the fixture.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include "soh/mods/surface_wetness_state.h"
+#if __has_include("combo/render/FieldFogHost.h")
+#include "combo/render/FieldFogHost.h"
+#define TEST_FIELD_FOG_HOST 1
+#endif
+#pragma GCC diagnostic pop
 #define COMBO_BUILD
 struct GameState {};
 struct Actor {
@@ -17,6 +27,10 @@ static PlayState* gPlayState;
 static bool actorsLive = true;
 static std::vector<std::string> events;
 static int wolfFrees;
+static OotSurfaceWetnessState sSurfaceWetness;
+#ifdef TEST_FIELD_FOG_HOST
+static FieldFogHostState sFieldFog;
+#endif
 static void ActorShadow_DrawFeet() {}
 static void WolfLinkForm_DrawShadow() {}
 static void StopChainSfx() {}
@@ -58,12 +72,30 @@ int main() {
         WolfDefinition wolfDefinition{ &skin };
         sWolf.character = { &wolfDefinition, std::malloc(16) };
         sWolf.initialized = 1;
+        // Use the same updates as the live game so a missing reset cannot pass
+        // by merely observing zero-initialized static fixture state.
+        OotSurfaceWetness_Update(&sSurfaceWetness, 10, true, false, 255);
+        assert(sSurfaceWetness.initialized && sSurfaceWetness.lastFrame == 10 &&
+               sSurfaceWetness.tick && sSurfaceWetness.film && sSurfaceWetness.rain);
+#ifdef TEST_FIELD_FOG_HOST
+        FieldFogHost_Update(&sFieldFog, &play, 5, 1, 9, 3, false, false, true);
+        FieldFogHost_Update(&sFieldFog, &play, 5, 1, 10, 3, false, true, false);
+        assert(sFieldFog.owner == &play && sFieldFog.valid && sFieldFog.melee &&
+               sFieldFog.pulseStrength == 255 && sFieldFog.ticks60 && sFieldFog.pulseTick);
+#endif
 
         DestroyPrelude(&play);
         assert(events == (std::vector<std::string>{ "audio", "forms", "hooks", "time", "surfaces" }));
         assert(wolfFrees == 3 && "Wolf buffers and joints must be released before the scene arena retires");
         assert(!skin.vtxBuf[0] && !skin.vtxBuf[1] && !sWolf.character.jointTable && !sWolf.initialized);
         assert(player.actor.shape.shadowDraw == ActorShadow_DrawFeet);
+        assert(!sSurfaceWetness.initialized && !sSurfaceWetness.lastFrame && !sSurfaceWetness.tick &&
+               !sSurfaceWetness.film && !sSurfaceWetness.rain && OotSurfaceWetness_Packet(&sSurfaceWetness) == 0);
+#ifdef TEST_FIELD_FOG_HOST
+        assert(!sFieldFog.owner && !sFieldFog.scene && !sFieldFog.room && !sFieldFog.lastFrame &&
+               !sFieldFog.ticks60 && !sFieldFog.pulseTick && !sFieldFog.pulseStrength &&
+               !sFieldFog.valid && !sFieldFog.melee && !sFieldFog.charging);
+#endif
     }
-    std::puts("PASS native teardown releases Wolf buffers while the old scene arena is live");
+    std::puts("PASS native teardown resets environmental state and releases Wolf buffers while the old scene arena is live");
 }

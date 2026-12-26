@@ -365,6 +365,61 @@ static void RoomSurfaces(void) {
     play.colCtx.colHeader = NULL;
 }
 
+static void GrottoActorNoop(Actor* actor, PlayState* current) {
+    (void)actor;
+    (void)current;
+}
+
+static void GrottoMouthChecks(void) {
+    Actor mouths[40] = { 0 };
+    for (int i = 0; i < 40; ++i) {
+        Actor* actor = &mouths[i];
+        actor->id = ACTOR_DOOR_ANA;
+        actor->update = actor->draw = GrottoActorNoop;
+        actor->scale.x = .01f;
+        actor->room = 0;
+        actor->world.pos = (Vec3f){ -125, -15, 95 };
+        actor->next = i + 1 < 40 ? &mouths[i + 1] : NULL;
+    }
+    mouths[1].params = 0x800;
+    mouths[2].params = 0x300;
+    mouths[3].params = 0x100;
+    mouths[4].params = 0x200;
+    mouths[5].scale.x = 0.f;
+    mouths[6].update = NULL;
+    mouths[7].world.pos.x = -32768.f;
+    mouths[8].room = 3;
+    mouths[9].id = ACTOR_EN_HOLL;
+    mouths[10].draw = NULL;
+    play.roomCtx.curRoom.num = 0;
+    play.roomCtx.prevRoom.num = -1;
+    ActorListEntry* list = &play.actorCtx.actorLists[ACTORCAT_ITEMACTION];
+    list->head = mouths;
+    list->length = 11;
+    Gfx* cursor = opaque;
+    FieldGrass_GrottoMouths(&play, &cursor);
+    REQUIRE(cursor == opaque + 2);
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(((opaque[i].words.w0 >> 16) & 255) == 21);
+        REQUIRE((s16)(opaque[i].words.w0 & 65535) == -125 && opaque[i].words.w1 == 0xfff1005fu);
+    }
+    list->length = 40;
+    for (int i = 0; i < 40; ++i) {
+        mouths[i].id = ACTOR_DOOR_ANA;
+        mouths[i].params = 0;
+        mouths[i].scale.x = .01f;
+        mouths[i].room = 0;
+        mouths[i].world.pos.x = -125.f;
+        mouths[i].update = mouths[i].draw = GrottoActorNoop;
+    }
+    cursor = opaque;
+    FieldGrass_GrottoMouths(&play, &cursor);
+    REQUIRE(cursor == opaque + 32);
+    list->head = NULL;
+    list->length = 0;
+    puts("PASS OoT native grotto mouth selection and bounded packet");
+}
+
 int main(void) {
     gPlayState = &play;
     play.state.gfxCtx = &gfx;
@@ -374,6 +429,7 @@ int main(void) {
     ActorMatrix();
     LiveToggle();
     RoomSurfaces();
+    GrottoMouthChecks();
     dynamicWater = 0;
     WaterAndCaustics();
     WinterWaterScroll();

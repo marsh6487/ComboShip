@@ -1,5 +1,6 @@
 #pragma once
 #include "fast/FieldWater.h"
+#include "fast/FieldFogShader.h"
 #include <string>
 
 namespace Fast::FieldWater {
@@ -119,6 +120,23 @@ vec3 reflection(vec2 uv, vec3 ray, float d, vec3 fallback) {
     }
     return fallback;
 }
+vec3 waterLocalGlint(vec3 worldPos,vec3 normal,vec3 viewDir) {
+    vec3 glint=vec3(0.,0.,0.);
+    for(int i=0;i<4;++i) {
+        vec4 lamp=params[8+i];
+        if(lamp.w<=0.) continue;
+        vec3 delta=lamp.xyz-worldPos;
+        float d=length(delta);
+        if(d>=lamp.w || delta.z<=0. || d<.002) continue;
+        vec3 l=delta/d;
+        vec3 hv=l+viewDir;
+        hv/=max(.0001,length(hv));
+        float strength=1.-d/lamp.w;
+        float highlight=pow(clamp(dot(normal,hv),0.,1.),48.);
+        glint+=params[12+i].rgb*strength*strength*(.065*max(0.,dot(normal,l))+1.05*highlight);
+    }
+    return glint;
+}
 vec4 waterSurface(vec2 uv,vec3 worldPos) {
     vec3 incident=worldPos-params[0].xyz;
     float d=max(.001,dot(incident,params[3].xyz));
@@ -138,6 +156,7 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
         float sparkle=clamp(dot(normalLite,normalize(viewDir+normalize(vec3(-.83,.56,.37)))),0.,1.);
         float gleam=pow(sparkle,680.)*smoothstep(.52,.98,illumination);
         tint+=vec3(.96,.92,.78)*gleam+vec3(.02,.08,.092)*(a.b+b.b-.9);
+        tint+=waterLocalGlint(worldPos,normalLite,viewDir);
         return vec4(mix(tint*illumination,params[6].xyz,smoothstep(29.,129.,d)*.8),
                     clamp(.51+.42*rim*rim+.5*gleam,.0,1.));
     }
@@ -173,6 +192,7 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     float foam=(1.-smoothstep(0.,band,shore))*smoothstep(.46,1.06,b.a+.36*c.a);
     float edging=(1.-smoothstep(.003,.019,abs(shore-band)))*smoothstep(.76,1.14,c.a+b.b);
     color=mix(color,vec3(.89,1.,.974)*illumination,clamp(foam*.81+edging*.44,0.,1.));
+    color+=waterLocalGlint(worldPos,n,viewDir);
     return vec4(mix(color,params[6].xyz,smoothstep(29.,129.,d)*.8),1.);
 }
 )water";
@@ -332,9 +352,26 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     return vec4(clamp(color,0.,1.),1.);
 }
 )wet";
-inline std::string Source(bool dx, bool msaa = false) {
+inline std::string Source(bool dx, bool msaa = false, bool fog = false) {
     std::string s = dx && msaa ? "#define WATER_MS 1\n" : "";
     s += dx ? DXPrefix : GLPrefix;
+    if (fog) {
+        s += dx ? R"fog(
+Texture2D<float4> fogTex : register(t3);
+float4 fogAt(float2 q) { return fogTex.SampleLevel(borderSampler,q,0); }
+float4 fogNoiseAt(float2 q) { return waveTex.SampleLevel(waveSampler,q,0); }
+float rsqrtCompat(float q) { return rsqrt(q); }
+)fog" : R"fog(
+uniform sampler2D fogTex;
+vec4 fogAt(vec2 q) { return textureLod(fogTex,q,0.); }
+vec4 fogNoiseAt(vec2 q) { return textureLod(waveTex,q,0.); }
+float rsqrtCompat(float q) { return inversesqrt(q); }
+)fog";
+        s += FieldFog::Body;
+        s += dx ? "float4 WaterPS(Stream i):SV_TARGET { return mistSurface(i.pos.xy*params[4].zw); }"
+                : "void main(){ outputColor=mistSurface(gl_FragCoord.xy*params[4].zw); }";
+        return s;
+    }
     s += R"water(
 bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
     vec2 gap=abs(q-centerUV)-extent;

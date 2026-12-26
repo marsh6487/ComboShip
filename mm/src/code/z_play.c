@@ -1305,6 +1305,7 @@ void Play_DrawMain(PlayState* this) {
     Vec3f temp;
     u8 sp25B = false;
     int drawWetSurface = false;
+    int drawDynamicFog = false;
     f32 zFar;
 
     // #region 2S2H [Port] Frame buffer effects for pause menu
@@ -1524,6 +1525,7 @@ void Play_DrawMain(PlayState* this) {
                     Scene_Draw(this);
                     if (this->roomCtx.unk78) {
                         drawWetSurface = MMWetSurface_Begin(this, &POLY_OPA_DISP);
+                        drawDynamicFog = MMDynamicFog_Begin(this, &POLY_OPA_DISP);
                         bool drawGrass = MMFieldGrass_Begin(this, &POLY_OPA_DISP);
                         bool drawWater = this->roomCtx.curRoom.segment != NULL &&
                                          MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.curRoom.num);
@@ -1542,6 +1544,9 @@ void Play_DrawMain(PlayState* this) {
                         }
                         if (drawWetSurface) {
                             MMWetSurface_End(&POLY_OPA_DISP);
+                        }
+                        if (drawDynamicFog) {
+                            MMDynamicFog_End(&POLY_OPA_DISP);
                         }
                     }
 
@@ -1579,6 +1584,9 @@ void Play_DrawMain(PlayState* this) {
             // No actor, rain, sky or HUD geometry participates as a receiver.
             if (drawWetSurface) {
                 MMWetSurface_Draw(&POLY_OPA_DISP);
+            }
+            if (drawDynamicFog) {
+                MMDynamicFog_Draw(&POLY_XLU_DISP);
             }
 
             if (1) {

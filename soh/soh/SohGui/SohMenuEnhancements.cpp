@@ -1350,6 +1350,17 @@ void SohMenu::AddMenuEnhancements() {
             "Rain gradually wets eligible outdoor ground, forming shallow reflective patches with ripples. "
             "Surfaces dry gradually; eligible ground also reflects nearby moving lights, even when dry. "
             "Uses desktop OpenGL or D3D11; separate from Dynamic Water."));
+    AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DynamicFog"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Low-lying outdoor mist drifts with the wind, parts around the player and reacts to local lights. "
+            "Independent of Dynamic Grass, Water and Surface Wetness. Uses supported desktop renderers."));
+    AddWidget(path, "Fog Density", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("DynamicFogDensity"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(85).Format("%d").Tooltip(
+            "Mist density as a percentage; lower values retain more of the water and terrain."));
     AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Measure"))
         .RaceDisable(false)

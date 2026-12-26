@@ -3,6 +3,8 @@
 #include "ultra64.h"
 
 #define MM_WET_SURFACE_CVAR "gEnhancements.Graphics.DynamicSurfaceWetness"
+#define MM_DYNAMIC_FOG_CVAR "gEnhancements.Graphics.DynamicFog"
+#define MM_DYNAMIC_FOG_DENSITY_CVAR "gEnhancements.Graphics.DynamicFogDensity"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,6 +18,9 @@ void MMWetSurface_Reset(void);
 int MMWetSurface_Begin(struct PlayState* play, Gfx** cursor);
 void MMWetSurface_End(Gfx** cursor);
 void MMWetSurface_Draw(Gfx** cursor);
+int MMDynamicFog_Begin(struct PlayState* play, Gfx** cursor);
+void MMDynamicFog_End(Gfx** cursor);
+void MMDynamicFog_Draw(Gfx** cursor);
 
 #ifdef __cplusplus
 }

@@ -307,9 +307,38 @@ struct Meadow {
     Trail trail;
     Sample input;
     Settings settings;
+    // 60 world units per local unit. Reserve roughly 50 game units around each
+    // open mouth, plus each seasonal element's horizontal reach. Height
+    // qualification preserves turf on separate floors above/below a grotto.
+    static constexpr float GrottoRadius = .85f;
+    static constexpr float GrottoHeight = .85f;
+    std::array<V,32> grottoMouths{};
+    unsigned grottoCount=0;
+
+    // Cheap per-tile broad phase: don't walk the mouth list or compute
+    // additional stem extents for every blade elsewhere in a big meadow.
+    bool GrottoNearTile(int x,int z,float tileSize) const {
+        const float half=tileSize*.5f;
+        const float pad=half+GrottoRadius+1.0f;
+        for (unsigned i=0;i<grottoCount;++i) {
+            if (std::abs(grottoMouths[i].x-(x+half))<=pad &&
+                std::abs(grottoMouths[i].z-(z+half))<=pad) return true;
+        }
+        return false;
+    }
+
+    bool GrottoExcluded(V p,float reach=0.f) const {
+        const float radius=GrottoRadius+reach;
+        for (unsigned i=0;i<grottoCount;++i) {
+            const V d=p-grottoMouths[i];
+            if (std::abs(d.y)<=GrottoHeight && Square(d.x)+Square(d.z)<=Square(radius)) return true;
+        }
+        return false;
+    }
 
     int DistantRange() const { return settings.distance * 2; }
     void BeginGround(V eye) {
+        grottoCount=0;
         ground.Begin(eye,settings.distance);
         if (settings.distant) distantGround.Begin(eye,DistantRange());
     }
@@ -317,7 +346,7 @@ struct Meadow {
         ground.Add(a,b,c);
         if (settings.distant) distantGround.Add(a,b,c);
     }
-    void ResetScope() { active=false; slot=0; hasPendingScene=false; }
+    void ResetScope(bool retainGrottos=false) { active=false; slot=0; hasPendingScene=false; if (!retainGrottos) grottoCount=0; }
     // Each field is a single self-contained command. Malformed or interrupted
     // sequences cannot read past a display list or into the next scene.
     bool Command(uint32_t w0, uint32_t w1) {
@@ -328,6 +357,14 @@ struct Meadow {
             if (lo<=1 && w1<=65535) {
                 hasPendingScene=true;
                 pendingScene=(lo<<16)|w1;
+            }
+            return false;
+        }
+        // 21: optional complete signed XYZ mouth packet, repeated only
+        // inside an initialized grass scope. Never advance the 0-6 sequence.
+        if (code==21) {
+            if (active && slot==6 && grottoCount<grottoMouths.size()) {
+                grottoMouths[grottoCount++]=V{float(int16_t(lo)),float(int16_t(w1>>16)),float(int16_t(w1))}*(1.f/60);
             }
             return false;
         }
@@ -357,7 +394,7 @@ struct Meadow {
             active=true;
         } else {
             bool draw=active;
-            ResetScope();
+            ResetScope(draw);
             return draw;
         }
         slot=code+1;
@@ -389,6 +426,7 @@ struct Meadow {
             const V cell{ix+1.f-s.eye.x,0,iz+1.f-s.eye.z};
             const float range=std::sqrt(Sq(cell));
             if (range+2.f<inner || range-2.f>outer || !distantGround.Visible(head,cell,s.eye,camera)) return true;
+            const bool nearGrotto=GrottoNearTile(ix,iz,2.f);
             const uint32_t seed=Hash(uint32_t(ix)*0x8da6b343u ^ uint32_t(iz)*0xd8163841u ^ 0x174a2b19u);
             // Spatially stable low-discrepancy prefixes. Keep a small amount of
             // overlap at the join and fade the last band to the authored turf.
@@ -424,6 +462,7 @@ struct Meadow {
                     continue;
                 edge.y=plane->slopeX*edge.x+plane->slopeZ*edge.z;
                 const V tip=base+V{h*(.22f+.46f*gust),h,-h*.16f*gust};
+                if (nearGrotto && GrottoExcluded(base,.26f)) continue;
                 const float hue=Sat(.38f+.28f*patch+.37f*rng());
                 const V color=Mix(low,high,hue)*settings.light;
                 const V foot=Mix(root,color,.29f);
@@ -447,6 +486,7 @@ struct Meadow {
             const V cell{ix+.5f-s.eye.x, 0, iz+.5f-s.eye.z};
             const float range = std::sqrt(Sq(cell));
             if (range > radius+1 || !ground.Visible(head,cell,s.eye,camera)) return true;
+            const bool nearGrotto=GrottoNearTile(ix,iz,1.f);
             const float lod = Smooth((range-2.f)/std::max(3.f,radius*.54f));
             const uint32_t seed = Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 0x4f6f7be3u);
             // Broad drifts separated by exposed ground, not a uniform carpet.
@@ -487,6 +527,7 @@ struct Meadow {
                 const float width=size*(.43f+.22f*rng());
                 V offset=V{force.x,0,force.z}*(.025f*press);
                 const V base=p+offset;
+                if (nearGrotto && GrottoExcluded(p,.025f+size+width)) continue;
                 const std::array<V,6> rim={base-dir*size,base-dir*(size*.32f)+side*width,
                     base+dir*(size*.34f)+side*(width*.76f),base+dir*size,
                     base+dir*(size*.34f)-side*(width*.76f),base-dir*(size*.32f)-side*width};
@@ -560,6 +601,7 @@ struct Meadow {
             V cell{ix+.5f-s.eye.x,0,iz+.5f-s.eye.z};
             float range=std::sqrt(Sq(cell));
             if (range>radius+1 || !ground.Visible(head,cell,s.eye,camera)) return true;
+            const bool nearGrotto=GrottoNearTile(ix,iz,1.f);
             // Keep a continuous density gradient. At distance fewer, wider
             // silhouettes take over from the curved near blades.
             float lod=Smooth((range-1.5f)/falloff);
@@ -627,8 +669,6 @@ struct Meadow {
                     const int rimVertices=roundedBloom?6:4;
                     const int discVertices=roundedBloom?10:5;
                     int cost=(curve?3:1)+(bloom?(spring?5*rimVertices+discVertices:5):0);
-                    if (triangles+cost>cap) return false;
-                    triangles+=cost;
                     V dir{dx,0,dz};
                     // Golden angle, without trigonometry in the blade loop.
                     float old=dx;
@@ -664,6 +704,16 @@ struct Meadow {
                         // Reduce sparkling in the sparse band and blend into the seasonal turf.
                         tip.color = Mix(tip.color, Mix(low,high,hue*.58f)*shade, fill*.67f);
                     }
+                    // Reject the entire blade/stem and blossom, not an
+                    // isolated triangle. The conservative footprint covers
+                    // bent tips, width and petals without revealing closed holes.
+                    if (nearGrotto) {
+                        const float reach=std::sqrt(Square(shift.x)+Square(shift.z))+
+                                          std::sqrt(Square(edge.x)+Square(edge.z))+(bloom?.11f:0.f);
+                        if (GrottoExcluded(base,reach)) continue;
+                    }
+                    if (triangles+cost>cap) return false;
+                    triangles+=cost;
                     Vertex left{base-edge,root}, right{base+edge,root};
                     if (curve) {
                         float detail=Smooth((curveLimit-distance)*1.5f);

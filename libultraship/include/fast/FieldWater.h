@@ -15,6 +15,7 @@ inline constexpr uint64_t SurfaceHash = 0xb9cdbe68a4388a87ULL;
 // replaces native water batches. Its cap bounds CPU capture + GPU upload.
 inline constexpr size_t MaxWetTriangles = 8192;
 inline constexpr int UniformCount = 16;
+inline constexpr unsigned FogTile = 128;
 struct Vertex {
     float clip[4];
     float world[3]; // east, north, up in 60-unit lengths
@@ -51,6 +52,9 @@ struct Pool {
 struct Batch {
     Uniforms params{};
     std::vector<Vertex> vertices;
+    // Optional fullscreen fog receiver grid (height, water openness, validity, wake).
+    std::vector<std::array<float,4>> fogGrid;
+    bool FogMode() const { return params.fog[3]>2.5f && fogGrid.size()==FogTile*FogTile; }
     uint64_t slots = 0;
     bool active = false;
     bool reflect = true, lightMode = false;
@@ -62,6 +66,7 @@ struct Batch {
         active = actor = false;
         slots = count = next = 0;
         vertices.clear();
+        fogGrid.clear();
     }
     void Bounds(unsigned field, uint16_t extent, int32_t value) {
         if (!active || actor || count == pools.size()) return;
@@ -121,6 +126,10 @@ struct Batch {
     void Begin(uint32_t flags, uint32_t tick, float interpolation) {
         Reset();
         active = true;
+        for (unsigned i=0;i<4;++i) {
+            std::fill_n(params.lightPosition[i],4,0.f);
+            std::fill_n(params.lightColor[i],4,0.f);
+        }
         actor = (flags & 4096) != 0;
         lightMode = (flags & 2048) != 0;
         reflect = !lightMode && (flags & 512) != 0;

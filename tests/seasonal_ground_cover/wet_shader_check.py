@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile/link the production water+wet surface shader, no game/assets required.
+"""Compile/link the production water+wet surface and interactive fog shaders, no game/assets required.
 
 Usage: python3 -B tests/seasonal_ground_cover/wet_shader_check.py
 Mesa desktop GL/EGL performs the actual GLSL 150 compile/link. When installed,
@@ -23,7 +23,7 @@ def bind(lib, name, restype, *args):
     return f
 
 
-def compile_gl(vs, fs, waves, preview=None):
+def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None):
     egl = C.CDLL("libEGL.so.1")
     gl = C.CDLL("libGL.so.1")
 
@@ -71,11 +71,20 @@ def compile_gl(vs, fs, waves, preview=None):
         g("GetProgramInfoLog", None, U, I, P, P)(prog, len(log), None, log)
         raise RuntimeError(log.value.decode())
     assert g("GetUniformLocation", I, U, S)(prog, b"params[15]") >= 0
-    assert g("GetAttribLocation", I, U, S)(prog, b"materialClass") >= 0
-    print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
-    pixel_fixture(g,prog,waves)
-    if preview:
-        pixel_fixture(g,prog,waves,preview)
+    if fog:
+        assert g("GetUniformLocation", I, U, S)(prog, b"fogTex") >= 0
+        print("PASS exact production GLSL 150 fog compilation and link")
+        fog_pixel_fixture(g,prog,waves)
+        if backend is not None:
+            test = C.CDLL(str(backend)).field_fog_gl_backend_test
+            test.restype, test.argtypes = None, []
+            test()
+    else:
+        assert g("GetAttribLocation", I, U, S)(prog, b"materialClass") >= 0
+        print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
+        pixel_fixture(g,prog,waves)
+        if preview:
+            pixel_fixture(g,prog,waves,preview)
     for s in shaders:
         g("DeleteShader", None, U)(s)
     g("DeleteProgram", None, U)(prog)
@@ -285,6 +294,107 @@ def pixel_fixture(g,prog,waves,preview=None):
     g("DeleteTextures",None,I,P)(3,textures)
 
 
+def fog_pixel_fixture(g,prog,waves):
+    """Render exact shared fullscreen fog against a synthetic depth/color
+    snapshot; test off, foreground clipping, local lights, waking, water and
+    deterministic advection. No game geometry or protected assets are used."""
+    import numpy as np
+    w,h=192,144
+    F=C.c_float
+    eye=np.array([0.,-6.,2.4])
+    forward=np.array([0.,1.,-.20]); forward/=np.linalg.norm(forward)
+    right=np.array([1.,0.,0.])
+    up=np.cross(right,forward); up/=np.linalg.norm(up)
+    sx,sy=1.65*h/w,1.65
+    near,far=.1,100.
+    A=(far+near)/(far-near); Bz=-2.*far*near/(far-near)
+    xv,yv=np.meshgrid((np.arange(w)+.5)/w*2-1,(np.arange(h)+.5)/h*2-1)
+    dirs=forward+xv[...,None]*right/sx+yv[...,None]*up/sy
+    ground=np.where(dirs[...,2]<-.0001,-eye[2]/np.minimum(dirs[...,2],-.0001),far)
+    ground=np.minimum(ground,far)
+    pos=eye+dirs*ground[...,None]
+    # A near, opaque wall in a band that would otherwise see fog on the
+    # meadow. Its cap remains original because the ray terminates early.
+    wallD=(eye[1]+1.-eye[1])/np.maximum(dirs[...,1],.00001)
+    wp=eye+dirs*wallD[...,None]
+    wall=(wallD<ground)&(abs(wp[...,0])<.21)&(wp[...,2]>1.)&(wp[...,2]<2.9)
+    sceneD=np.where(wall,wallD,ground)
+    rgb=np.empty((h,w,4),np.uint8); rgb[:]=(35,65,35,255); rgb[wall]=(200,40,20,255)
+    depth=np.ascontiguousarray((A+Bz/sceneD+1)*.5,dtype=np.float32)
+    terrain=np.zeros((128,128,4),np.float32);terrain[...,2]=1.
+    gy,gx=np.meshgrid((np.arange(128)+.5)*.5-32,(np.arange(128)+.5)*.5-32,indexing="ij")
+    textures=(U*4)();g("GenTextures",None,I,P)(4,textures)
+    for i in range(4):
+        g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,textures[i])
+        for key in (0x2801,0x2800):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2600 if i==1 else 0x2601)
+        for key in (0x2802,0x2803):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2901 if i==2 else 0x812F)
+        fmt,inner,ty,data,tw,th=(
+            (0x1908,0x8058,0x1401,rgb.ctypes.data,w,h) if i==0
+            else (0x1903,0x822E,0x1406,depth.ctypes.data,w,h) if i==1
+            else (0x1908,0x8058,0x1401,C.cast(C.c_char_p(waves),P),256,256) if i==2
+            else (0x1908,0x8814,0x1406,terrain.ctypes.data,128,128))
+        g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,inner,tw,th,0,fmt,ty,data)
+    g("UseProgram",None,U)(prog)
+    for i,name in enumerate((b"sceneTex",b"depthTex",b"waveTex",b"fogTex")):
+        g("Uniform1i",None,I,I)(g("GetUniformLocation",I,U,S)(prog,name),i)
+    va,vb=U(),U()
+    g("GenVertexArrays",None,I,P)(1,C.byref(va));g("BindVertexArray",None,U)(va)
+    g("GenBuffers",None,I,P)(1,C.byref(vb));g("BindBuffer",None,U,U)(0x8892,vb)
+    triangle=np.array([[-1,-1,0,1],[3,-1,0,1],[-1,3,0,1]],np.float32)
+    g("BufferData",None,U,C.c_size_t,P,U)(0x8892,triangle.nbytes,triangle.ctypes.data,0x88E4)
+    at=g("GetAttribLocation",I,U,S)(prog,b"position")
+    assert at>=0
+    g("EnableVertexAttribArray",None,U)(at)
+    g("VertexAttribPointer",None,U,I,U,B,I,P)(at,4,0x1406,False,16,None)
+    g("Viewport",None,I,I,I,I)(0,0,w,h)
+    for cap in (0x0BE2,0x0B71,0x0C11,0x0B44):g("Disable",None,U)(cap)
+
+    low=ground<43.
+    clear=low&~wall
+    base=rgb[...,:3].astype(np.int16)
+    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True):
+        terrain.fill(0.)
+        terrain[...,2]=1. if valid else 0.
+        terrain[...,1]=1. if water else 0.
+        if wake: terrain[...,3]=np.clip(1.2-np.hypot(gx*.4,gy*.18),0.,1.)
+        g("ActiveTexture",None,U)(0x84C3);g("BindTexture",None,U,U)(0x0DE1,textures[3])
+        g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,128,128,0x1908,0x1406,terrain.ctypes.data)
+        u=np.zeros((16,4),np.float32)
+        u[0]=(*eye,time);u[1]=(*right,sx);u[2]=(*up,sy);u[3]=(*forward,1)
+        u[4]=(A,Bz,1/w,1/h);u[5]=(.5,.5,.5,.5)
+        u[6]=(.29,.31,.43,3.);u[7]=(amount,.3,-32.,-32.)
+        if light is not None: u[8]=(light,1.,.65,5.);u[12]=(1.,.65,.2,0.)
+        loc=g("GetUniformLocation",I,U,S)(prog,b"params[0]")
+        g("Uniform4fv",None,I,I,P)(loc,16,u.ctypes.data)
+        g("DrawArrays",None,U,I,I)(4,0,3)
+        frame=np.empty((h,w,4),np.uint8)
+        g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,frame.ctypes.data)
+        assert g("GetError",U)()==0
+        return frame[...,:3].astype(np.int16)
+    off=draw(0.)
+    assert np.max(abs(off-base))<=1, "Fog off must equal original colors"
+    fog=draw()
+    delta=np.abs(fog-base).sum(axis=-1)
+    assert np.sum(delta[clear]>10)>400, "Terrain should visibly scatter"
+    assert np.max(delta[wall])<=3, "Foreground opaque wall cannot receive fog behind it"
+    invalid=draw(valid=False)
+    assert np.max(abs(invalid-base))<=1, "No receiver means no substituted fog"
+    wake=draw(wake=True)
+    water=draw(water=True)
+    assert np.abs(wake-base)[clear].mean()<np.abs(fog-base)[clear].mean(), "Wake must carve mist"
+    assert np.abs(water-base)[clear].mean()<np.abs(fog-base)[clear].mean(), "Open water must remain more visible"
+    left,rightimg=draw(light=-2.4),draw(light=2.4)
+    lum=(left-rightimg).sum(axis=-1)
+    assert lum[clear&(pos[...,0]<-.5)].mean()>0
+    assert lum[clear&(pos[...,0]>.5)].mean()<0
+    animated=draw(time=6.)
+    assert np.sum(np.any(animated!=fog,axis=-1)&clear)>100, "World noise advects on logic time"
+    print(f"PASS fog pixel fixture: {np.sum(delta[clear]>10)} affected ground pixels, depth cap, no-receiver/off exact, wake, thinner open water, moving lights and advection")
+    g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
+
+
 def compile_hlsl(sources):
     try:
         lib = C.CDLL("libshaderc.so.1")
@@ -333,6 +443,9 @@ int main() {
     std::ofstream("ps.glsl") << Source(false);
     std::ofstream("direct.hlsl") << Source(true,false);
     std::ofstream("ms.hlsl") << Source(true,true);
+    std::ofstream("fog.glsl") << Source(false,false,true);
+    std::ofstream("fog_direct.hlsl") << Source(true,false,true);
+    std::ofstream("fog_ms.hlsl") << Source(true,true,true);
     auto waves=Waves();
     std::ofstream("waves.bin",std::ios::binary).write(reinterpret_cast<const char*>(waves.data()),waves.size());
 }
@@ -342,7 +455,14 @@ int main() {
                         str(source), "-o", str(d/"emit")], check=True)
         subprocess.run([str(d/"emit")], cwd=d, check=True)
         compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview)
-        compile_hlsl([(p.stem,p.read_bytes()) for p in (d/"direct.hlsl",d/"ms.hlsl")])
+        backend = d/"gl_backend.so"
+        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-shared", "-fPIC",
+                        "-I"+str(ROOT/"libultraship/include"),
+                        str(ROOT/"tests/seasonal_ground_cover/field_fog_gl_backend_test.cpp"),
+                        "-l:libGL.so.1", "-o", str(backend)], check=True)
+        compile_gl((d/"vs.glsl").read_bytes(), (d/"fog.glsl").read_bytes(), (d/"waves.bin").read_bytes(),
+                   fog=True, backend=backend)
+        compile_hlsl([(p.stem,p.read_bytes()) for p in (d/"direct.hlsl",d/"ms.hlsl",d/"fog_direct.hlsl",d/"fog_ms.hlsl")])
 
 
 if __name__ == "__main__":

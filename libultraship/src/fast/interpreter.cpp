@@ -2132,7 +2132,7 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if (((mFieldGrass.active || mFieldWater.active || mFieldWetness.open || (mHydromancerMode && mHydromancerMode != 9)) &&
+        if (((mFieldGrass.active || mFieldWater.active || mFieldWetness.open || mFieldFog.Capturing() || (mHydromancerMode && mHydromancerMode != 9)) &&
              mRsp->modelview_matrix_stack_size) ||
             ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
@@ -2926,6 +2926,19 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
             mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1);
         }
+    }
+
+    // The fog map is independent of grass and wetness toggles. Capture only
+    // the bracketed, opaque, actual-depth room geometry (not actors, UI,
+    // geometry with synthetic depth, or translucent sky/foliage overlays).
+    if (mFieldFog.Capturing() && !mFbActive && !is_rect && !use_alpha && !useModelOpacity &&
+        !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
+        (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+        !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
+        (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC &&
+        mFieldFog.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
+        mFieldFog.Add(*v1,*v2,*v3);
     }
 
     // Capture ONLY recognized aperture triangles with the same UV coordinates
@@ -5646,13 +5659,21 @@ void Interpreter::DrawFieldGrass() {
         mRapi->DrawTriangles(mBufVbo,len,count);
         len=0;
     };
+    const bool fogLighting=mFieldFog.HasLights();
     auto pack=[&](const FieldGrass::Vertex& v) {
         V pos=v.p*60.f;
         auto transform=[&](int i) { return Dot(pos,axis(i))+p[3][i]; };
         float x=transform(0), y=transform(1), z=transform(2), w=transform(3);
         float fog=w>0 ? FieldGrass::Sat((z/w*mRsp->fog_mul+mRsp->fog_offset)/255.f) : 0.f;
         const auto& fc=mRdp->fog_color;
-        V color=Mix(v.color,V{float(fc.r),float(fc.g),float(fc.b)}*(1.f/255),fog);
+        V lit=v.color;
+        if (fogLighting) {
+            const auto c=mFieldFog.VertexLight({v.p.x,-v.p.z,v.p.y});
+            lit.x=FieldGrass::Sat(lit.x*(1.f+c.r)+c.r*.09f);
+            lit.y=FieldGrass::Sat(lit.y*(1.f+c.g)+c.g*.09f);
+            lit.z=FieldGrass::Sat(lit.z*(1.f+c.b)+c.b*.09f);
+        }
+        V color=Mix(lit,V{float(fc.r),float(fc.g),float(fc.b)}*(1.f/255),fog);
         mBufVbo[len++]=x*aspect;
         mBufVbo[len++]=clip.invertY ? -y : y;
         mBufVbo[len++]=clip.z_is_from_0_to_1 ? (z+w)*.5f : z;
@@ -5676,6 +5697,29 @@ void Interpreter::DrawFieldGrass() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field >= 26 && field <= 37) {
+        auto& fog = gfx->mFieldFog;
+        const auto flags=uint16_t(w.w0);
+        const auto value=uint32_t(w.w1);
+        if (field==26) fog.Begin(flags,value);
+        else if (field==27) fog.Player(flags,value);
+        else if (field==28) fog.Context(flags,value);
+        else if (field==29) fog.Close();
+        else if (field==30) {
+            if (fog.Ready() && !gfx->mFbActive && fog.Viewport(gfx->mRdp->viewport) &&
+                fog.Viewport(gfx->mRenderingState.viewport)) {
+                gfx->Flush();
+                gfx->mRapi->DrawFieldWater(fog.batch);
+            }
+            fog.closed=false;
+            fog.batch.fogGrid.clear();
+            fog.batch.vertices.clear();
+            fog.lightFields.fill(0);
+        } else if (field>=31 && field<=33) fog.Light(field,flags,value);
+        else if (field>=34 && field<=36) fog.WaterBounds(field,flags,int32_t(value));
+        else if (field==37) fog.MagicPulse(flags,value);
+        return false;
+    }
     if (field >= 13 && field <= 19) {
         auto& wet = gfx->mFieldWetness;
         if (field == 13) wet.Begin(uint16_t(w.w0),uint32_t(w.w1));
@@ -5704,8 +5748,10 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     if (field == 7 || field == 8) {
         gfx->Flush();
         gfx->mTriangleState.valid = false;
-        if (field == 7) gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
-        else gfx->mFieldWater.Reset();
+        if (field == 7) {
+            gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
+            gfx->mFieldFog.CopyLights(gfx->mFieldWater.params);
+        } else gfx->mFieldWater.Reset();
         return false;
     }
     if (gfx->mFieldGrass.Command(uint32_t(w.w0),uint32_t(w.w1))) gfx->DrawFieldGrass();
@@ -7360,6 +7406,7 @@ void Interpreter::SpReset() {
     mFieldGrass.ResetScope();
     mFieldWater.Reset();
     mFieldWetness.Reset();
+    mFieldFog.FrameReset();
     mFieldProbe.Start();
     mTriangleState.valid = false;
     mIndexedVertexMask = 0;

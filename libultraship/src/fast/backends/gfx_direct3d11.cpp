@@ -852,6 +852,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         batch.vertices.size() > (batch.params.fog[3] > 1.5f ? FieldWater::MaxWetTriangles : TRIANGLE_BATCH_MAX_TRIANGLES) * 3)
         return false;
     const bool ms = fb.msaa_level > 1;
+    const bool fog = batch.FogMode();
+    if (batch.params.fog[3]>2.5f && (!fog || (w.fogFailed && ms==w.msaa))) return false;
     if (w.failed && ms == w.msaa) return false;
     if (!w.vs || ms != w.msaa) {
         w = {};
@@ -932,6 +934,37 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         mContext->GenerateMips(w.waves.Get());
         w.failed = false;
     }
+    if (fog && !w.fogPs) {
+        w.fogFailed = true;
+        const std::string source = FieldWater::Source(true, ms, true);
+        ComPtr<ID3DBlob> blob, error;
+        const HRESULT result=mD3dCompile(source.data(),source.size(),nullptr,nullptr,nullptr,"WaterPS",
+            ms?"ps_4_1":"ps_4_0",D3DCOMPILE_OPTIMIZATION_LEVEL2,0,blob.GetAddressOf(),error.GetAddressOf());
+        if (FAILED(result)) {
+            SPDLOG_WARN("Interactive fog shader unavailable: {}",
+                error?static_cast<const char*>(error->GetBufferPointer()):"unknown compiler error");
+            return false;
+        }
+        if (FAILED(mDevice->CreatePixelShader(blob->GetBufferPointer(),blob->GetBufferSize(),nullptr,w.fogPs.GetAddressOf())))
+            return false;
+        D3D11_TEXTURE2D_DESC grid{};
+        grid.Width=grid.Height=FieldWater::FogTile;
+        grid.MipLevels=grid.ArraySize=grid.SampleDesc.Count=1;
+        grid.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        grid.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(mDevice->CreateTexture2D(&grid,nullptr,w.fogTexture.GetAddressOf())) ||
+            FAILED(mDevice->CreateShaderResourceView(w.fogTexture.Get(),nullptr,w.fogGrid.GetAddressOf()))) return false;
+        D3D11_DEPTH_STENCIL_DESC ds{};
+        ds.DepthEnable=FALSE;
+        ds.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
+        ds.DepthFunc=D3D11_COMPARISON_ALWAYS;
+        if (FAILED(mDevice->CreateDepthStencilState(&ds,w.noDepth.GetAddressOf()))) return false;
+        w.fogFailed = false;
+    }
+    if (fog) {
+        mContext->UpdateSubresource(w.fogTexture.Get(),0,nullptr,batch.fogGrid.data(),
+            FieldWater::FogTile*sizeof(batch.fogGrid[0]),0);
+    }
     D3D11_TEXTURE2D_DESC desc{};
     dst.texture->GetDesc(&desc);
     if (!batch.lightMode && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
@@ -981,7 +1014,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     UINT stride, offset, mask, ref;
     FLOAT factor[4];
     D3D11_PRIMITIVE_TOPOLOGY topo;
-    ID3D11ShaderResourceView* oldViews[3]{};
+    ID3D11ShaderResourceView* oldViews[4]{};
     ID3D11SamplerState* oldSamplers[2]{};
     mContext->VSGetShader(vs.GetAddressOf(), nullptr, nullptr);
     mContext->PSGetShader(ps.GetAddressOf(), nullptr, nullptr);
@@ -989,7 +1022,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     mContext->IAGetPrimitiveTopology(&topo);
     mContext->IAGetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
     mContext->PSGetConstantBuffers(0, 1, cb.GetAddressOf());
-    mContext->PSGetShaderResources(0, 3, oldViews);
+    mContext->PSGetShaderResources(0, 4, oldViews);
     mContext->PSGetSamplers(0, 2, oldSamplers);
     mContext->OMGetDepthStencilState(depth.GetAddressOf(), &ref);
     mContext->OMGetBlendState(blend.GetAddressOf(), factor, &mask);
@@ -1001,24 +1034,25 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         else mContext->CopyResource(w.color.Get(), dst.texture.Get());
         mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), w.readDepth.Get());
     }
-    mContext->OMSetDepthStencilState(w.depth.Get(), 0);
+    mContext->OMSetDepthStencilState(fog?w.noDepth.Get():w.depth.Get(), 0);
     mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
     mContext->RSSetState(w.raster.Get());
     mContext->VSSetShader(w.vs.Get(), nullptr, 0);
-    mContext->PSSetShader(w.ps.Get(), nullptr, 0);
+    mContext->PSSetShader(fog?w.fogPs.Get():w.ps.Get(), nullptr, 0);
     mContext->IASetInputLayout(w.layout.Get());
     mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     UINT vertexSize = sizeof(FieldWater::Vertex), zero = 0;
     mContext->IASetVertexBuffers(0, 1, w.vb.GetAddressOf(), &vertexSize, &zero);
     mContext->PSSetConstantBuffers(0, 1, w.cb.GetAddressOf());
     ID3D11ShaderResourceView* views[] = { batch.lightMode ? nullptr : w.scene.Get(),
-                                          batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get() };
+                                          batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get(),
+                                          fog ? w.fogGrid.Get() : nullptr };
     ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };
-    mContext->PSSetShaderResources(0, 3, views);
+    mContext->PSSetShaderResources(0, 4, views);
     mContext->PSSetSamplers(0, 2, samplers);
     mContext->Draw(UINT(batch.vertices.size()), 0);
 
-    mContext->PSSetShaderResources(0, 3, oldViews);
+    mContext->PSSetShaderResources(0, 4, oldViews);
     mContext->PSSetSamplers(0, 2, oldSamplers);
     for (auto* v : oldViews) if (v) v->Release();
     for (auto* s : oldSamplers) if (s) s->Release();

@@ -169,19 +169,19 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
     void BindMedallionTextures();
     struct FieldWaterPass {
         Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
-        Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> ps, fogPs;
         Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
         Microsoft::WRL::ComPtr<ID3D11Buffer> vb, cb;
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> scene, waves;
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> color;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> scene, waves, fogGrid;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> color, fogTexture;
         Microsoft::WRL::ComPtr<ID3D11DepthStencilView> sourceDepth, readDepth;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> border, wrap;
         Microsoft::WRL::ComPtr<ID3D11BlendState> alpha;
-        Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth;
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth, noDepth;
         Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster;
         UINT width = 0, height = 0;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-        bool msaa = false, failed = false;
+        bool msaa = false, failed = false, fogFailed = false;
     } mFieldWaterPass;
     void InitializeTriangleIndexBuffer();
     void SubmitIndexedTriangles(const uint16_t* indices, size_t indexCount);

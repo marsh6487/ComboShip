@@ -25,6 +25,7 @@
 #include "fast/medallion_eye_flames.h"
 #include "fast/FieldGrass.h"
 #include "fast/FieldWetness.h"
+#include "fast/FieldFog.h"
 #include "ship/resource/Resource.h"
 
 // TODO figure out why changing these to 640x480 makes the game only render in a quarter of the window
@@ -635,6 +636,7 @@ class Interpreter {
     FieldWater::FrameProbe mFieldProbe;
     FieldWater::Batch mFieldWater;
     FieldWetness::Capture mFieldWetness;
+    FieldFog::Capture mFieldFog;
     FieldGrass::Meadow mFieldGrass;
     void DrawFieldGrass();
     // SOH [Enhancement] Actor shadow: draw all volumes accumulated this frame (batched z-fail stencil +

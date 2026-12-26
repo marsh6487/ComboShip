@@ -42,7 +42,23 @@ class RecordingBackend : public BackendDefaults {
     FieldWater::Uniforms wetParams{};
     float wetMaterial = 0;
 #endif
+#ifdef GFX_HAS_FIELD_FOG
+    size_t fogDraws = 0, fogVertices = 0, opaqueBeforeFog = 0;
+    FieldWater::Uniforms fogParams{}, waterParams{};
+    std::vector<std::array<float,4>> fogMap;
+#endif
     bool DrawFieldWater(const FieldWater::Batch& batch) override {
+#ifdef GFX_HAS_FIELD_FOG
+        if (batch.FogMode()) {
+            ++fogDraws;
+            fogVertices=batch.vertices.size();
+            opaqueBeforeFog=triangles;
+            fogParams=batch.params;
+            fogMap=batch.fogGrid;
+            return acceptWater;
+        }
+        if (batch.params.fog[3]<1.5f) waterParams=batch.params;
+#endif
 #ifdef GFX_HAS_FIELD_WETNESS
         if (batch.params.fog[3] > 1.5f) {
             wetVertices += batch.vertices.size();
@@ -2292,6 +2308,121 @@ static void fieldWetnessTest() {
 }
 #endif
 
+#ifdef GFX_HAS_FIELD_FOG
+static void fieldFogTest() {
+    for (unsigned test=0;test<13;++test) {
+        Fixture f;
+        configure(f,1);
+        auto& g=f.gfx;
+        auto& rsp=*g.mRsp;
+        auto& r=*g.mRdp;
+        g.mCurDimensions.width=1280; g.mCurDimensions.height=720;
+        rsp.modelview_matrix_stack_size=1;
+        rsp.P_matrix[0][0]=1.3f; rsp.P_matrix[1][1]=1.73f;
+        rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1.f;
+        rsp.P_matrix[3][1]=-104.f; rsp.P_matrix[3][2]=test==7?0.f:-12.f;
+        for (unsigned i=0;i<3;++i) {
+            auto& v=rsp.loaded_vertices[i];
+            v.wx=i==1?240.f:-120.f;
+            v.wz=i==2?240.f:-120.f;
+            v.wy=0.f;
+            if (test==11 && i==1) v.wy=600.f; // steep wall
+        }
+        if (test==3) r.other_mode_l |= CVG_X_ALPHA;
+        if (test==4) r.other_mode_l &= ~Z_UPD;
+        if (test==5) g.mFbActive=true;
+        F3DGfx command{}; auto cursor=&command;
+        auto cmd=[&](unsigned field,unsigned lo,unsigned value) {
+            command.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(field<<16)|(lo&65535);
+            command.words.w1=value;
+            gfx_field_grass_handler_custom(&g,&cursor);
+        };
+        cmd(26,test==12?0:(220|(150<<8)),100);
+        cmd(27,uint16_t(-15),uint16_t(-12)); // x=-.25, y=.2, z=0 (signed)
+        if (test!=2) cmd(28,test==8?2:test==1,0x30001);
+        cmd(31,0,(uint32_t(uint16_t(-60))<<16)|120);
+        cmd(32,0,(uint32_t(uint16_t(-180))<<16)|300);
+        cmd(33,0,0x96C8FF);
+        if (test==1) {
+            cmd(34,0,-30);
+            cmd(35,120,240);
+            cmd(36,180,-120);
+        }
+        beginRun(g,true);
+        g.GfxSpTri1(0,1,2,false);
+        require(f.backend.fogDraws==0,"fog never replaces scene triangle");
+        cmd(29,0,0);
+        if (test==6) g.SpReset();
+        // Later opaque/actor triangle must not enter closed room capture.
+        g.GfxSpTri1(0,1,2,false);
+        if (test==9) f.backend.acceptWater=false;
+        cmd(30,0,0);
+        cmd(30,0,0); // consume once even on unsupported backend
+        const bool expected=test==0||test==1||test==9||test==10;
+        require(f.backend.fogDraws==size_t(expected),"scope/depth/game/camera/fallback gates");
+        require(f.backend.fogVertices==(expected?3u:0u),"one fullscreen primitive");
+        if (expected) {
+            require(f.backend.opaqueBeforeFog==2,"fog uses fully submitted scene including actor");
+            require(f.backend.fogMap.size()==FieldWater::FogTile*FieldWater::FogTile,"bounded grid");
+            require(f.backend.fogParams.fog[3]==3.f &&
+                    f.backend.fogParams.eyeTime[3]==5.f,"mode and frozen native clock");
+            require(f.backend.fogParams.lightPosition[0][0]==-1.f &&
+                    f.backend.fogParams.lightPosition[0][1]==3.f &&
+                    f.backend.fogParams.lightPosition[0][2]==2.f &&
+                    f.backend.fogParams.lightPosition[0][3]==5.f &&
+                    f.backend.fogParams.lightColor[0][2]==1.f,"same signed native light packet");
+            bool ground=false, water=false, wake=false;
+            for (const auto& c:f.backend.fogMap) {
+                ground|=c[2]>0.f && c[1]<=0.f;
+                water|=c[2]>0.f && c[1]>0.f;
+                wake|=c[3]>0.f;
+            }
+            require(ground && wake && water==(test==1),"actual terrain/map, water, and actor interaction");
+        }
+        require(!g.mFieldFog.closed && !g.mFieldFog.open &&
+                    g.mFieldFog.batch.fogGrid.empty(),"consumed fog resets per-frame raster");
+        g.Flush();
+    }
+    // Compare the shared wake and light history directly, independently of
+    // captured triangles. Repeat interpolation ticks may not advance history.
+    FieldFog::Capture fog;
+    auto packet=[&](unsigned tick,int x,unsigned scene) {
+        fog.FrameReset();
+        fog.Begin(255,tick);
+        fog.Player(uint16_t(x),0);
+        fog.Context(0,scene);
+    };
+    packet(10,-120,1);
+    packet(11,-60,1);
+    require(fog.sampleCount==1,"motion history measured in logic ticks");
+    packet(11,-60,1);
+    require(fog.sampleCount==1,"interpolation/inactive clock does not append");
+    packet(12,0,1);
+    require(fog.sampleCount==2,"two trail stamps");
+    fog.Light(31,0,(uint32_t(uint16_t(-60))<<16)|60);
+    fog.Light(32,0,180);
+    require(!fog.HasLights(),"incomplete packet cannot light");
+    fog.Light(33,0,0xFF6432);
+    require(fog.HasLights() && fog.VertexLight({-1,0,1}).r>.4f,"local grass light falloff");
+    FieldWater::Batch water;
+    water.Begin(205,12,0);
+    fog.CopyLights(water.params);
+    require(water.params.lightPosition[0][3]==3.f,"water sees identical fog light");
+    water.Begin(205,13,0);
+    require(water.params.lightPosition[0][3]==0.f,"no glint leaks after toggle");
+    fog.MagicPulse(255,12);
+    fog.MagicPulse(255,12);
+    require(fog.pulseIndex==1,"same magic event emits once");
+    packet(13,0,2);
+    require(fog.sampleCount==0 && !fog.HasLights() && fog.pulseIndex==0,"scene reset clears fog effects");
+    packet(14,60,2);
+    packet(15,120,2);
+    packet(63,120,2);
+    require(fog.sampleCount==0,"wake eventually decays");
+    std::cout << "PASS field fog: both game scopes, real depth terrain and water, late compositing, native lights, bounded wake, pulse and off/reset guards\n";
+}
+#endif
+
 #ifdef GFX_HAS_FIELD_GRASS
 static void fieldGrassTest() {
     using namespace Fast::FieldGrass;
@@ -2532,6 +2663,9 @@ int main(int argc, char** argv) {
     if (!reference) fieldWaterTest();
 #ifdef GFX_HAS_FIELD_WETNESS
     if (!reference) fieldWetnessTest();
+#endif
+#ifdef GFX_HAS_FIELD_FOG
+    if (!reference) fieldFogTest();
 #endif
 #endif
 #endif
