@@ -88,14 +88,15 @@ int main() {
 
         FieldWetContact_Scope(&sWetContact, &play, 5, 1);
         // Plant a real puddle impact, not merely a zero-initialized test state.
+        constexpr float impactHeight = -45.f;
         bool recorded = false;
         for (int x = -400; x <= 400 && !recorded; x += 10) {
             for (int z = -400; z <= 400 && !recorded; z += 10) {
-                recorded = FieldWetContact_Record(&sWetContact, 10, 12, x, z, 255, false);
+                recorded = FieldWetContact_Record(&sWetContact, 10, 12, x, z, impactHeight, 255, false);
             }
         }
-        assert(recorded && sWetContact.owner == &play && sWetContact.frameValid &&
-               sWetContact.impact[0].active && sWetContact.next == 1);
+        assert(recorded && sWetContact.owner == &play && sWetContact.frameValid && sWetContact.impact[0].active &&
+               sWetContact.impact[0].y == impactHeight && sWetContact.next == 1);
         DestroyPrelude(&play);
         assert(events == (std::vector<std::string>{ "audio", "forms", "hooks", "time", "surfaces" }));
         assert(wolfFrees == 3 && "Wolf buffers and joints must be released before the scene arena retires");
@@ -106,7 +107,7 @@ int main() {
         assert(!sWetContact.owner && !sWetContact.scene && !sWetContact.room &&
                !sWetContact.frameValid && !sWetContact.lastFrame && !sWetContact.next);
         for (const auto& impact : sWetContact.impact) {
-            assert(!impact.active && !impact.tick && !impact.x && !impact.z);
+            assert(!impact.active && !impact.tick && !impact.x && !impact.z && !impact.y);
         }
 #ifdef TEST_FIELD_FOG_HOST
         assert(!sFieldFog.owner && !sFieldFog.scene && !sFieldFog.room && !sFieldFog.lastFrame &&
