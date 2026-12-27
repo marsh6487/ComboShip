@@ -2408,12 +2408,23 @@ static void fieldWaterTest() {
 #ifdef GFX_HAS_FIELD_WETNESS
 static void fieldWetnessTest() {
     using FieldWetness::Material;
-    require(Material("@oot:alt/scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00AB30_cor_clear_ice",4)==6u &&
+    {
+        FieldWater::Batch batch;
+        batch.Begin(2048u|205u,0,0); batch.Cove();
+        require(batch.params.wetness[2]==1.f && !batch.lightMode && !batch.reflect,
+                "cove refracts even in lightweight mode, without forcing reflections");
+        batch.Reset(); batch.Begin(205,0,0);
+        require(batch.params.wetness[2]==0.f,"no cove optics leak into the next water scope");
+        batch.Begin(8192u|205u,0,0); batch.Cove();
+        require(batch.params.wetness[2]==0.f,"no refraction on frozen water");
+    }
+    require(Material("@oot:alt/scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00AB30_cor_clear_ice",4)==0u &&
+            Material("scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00AB30",4)==0u &&
             Material("scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50",4)==6u &&
             Material("scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_005110",4)==0u &&
             Material("custom/prelude/ice_doukutu_scene/cor_wall_mist_density",4)==0u &&
             Material("@mm:scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50",4)==0u,
-            "exact cavern ice identities, no rock or mist or wrong-game bleed");
+            "authored clear floor bypasses procedural ice, no rock or mist or wrong-game bleed");
     {
         FieldWetness::Capture ice;
         ice.Begin(255,0); ice.Floor(4,0);

@@ -2,6 +2,7 @@
 #include "global.h"
 #include "MMFieldEffects.h"
 #include "../../../../combo/render/FieldFogHost.h"
+#include "../../../../combo/render/FieldWetContactHost.h"
 #include "mods/extended_inventory.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -17,14 +18,20 @@ typedef struct {
     u8 rain;
 } WetState;
 static WetState sState;
+static FieldWetContactState sWetContact;
 static FieldFogHostState sFieldFog;
 
-static int OutdoorEligible(const PlayState* play) {
-    if (!play || !MMFieldEffects_IsOutdoorScene(play->sceneId) || gSaveContext.gameMode != GAMEMODE_NORMAL ||
-        play->gameOverCtx.state != GAMEOVER_INACTIVE || play->roomCtx.curRoom.num < 0 ||
-        play->transitionTrigger != TRANS_TRIGGER_OFF || play->transitionMode != TRANS_MODE_OFF ||
-        play->soaringCsOrSoTCsPlaying || play->csCtx.state != CS_STATE_IDLE ||
-        (play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_3) || play->envCtx.skyboxDisabled ||
+static int NaturallyDamp(int scene) {
+    return scene == SCENE_33ZORACITY || scene == SCENE_31MISAKI || scene == SCENE_35TAKI;
+}
+
+static int EligibleForContext(const PlayState* play, int damp) {
+    if (!play || (!MMFieldEffects_IsOutdoorScene(play->sceneId) && !(damp && NaturallyDamp(play->sceneId))) ||
+        gSaveContext.gameMode != GAMEMODE_NORMAL || play->gameOverCtx.state != GAMEOVER_INACTIVE ||
+        play->roomCtx.curRoom.num < 0 || play->transitionTrigger != TRANS_TRIGGER_OFF ||
+        play->transitionMode != TRANS_MODE_OFF || play->soaringCsOrSoTCsPlaying || play->csCtx.state != CS_STATE_IDLE ||
+        (!(damp && NaturallyDamp(play->sceneId)) &&
+         ((play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_3) || play->envCtx.skyboxDisabled)) ||
         play->activeCamId < 0 || play->activeCamId >= NUM_CAMS || !GET_ACTIVE_CAM(play) ||
         (GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER)) {
         return false;
@@ -33,12 +40,12 @@ static int OutdoorEligible(const PlayState* play) {
 }
 
 static int Eligible(const PlayState* play) {
-    return CVarGetInteger(MM_WET_SURFACE_CVAR, 0) && OutdoorEligible(play);
+    return CVarGetInteger(MM_WET_SURFACE_CVAR, 0) && EligibleForContext(play, 1);
 }
 
 static int FogEligible(const PlayState* play) {
     return CVarGetInteger(MM_DYNAMIC_FOG_CVAR, 0) &&
-           FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85)) != 0 && OutdoorEligible(play) &&
+           FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85)) != 0 && EligibleForContext(play, 0) &&
            GET_PLAYER(play) != NULL;
 }
 
@@ -155,6 +162,7 @@ static int FloorHeight(const PlayState* play, s32* floor) {
 void MMWetSurface_Reset(void) {
     memset(&sState, 0, sizeof(sState));
     FieldFogHost_Reset(&sFieldFog);
+    FieldWetContact_Reset(&sWetContact);
 }
 
 void MMWetSurface_Update(PlayState* play) {
@@ -168,16 +176,19 @@ void MMWetSurface_Update(PlayState* play) {
         FieldFogHost_Reset(&sFieldFog);
     }
     if (!Eligible(play)) {
+        FieldWetContact_Reset(&sWetContact);
         memset(&sState, 0, sizeof(sState));
         return;
     }
     if (sState.owner != play || sState.scene != play->sceneId || sState.room != play->roomCtx.curRoom.num ||
         (sState.frameValid && play->gameplayFrames < sState.lastFrame)) {
+        FieldWetContact_Reset(&sWetContact);
         memset(&sState, 0, sizeof(sState));
         sState.owner = play;
         sState.scene = play->sceneId;
         sState.room = play->roomCtx.curRoom.num;
     }
+    FieldWetContact_Scope(&sWetContact, play, play->sceneId, play->roomCtx.curRoom.num);
     if (IS_PAUSED(&play->pauseCtx) || IREG(72) != 0 ||
         (sState.frameValid && play->gameplayFrames == sState.lastFrame)) {
         return;
@@ -187,7 +198,9 @@ void MMWetSurface_Update(PlayState* play) {
     const int ticks = CLAMP(R_UPDATE_RATE, 1, 3);
     sState.ticks60 += ticks;
     const float dt = ticks / 60.0f;
-    if (MMWeather_SeasonForPlay(play) == SEASON_WINTER) {
+    if (MMWeather_SeasonForPlay(play) == SEASON_WINTER &&
+        (!NaturallyDamp(play->sceneId) || MMWeather_IsWinterWater(play))) {
+        FieldWetContact_Reset(&sWetContact);
         sState.rain = 0;
         sState.wetness = 0.0f;
         return;
@@ -200,7 +213,33 @@ void MMWetSurface_Update(PlayState* play) {
     } else {
         sState.wetness -= dt * 0.028f;
     }
-    sState.wetness = CLAMP(sState.wetness, 0.0f, 1.0f);
+    sState.wetness = CLAMP(sState.wetness, NaturallyDamp(play->sceneId) ? .70f : 0.f, 1.0f);
+}
+
+// Animation contact events use native water-walk SFX only in actual
+// puddles. Camera motion, repeated draw, grass and underwater footsteps do
+// not emit the contact packet or replace the stock audio.
+int MMWetSurface_FootContact(PlayState* play, Player* player) {
+    if (!play || !player || player != GET_PLAYER(play) || !Eligible(play) || IS_PAUSED(&play->pauseCtx) ||
+        IREG(72) != 0 || !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) ||
+        (player->actor.bgCheckFlags & BGCHECKFLAG_WATER) || player->actor.floorBgId != BGCHECK_SCENE ||
+        player->floorSfxOffset > NA_SE_PL_WALK_DIRT - SFX_FLAG || sWetContact.owner != play ||
+        sWetContact.scene != play->sceneId || sWetContact.room != play->roomCtx.curRoom.num)
+        return false;
+    const Actor* actor = &player->actor;
+    Vec3f point = actor->world.pos;
+    const Vec3f* feet = actor->shape.feetPos;
+    const bool leftValid =
+        FieldWetContact_FootValid(feet[0].x, feet[0].y, feet[0].z, point.x, actor->floorHeight, point.z);
+    const bool rightValid =
+        FieldWetContact_FootValid(feet[1].x, feet[1].y, feet[1].z, point.x, actor->floorHeight, point.z);
+    if (leftValid || rightValid)
+        point = feet[!leftValid || (rightValid && feet[1].y < feet[0].y) ? 1 : 0];
+    const bool porous = !NaturallyDamp(play->sceneId) && (!MMFieldEffects_IsClockTown(play->sceneId) ||
+                                                          player->floorSfxOffset == NA_SE_PL_WALK_SAND - SFX_FLAG ||
+                                                          player->floorSfxOffset == NA_SE_PL_WALK_DIRT - SFX_FLAG);
+    return FieldWetContact_Record(&sWetContact, play->gameplayFrames, sState.ticks60 / 3, point.x, point.z,
+                                  (unsigned)lroundf(sState.wetness * 255.f), porous);
 }
 
 int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
@@ -220,7 +259,17 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         return false;
     }
     gSPFieldGrass((*cursor)++, 13, wet | ((u16)sState.rain << 8), sState.ticks60 / 3);
-    gSPFieldGrass((*cursor)++, 19, MMFieldEffects_IsClockTown(play->sceneId) ? 1 : 2, (u32)floor);
+    gSPFieldGrass((*cursor)++, 19,
+                  NaturallyDamp(play->sceneId)                ? 6
+                  : MMFieldEffects_IsClockTown(play->sceneId) ? 1
+                                                              : 2,
+                  (u32)floor);
+    for (unsigned i = 0; i < 2; ++i) {
+        const FieldWetImpact* impact = &sWetContact.impact[i];
+        const unsigned age = FieldWetContact_Age(impact, sState.ticks60 / 3);
+        if (age < FIELD_WET_CONTACT_LIFETIME)
+            gSPFieldGrass((*cursor)++, FIELD_WET_CONTACT, (i << 8) | age, PackPair(impact->x, impact->z));
+    }
     for (u16 i = 0; i < MM_WET_SURFACE_LIGHTS; ++i) {
         const LightPoint* light = lights[i].point;
         if (!light) {
@@ -249,7 +298,8 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
     const Vec3f position = GET_PLAYER(play)->actor.world.pos;
     if (!FieldFogHost_PointValid(position.x, position.y, position.z))
         return false;
-    const u16 amount = FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85));
+    const u16 amount =
+        FieldFogHost_DensityAtTime(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85), gSaveContext.save.time, false);
     const bool cold = MMWeather_SeasonForPlay(play) == SEASON_WINTER;
     const u16 rain = cold ? 0 : Rain(play);
     gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);

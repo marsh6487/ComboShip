@@ -10,9 +10,9 @@ namespace Fast::FieldWetness {
 // slope and floor-height restrict which of those polygons can receive a film.
 // No generic actor, object, water or UI texture can enter this pass.
 inline unsigned Material(std::string_view path, unsigned mode) {
-    const bool mm=mode==1 || mode==2;
+    const bool mm=mode==1 || mode==2 || mode==6;
     const bool urban=mode==1 || mode==3;
-    if (mode>4) return 0;
+    if (mode>6) return 0;
     if (path.starts_with("__OTR__")) path.remove_prefix(7);
     if (path.starts_with("@mm:")) {
         if (!mm) return 0;
@@ -22,6 +22,28 @@ inline unsigned Material(std::string_view path, unsigned mode) {
         path.remove_prefix(5);
     }
     if (path.starts_with("alt/")) path.remove_prefix(4);
+    // A dedicated damp-stone class is used only by the exact Domain/Hall
+    // room namespaces. Floors use the normal puddle shader; steep walls
+    // receive the restrained film, not horizontal reflection.
+    if (mode==5 || mode==6) {
+        const bool domain=mode==5 && (path.starts_with("scenes/shared/spot07_scene/") ||
+                                      path.starts_with("custom/prelude/spot07_scene/") ||
+                                      path.starts_with("custom/prelude/zoras_domain/"));
+        const bool zora=mode==6 && (path.starts_with("scenes/nonmq/Z2_33ZORACITY/") ||
+                                    path.starts_with("scenes/nonmq/Z2_31MISAKI/") ||
+                                    path.starts_with("scenes/nonmq/Z2_35TAKI/") ||
+                                    path.starts_with("scenes/nonmq/Z2_33ZORACITY_scene/") ||
+                                    path.starts_with("scenes/nonmq/Z2_31MISAKI_scene/") ||
+                                    path.starts_with("scenes/nonmq/Z2_35TAKI_scene/"));
+        if (!domain && !zora) return 0;
+        if (FieldWater::Role(path)!=FieldWater::WaterRole::Unknown) return 0;
+        auto includes = [&](std::string_view word) { return path.find(word)!=path.npos; };
+        if (includes("water") || includes("Water") || includes("caustic") || includes("kawa") ||
+            includes("foam") || includes("banner") || includes("fence") || includes("roof") ||
+            includes("Door") || includes("door") || includes("Entrance") || includes("ice") ||
+            includes("grass") || includes("foliage")) return 0;
+        return 7;
+    }
     if (mode==4) {
         // Exact authored/non-MQ cavern glacial materials inspected in the
         // R2 overhaul and clear-ice floor add-on. Exclude the opaque baked
@@ -29,11 +51,13 @@ inline unsigned Material(std::string_view path, unsigned mode) {
         constexpr std::string_view prefix="scenes/nonmq/ice_doukutu_scene/";
         if (!path.starts_with(prefix)) return 0;
         path.remove_prefix(prefix.size());
+        // Preserve the authored crystal-floor resource, including its exact
+        // canonical alias. The independent addon supplies both identities.
         constexpr std::string_view ice[]={
             "cor_ice_cavern_wolfos_floor",
             "ice_doukutu_room_0Tex_002F50","ice_doukutu_room_0Tex_005F50","ice_doukutu_room_0Tex_007678",
             "ice_doukutu_room_1Tex_004110","ice_doukutu_room_1Tex_007110","ice_doukutu_room_1Tex_008110",
-            "ice_doukutu_room_1Tex_009110","ice_doukutu_room_1Tex_00AB30","ice_doukutu_room_1Tex_00AB30_cor_clear_ice",
+            "ice_doukutu_room_1Tex_009110",
             "ice_doukutu_room_1Tex_00BD30",
             "ice_doukutu_room_2Tex_001730","ice_doukutu_room_2Tex_002730","ice_doukutu_room_2Tex_003AF8","ice_doukutu_room_2Tex_004AF8",
             "ice_doukutu_room_3Tex_003208","ice_doukutu_room_3Tex_003A08","ice_doukutu_room_3Tex_006090",
@@ -128,7 +152,7 @@ struct Capture {
         batch.params.wetness[1] = float(amounts >> 8) / 255.f;
     }
     void Floor(unsigned mode, int32_t value) {
-        if (!open || hasCamera || mode > 4 || value < -32767 || value > 32767) return;
+        if (!open || hasCamera || mode > 6 || value < -32767 || value > 32767) return;
         materialMode = mode;
         clockTown = mode == 1 || mode == 3;
         floor = float(value);
@@ -150,6 +174,23 @@ struct Capture {
             c[2] = float(value & 255) / 255.f;
         }
         lightFields[slot] |= uint8_t(1 << (field - 14));
+    }
+    // Two independent foot contacts use only previously reserved uniform
+    // components; RGB, lamp radii, and the fixed backend ABI are unchanged.
+    void Contact(uint16_t flags, uint32_t packed) {
+        if (!open || flags > 0x10du || (flags & 255u) >= 14u) return;
+        const float x = float(int16_t(packed >> 16)) / 60.f;
+        const float z = -float(int16_t(packed)) / 60.f;
+        const float age = 1.f + float(flags & 255u) * .05f;
+        if (flags & 256u) {
+            batch.params.lightColor[1][3] = x;
+            batch.params.lightColor[2][3] = z;
+            batch.params.lightColor[3][3] = age;
+        } else {
+            batch.params.wetness[2] = x;
+            batch.params.wetness[3] = z;
+            batch.params.lightColor[0][3] = age;
+        }
     }
     bool HasLights() const {
         for (unsigned i=0;i<4;++i)
@@ -176,6 +217,19 @@ struct Capture {
             const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
             const float area=nx*nx+ny*ny+nz*nz;
             return std::isfinite(area) && area>.0001f;
+        }
+        if (materialMode==5 || materialMode==6) {
+            if (material!=7u || lo > floor+450.f || hi < floor-400.f) return false;
+            const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
+            const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
+            const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            const float lateral=nx*nx+nz*nz;
+            // Winding varies between native and authored room meshes.
+            // Near-level ground must be in the local floor band and below
+            // the view (checked in Add); clearly vertical rock is separate.
+            return std::isfinite(lateral+ny*ny) &&
+                   (lateral>4.f*ny*ny ? lateral>.0001f :
+                    ny*ny>.0001f && lateral<=.12f*ny*ny && hi<=floor+120.f);
         }
         // Near the occupied plaza floor: do not polish roofs/awning tops or
         // hidden underground floors. OoT has rolling terrain, so a wider band.
@@ -209,7 +263,16 @@ struct Capture {
     template <typename V>
     void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d) {
         if (!hasCamera || batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
-        if (materialMode!=4 && batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+        if (materialMode!=4 && materialMode<5 && batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+        if (material==7u) {
+            const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
+            const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
+            const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            if (nx*nx+nz*nz<=.12f*ny*ny) {
+                if (batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+                material=2u;
+            }
+        }
         batch.Add(a,invertY,d3d,float(material));
         batch.Add(b,invertY,d3d,float(material));
         batch.Add(c,invertY,d3d,float(material));

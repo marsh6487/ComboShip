@@ -1,0 +1,93 @@
+// Focused native-independent regression for receiver continuity and the winter/cavern switch.
+// c++ -std=c++20 -Ilibultraship/include tests/seasonal_ground_cover/fog_near_capture_test.cpp -o fog_test && ./fog_test
+#include "fast/FieldFog.h"
+#include <cassert>
+#include <iostream>
+
+using namespace Fast::FieldFog;
+
+struct Vertex { float wx, wy, wz; };
+struct View { int x, y, width, height; };
+struct FogColor { int r, g, b; };
+
+static void Start(Capture& capture, unsigned tick, unsigned mode, int x = 0) {
+    capture.FrameReset();
+    capture.Begin(255, tick);
+    capture.Player(uint16_t(x), 0);
+    capture.Context(mode, 1);
+}
+
+static float MaxWake(const Capture& c) {
+    float wake=0.f;
+    for (const auto& cell:c.batch.fogGrid) wake=std::max(wake,cell[3]);
+    return wake;
+}
+
+int main() {
+    Capture c;
+    Start(c,10,6);
+    assert(c.cold && c.cavern && c.game==0u);
+    float p[4][4]{};
+    p[0][0]=1.3f;
+    p[1][1]=1.73f;
+    p[2][2]=p[2][3]=-1.f;
+    p[3][1]=-104.f;
+    p[3][2]=-12.f;
+    assert(c.Camera(p,1.f,View{0,0,320,240},FogColor{50,80,100}));
+    assert(c.batch.params.fog[3]==5.f);
+    Start(c,11,3);
+    assert(c.cold && !c.cavern && c.game==1u && c.sampleCount==0);
+    assert(c.Camera(p,1.f,View{0,0,320,240},FogColor{50,80,100}));
+    assert(c.batch.params.fog[3]==4.f);
+
+    Start(c,12,1);
+    assert(!c.cold && !c.cavern && c.game==1u);
+    const Vertex a{-600.f,0.f,-600.f}, b{600.f,0.f,-600.f}, d{-600.f,0.f,600.f};
+    c.AddNear(a,b,d);
+    assert(c.nearTriangles==1 && c.nearCells<=256 && c.triangles==1);
+    unsigned filled=0;
+    for (const auto& cell:c.batch.fogGrid) filled+=cell[2]>0.f;
+    assert(filled>16 && filled<=256);
+    c.AddNear(Vertex{900.f,0.f,900.f},Vertex{1200.f,0.f,900.f},Vertex{900.f,0.f,1200.f});
+    c.AddNear(Vertex{-120.f,480.f,-120.f},Vertex{120.f,480.f,-120.f},Vertex{-120.f,480.f,120.f});
+    assert(c.nearTriangles==1);
+    for(unsigned i=0;i<256;++i) c.AddNear(a,b,d);
+    assert(c.nearCells<=12000 && c.nearTriangles<=128);
+    assert(c.rasterCells<=MaxRasterCells && c.triangles<=MaxTriangles);
+
+    Start(c,13,1);
+    c.SetCell(63,64,0.f,false);
+    c.SetCell(65,64,.25f,false);
+    c.SetCell(63,67,0.f,false);
+    c.SetCell(65,67,1.f,false); // discontinuity, never bridge
+    c.SetCell(63,70,0.f,false);
+    c.SetCell(65,70,0.f,true);  // shore boundary, never bridge
+    c.SetCell(20,20,0.f,false);
+    c.SetCell(22,20,0.f,false); // outside the local stitch radius
+    c.StitchNearReceiver();
+    auto at=[&](unsigned x,unsigned y){return c.batch.fogGrid[y*Size+x];};
+    assert(at(64,64)[2]==.68f && std::abs(at(64,64)[0]/at(64,64)[2]-.125f)<.00001f);
+    assert(at(64,67)[2]==0.f && at(64,70)[2]==0.f && at(21,20)[2]==0.f);
+
+    Start(c,14,1);
+    c.Add(a,b,d);
+    c.Close();
+    assert(MaxWake(c)>0.f);  // initial contact
+    for (unsigned t=15;t<=40;++t) {
+        Start(c,t,1);
+        c.Add(a,b,d);
+        c.Close();
+    }
+    assert(MaxWake(c)==0.f); // idle cannot keep the ground clear indefinitely
+    Start(c,41,1,3);
+    c.Add(a,b,d);
+    c.Close();
+    assert(c.sampleCount==1 && MaxWake(c)>0.f); // walking, not just running
+    Start(c,41,1,3);
+    c.Add(a,b,d);
+    c.Close();
+    assert(c.sampleCount==1); // same logic tick, no duplicate wake
+    Start(c,42,6,3);
+    assert(c.sampleCount==0 && c.cavern);
+    std::cout<<"PASS fog near/idle capture: bounded clipped terrain, isolated gap stitching, mode 5 cavern, idle wake fade and logic/scene reset\n";
+}

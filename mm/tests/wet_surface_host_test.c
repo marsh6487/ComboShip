@@ -1,4 +1,7 @@
 #include "global.h"
+#include "render/FieldWetContactHost.h"
+
+extern int MMWetSurface_FootContact(PlayState* play, Player* player);
 #include "2s2h/Enhancements/Graphics/MMWetSurface.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
@@ -67,6 +70,7 @@ static void Init(void) {
     season = -1;
     storm = STORM_STATE_OFF;
     gSaveContext.gameMode = GAMEMODE_NORMAL;
+    gSaveContext.save.time = 0;
     play.sceneId = SCENE_ICHIBA;
     play.roomCtx.curRoom.num = 0;
     play.roomCtx.prevRoom.num = -1;
@@ -104,7 +108,11 @@ static int Draw(void) {
     }
     REQUIRE((commands[0].words.w0 >> 24) == G_FIELD_GRASS);
     REQUIRE(Field(commands[0]) == 13 && Field(commands[1]) == 19 &&
-            Lo(commands[1]) == (MMFieldEffects_IsClockTown(play.sceneId) ? 1 : 2));
+            Lo(commands[1]) ==
+                ((play.sceneId == SCENE_33ZORACITY || play.sceneId == SCENE_31MISAKI || play.sceneId == SCENE_35TAKI)
+                     ? 6
+                 : MMFieldEffects_IsClockTown(play.sceneId) ? 1
+                                                            : 2));
     MMWetSurface_End(&cursor);
     MMWetSurface_Draw(&cursor);
     REQUIRE(Field(cursor[-2]) == 17 && Field(cursor[-1]) == 18);
@@ -274,6 +282,42 @@ int main(void) {
     MMWetSurface_Reset();
     REQUIRE(Draw() == 0);
 
+    // Naturally damp indoor Hall and contact packets need no rain, no
+    // skybox and no camera motion. Only actual puddle hits replace SFX.
+    Init();
+    play.sceneId = SCENE_33ZORACITY;
+    play.skyboxId = SKYBOX_NONE;
+    play.envCtx.skyboxDisabled = true;
+    Step(1);
+    REQUIRE(Draw() == 4 && Rain() == 0 && Wet() >= 178 && Lo(commands[1]) == 6);
+    player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    player.actor.floorBgId = BGCHECK_SCENE;
+    player.floorSfxOffset = NA_SE_PL_WALK_CONCRETE - SFX_FLAG;
+    player.actor.world.pos.y = player.actor.floorHeight;
+    int found = 0;
+    for (int x = -240; x <= 240 && !found; x += 20) {
+        for (int z = -240; z <= 240 && !found; z += 20) {
+            if (!FieldWetContact_Puddle(x, z, Wet(), 0))
+                continue;
+            player.actor.shape.feetPos[0] = player.actor.shape.feetPos[1] = (Vec3f){ x, player.actor.floorHeight, z };
+            player.actor.world.pos = player.actor.shape.feetPos[0];
+            found = 1;
+        }
+    }
+    REQUIRE(found);
+    REQUIRE(MMWetSurface_FootContact(&play, &player));
+    REQUIRE(!MMWetSurface_FootContact(&play, &player));
+    REQUIRE(Draw() == 5 && Field(commands[2]) == FIELD_WET_CONTACT && Lo(commands[2]) == 0);
+    Step(1);
+    REQUIRE(Draw() == 5 && Lo(commands[2]) == 1);
+    player.actor.bgCheckFlags = BGCHECKFLAG_GROUND | BGCHECKFLAG_WATER;
+    REQUIRE(!MMWetSurface_FootContact(&play, &player));
+    Step(FIELD_WET_CONTACT_LIFETIME);
+    REQUIRE(Draw() == 4);
+    play.sceneId = SCENE_BANDROOM;
+    Step(1);
+    REQUIRE(Draw() == 0); // not a blanket indoor material pass
+
     // Fog-only mode, native lights and bounded collision water packets.
     Init();
     option = 0;
@@ -304,6 +348,12 @@ int main(void) {
     REQUIRE(Field(commands[6]) == 34 && (s32)commands[6].words.w1 == -40);
     REQUIRE(Field(commands[7]) == 35 && Lo(commands[7]) == 400 && (s32)commands[7].words.w1 == -100);
     REQUIRE(Field(commands[8]) == 36 && Lo(commands[8]) == 300 && (s32)commands[8].words.w1 == -200);
+    // Sunlight suppresses the visual density while the native effect clock stays unchanged.
+    gSaveContext.save.time = 0x8000; // Noon.
+    REQUIRE(DrawFog() == 11 && (Lo(commands[0]) & 255) == 46 && Tick() == 1);
+    gSaveContext.save.time = 0x4000; // Dawn.
+    REQUIRE(DrawFog() == 11 && Lo(commands[0]) == 65535 && Tick() == 1);
+    gSaveContext.save.time = 0;
     player.meleeWeaponState = 1;
     Step(1);
     REQUIRE(DrawFog() == 12 && Field(commands[6]) == 37 && Lo(commands[6]) == 105);
@@ -335,6 +385,10 @@ int main(void) {
     Step(1);
     REQUIRE(DrawFog() == 0);
     camera.stateFlags = 0;
+    fogDensity = 0;
+    Step(1);
+    REQUIRE(DrawFog() == 0);
+    fogDensity = 100;
     fogOption = 0;
     Step(1);
     REQUIRE(DrawFog() == 0);

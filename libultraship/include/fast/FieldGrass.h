@@ -400,7 +400,38 @@ struct Meadow {
         slot=code+1;
         return false;
     }
-    int NearBudget() const { return settings.density==1 ? 12000 : settings.density==2 ? 30000 : 60000; }
+    int NearBudget() const {
+        if (settings.density==1) return 12000;
+        // Nearest terrain rings are visited before the cap can truncate the
+        // outer silhouettes. Bound exceptional wide field submissions
+        // without touching the player's density setting or autumn litter.
+        if (settings.season==1) return settings.density==2 ? 30000 : 60000;
+        if (settings.season==3) return settings.density==2 ? 24000 : 42000;
+        return settings.density==2 ? 27000 : 48000;
+    }
+
+    // Spend the geometry budget on the foreground. Keep the original cupped
+    // five-petal flower near the camera or player, use a pointed quad per
+    // petal in the middle ground, and one colored petal silhouette at distance.
+    // The same world-space flower centers, colors and height are retained.
+    enum class BloomLOD { Detailed, Medium, Distant };
+    static BloomLOD FlowerLOD(float distance, float playerRange) {
+        if (distance < 2.65f || playerRange < .81f) return BloomLOD::Detailed;
+        return distance < 5.5f ? BloomLOD::Medium : BloomLOD::Distant;
+    }
+    static int FlowerTriangles(BloomLOD lod) {
+        return lod == BloomLOD::Detailed ? 40 : lod == BloomLOD::Medium ? 16 : 10;
+    }
+
+    // Keep a spatially stable subset of ordinary silhouettes at middle/far
+    // range instead of re-randomizing all blades or globally lowering density.
+    // Bloom stems, player trails and close blades are never removed.
+    static float BladeCoverage(int blades, int blade, float fill, uint32_t seed) {
+        const int keep = blades >= 4 ? 3 : 2;
+        if (blade < keep || fill <= 0.f) return 1.f;
+        const float rank = (Hash(seed + uint32_t(blade)*971u)&255u)*(1.f/256.f);
+        return 1.f-Smooth((fill-(.15f+.46f*rank))/.23f);
+    }
     int DistantBudget() const {
         return settings.distant ? (settings.distant==2 ? 7200 : 2400)*settings.density : 0;
     }
@@ -665,10 +696,9 @@ struct Meadow {
                 for (int j=0;j<blades;++j) {
                     bool bloom=flower && j<2 && distance<9;
                     bool curve=distance<curveLimit;
-                    const bool roundedBloom=spring && distance<4.5f;
-                    const int rimVertices=roundedBloom?6:4;
-                    const int discVertices=roundedBloom?10:5;
-                    int cost=(curve?3:1)+(bloom?(spring?5*rimVertices+discVertices:5):0);
+                    const auto flowerLOD=FlowerLOD(distance,px*px+pz*pz);
+                    const int discVertices=flowerLOD==BloomLOD::Detailed?10:flowerLOD==BloomLOD::Medium?6:5;
+                    int cost=(curve?3:1)+(bloom?(spring?FlowerTriangles(flowerLOD):5):0);
                     V dir{dx,0,dz};
                     // Golden angle, without trigonometry in the blade loop.
                     float old=dx;
@@ -677,6 +707,7 @@ struct Meadow {
                     float scatter=rng();
                     V base=p+dir*(scatter*(bloom?.104f:.052f));
                     float fill = bloom ? 0.f : cover;
+                    const float bladeCoverage=BladeCoverage(blades,j,fill,seed+uint32_t(i));
                     if (fill > 0.f) {
                         // Vary the reach without consuming another random value. Only
                         // spread a blade within its own ground triangle, never onto a road.
@@ -686,18 +717,24 @@ struct Meadow {
                     if (spring && !plane->Contains(base.x,base.z)) base=p;
                     base.y=plane->Y(base.x,base.z)-.01f;
                     float heightFactor=.64f+.64f*rng();
+                    const float bladeBend=.14f+.44f*rng();
+                    const float bladeWidth=.007f+.006f*rng();
+                    const float bladeHue=rng();
+                    if (bladeCoverage <= 0.f) continue;
                     float h=height*(bloom?1.42f:heightFactor);
                     if (spring && !bloom) h*=.57f;
-                    V bend=wind+dir*(.14f+.44f*rng());
+                    V bend=wind+dir*bladeBend;
                     float vertical=1/std::sqrt(1+.74f*Sq(bend));
                     V shift=bend*(h*.96f*vertical);
                     V top=base+shift+up*(h*vertical);
-                    float width=(.007f+.006f*rng())*widthScale;
-                    width *= 1.f + fill * .91f;
+                    float width=bladeWidth*widthScale;
+                    // Compensate for the gradually thinned outer silhouettes.
+                    // Keep RNG consumption identical even for a faded-out blade.
+                    width *= (1.f + fill * 1.92f) * bladeCoverage;
                     if (bloom) width=(spring?.004f:.0025f)*widthScale;
                     float rotation=Dot(shift,camera.right)*4.5f*Sat(.45f-camera.forward.y);
                     V edge=(camera.right-camera.up*rotation)*(width/std::sqrt(1+rotation*rotation));
-                    float hue=Sat(.49f+.26f*patch+.53f*(rng()-.5f)+.19f*gust);
+                    float hue=Sat(.49f+.26f*patch+.53f*(bladeHue-.5f)+.19f*gust);
                     V c=Mix(low,high,hue)*(shade*(.9f-.15f*dir.z+.32f*gust+.05f*flutter));
                     Vertex tip{top,c*1.18f+V{.092f,.089f,.043f}*settings.light};
                     if (fill > 0.f) {
@@ -734,10 +771,10 @@ struct Meadow {
                         emit(left,right,tip);
                     }
                     if (bloom && spring) {
-                        // Rounded, spoon-shaped petals with a softly cupped
-                        // perimeter. Close flowers get a six-edge petal fan
-                        // and a ten-sided disc; distant flowers halve detail.
-                        // Both are actual world-oriented geometry.
+                        // Preserve the original rounded, cupped flower in
+                        // the foreground. Medium petals use a pointed quad,
+                        // distant ones a single broad tapered petal. Both
+                        // retain the five-lobed silhouette and yellow disc.
                         const V colors[]={{.98f,.90f,.96f},{.98f,.58f,.72f},{.86f,.72f,1.f},
                                           {1.f,.86f,.32f},{1.f,.98f,.87f}};
                         const V petal=colors[Hash(seed/3u)%5]*shade;
@@ -748,34 +785,53 @@ struct Meadow {
                             const V q=(axis*along+side*across)*size;
                             return top+q+V{0,lift*size+.23f*q.x-.18f*q.z,0};
                         };
+                        // Two trig evaluations per flower instead of 10 for
+                        // petals and another 20 for the close center disc.
+                        // The turn is still deterministic for each blade.
+                        const V firstAxis{std::cos(turn),0,std::sin(turn)};
+                        auto rotate=[](V axis,float c,float s) {
+                            return V{c*axis.x-s*axis.z,0,s*axis.x+c*axis.z};
+                        };
+                        V axis=firstAxis;
                         for (int k2=0;k2<5;++k2) {
-                            const float angle2=turn+k2*1.256637f;
-                            const V axis{std::cos(angle2),0,std::sin(angle2)}, side{-axis.z,0,axis.x};
-                            const V petalMid=point(axis,side,.64f,0,.10f);
+                            const V side{-axis.z,0,axis.x};
                             const V foot=point(axis,side,.20f,0,.04f);
-                            const V left=point(axis,side,.57f,-.34f,.14f);
                             const V leftTip=point(axis,side,.91f,-.28f,.25f);
                             const V tipPos=point(axis,side,1.07f,0,.30f);
                             const V rightTip=point(axis,side,.91f,.28f,.25f);
-                            const V right=point(axis,side,.57f,.34f,.14f);
-                            const std::array<V,6> nearRim{foot,left,leftTip,tipPos,rightTip,right};
-                            const std::array<V,4> farRim{foot,leftTip,tipPos,rightTip};
-                            for (int k3=0;k3<rimVertices;++k3) {
-                                const int n=(k3+1)%rimVertices;
-                                const V p0=roundedBloom?nearRim[k3]:farRim[k3];
-                                const V p1=roundedBloom?nearRim[n]:farRim[n];
-                                const V c0=k3==0?petal*.74f:petal*1.04f;
-                                const V c1=n==0?petal*.74f:petal*1.04f;
-                                emit(Vertex{petalMid,petal*.94f},Vertex{p0,c0},Vertex{p1,c1});
+                            if (flowerLOD==BloomLOD::Detailed) {
+                                const V petalMid=point(axis,side,.64f,0,.10f);
+                                const V left=point(axis,side,.57f,-.34f,.14f);
+                                const V right=point(axis,side,.57f,.34f,.14f);
+                                const std::array<V,6> rim{foot,left,leftTip,tipPos,rightTip,right};
+                                for (int k3=0;k3<6;++k3) {
+                                    const int n=(k3+1)%6;
+                                    const V c0=k3==0?petal*.74f:petal*1.04f;
+                                    const V c1=n==0?petal*.74f:petal*1.04f;
+                                    emit(Vertex{petalMid,petal*.94f},Vertex{rim[k3],c0},Vertex{rim[n],c1});
+                                }
+                            } else if (flowerLOD==BloomLOD::Medium) {
+                                emit(Vertex{foot,petal*.74f},Vertex{leftTip,petal},Vertex{rightTip,petal});
+                                emit(Vertex{leftTip,petal},Vertex{tipPos,petal*1.04f},Vertex{rightTip,petal});
+                            } else {
+                                // Slightly shorter, broad tip for a rounded
+                                // color lobe rather than a skinny spike.
+                                const V left=point(axis,side,.94f,-.39f,.22f);
+                                const V right=point(axis,side,.94f,.39f,.22f);
+                                emit(Vertex{foot,petal*.82f},Vertex{left,petal*1.04f},Vertex{right,petal});
                             }
+                            axis=rotate(axis,.3090169944f,.9510565163f);
                         }
                         const V disc=top+V{0,size*.18f,0};
+                        const float c=discVertices==10?.8090169944f:discVertices==6?.5f:.3090169944f;
+                        const float sn=discVertices==10?.5877852523f:discVertices==6?.8660254038f:.9510565163f;
+                        axis=firstAxis;
                         for (int k2=0;k2<discVertices;++k2) {
-                            const float a0=turn+k2*(6.283185f/discVertices);
-                            const float a1=turn+(k2+1)*(6.283185f/discVertices);
-                            const V v0=point({std::cos(a0),0,std::sin(a0)}, {},.27f,0,.13f);
-                            const V v1=point({std::cos(a1),0,std::sin(a1)}, {},.27f,0,.13f);
+                            const V next=(k2+1==discVertices)?firstAxis:rotate(axis,c,sn);
+                            const V v0=point(axis,{},.27f,0,.13f);
+                            const V v1=point(next,{},.27f,0,.13f);
                             emit(Vertex{disc,center*1.08f},Vertex{v0,center},Vertex{v1,center});
+                            axis=next;
                         }
                     } else if (bloom) {
                         V petal=(seed%3==0?V{1,.99f,.88f}:seed%3==1?V{1,.74f,.14f}:

@@ -184,6 +184,9 @@ int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
     if (!WaterEnabled(play, cursor))
         return false;
     BeginWater(play, (*cursor)++, true);
+    if (play->sceneId == SCENE_31MISAKI || play->sceneId == SCENE_33ZORACITY) {
+        gSPFieldGrass((*cursor)++, 40, 0, 0);
+    }
     return true;
 }
 
@@ -206,6 +209,9 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
         }
         if (count++ == 0) {
             BeginWater(play, (*cursor)++, false);
+            if (play->sceneId == SCENE_31MISAKI || play->sceneId == SCENE_33ZORACITY) {
+                gSPFieldGrass((*cursor)++, 40, 0, 0);
+            }
         }
         gSPFieldGrass((*cursor)++, 10, 0, (s32)box->minPos.y);
         gSPFieldGrass((*cursor)++, 11, box->xLength, (s32)box->minPos.x);

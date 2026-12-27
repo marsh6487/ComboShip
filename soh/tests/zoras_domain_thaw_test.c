@@ -175,10 +175,16 @@ static void CheckDraw(BgSpot07Taki* actor, int frozen) {
     const void* water = type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460;
     const void* ice = type ? object_spot07_object_DL_003210 : object_spot07_object_DL_001CF0;
     REQUIRE(HasList(translucent, gfx.polyXlu.p, water) == !frozen);
-    int markers = 0;
+    int markers = 0, refractionPackets = 0;
+    const int expectRefraction = dynamicWater && !frozen && !SeasonScene_IsWaterScrollFrozen(&play);
     for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
         if (cmd->words.w0 >> 24 == G_FIELD_GRASS) {
             const int field = (cmd->words.w0 >> 16) & 255;
+            if (field == 40) {
+                REQUIRE(markers == 1 && !refractionPackets && !(cmd->words.w0 & 65535) && !cmd->words.w1);
+                ++refractionPackets;
+                continue;
+            }
             if (field == FIELD_SURFACE_POLICY) {
                 REQUIRE(SeasonScene_DriesRoomPools(&play) && (cmd->words.w0 & FIELD_ROOM_DRY));
                 continue;
@@ -186,11 +192,12 @@ static void CheckDraw(BgSpot07Taki* actor, int frozen) {
             REQUIRE(field == (markers ? 8 : 7));
             if (!markers) {
                 REQUIRE(cmd->words.w0 & 4096);
-                REQUIRE(cmd[SeasonScene_DriesRoomPools(&play) ? 2 : 1].words.w1 == (uintptr_t)water);
+                REQUIRE(cmd[1 + expectRefraction + SeasonScene_DriesRoomPools(&play)].words.w1 == (uintptr_t)water);
             }
             ++markers;
         }
     }
+    REQUIRE(refractionPackets == expectRefraction);
     REQUIRE(markers == ((dynamicWater || SeasonScene_DriesRoomPools(&play)) && !frozen ? 2 : 0));
     REQUIRE(HasList(opaque, gfx.polyOpa.p, ice) == frozen);
     REQUIRE(alive[type] == frozen);
@@ -404,6 +411,15 @@ static void RoomSurfaces(void) {
         REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 2);
         REQUIRE((translucent[1].words.w0 & 65535) == FIELD_ROOM_FALL);
     }
+    // Liquid Domain room water also receives the refraction selector.
+    dynamicWater = 1;
+    play.sceneNum = SCENE_ZORAS_DOMAIN;
+    cursor = translucent;
+    REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 3);
+    REQUIRE(((translucent[1].words.w0 >> 16) & 255) == 40 && !(translucent[1].words.w0 & 65535) &&
+            !translucent[1].words.w1);
+    REQUIRE((translucent[2].words.w0 & 65535) == (FIELD_ROOM_FALL | FIELD_ROOM_WATER));
+    dynamicWater = 0;
     // The author's impact subtree is nested in the native high-water
     // display list. Route its exact texture identities when only falls are on.
     play.sceneNum = SCENE_LAKE_HYLIA;

@@ -62,13 +62,16 @@ static int Draw(void) {
         return 0;
     }
     assert(Field(commands[0]) == 26 && Field(commands[1]) == 27 && Field(commands[2]) == 28);
-    assert(Lo(commands[2]) == ((season == 3 || play.sceneNum == SCENE_ICE_CAVERN) ? 2u : 0u) &&
+    assert(Lo(commands[2]) == (play.sceneNum == SCENE_ICE_CAVERN ? 6u
+                               : season == 3                     ? 2u
+                                                                 : 0u) &&
            commands[2].words.w1 == (((u32)(u16)play.sceneNum << 16) | (u16)play.roomCtx.curRoom.num));
     return cursor - commands;
 }
 
 int main(void) {
     gSaveContext.gameMode = GAMEMODE_NORMAL;
+    gSaveContext.dayTime = 0;
     play.sceneNum = SCENE_LAKE_HYLIA;
     play.roomCtx.curRoom.num = 0;
     play.roomCtx.prevRoom.num = -1;
@@ -97,6 +100,12 @@ int main(void) {
     assert(Field(commands[6]) == 34 && (s32)commands[6].words.w1 == -40);
     assert(Field(commands[7]) == 35 && Lo(commands[7]) == 400 && (s32)commands[7].words.w1 == -100);
     assert(Field(commands[8]) == 36 && Lo(commands[8]) == 300 && (s32)commands[8].words.w1 == -200);
+    // The native clock changes visual density without advancing the pulse clock.
+    gSaveContext.dayTime = 0x8000; // Noon.
+    assert(Draw() == 9 && (Lo(commands[0]) & 255) == 46 && commands[0].words.w1 == 1);
+    gSaveContext.dayTime = 0x4000; // Dawn.
+    assert(Draw() == 9 && Lo(commands[0]) == 65535 && commands[0].words.w1 == 1);
+    gSaveContext.dayTime = 0;
     player.meleeWeaponState = 1;
     Step();
     assert(Draw() == 10 && Field(commands[6]) == 37 && Lo(commands[6]) == 105);
@@ -124,8 +133,9 @@ int main(void) {
     frozen = 0;
     play.sceneNum = SCENE_ICE_CAVERN;
     play.envCtx.indoors = 1;
+    gSaveContext.dayTime = 0x8000;
     Step();
-    assert(Draw() == 9 && Lo(commands[2]) == 2 && (Lo(commands[0]) >> 8) == 0);
+    assert(Draw() == 9 && Lo(commands[2]) == 6 && Lo(commands[0]) == 255);
     play.sceneNum = SCENE_FOREST_TEMPLE;
     Step();
     assert(Draw() == 0);
@@ -142,6 +152,7 @@ int main(void) {
     fogDensity = 0;
     Step();
     assert(Draw() == 0);
-    puts("PASS OoT interactive fog host: independent option, signed receiver/light packets, clock and attack edges");
+    puts("PASS OoT interactive fog host: independent option, signed receiver/light packets, day/night density and "
+         "attack edges");
     return 0;
 }

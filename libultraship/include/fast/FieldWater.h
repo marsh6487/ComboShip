@@ -25,7 +25,7 @@ struct Vertex {
 struct Uniforms {
     float eyeTime[4], rightX[4], upY[4], forwardLight[4];
     float depthMode[4], viewport[4], fog[4];
-    float wetness[4]; // amount, rain amount, reserved, reserved
+    float wetness[4]; // wet mode: amount, rain, foot X/Y; water mode: cove flag in Z
     float lightPosition[4][4]; // east, north, up, radius in 60-unit lengths (0=disabled)
     float lightColor[4][4]; // normalized RGB, reserved
     void Target(float width, float height, bool flip) {
@@ -114,6 +114,7 @@ struct Batch {
         slots = count = next = 0;
         vertices.clear();
         fogGrid.clear();
+        std::fill_n(params.wetness,4,0.f);
     }
     void Bounds(unsigned field, uint16_t extent, int32_t value) {
         if (!active || actor || count == pools.size()) return;
@@ -218,6 +219,14 @@ struct Batch {
         if (waterfall && actor && (lateral>4.f*ny*ny || Role(texture)==WaterRole::Fall || Role(texture)==WaterRole::PerimeterFall))
             return opaque ? -1.f : Role(texture)==WaterRole::PerimeterFall ? 5.0625f : 5.f;
         return !surfaceOnly && IsSurface(a,b,c,original,textured,texture) ? 0.f : -1.f;
+    }
+    void Cove() {
+        if (!active || ice) return;
+        params.wetness[2]=1.f;
+        // A local optics exception: the lightweight branch has no scene/depth
+        // snapshot, so it cannot refract the cove bed. Keep reflections off
+        // when lightweight was requested, but retain the requested refraction.
+        lightMode=false;
     }
     bool OverlayMode() const { return !vertices.empty() && vertices.front().material > 3.5f; }
     void Begin(uint32_t flags, uint32_t tick, float interpolation) {

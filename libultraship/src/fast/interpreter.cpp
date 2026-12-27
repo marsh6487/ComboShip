@@ -2402,7 +2402,23 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     // if (rand()%2) return;
 
     if (v1->clip_rej & v2->clip_rej & v3->clip_rej) {
-        // The whole triangle lies outside the visible area
+        // Offscreen ground can still support visible air near the player.
+        // Capture only plausible opaque terrain; the fog receiver bounds
+        // the extra work to the player-local grid (the native draw is culled).
+        const uint32_t mode = mRdp->other_mode_l;
+        const bool blended = ((mode & (3U << 20)) == (G_BL_CLR_MEM << 20) &&
+                              (mode & (3U << 16)) == (G_BL_1MA << 16)) ||
+                             ((mode & (3U << 22)) == (G_BL_CLR_MEM << 22) &&
+                              (mode & (3U << 18)) == (G_BL_1MA << 18));
+        const bool invisible = (mode & (3U << 24)) == (G_BL_0 << 24) && (mode & (3U << 20)) == (G_BL_CLR_MEM << 20);
+        if (mFieldFog.Capturing() && !mFbActive && !is_rect && !blended && !invisible &&
+            (mModelOpacity.empty() || mModelOpacity.back() >= 1.f) && !mHydromancerMode && mShaderStack.empty() &&
+            mRsp->modelview_matrix_stack_size && (mRsp->geometry_mode & G_ZBUFFER) &&
+            (mode & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) && !(mode & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+            !(mode & (3U << G_MDSFT_ALPHACOMPARE)) && (mode & ZMODE_DEC) != ZMODE_DEC &&
+            mFieldFog.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
+            mFieldFog.AddNear(*v1, *v2, *v3);
+        }
         return;
     }
 
@@ -5724,6 +5740,14 @@ void Interpreter::DrawFieldGrass() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field == 39) {
+        gfx->mFieldWetness.Contact(uint16_t(w.w0),uint32_t(w.w1));
+        return false;
+    }
+    if (field == 40) {
+        gfx->mFieldWater.Cove();
+        return false;
+    }
     if (field == FIELD_SURFACE_POLICY) {
         gfx->Flush();
         gfx->mFieldWater.Policy(uint16_t(w.w0));

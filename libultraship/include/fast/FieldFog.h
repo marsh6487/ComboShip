@@ -34,11 +34,11 @@ struct Capture {
     };
     FieldWater::Batch batch;
     bool open = false, closed = false, scoped = false, playerReady = false, hasCamera = false;
-    bool historyValid = false, cold = false;
+    bool historyValid = false, cold = false, cavern = false;
     unsigned missingFrames = 0;
-    uint32_t tick = 0, previousTick = 0, sceneKey = 0;
+    uint32_t tick = 0, previousTick = 0, sceneKey = 0, motionTick = 0;
     unsigned game = 0, triangles = 0, rasterCells = 0, sampleCount = 0;
-    unsigned waterBoxes = 0, nextBound = 0;
+    unsigned waterBoxes = 0, nextBound = 0, nearTriangles = 0, nearCells = 0;
     Point player{}, previous{}, origin{};
     FieldWater::Pool pendingPool{};
     bool pendingIce = false;
@@ -60,7 +60,7 @@ struct Capture {
 
     void ResetScope() {
         open = closed = scoped = playerReady = hasCamera = false;
-        triangles = rasterCells = waterBoxes = nextBound = 0;
+        triangles = rasterCells = waterBoxes = nextBound = nearTriangles = nearCells = 0;
         lightFields.fill(0);
         batch.Reset();
         batch.params = {};
@@ -103,22 +103,31 @@ struct Capture {
     }
 
     void Context(unsigned sourceGame,uint32_t identity) {
-        if (!open || !playerReady || scoped || sourceGame > 3u) return;
+        // 0/1: ordinary OoT/MM; 2/3: outdoor winter; 6: OoT Ice Cavern.
+        if (!open || !playerReady || scoped || (sourceGame > 3u && sourceGame != 6u)) return;
         const bool newCold=(sourceGame & 2u)!=0;
+        const bool newCavern=sourceGame==6u;
         sourceGame &= 1u;
-        const bool continuation=historyValid && newCold==cold && sourceGame==game && identity==sceneKey &&
-            tick>=previousTick && tick-previousTick<=HistoryTicks && DistanceSquared(player,previous)<36.f;
-        if (!continuation) ResetHistory();
+        const bool continuation=historyValid && newCold==cold && newCavern==cavern &&
+            sourceGame==game && identity==sceneKey && tick>=previousTick &&
+            tick-previousTick<=HistoryTicks && DistanceSquared(player,previous)<36.f;
+        if (!continuation) {
+            ResetHistory();
+            motionTick=tick;
+        }
         game=sourceGame;
         cold=newCold;
+        cavern=newCavern;
         sceneKey=identity;
         if (!continuation || tick!=previousTick) {
             unsigned n=0;
             for (unsigned i=0;i<sampleCount;++i)
                 if (tick-trail[i].tick<HistoryTicks) trail[n++]=trail[i];
             sampleCount=n;
-            if (continuation && DistanceSquared(player,previous)>.0064f && sampleCount<trail.size())
-                trail[sampleCount++]={previous,previousTick};
+            if (continuation && DistanceSquared(player,previous)>.0016f) {
+                motionTick=tick;
+                if (sampleCount<trail.size()) trail[sampleCount++]={previous,previousTick};
+            }
             previous=player;
             previousTick=tick;
         }
@@ -251,7 +260,7 @@ struct Capture {
 
     template <typename V> static Point World(const V& v) { return {v.wx/60.f,-v.wz/60.f,v.wy/60.f}; }
 
-    template <typename V> void Add(const V& a,const V& b,const V& c) {
+    template <typename V> void Add(const V& a,const V& b,const V& c,bool nearOnly=false) {
         if (!Capturing() || triangles>=MaxTriangles) return;
         const Point p=World(a),q=World(b),r=World(c);
         auto valid=[](Point v) {
@@ -264,8 +273,23 @@ struct Capture {
         const float vx=r.x-p.x,vy=r.y-p.y,vz=r.z-p.z;
         const float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
         if (!(nz*nz>.00001f && nx*nx+ny*ny<=1.25f*nz*nz)) return;
-        const Bounds g=GridBounds(std::min({p.x,q.x,r.x}),std::min({p.y,q.y,r.y}),
-                                  std::max({p.x,q.x,r.x}),std::max({p.y,q.y,r.y}));
+        Bounds g=GridBounds(std::min({p.x,q.x,r.x}),std::min({p.y,q.y,r.y}),
+                            std::max({p.x,q.x,r.x}),std::max({p.y,q.y,r.y}));
+        if (nearOnly) {
+            // A camera-clipped triangle may still support nearby fog. Never
+            // let offscreen terrain consume the distant receiver budget.
+            if (nearTriangles>=128 || nearCells>=12000) return;
+            if (std::min({p.z,q.z,r.z})>player.z+1.5f ||
+                std::max({p.z,q.z,r.z})<player.z-2.5f) return;
+            const Bounds local=GridBounds(player.x-4.f,player.y-4.f,player.x+4.f,player.y+4.f);
+            g={std::max(g.x0,local.x0),std::max(g.y0,local.y0),
+               std::min(g.x1,local.x1),std::min(g.y1,local.y1)};
+            if (g.x1<g.x0 || g.y1<g.y0) return;
+            const unsigned cost=unsigned(g.x1-g.x0+1)*unsigned(g.y1-g.y0+1);
+            if (cost>12000-nearCells) return;
+            nearCells+=cost;
+            ++nearTriangles;
+        }
         if (!Spend(g)) return;
         ++triangles;
         const float inv=1.f/nz;
@@ -276,9 +300,11 @@ struct Capture {
             const float v=(ux*py-uy*px)*inv;
             if (u<-.0001f || v<-.0001f || u+v>1.0001f) continue;
             const float h=p.z+uz*u+vz*v;
-            if (h>=player.z-12.f && h<=player.z+8.f) SetCell(unsigned(x),unsigned(y),h,false);
+            if (h>=player.z-(nearOnly?2.5f:12.f) && h<=player.z+(nearOnly?1.5f:8.f))
+                SetCell(unsigned(x),unsigned(y),h,false);
         }
     }
+    template <typename V> void AddNear(const V& a,const V& b,const V& c) { Add(a,b,c,true); }
 
     // Shoreline and wake have fixed local neighborhoods, not an unbounded
     // collision search or per-pixel CPU simulation.
@@ -296,6 +322,32 @@ struct Capture {
             clear=clear*clear*(3.f-2.f*clear);
             c[3]=std::max(c[3],clear*strength);
         }
+    }
+
+    // Fill only isolated one-cell gaps between two fully rasterized,
+    // same-medium neighbors with very similar heights. Never extrapolate
+    // beyond the observed room or across a cliff/water edge. Partial
+    // validity is weighted in the same way as the GPU's bilinear sampler;
+    // partial cells cannot serve as inputs, so no directional flood-fill.
+    void StitchNearReceiver() {
+        const Bounds b=GridBounds(player.x-5.f,player.y-5.f,player.x+5.f,player.y+5.f);
+        for (int y=std::max(1,b.y0);y<=std::min(int(Size)-2,b.y1);++y)
+            for (int x=std::max(1,b.x0);x<=std::min(int(Size)-2,b.x1);++x) {
+                auto& cell=batch.fogGrid[unsigned(y)*Size+unsigned(x)];
+                if (cell[2]!=0.f) continue;
+                auto stitch=[&](int dx,int dy) {
+                    const auto& a=batch.fogGrid[unsigned(y-dy)*Size+unsigned(x-dx)];
+                    const auto& z=batch.fogGrid[unsigned(y+dy)*Size+unsigned(x+dx)];
+                    if (a[2]!=1.f || z[2]!=1.f || (a[1]>0.f)!=(z[1]>0.f) ||
+                        std::abs(a[0]-z[0])>.50f) return false;
+                    const float height=(a[0]+z[0])*.5f;
+                    if (std::abs(height-player.z)>2.5f) return false;
+                    constexpr float validity=.68f;
+                    cell={height*validity,(a[1]+z[1])*.5f*validity,validity,(a[3]+z[3])*.5f};
+                    return true;
+                };
+                if (!stitch(1,0)) stitch(0,1);
+            }
     }
 
     void Close() {
@@ -331,15 +383,21 @@ struct Capture {
         }
         for (unsigned i=0;i<sampleCount;++i) {
             const float age=float(tick-trail[i].tick)*.05f;
-            const float strength=std::exp(-age*1.8f)*(1.f-age/2.4f);
-            if (strength>0.f) Disturb(trail[i].p,cold ? 1.25f+age*.34f : 1.15f+age*.20f,strength);
+            const float strength=.80f*std::exp(-age*2.15f)*(1.f-age/2.4f);
+            if (strength>0.f) Disturb(trail[i].p,cold ? .95f+age*.24f : .85f+age*.20f,strength);
         }
-        Disturb(player,cold ? 1.35f : 1.0f,.96f);
+        // A stationary player must not retain a permanent screen-sized hole.
+        // The local wake relaxes between footsteps, while the visible trail
+        // and attack pulses remain independently world-anchored.
+        const float idle=float(tick-motionTick)*.05f;
+        const float contact=.62f*std::max(0.f,1.f-idle/1.2f);
+        if (contact>0.f) Disturb(player,cold ? 1.02f : .86f,contact);
         for (const auto& pulse:pulses) if (pulse.strength>0.f && tick>=pulse.tick && tick-pulse.tick<HistoryTicks) {
             const float age=float(tick-pulse.tick)*.05f;
             const float ring=age*3.3f;
             Disturb(pulse.p,ring+1.f,pulse.strength*(1.f-age/2.4f),ring+.01f);
         }
+        StitchNearReceiver();
     }
 
     template <typename M,typename R,typename C>
@@ -352,7 +410,7 @@ struct Capture {
         }
         if (!batch.Camera(p,aspect,view,fog)) return false;
         for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j) projection[i*4+j]=p[i][j];
-        batch.params.fog[3]=cold ? 4.f : 3.f;
+        batch.params.fog[3]=cavern ? 5.f : cold ? 4.f : 3.f;
         hasCamera=true;
         return true;
     }

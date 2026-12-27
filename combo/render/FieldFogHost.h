@@ -46,3 +46,32 @@ static inline bool FieldFogHost_PointValid(float x, float y, float z) {
 static inline uint8_t FieldFogHost_Density(int percent) {
     return (uint8_t)((percent < 0 ? 0 : percent > 100 ? 100 : percent) * 255 / 100);
 }
+
+// Native OoT and MM clocks both count from midnight in unsigned 16-bit turns.
+// Smoothstep in fixed Q8 preserves the same fog profile at every rendering rate.
+static inline unsigned FieldFogHost_Smoothstep(unsigned progress) {
+    return (progress * progress * (768u - 2u * progress) + 32768u) >> 16;
+}
+
+static inline uint8_t FieldFogHost_DensityAtTime(int percent, uint16_t clock, bool cavern) {
+    const unsigned amount = FieldFogHost_Density(percent);
+    if (!amount || cavern)
+        return (uint8_t)amount;
+    const unsigned dawnEnd = 7u * 65536u / 24u;
+    const unsigned dayStart = 11u * 65536u / 24u;
+    const unsigned dayEnd = 17u * 65536u / 24u;
+    const unsigned nightStart = 20u * 65536u / 24u;
+    const unsigned low = 46u; // 18% of night density, a trace of haze in daylight.
+    unsigned scale = 256u;
+    if (clock >= dawnEnd && clock < dayStart) {
+        const unsigned progress = ((unsigned)clock - dawnEnd) * 256u / (dayStart - dawnEnd);
+        scale -= (256u - low) * FieldFogHost_Smoothstep(progress) / 256u;
+    } else if (clock >= dayStart && clock < dayEnd) {
+        scale = low;
+    } else if (clock >= dayEnd && clock < nightStart) {
+        const unsigned progress = ((unsigned)clock - dayEnd) * 256u / (nightStart - dayEnd);
+        scale = low + (256u - low) * FieldFogHost_Smoothstep(progress) / 256u;
+    }
+    const unsigned scaled = (amount * scale + 128u) / 256u;
+    return (uint8_t)(scaled ? scaled : 1u);
+}

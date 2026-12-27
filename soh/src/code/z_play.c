@@ -10,6 +10,7 @@
 #include "fast/FieldSurfaceMaterial.h"
 #include "mods/surface_wetness_state.h"
 #include "../../../combo/render/FieldFogHost.h"
+#include "../../../combo/render/FieldWetContactHost.h"
 #include "mods/season_water_scroll.h"
 #include "soh/unbound/SceneDB.h"
 #include "vt.h"
@@ -74,6 +75,7 @@ Input* D_8012D1F8 = NULL;
 
 PlayState* gPlayState;
 static OotSurfaceWetnessState sSurfaceWetness;
+static FieldWetContactState sWetContact;
 static FieldFogHostState sFieldFog;
 static bool FieldGrass_InScene(s32 scene);
 
@@ -87,9 +89,14 @@ static bool SurfaceWetness_Urban(s32 scene) {
            scene == SCENE_MARKET_DAY || scene == SCENE_MARKET_NIGHT || scene == SCENE_MARKET_RUINS;
 }
 
+static bool SurfaceWetness_Damp(s32 scene) {
+    return scene == SCENE_ZORAS_DOMAIN;
+}
+
 static bool SurfaceWetness_Enabled(PlayState* play) {
     return CVarGetInteger(CVAR_ENHANCEMENT("DynamicSurfaceWetness"), 0) &&
-           (FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)) && !play->envCtx.indoors &&
+           (SurfaceWetness_Damp(play->sceneNum) ||
+            ((FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)) && !play->envCtx.indoors)) &&
            gSaveContext.gameMode == GAMEMODE_NORMAL && GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL &&
            !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
 }
@@ -124,11 +131,50 @@ static void SurfaceWetness_Update(PlayState* play) {
     const unsigned rain = density >= 30 ? 255 : density * 255 / 30;
     OotSurfaceWetness_Update(&sSurfaceWetness, play->state.frames, SurfaceWetness_Enabled(play),
                              play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0, (u8)rain);
+    if (SurfaceWetness_Damp(play->sceneNum) && SurfaceWetness_Enabled(play) &&
+        (!winter || !SeasonScene_IsWaterScrollFrozen(play)) && sSurfaceWetness.film < 45875u) {
+        // Domain stone remains naturally damp without rain. Frozen seasonal
+        // outdoor regions continue to use the existing dry snow/ice treatment.
+        sSurfaceWetness.film = 45875u;
+    }
+    if (!SurfaceWetness_Enabled(play) || (winter && !SurfaceWetness_Damp(play->sceneNum)) ||
+        (sWetContact.frameValid && play->state.frames < sWetContact.lastFrame)) {
+        FieldWetContact_Reset(&sWetContact);
+    } else {
+        FieldWetContact_Scope(&sWetContact, play, play->sceneNum, play->roomCtx.curRoom.num);
+    }
     // Keep winter's accepted white grass/native snow. Dry local light remains available.
-    if (winter) {
+    if (winter && (!SurfaceWetness_Damp(play->sceneNum) || SeasonScene_IsWaterScrollFrozen(play))) {
         sSurfaceWetness.film = 0;
         sSurfaceWetness.rain = 0;
     }
+}
+
+// Called by native animation contact SFX, not by rendering or interpolated
+// frames. Return true only when the planted foot intersects the puddle mask.
+int OotSurfaceWetness_FootContact(PlayState* play, Player* player) {
+    if (!play || !player || player != GET_PLAYER(play) || !SurfaceWetness_Enabled(play) || play->pauseCtx.state != 0 ||
+        play->pauseCtx.debugState != 0 || IREG(72) != 0 || play->transitionTrigger != TRANS_TRIGGER_OFF ||
+        play->transitionMode != TRANS_MODE_OFF || play->csCtx.state != CS_STATE_IDLE || play->roomCtx.curRoom.num < 0 ||
+        !(player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) || (player->actor.bgCheckFlags & BGCHECKFLAG_WATER) ||
+        player->actor.floorBgId != BGCHECK_SCENE || player->floorSfxOffset > 3u || sWetContact.owner != play ||
+        sWetContact.scene != play->sceneNum || sWetContact.room != play->roomCtx.curRoom.num)
+        return false;
+
+    const Actor* actor = &player->actor;
+    Vec3f point = actor->world.pos;
+    const Vec3f* feet = actor->shape.feetPos;
+    const bool leftValid =
+        FieldWetContact_FootValid(feet[0].x, feet[0].y, feet[0].z, point.x, actor->floorHeight, point.z);
+    const bool rightValid =
+        FieldWetContact_FootValid(feet[1].x, feet[1].y, feet[1].z, point.x, actor->floorHeight, point.z);
+    if (leftValid || rightValid)
+        point = feet[!leftValid || (rightValid && feet[1].y < feet[0].y) ? 1 : 0];
+    const bool porous =
+        !SurfaceWetness_Damp(play->sceneNum) &&
+        (!SurfaceWetness_Urban(play->sceneNum) || player->floorSfxOffset == 1u || player->floorSfxOffset == 3u);
+    return FieldWetContact_Record(&sWetContact, play->state.frames, sSurfaceWetness.tick, point.x, point.z,
+                                  sSurfaceWetness.film >> 8, porous);
 }
 
 s16 firstInit = 0;
@@ -333,6 +379,7 @@ Gfx* Play_SetFog(PlayState* play, Gfx* gfx) {
 
 void Play_Destroy(GameState* thisx) {
     OotSurfaceWetness_Reset(&sSurfaceWetness);
+    FieldWetContact_Reset(&sWetContact);
     FieldFogHost_Reset(&sFieldFog);
     DinsFireSfx_UpdateContext(NULL);
     ComboEmotes_Reset();
@@ -516,6 +563,7 @@ u8 CheckBridgeRewardCount() {
 
 void Play_Init(GameState* thisx) {
     OotSurfaceWetness_Reset(&sSurfaceWetness);
+    FieldWetContact_Reset(&sWetContact);
     FieldFogHost_Reset(&sFieldFog);
     PlayState* play = (PlayState*)thisx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
@@ -1733,7 +1781,22 @@ static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
     if (!cavernIce && !(OotSurfaceWetness_Packet(&sSurfaceWetness) & 255) && !lamps[0])
         return false;
     gSPFieldGrass((*cursor)++, 13, cavernIce ? 255 : OotSurfaceWetness_Packet(&sSurfaceWetness), sSurfaceWetness.tick);
-    gSPFieldGrass((*cursor)++, 19, cavernIce ? 4 : SurfaceWetness_Urban(play->sceneNum) ? 3 : 0, (s32)floor);
+    gSPFieldGrass((*cursor)++, 19,
+                  cavernIce                              ? 4
+                  : SurfaceWetness_Damp(play->sceneNum)  ? 5
+                  : SurfaceWetness_Urban(play->sceneNum) ? 3
+                                                         : 0,
+                  (s32)floor);
+    if (!cavernIce && sWetContact.owner == play && sWetContact.scene == play->sceneNum &&
+        sWetContact.room == play->roomCtx.curRoom.num) {
+        for (unsigned i = 0; i < 2; ++i) {
+            const FieldWetImpact* impact = &sWetContact.impact[i];
+            const unsigned age = FieldWetContact_Age(impact, sSurfaceWetness.tick);
+            if (age < FIELD_WET_CONTACT_LIFETIME)
+                gSPFieldGrass((*cursor)++, FIELD_WET_CONTACT, (i << 8) | age,
+                              ((u32)(u16)impact->x << 16) | (u16)impact->z);
+        }
+    }
     for (unsigned i = 0; i < 4 && lamps[i]; ++i) {
         const LightPoint* light = lamps[i];
         gSPFieldGrass((*cursor)++, 14, i, ((u32)(u16)(s16)light->x << 16) | (u16)(s16)light->y);
@@ -1751,14 +1814,20 @@ static bool DynamicFog_Begin(PlayState* play, Gfx** cursor) {
     const Vec3f position = GET_PLAYER(play)->actor.world.pos;
     if (!FieldFogHost_PointValid(position.x, position.y, position.z))
         return false;
-    const u8 amount = FieldFogHost_Density(CVarGetInteger(CVAR_ENHANCEMENT("DynamicFogDensity"), 85));
+    const bool cavern = play->sceneNum == SCENE_ICE_CAVERN;
+    const u8 amount = FieldFogHost_DensityAtTime(CVarGetInteger(CVAR_ENHANCEMENT("DynamicFogDensity"), 85),
+                                                 gSaveContext.dayTime, cavern);
     const bool winter = SeasonWeather_SeasonForPlay(play) == 3;
-    const bool cold = winter || play->sceneNum == SCENE_ICE_CAVERN;
+    const bool cold = winter || cavern;
     const u32 density = cold || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
     const u16 rain = density >= 30 ? 255 : density * 255 / 30;
     gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
     FieldGrass_Point((*cursor)++, 27, position);
-    gSPFieldGrass((*cursor)++, 28, cold ? 2 : 0, ((u32)(u16)play->sceneNum << 16) | (u16)play->roomCtx.curRoom.num);
+    gSPFieldGrass((*cursor)++, 28,
+                  cavern ? 6
+                  : cold ? 2
+                         : 0,
+                  ((u32)(u16)play->sceneNum << 16) | (u16)play->roomCtx.curRoom.num);
     const LightPoint* lamps[4] = { NULL, NULL, NULL, NULL };
     Environment_NearbyLights(play, lamps);
     for (unsigned i = 0; i < 4 && lamps[i]; ++i) {
@@ -1841,6 +1910,8 @@ static void SceneWater_DrawSurfaceMode(PlayState* play, const void* displayList,
     Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
     if (enabled) {
         SceneWater_Begin(play, (*cursor)++, true, extra);
+        if (waterEnabled && !ice && play->sceneNum == SCENE_ZORAS_DOMAIN)
+            gSPFieldGrass((*cursor)++, 40, 0, 0);
         if (dry || lakeImpact) {
             gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY,
                           (dry ? FIELD_ROOM_DRY : 0) | (waterEnabled ? FIELD_ROOM_WATER : 0) |
@@ -1888,6 +1959,8 @@ static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
     bool begun = authored && (dry || fall || water);
     if (begun) {
         SceneWater_Begin(play, (*cursor)++, false, ice ? FIELD_SURFACE_ICE : 0);
+        if (water && !ice && play->sceneNum == SCENE_ZORAS_DOMAIN)
+            gSPFieldGrass((*cursor)++, 40, 0, 0);
         gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, policy, 0);
     }
     if (!water)

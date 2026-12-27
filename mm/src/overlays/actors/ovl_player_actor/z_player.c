@@ -16,6 +16,8 @@
  */
 
 #include "global.h"
+
+extern int MMWetSurface_FootContact(PlayState* play, Player* player);
 #include "audio/PickupSfx.h"
 #include "2s2h/Rando/SoulShuffleRuntime.h"
 #include "2s2h/Enhancements/Audio/MMWeather.h"
@@ -1960,12 +1962,13 @@ u16 Player_GetFloorSfx(Player* this, u16 sfxId) {
 
 // ANIMSFX_TYPE_FLOOR
 void Player_AnimSfx_PlayFloor(Player* this, u16 sfxId) {
+    const bool puddle = sfxId == NA_SE_PL_WALK_GROUND && MMWetSurface_FootContact(gPlayState, this);
     if ((Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) && sfxId == NA_SE_PL_WALK_GROUND) {
         Player_PlaySfx(this, NA_SE_PL_WALK_WATER0);
         HydroFootstep(this, 0);
         return;
     }
-    Player_PlaySfx(this, Player_GetFloorSfx(this, sfxId));
+    Player_PlaySfx(this, puddle ? NA_SE_PL_WALK_WATER0 : Player_GetFloorSfx(this, sfxId));
 }
 
 u16 Player_GetFloorSfxByAge(Player* this, u16 sfxId) {
@@ -1974,7 +1977,8 @@ u16 Player_GetFloorSfxByAge(Player* this, u16 sfxId) {
 
 // ANIMSFX_TYPE_FLOOR_BY_AGE
 void Player_AnimSfx_PlayFloorByAge(Player* this, u16 sfxId) {
-    Player_PlaySfx(this, Player_GetFloorSfxByAge(this, sfxId));
+    const bool puddle = sfxId == NA_SE_PL_WALK_GROUND && MMWetSurface_FootContact(gPlayState, this);
+    Player_PlaySfx(this, puddle ? NA_SE_PL_WALK_WATER0 : Player_GetFloorSfxByAge(this, sfxId));
 }
 
 static u16 Player_GetStepSfxOffset(Player* this) {
@@ -1997,6 +2001,7 @@ static u16 Player_GetStepSfxOffset(Player* this) {
 
 void Player_AnimSfx_PlayFloorWalk(Player* this, f32 freqVolumeLerp) {
     s32 sfxId;
+    const bool puddle = MMWetSurface_FootContact(gPlayState, this);
     if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
         Audio_PlaySfx_AtPosForMetalEffectsWithSyncedFreqAndVolume(&this->actor.projectedPos, NA_SE_PL_WALK_WATER0,
                                                                   freqVolumeLerp);
@@ -2004,7 +2009,9 @@ void Player_AnimSfx_PlayFloorWalk(Player* this, f32 freqVolumeLerp) {
         return;
     }
 
-    if (this->currentMask == PLAYER_MASK_GIANT) {
+    if (puddle) {
+        sfxId = NA_SE_PL_WALK_WATER0;
+    } else if (this->currentMask == PLAYER_MASK_GIANT) {
         sfxId = NA_SE_PL_GIANT_WALK;
     } else if (WolfLinkHost_PlayFootstep(this)) {
         return;
@@ -2038,9 +2045,14 @@ void Player_AnimSfx_PlayFloorJump(Player* this) {
 
 // ANIMSFX_TYPE_FLOOR_LAND
 void Player_AnimSfx_PlayFloorLand(Player* this) {
+    const bool puddle = MMWetSurface_FootContact(gPlayState, this);
     if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
         Player_PlaySfx(this, NA_SE_PL_LAND_WATER0);
         HydroFootstep(this, 1);
+        return;
+    }
+    if (puddle) {
+        Player_PlaySfx(this, NA_SE_PL_LAND_WATER0);
         return;
     }
     // Skijer's NEI: Iron boots land with a heavy metallic clang (OoT NA_SE_PL_LAND_HEAVYBOOTS), 1:1.

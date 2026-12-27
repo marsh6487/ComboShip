@@ -20,6 +20,8 @@
 
 #include <libultraship/libultra.h>
 #include "global.h"
+
+extern int OotSurfaceWetness_FootContact(PlayState* play, Player* player);
 #include "audio/PickupSfx.h"
 #include "soh/Enhancements/Gameplay/ComboWoodfallPassage.h"
 #ifdef COMBO_BUILD
@@ -2136,12 +2138,13 @@ u16 Player_ApplyFloorSfxOffset(Player* this, u16 sfxId) {
 }
 
 void Player_PlayFloorSfx(Player* this, u16 sfxId) {
+    const bool puddle = sfxId == NA_SE_PL_WALK_GROUND && OotSurfaceWetness_FootContact(gPlayState, this);
     if ((Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) && sfxId == NA_SE_PL_WALK_GROUND) {
         Player_PlaySfx(this, NA_SE_PL_WALK_WATER0);
         HydroFootstep(this, 0);
         return;
     }
-    Player_PlaySfx(this, Player_ApplyFloorSfxOffset(this, sfxId));
+    Player_PlaySfx(this, puddle ? NA_SE_PL_WALK_WATER0 : Player_ApplyFloorSfxOffset(this, sfxId));
 }
 
 u16 Player_ApplyFloorAndAgeSfxOffsets(Player* this, u16 sfxId) {
@@ -2149,7 +2152,8 @@ u16 Player_ApplyFloorAndAgeSfxOffsets(Player* this, u16 sfxId) {
 }
 
 void Player_PlayFloorSfxByAge(Player* this, u16 sfxId) {
-    Player_PlaySfx(this, Player_ApplyFloorAndAgeSfxOffsets(this, sfxId));
+    const bool puddle = sfxId == NA_SE_PL_WALK_GROUND && OotSurfaceWetness_FootContact(gPlayState, this);
+    Player_PlaySfx(this, puddle ? NA_SE_PL_WALK_WATER0 : Player_ApplyFloorAndAgeSfxOffsets(this, sfxId));
 }
 
 static u16 Player_GetStepSfxOffset(Player* this) {
@@ -2171,6 +2175,7 @@ static u16 Player_GetStepSfxOffset(Player* this) {
 void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
     s32 sfxId;
     u16 stepOffset = Player_GetStepSfxOffset(this);
+    const bool puddle = OotSurfaceWetness_FootContact(gPlayState, this);
 
     // MM transformation masks: each transformed form has its own footstep SFX
     // (NA_SE_PL_WALK_GROUND + floor offset + per-form offset: Deku +0xF0,
@@ -2179,6 +2184,8 @@ void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
     if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
         func_800F4010(&this->actor.projectedPos, NA_SE_PL_WALK_WATER0, pitchAdjustment);
         HydroFootstep(this, 0);
+    } else if (puddle) {
+        func_800F4010(&this->actor.projectedPos, NA_SE_PL_WALK_WATER0, pitchAdjustment);
     } else if (TransformMasks_TryPlayMmStepSfxWithSpeed(NA_SE_PL_WALK_GROUND + stepOffset, &this->actor.projectedPos,
                                                         pitchAdjustment)) {
         // form footstep played; fall through to the stats counter below
@@ -2223,9 +2230,14 @@ void Player_PlayJumpingSfx(Player* this) {
 
 void Player_PlayLandingSfx(Player* this) {
     s32 sfxId;
+    const bool puddle = OotSurfaceWetness_FootContact(gPlayState, this);
     if (Hydromancer_IsActive(this) || MedallionCosmeticWaterSteps(this)) {
         Player_PlaySfx(this, NA_SE_PL_LAND_WATER0);
         HydroFootstep(this, 1);
+        return;
+    }
+    if (puddle) {
+        Player_PlaySfx(this, NA_SE_PL_LAND_WATER0);
         return;
     }
 

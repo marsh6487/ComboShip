@@ -234,6 +234,10 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     clear_fall=fall&(abs(depth-fallD)<1.e-4)
     assert np.count_nonzero((np.max(abs(a-base),axis=-1)>4)&clear_ice)>150
     assert np.count_nonzero((np.max(abs(a-base),axis=-1)>4)&clear_fall)>150
+    # Material-preservation regression: the procedural effect may modulate
+    # the authored curtain but must not repaint it as a white/cyan stripe.
+    assert np.percentile(np.max(abs(a-base)[clear_fall],axis=-1),95)<42
+    assert a[clear_fall].mean()<base[clear_fall].mean()*1.20
     assert np.max(abs(a-b)[clear_ice])<=1, "frozen ice must stay still"
     assert np.count_nonzero((np.max(abs(a-b),axis=-1)>3)&clear_fall)>100, "waterfall must flow"
     assert np.max(abs(a-base)[occluder])<=1, "no material applied over foreground occluder"
@@ -400,7 +404,7 @@ def pixel_fixture(g,prog,waves,preview=None):
     params[0]=(*eye,.5); params[1]=(*right,sx); params[2]=(*up,sy)
     params[3]=(*forward,1.);params[4]=(A,Bz,1/w,1/h)
     params[5]=(.5,.5,.5,.5); params[6]=(.43,.47,.52,2.)
-    def draw(wet,rain=0.,material=2.,time=.5,lamp_x=None):
+    def draw(wet,rain=0.,material=2.,time=.5,lamp_x=None,contact=None):
         verts[:,7]=material
         g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
         params[0,3]=time; params[7]=(wet,rain,0,0)
@@ -408,6 +412,9 @@ def pixel_fixture(g,prog,waves,preview=None):
         if lamp_x is not None:
             params[8]=(lamp_x,1.8,1.3,6.5)
             params[12]=(.85,.89,1.,0)
+        if contact is not None:
+            params[7,2:4]=contact[:2]
+            params[12,3]=1.+contact[2]
         g("Uniform4fv",None,I,I,P)(location("params[0]"),16,params.ctypes.data)
         g("ClearColor",None,F,F,F,F)(0,0,0,1);g("Clear",None,U)(0x4000)
         g("DrawArrays",None,U,I,I)(0x0004,0,6)
@@ -481,6 +488,21 @@ def pixel_fixture(g,prog,waves,preview=None):
     assert turf[truefloor].mean()<base[truefloor].mean()
     rings=draw(1.,1.,time=.93)
     assert np.sum(np.any(rings!=wet,axis=-1)&truefloor)>12
+    # No rain: a planted contact must independently perturb the same
+    # reflective surface, remain local, decay, and not affect dry ground.
+    still=draw(1.)
+    changed=0
+    for center in ((0.,0.),(-1.,1.),(1.,1.),(0.,2.),(-2.,0.)):
+        stepped=draw(1.,contact=(*center,.27))
+        delta=np.max(abs(stepped-still),axis=-1)
+        local=np.linalg.norm(pos[...,:2]-center,axis=-1)<1.5
+        assert np.max(delta[truefloor&~local])<=1
+        assert np.max(abs(draw(1.,contact=(*center,1.2))-still)[truefloor])<=1
+        assert np.max(abs(draw(0.,contact=(*center,.27))-dry)[truefloor])<=1
+        changed+=np.count_nonzero((delta>2)&truefloor&local)
+    assert changed>15, "Foot contact must change local reflection independently of rain"
+    assert np.max(abs(draw(1.,material=7.,contact=(0.,0.,.27))-draw(1.,material=7.))[truefloor])<=1
+    print(f"PASS planted-foot contact: {changed} locally affected pixels, decay, dry and wall guards")
     left,rightimg=draw(1.,lamp_x=-1.8),draw(1.,lamp_x=1.8)
     lum=(left-rightimg).sum(axis=-1)
     assert lum[truefloor&(pos[...,0]<-.4)].mean()>0
@@ -560,7 +582,7 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     low=ground<43.
     clear=low&~wall
     base=rgb[...,:3].astype(np.int16)
-    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None):
+    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None, profile=None):
         terrain.fill(0.)
         terrain[...,2]=1. if valid else 0.
         terrain[...,1]=1. if water else 0.
@@ -573,7 +595,7 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
         u=np.zeros((16,4),np.float32)
         u[0]=(*eye,time);u[1]=(*right,sx);u[2]=(*up,sy);u[3]=(*forward,1)
         u[4]=(A,Bz,1/w,1/h);u[5]=(.5,.5,.5,.5)
-        u[6]=(.29,.31,.43,4. if cold else 3.);u[7]=(amount,.3,-32.,-32.)
+        u[6]=(.29,.31,.43,profile if profile is not None else 4. if cold else 3.);u[7]=(amount,.3,-32.,-32.)
         if light is not None: u[8]=(light,1.,.65,5.);u[12]=(1.,.65,.2,0.)
         loc=g("GetUniformLocation",I,U,S)(prog,b"params[0]")
         g("Uniform4fv",None,I,I,P)(loc,16,u.ctypes.data)
@@ -661,6 +683,9 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     assert np.abs(cold_wake-base)[clear].mean()<np.abs(cold-base)[clear].mean(), "Cold wake must clear mist"
     assert np.max(abs(cold[wall]-base[wall]))<=3, "Cold mist must obey foreground depth"
     assert np.max(abs(draw(0.,cold=True)-base))<=1
+    cavern=draw(profile=5.)
+    assert np.abs(cavern-base)[clear].mean()>np.abs(cold-base)[clear].mean()*1.25
+    assert np.max(abs(cavern[wall]-base[wall]))<=3
     print(f"PASS fog pixel fixture: {np.sum(delta[clear]>10)} affected ground pixels, depth cap, no-receiver/off exact, wake, thinner open water, moving lights and advection")
     g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
 
@@ -707,6 +732,19 @@ def main():
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
+        # Keep native-independent contact, vegetation and fog packet/geometry
+        # regressions on the existing environmental shader CI entry point.
+        for name in ("wet_contact_test", "grass_lod_test", "fog_near_capture_test"):
+            test=d/name
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O2",
+                            "-I"+str(ROOT), "-I"+str(ROOT/"libultraship/include"),
+                            str(ROOT/"tests/seasonal_ground_cover"/(name+".cpp")), "-o", str(test)], check=True)
+            subprocess.run([str(test)], check=True)
+        clock_test = d/"fog_clock_host_test"
+        subprocess.run([os.environ.get("CC", "cc"), "-std=c17", "-Wall", "-Wextra", "-Werror",
+                        "-I"+str(ROOT), str(ROOT/"tests/seasonal_ground_cover/fog_clock_host_test.c"),
+                        "-o", str(clock_test)], check=True)
+        subprocess.run([str(clock_test)], check=True)
         source = d/"emit.cpp"
         source.write_text(r'''
 #include "fast/FieldWaterShader.h"
