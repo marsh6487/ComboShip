@@ -103,8 +103,13 @@ vec3 reflection(vec2 uv, vec3 ray, float d, vec3 fallback) {
     vec2 delta=endUV-uv;
     vec2 edge=min(vec2(.499,.499),abs(vp.zw));
     float last=0.;
-    for (int i=1; i<=10; ++i) {
-        float k=float(i)*.098;
+    // Keep the full near-water march; the distant optics are already
+    // subdued by fog and wave LOD. Traverse the same projected segment.
+    float budget=mix(10.,7.,smoothstep(10.,17.,d));
+    budget=mix(budget,4.,smoothstep(25.,40.,d));
+    int probes=int(ceil(budget));
+    for (int i=1; i<=probes; ++i) {
+        float k=.98*min(1.,float(i)/budget);
         vec2 q=uv+delta*k;
         if (anyOutside(q,vp.xy,edge)) break;
         float sceneD=distanceAt(q);
@@ -131,8 +136,9 @@ vec3 waterLocalGlint(vec3 worldPos,vec3 normal,vec3 viewDir) {
         vec4 lamp=params[8+i];
         if(lamp.w<=0.) continue;
         vec3 delta=lamp.xyz-worldPos;
-        float d=length(delta);
-        if(d>=lamp.w || delta.z<=0. || d<.002) continue;
+        float d2=dot(delta,delta);
+        if(d2>=lamp.w*lamp.w || delta.z<=0. || d2<.000004) continue;
+        float d=sqrt(d2);
         vec3 l=delta/d;
         vec3 hv=l+viewDir;
         hv/=max(.0001,length(hv));
@@ -266,11 +272,6 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
 // submits after opaque scene and actors. Sample that completed scene once:
 // puddles can reflect visible geometry, not just a generic sky texture.
 inline constexpr char WetSurface[] = R"wet(
-vec3 wetScenePoint(vec2 q,float d) {
-    vec2 p=(q-params[5].xy)/params[5].zw;
-    return params[0].xyz+d*(params[3].xyz+params[1].xyz*p.x/params[1].w
-                                           +params[2].xyz*p.y/params[2].w);
-}
 vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
     vec4 vp=params[5];
     // Finite ray segment supports upward, grazing and camera-facing rays.
@@ -288,33 +289,47 @@ vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
     if(dot(delta,delta)<.000004) return vec4(0.,0.,0.,0.);
     float nearInv=1./d, farInv=1./farD;
     float last=0.;
-    // A fixed 14 probes, and refine only the first valid crossing.
-    for(int i=1;i<=14;++i) {
-        float t=float(i)/14.;
-        float k=t*t; // more samples near the foot of the reflected object
+    // Plane-height rejection is affine along this projected ray. Compute
+    // the world-space dot products once, not at every depth probe.
+    vec2 invViewport=1./vp.zw;
+    vec2 q0=(uv-vp.xy)*invViewport;
+    vec2 qStep=delta*invViewport;
+    vec2 planeAxes=vec2(dot(params[1].xyz,groundNormal)/params[1].w,
+                        dot(params[2].xyz,groundNormal)/params[2].w);
+    float planeOrigin=dot(params[0].xyz-world,groundNormal);
+    float planeStart=dot(params[3].xyz,groundNormal)+dot(planeAxes,q0);
+    float planeStep=dot(planeAxes,qStep);
+    // Preserve 14 probes close to the player and spend fewer on tiny
+    // distant reflections. No new texture, render target or temporal cache.
+    float budget=mix(14.,9.,smoothstep(7.,13.,d));
+    budget=mix(budget,5.,smoothstep(16.,28.,d));
+    int steps=int(ceil(budget));
+    int refinements=int(ceil(mix(4.,2.,smoothstep(7.,13.,d))));
+    for(int i=1;i<=steps;++i) {
+        float t=min(1.,float(i)/budget);
+        float k=t*t;
         vec2 q=uv+delta*k;
         if(anyOutside(q,vp.xy,edge)) break;
         float testD=distanceAt(q);
-        float rayD=1./mix(nearInv,farInv,k);
-        if(testD<rayD && testD<170. && testD>.01 &&
-           dot(wetScenePoint(q,testD)-world,groundNormal)>.045) {
-            for(int j=0;j<4;++j) {
+        float invRay=mix(nearInv,farInv,k);
+        if(testD*invRay<1. && testD<170. && testD>.01 &&
+           planeOrigin+testD*(planeStart+k*planeStep)>.045) {
+            for(int j=0;j<refinements;++j) {
                 float m=(last+k)*.5;
-                vec2 mq=uv+delta*m;
-                float md=distanceAt(mq);
-                if(md<1./mix(nearInv,farInv,m) &&
-                   dot(wetScenePoint(mq,md)-world,groundNormal)>.045) k=m;
+                float md=distanceAt(uv+delta*m);
+                if(md*mix(nearInv,farInv,m)<1. &&
+                   planeOrigin+md*(planeStart+m*planeStep)>.045) k=m;
                 else last=m;
             }
             q=uv+delta*k;
             testD=distanceAt(q);
-            rayD=1./mix(nearInv,farInv,k);
+            float rayD=1./mix(nearInv,farInv,k);
             float gap=abs(rayD-testD);
             float thickness=.09+.021*rayD;
             vec2 border=edge-abs(q-vp.xy);
             float confidence=smoothstep(.0,.035,min(border.x,border.y))*
                 (1.-smoothstep(thickness,thickness*3.5,gap));
-            confidence*=smoothstep(.025,.10,dot(wetScenePoint(q,testD)-world,groundNormal));
+            confidence*=smoothstep(.025,.10,planeOrigin+testD*(planeStart+k*planeStep));
             if(confidence>.001) return vec4(sceneAt(q),confidence);
         }
         last=k;
@@ -362,7 +377,8 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     float pool=0.;
     vec3 wetNormal=n;
     float rings=0.;
-    vec4 drop=rainImpacts(p,timeSec,wall ? 0. : rain*smoothstep(.66,.95,n.z),d);
+    vec4 drop=vec4(0.,0.,0.,0.);
+    if(!wall && wet>0. && rain>0. && d<24.) drop=rainImpacts(p,timeSec,rain*smoothstep(.66,.95,n.z),d);
     float film=smoothstep(0.,.12,wet)*(1.-.38*soil-.65*turf);
     if(domain && wet>0.) {
         // Continuous damp stone, even without rainfall: a low-frequency
@@ -403,35 +419,59 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
         if(max(pool,thinFilm)>.001) {
             vec2 micro=(waveAt(p*.27+vec2(.038,-.031)*timeSec).rg-.5)*.015;
             vec2 ripple=drop.xy*.20;
-            // Two independently aging planted-foot contacts. The event packet
-            // stores coordinates in the same world basis as this surface.
+            // Small wet-foot disturbance, shaded into the depth-tested
+            // receiver itself. Height is encoded with the contact age; a
+            // different stair, floor or roof cannot receive the same impact.
             for(int i=0;i<2;++i) {
-                float age=(i==0 ? params[12].w : params[15].w)-1.;
-                if(age<0. || age>.65) continue;
+                float impactCode=i==0 ? params[12].w : params[15].w;
+                if(impactCode<32.) continue;
+                float heightCode=floor(impactCode/16.);
+                float age=(impactCode-heightCode*16.-1.)*.05;
+                float floorHeight=(heightCode-32770.)/60.;
+                if(age<0. || age>.60) continue;
+                float sameFloor=1.-smoothstep(.075,.21,abs(worldPos.z-floorHeight));
+                if(sameFloor<=0.) continue;
                 vec2 center=i==0 ? params[7].zw : vec2(params[13].w,params[14].w);
                 vec2 r=p-center;
-                float radius=length(r);
-                float front=radius-(.065+age*1.15);
-                float life=1.-smoothstep(.22,.65,age);
-                float pulse=exp(-front*front/(.0035+age*.008))*life;
-                ripple+=r/max(radius,.002)*sin(front*43.)*pulse*.24;
-                rings+=pulse*.65;
+                float radius2=dot(r,r);
+                if(radius2>.25) continue;
+                float radius=sqrt(radius2);
+                vec2 dir=r/max(radius,.002);
+                float petals=abs(dir.x*(dir.x*dir.x-3.*dir.y*dir.y));
+                // Fine, uneven concentric ripples travel a few boot widths,
+                // rather than one bright ground-spanning shockwave.
+                float front=radius-(.045+age*.60)+.011*(petals-.5);
+                float life=(1.-smoothstep(.15,.60,age))*sameFloor;
+                float crest=1.-smoothstep(.008,.027,abs(front));
+                float trough=1.-smoothstep(.009,.029,abs(front+.043));
+                float echo=(1.-smoothstep(.007,.022,abs(front+.082)))*smoothstep(.10,.24,age);
+                float kick=(1.-smoothstep(.045,.135,radius))*(1.-smoothstep(.045,.20,age));
+                float splash=smoothstep(.64,.93,petals)*kick;
+                ripple+=dir*(crest-.72*trough+.38*echo)*life*.095;
+                rings+=(crest*.36-trough*.18+echo*.12+kick*.42+splash*.36)*life;
             }
             wetNormal=normalize(n+vec3(micro*max(pool,thinFilm)+ripple*pool,0.));
             float facing=clamp(dot(viewDir,wetNormal),0.,1.);
             float fresnel=.045+.955*pow(1.-facing,4.);
             vec3 ray=reflect(-viewDir,wetNormal);
-            vec4 refl=wetReflection(uv,worldPos,ray,n,d);
+
             // An invalid/off-screen ray contributes a subdued ambient film
             // only. Do not substitute a uniform bright mirror over tiles.
             color*=1.-pool*(.065+.035*soil+.145*rain);
             vec3 ambient=mix(color,params[6].xyz,.24);
-            vec3 reflected=mix(ambient,refl.rgb,refl.a);
             float grout=.50+.50*smoothstep(.04,.23,dot(base,vec3(.2126,.7152,.0722)));
             float weight=pool*(.25+.58*fresnel)*grout*(1.-.40*soil);
             if(domain) weight=max(min(.92,weight*1.38),thinFilm*(.24+.76*fresnel)*grout);
+            // Skip a ray that would be invisible at this roughness/coverage.
+            // Fade its contribution into the existing subdued ambient film.
+            vec4 refl=vec4(0.,0.,0.,0.);
+            if(weight>.018) {
+                refl=wetReflection(uv,worldPos,ray,n,d);
+                refl.a*=smoothstep(.018,.05,weight);
+            }
+            vec3 reflected=mix(ambient,refl.rgb,refl.a);
             color=mix(color,reflected,weight);
-            color+=vec3(.024,.027,.030)*rings*pool;
+            color+=vec3(.15,.17,.18)*rings*pool;
             color+=vec3(.74,.86,.94)*(.18*drop.z+.20*drop.w)*pool;
         }
     }
@@ -443,8 +483,9 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
         float radius=lamp.w;
         if(radius<=0.) continue;
         vec3 toLight=lamp.xyz-worldPos;
-        float dist=length(toLight);
-        if(dist>=radius || dot(n,toLight)<=0. || dist<.002) continue;
+        float dist2=dot(toLight,toLight);
+        if(dist2>=radius*radius || dot(n,toLight)<=0. || dist2<.000004) continue;
+        float dist=sqrt(dist2);
         vec3 lightDir=toLight/dist;
         vec3 lightColor=params[12+i].rgb;
         float falloff=1.-dist/radius;

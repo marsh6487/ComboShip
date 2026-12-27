@@ -144,6 +144,33 @@ extern "C" void field_fog_gl_backend_test() {
     b.fogGrid.pop_back(); assert(!pass.Draw(b,W,H,false));restored();
     b.fogGrid.push_back({0,0,1,0}); pass.fogFailed=true;
     assert(!pass.Draw(b,W,H,false));restored();
+    // Compare local waterfall snapshots against a forced full copy. The
+    // extra off-screen degenerate triangle selects full capture without
+    // affecting rasterization. Color/depth/state must be byte-for-byte equal.
+    b.params.fog[3]=1.f;
+    b.vertices={{{-.45f,-.4f,0,1},{-.8f,2,.2f},5},
+                {{.25f,-.4f,0,1},{.8f,2,.2f},5},
+                {{-.1f,.35f,0,1},{0,2,1.3f},5}};
+    const auto box=LocalSnapshotBounds(b,W,H,false);
+    assert(!box.Full(W,H));
+    const auto pixelArea=(box.x1-box.x0)*(box.y1-box.y0);
+    auto clearSource=[&] {
+        glDisable(GL_SCISSOR_TEST); glClearColor(.24f,.47f,.55f,1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_SCISSOR_TEST);
+    };
+    clearSource(); assert(pass.Draw(b,W,H,false)); restored(); readback();
+    const auto cropped=after;
+    const Vertex outside{{-3,-3,0,1},{0,0,0},0};
+    b.vertices.insert(b.vertices.end(),3,outside);
+    assert(LocalSnapshotBounds(b,W,H,false).Full(W,H));
+    clearSource(); assert(pass.Draw(b,W,H,false)); restored(); readback();
+    assert(cropped==after);
+    unsigned materialPixels=0;
+    for(size_t i=0;i<after.size();i+=4)
+        materialPixels+=after[i]!=61||after[i+1]!=120||after[i+2]!=140;
+    assert(materialPixels>10);
+    std::printf("PASS local GL waterfall snapshot identical to full copy (%d of %d pixels copied)\n",pixelArea,W*H);
     pass.Release();restored();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0); glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
     glDeleteFramebuffers(2,fb);glDeleteTextures(2,surfaces);glDeleteTextures(4,textures);

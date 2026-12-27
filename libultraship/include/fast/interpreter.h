@@ -315,6 +315,7 @@ struct RawTexMetadata {
     uint8_t wetSurfaceMaterial = 0; // Canonical render-tile identity, including redirected HD replacements.
     uint8_t wetSurfaceFamily = 0; // Material mode + 1; zero means unknown.
     uint8_t fieldGrassFamily = 0; // 1=OoT, 2=MM, 0=unknown.
+    bool fieldGrassRoad = false; // exact authored receiver, never a generic road heuristic.
 };
 
 #define MAX_LIGHTS 32

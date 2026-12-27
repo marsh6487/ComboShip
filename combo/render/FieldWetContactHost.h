@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #define FIELD_WET_CONTACT 39u
+#define FIELD_WET_CONTACT_HEIGHT 42u
 #define FIELD_WET_CONTACT_LIFETIME 14u
 
 static inline float FieldWetContact_Hash(int u, int v, int nx, int ny, uint32_t seed) {
@@ -63,7 +64,7 @@ static inline int FieldWetContact_Puddle(float x, float z, unsigned wet, int por
 
 typedef struct {
     uint32_t tick;
-    int16_t x, z;
+    int16_t x, z, y;
     int active;
 } FieldWetImpact;
 
@@ -99,12 +100,13 @@ static inline int FieldWetContact_FootValid(float x, float y, float z, float act
 }
 
 static inline int FieldWetContact_Record(FieldWetContactState* state, uint32_t frame, uint32_t tick, float x, float z,
-                                         unsigned wet, int porous) {
-    if (!FieldWetContact_Puddle(x, z, wet, porous) || (state->frameValid && frame == state->lastFrame))
+                                         float y, unsigned wet, int porous) {
+    if (!(y >= -32767.f && y <= 32767.f) || !FieldWetContact_Puddle(x, z, wet, porous) ||
+        (state->frameValid && frame == state->lastFrame))
         return 0;
     state->lastFrame = frame;
     state->frameValid = 1;
-    const FieldWetImpact impact = { tick, (int16_t)lroundf(x), (int16_t)lroundf(z), 1 };
+    const FieldWetImpact impact = { tick, (int16_t)lroundf(x), (int16_t)lroundf(z), (int16_t)lroundf(y), 1 };
     state->impact[state->next] = impact;
     state->next ^= 1;
     return 1;

@@ -160,9 +160,10 @@ struct Plane {
 // Cached arrays retain capacity, never any game or resource pointers.
 template<int Radius, int CellSize = 1> class GroundGrid {
     static constexpr int Width = Radius*2+1;
-    struct Entry { Plane plane; int next; };
+    struct Entry { uint32_t plane; int next; };
     std::array<int,Width*Width> first{};
     std::vector<Entry> entries;
+    std::vector<Plane> planes;
     int ox = 0, oz = 0, range = 0;
 
   public:
@@ -172,6 +173,7 @@ template<int Radius, int CellSize = 1> class GroundGrid {
         range = std::min((distance+CellSize-1)/CellSize+1, Radius);
         first.fill(-1);
         entries.clear();
+        planes.clear();
     }
     void Add(V a, V b, V c) {
         if (!(Sq(a)<1.e8f && Sq(b)<1.e8f && Sq(c)<1.e8f)) return;
@@ -186,11 +188,15 @@ template<int Radius, int CellSize = 1> class GroundGrid {
         int right = std::min(range, int(std::floor(std::max({a.x,b.x,c.x})/CellSize))-ox);
         int top = std::max(-range, int(std::floor(std::min({a.z,b.z,c.z})/CellSize))-oz);
         int bottom = std::min(range, int(std::floor(std::max({a.z,b.z,c.z})/CellSize))-oz);
+        if (left>right || top>bottom || entries.size()>=32768) return;
+        // Store each world triangle plane once, even when it spans hundreds of tiles.
+        const uint32_t planeIndex=uint32_t(planes.size());
+        planes.push_back(p);
         for (int j=top; j<=bottom; ++j) {
             for (int i=left; i<=right; ++i) {
                 if (entries.size()>=32768) return;
                 int& head=first[(j+Radius)*Width+i+Radius];
-                entries.push_back({p,head});
+                entries.push_back({planeIndex,head});
                 head=int(entries.size())-1;
             }
         }
@@ -200,7 +206,7 @@ template<int Radius, int CellSize = 1> class GroundGrid {
     bool Visible(int head, V cell, V eye, const Camera& camera) const {
         int tested=0;
         for (int i=head;i>=0 && ++tested<=32;i=entries[i].next) {
-            const auto& plane=entries[i].plane;
+            const auto& plane=planes[entries[i].plane];
             cell.y=plane.Y(cell.x+eye.x,cell.z+eye.z)-eye.y;
             float d=Dot(cell,camera.forward);
             constexpr float pad=1.5f*CellSize;
@@ -211,10 +217,13 @@ template<int Radius, int CellSize = 1> class GroundGrid {
     }
     const Plane* At(int head, float x, float z) const {
         const Plane* result=nullptr;
+        float highest=0.f;
         int tested=0;
         for (int i=head; i>=0 && ++tested<=32; i=entries[i].next) {
-            const auto& p=entries[i].plane;
-            if (p.Contains(x,z) && (!result || p.Y(x,z)>result->Y(x,z))) result=&p;
+            const auto& p=planes[entries[i].plane];
+            if (!p.Contains(x,z)) continue;
+            const float y=p.Y(x,z);
+            if (!result || y>highest) { result=&p; highest=y; }
         }
         return result;
     }
@@ -224,7 +233,7 @@ template<int Radius, int CellSize = 1> class GroundGrid {
         const int x=int(std::floor(point.x/CellSize))-ox, z=int(std::floor(point.z/CellSize))-oz;
         if (std::abs(x)>range || std::abs(z)>range) return false;
         for (int i=first[(z+Radius)*Width+x+Radius];i>=0;i=entries[i].next) {
-            const auto& p=entries[i].plane;
+            const auto& p=planes[entries[i].plane];
             if (p.Contains(point.x,point.z) && std::abs(p.Y(point.x,point.z)-point.y)<=tolerance) return true;
         }
         return false;
@@ -275,6 +284,13 @@ struct Trail {
         V last=s.player;
         for (int i=1;i<count;++i) {
             V prev=history[i].player;
+            // Reject distant segments before projection/division; the exact
+            // .14 squared-radius test below remains authoritative.
+            if (p.x<std::min(last.x,prev.x)-.375f || p.x>std::max(last.x,prev.x)+.375f ||
+                p.z<std::min(last.z,prev.z)-.375f || p.z>std::max(last.z,prev.z)+.375f) {
+                last=prev;
+                continue;
+            }
             V delta=last-prev;
             delta.y=0;
             float length2=Sq(delta);
@@ -679,6 +695,9 @@ struct Meadow {
                 V q=trail.history[j].player;
                 if (Square(q.x-ix-.5f)+Square(q.z-iz-.5f)<1.55f) { nearTrail=true; break; }
             }
+            const float playerTile=Square(s.player.x-ix-.5f)+Square(s.player.z-iz-.5f);
+            const float densityLOD=nearTrail ? 1.f : 1.f-.30f*Smooth((range-5.8f)/4.2f)*Smooth((playerTile-9.f)/9.f);
+            amount*=densityLOD;
             for (int i=0;i<amount;++i) {
                 Random rng{Hash(seed+uint32_t(i))|1u};
                 // Jittered low-discrepancy prefixes keep thin distant cover
@@ -723,7 +742,7 @@ struct Meadow {
                 float angle=6.283185f*rng();
                 float dx=std::cos(angle), dz=std::sin(angle);
                 float shade=settings.light*(1-.22f*press)*(1-shadow);
-                float widthScale=(tier==1?1.47f:tier==2?1.05f:.89f)*(1+lod*1.59f)*fade;
+                float widthScale=(tier==1?1.47f:tier==2?1.05f:.89f)*(1+lod*1.59f)*fade/densityLOD;
                 // Keep the full foreground, the player's contact area and the swept trail
                 // identical. Redistribute only the existing one-triangle silhouettes.
                 // A smooth footprint avoids the old change from meadow to isolated tufts.

@@ -219,6 +219,15 @@ struct Capture {
             batch.params.lightColor[0][3] = age;
         }
     }
+    // Encode signed ground height plus the existing 0..13 age ticks exactly
+    // in one float (under 2^21). No backend uniform ABI expansion.
+    void ContactHeight(unsigned slot, int32_t height) {
+        if (!open || slot>=2 || height < -32767 || height > 32767) return;
+        float& age=batch.params.lightColor[slot ? 3 : 0][3];
+        if (!(age>=1.f && age<=1.651f)) return;
+        const unsigned ticks=unsigned(std::lround((age-1.f)*20.f));
+        age=float((height+32770)*16 + int(ticks)+1);
+    }
     bool HasLights() const {
         for (unsigned i=0;i<4;++i)
             if (lightFields[i] == 7 && batch.params.lightPosition[i][3] > 0 &&

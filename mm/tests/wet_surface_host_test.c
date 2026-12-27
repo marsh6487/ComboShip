@@ -307,9 +307,11 @@ int main(void) {
     REQUIRE(found);
     REQUIRE(MMWetSurface_FootContact(&play, &player));
     REQUIRE(!MMWetSurface_FootContact(&play, &player));
-    REQUIRE(Draw() == 5 && Field(commands[2]) == FIELD_WET_CONTACT && Lo(commands[2]) == 0);
+    REQUIRE(Draw() == 6 && Field(commands[2]) == FIELD_WET_CONTACT && Lo(commands[2]) == 0 &&
+            Field(commands[3]) == FIELD_WET_CONTACT_HEIGHT && Lo(commands[3]) == 0 &&
+            (s32)commands[3].words.w1 == (s32)player.actor.floorHeight);
     Step(1);
-    REQUIRE(Draw() == 5 && Lo(commands[2]) == 1);
+    REQUIRE(Draw() == 6 && Lo(commands[2]) == 1);
     player.actor.bgCheckFlags = BGCHECKFLAG_GROUND | BGCHECKFLAG_WATER;
     REQUIRE(!MMWetSurface_FootContact(&play, &player));
     Step(FIELD_WET_CONTACT_LIFETIME);

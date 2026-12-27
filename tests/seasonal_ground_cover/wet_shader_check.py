@@ -23,7 +23,7 @@ def bind(lib, name, restype, *args):
     return f
 
 
-def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_preview=None, surface_motion=None, cold_preview=None, cold_motion=None, surface_scene=None):
+def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_preview=None, surface_motion=None, cold_preview=None, cold_motion=None, surface_scene=None, puddle_motion=None):
     egl = C.CDLL("libEGL.so.1")
     gl = C.CDLL("libGL.so.1")
 
@@ -44,7 +44,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
         display, ints(0x3033, 1, 0x3040, 8, 0x3024, 8, 0x3023, 8,
                       0x3022, 8, 0x3025, 24, 0x3038), C.byref(cfg), 1, C.byref(cnt)
     ) and cnt.value
-    surf = e("CreatePbufferSurface", P, P, P, P)(display, cfg, ints(0x3057, 640 if preview or surface_preview or surface_motion or cold_preview or cold_motion else 192, 0x3056, 432 if preview or surface_preview or surface_motion or cold_preview or cold_motion else 144, 0x3038))
+    surf = e("CreatePbufferSurface", P, P, P, P)(display, cfg, ints(0x3057, 640 if preview or surface_preview or surface_motion or cold_preview or cold_motion or puddle_motion else 192, 0x3056, 432 if preview or surface_preview or surface_motion or cold_preview or cold_motion or puddle_motion else 144, 0x3038))
     ctx = e("CreateContext", P, P, P, P, P)(display, cfg, None, ints(0x3098, 3, 0x30FB, 2, 0x3038))
     assert surf and ctx and e("MakeCurrent", U, P, P, P, P)(display, surf, surf, ctx)
     print("OpenGL:", g("GetString", S, U)(0x1F02).decode())
@@ -88,6 +88,8 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
         surface_scene = ice_cascade_fixture(g,prog,waves,surface_preview,surface_motion)
         if preview:
             pixel_fixture(g,prog,waves,preview)
+        if puddle_motion:
+            pixel_fixture(g,prog,waves,contact_motion=puddle_motion)
     for s in shaders:
         g("DeleteShader", None, U)(s)
     g("DeleteProgram", None, U)(prog)
@@ -332,14 +334,14 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     return dict(w=w,h=h,eye=eye,right=right,up=up,forward=forward,sx=sx,sy=sy,dirs=dirs,A=A,Bz=Bz,depth=depth,base=a)
 
 
-def pixel_fixture(g,prog,waves,preview=None):
+def pixel_fixture(g,prog,waves,preview=None,contact_motion=None):
     """Exercise actual fragment shader against a known opaque framebuffer,
     using an analytic tiled plane plus a red vertical rectangle as scene input.
     The fixture disables hardware depth testing deliberately so the shader
     depth guard is tested independently. This is not gameplay capture.
     """
     import numpy as np
-    w,h=(640,432) if preview else (192,144)
+    w,h=(640,432) if preview or contact_motion else (192,144)
     eye=np.array([0.,-5.,3.],dtype=np.float64)
     forward=np.array([0.,1.,-.32]); forward/=np.linalg.norm(forward)
     right=np.array([1.,0.,0.]); up=np.cross(right,forward); up/=np.linalg.norm(up)
@@ -451,13 +453,56 @@ def pixel_fixture(g,prog,waves,preview=None):
             params[12]=(.85,.89,1.,0)
         if contact is not None:
             params[7,2:4]=contact[:2]
-            params[12,3]=1.+contact[2]
+            age=round(contact[2]*20)
+            height=round((contact[3] if len(contact)>3 else 0.)*60)
+            if 0<=age<14:
+                params[12,3]=(height+32770)*16+age+1
         g("Uniform4fv",None,I,I,P)(location("params[0]"),16,params.ctypes.data)
         g("ClearColor",None,F,F,F,F)(0,0,0,1);g("Clear",None,U)(0x4000)
         g("DrawArrays",None,U,I,I)(0x0004,0,6)
         result=np.empty_like(rgb)
         g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,result.ctypes.data)
         return result[...,:3].astype(np.int16)
+    if contact_motion:
+        # Isolate a footstep in the exact production shader, not an imagined
+        # animated ring. Use a synthetic scene/depth image and find a visible
+        # wet point at boot scale. No game capture or invented frame rate.
+        from PIL import Image,ImageDraw,ImageFont
+        contact_motion=Path(contact_motion)
+        contact_motion.mkdir(parents=True,exist_ok=True)
+        valid=floor & ~wall & (ground<40.) & (pos[...,1]>-4.75)
+        still=draw(1.,time=.5)
+        best=None
+        for center in ((-1.2,-2.1),(0.,-2.1),(1.2,-2.1),(-1.2,-1.1),(0.,-1.1),(1.2,-1.1),(-1.,1.),(1.,1.)):
+            hit=draw(1.,time=.5,contact=(*center,.15))
+            delta=np.max(abs(hit-still),axis=-1)
+            ys,xs=np.where((delta>2)&valid)
+            if len(xs) and (best is None or len(xs)>best[0]):
+                best=(len(xs),center,int(xs.mean()),int(ys.mean()))
+        assert best is not None and best[0]>8
+        _,center,cx,cy=best
+        cw,ch=320,216
+        left=max(0,min(w-cw,cx-cw//2));bottom=max(0,min(h-ch,cy-ch//2))
+        static=np.where(valid[...,None],still,rgb[...,:3]).astype(np.uint8)
+        font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",18)
+        small=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",13)
+        for frame in range(48):
+            time=frame/24.
+            age=time%1.
+            current=draw(1.,time=.5,contact=(*center,age))
+            current=np.where(valid[...,None],current,rgb[...,:3]).astype(np.uint8)
+            sheet=Image.new("RGB",(640,270),(17,22,26))
+            for i,(arr,label) in enumerate(((static,"Undisturbed puddle"),(current,"R20 planted-foot response"))):
+                cropped=arr[bottom:bottom+ch,left:left+cw][::-1]
+                sheet.paste(Image.fromarray(cropped),(i*cw,30))
+                ImageDraw.Draw(sheet).text((i*cw+9,4),label,font=font,fill=(238,241,244))
+            ImageDraw.Draw(sheet).text((8,250),"Production shader • synthetic depth/color fixture • not gameplay",font=small,fill=(193,202,209))
+            sheet.save(contact_motion/f"{frame:04d}.png")
+        print("Wrote depth-tested puddle contact motion:",contact_motion)
+        g("DeleteBuffers",None,I,P)(1,C.byref(vb))
+        g("DeleteVertexArrays",None,I,P)(1,C.byref(va))
+        g("DeleteTextures",None,I,P)(3,textures)
+        return
     if preview:
         from PIL import Image,ImageDraw,ImageFont
         # Add a tiny original emissive sphere into the opaque snapshot at
@@ -567,9 +612,10 @@ def pixel_fixture(g,prog,waves,preview=None):
     for center in ((0.,0.),(-1.,1.),(1.,1.),(0.,2.),(-2.,0.)):
         stepped=draw(1.,contact=(*center,.27))
         delta=np.max(abs(stepped-still),axis=-1)
-        local=np.linalg.norm(pos[...,:2]-center,axis=-1)<1.5
+        local=np.linalg.norm(pos[...,:2]-center,axis=-1)<.51
         assert np.max(delta[truefloor&~local])<=1
         assert np.max(abs(draw(1.,contact=(*center,1.2))-still)[truefloor])<=1
+        assert np.max(abs(draw(1.,contact=(*center,.27,.5))-still)[truefloor])<=1, "impact leaked to another floor"
         assert np.max(abs(draw(0.,contact=(*center,.27))-dry)[truefloor])<=1
         changed+=np.count_nonzero((delta>2)&truefloor&local)
     assert changed>15, "Foot contact must change local reflection independently of rain"
@@ -801,6 +847,7 @@ def main():
     parser.add_argument("--surface-motion",type=Path,help="optional 72-frame production shader animation directory")
     parser.add_argument("--cold-preview",type=Path,help="optional cold ice mist comparison PNG (use with surface preview)")
     parser.add_argument("--cold-motion",type=Path,help="optional cold mist motion frames (use with surface preview)")
+    parser.add_argument("--puddle-motion",type=Path,help="optional production planted-foot contact clip frames")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -838,7 +885,7 @@ int main() {
                         "-I"+str(ROOT/"libultraship/include"),
                         str(source), "-o", str(d/"emit")], check=True)
         subprocess.run([str(d/"emit")], cwd=d, check=True)
-        scene=compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview, surface_preview=args.surface_preview, surface_motion=args.surface_motion)
+        scene=compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview, surface_preview=args.surface_preview, surface_motion=args.surface_motion, puddle_motion=args.puddle_motion)
         backend = d/"gl_backend.so"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-shared", "-fPIC",
                         "-I"+str(ROOT/"libultraship/include"),

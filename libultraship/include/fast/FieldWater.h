@@ -290,6 +290,42 @@ struct Batch {
                             {v.wx/60.f, -v.wz/60.f, v.wy/60.f}, material});
     }
 };
+// Local material overlays (ice, cascade, spray) read only the pixel they
+// are shading. Copy their conservative raster bounds, not the whole target
+// for every native Fast3D flush. Reflective/refractive water, wet SSR and
+// fog are deliberately excluded because they sample arbitrary screen pixels.
+struct SnapshotRect {
+    int x0, y0, x1, y1;
+    bool Full(int w,int h) const { return x0==0 && y0==0 && x1==w && y1==h; }
+};
+inline SnapshotRect LocalSnapshotBounds(const Batch& b,int width,int height,bool topLeft) {
+    const SnapshotRect full{0,0,width,height};
+    if (width<=0 || height<=0 || b.vertices.empty() || b.FogMode()) return full;
+    const auto& vp=b.params.viewport;
+    if (!(vp[2]>0.f && vp[3]>0.f && std::isfinite(vp[0]+vp[1]+vp[2]+vp[3]))) return full;
+    float xmin=float(width), ymin=float(height), xmax=0.f, ymax=0.f;
+    const bool dryFilm=b.params.fog[3]>1.5f && b.params.fog[3]<2.5f && b.params.wetness[0]<=.27f;
+    for (const auto& v:b.vertices) {
+        if (!(v.material>3.5f && v.material<6.5f) && !dryFilm) return full;
+        // A perspective clip crossing may produce viewport-edge vertices;
+        // on ambiguous data retain the original full snapshot.
+        if (!(v.clip[3]>.001f) || !std::isfinite(v.clip[0]+v.clip[1]+v.clip[2]+v.clip[3])) return full;
+        float x=vp[0]+(.5f+.5f*v.clip[0]/v.clip[3])*vp[2];
+        float y=vp[1]+(.5f+.5f*v.clip[1]/v.clip[3])*vp[3];
+        if (topLeft) y=float(height)-y;
+        if (!std::isfinite(x) || !std::isfinite(y)) return full;
+        xmin=std::min(xmin,x); xmax=std::max(xmax,x);
+        ymin=std::min(ymin,y); ymax=std::max(ymax,y);
+    }
+    // Two pixels cover linear color filtering and edge rasterization.
+    SnapshotRect box{int(std::floor(std::clamp(xmin-2.f,0.f,float(width)))),
+                     int(std::floor(std::clamp(ymin-2.f,0.f,float(height)))),
+                     int(std::ceil(std::clamp(xmax+2.f,0.f,float(width)))),
+                     int(std::ceil(std::clamp(ymax+2.f,0.f,float(height))))};
+    if (box.x0>=box.x1 || box.y0>=box.y1) return full;
+    const int64_t area=int64_t(box.x1-box.x0)*(box.y1-box.y0);
+    return area*10>=int64_t(width)*height*9 ? full : box;
+}
 // End-of-present intervals include pacing and waits. This is not a GPU timer.
 // A setting, size, or scene transition starts a new sample window.
 struct FrameProbe {
@@ -298,12 +334,28 @@ struct FrameProbe {
     bool water = false, grass = false;
     int count = 0, waterFrames = 0, grassFrames = 0;
     uint64_t last = 0;
+    // CPU wall time around generation/submission, including driver stalls;
+    // never label it GPU execution time. Opt-in existing FieldPerf measure.
+    struct Work {
+        uint64_t nanos=0, calls=0, triangles=0;
+    };
+    std::array<Work,3> frameWork{}, totalWork{}; // grass, water/ice/cascade, wet
+    bool Measuring() const { return mode != 0 || previous != 0; }
+    void Note(unsigned pass,uint64_t elapsed,uint64_t triangles) {
+        if (pass>=frameWork.size()) return;
+        auto& work=frameWork[pass];
+        work.nanos+=elapsed; ++work.calls; work.triangles+=triangles;
+    }
+    double CpuMS(unsigned pass) const { return double(totalWork[pass].nanos)*1.e-6/Window; }
+    double Calls(unsigned pass) const { return double(totalWork[pass].calls)/Window; }
+    double Triangles(unsigned pass) const { return double(totalWork[pass].triangles)/Window; }
     double times[Window]{}, median = 0, p95 = 0, fps = 0;
-    void Start() { mode = 0; water = grass = false; }
+    void Start() { mode = 0; water = grass = false; frameWork={}; }
     bool Finish(uint64_t now, uint32_t w, uint32_t h, uint32_t msaa) {
         if (!mode || mode != previous || w != width || h != height || msaa != samples ||
             now <= last || now - last > 1000000000ULL) {
             count = waterFrames = grassFrames = 0;
+            totalWork={};
             last = now;
             previous = mode;
             width = w; height = h; samples = msaa;
@@ -313,6 +365,11 @@ struct FrameProbe {
         last = now;
         waterFrames += water;
         grassFrames += grass;
+        for (unsigned i=0;i<frameWork.size();++i) {
+            totalWork[i].nanos+=frameWork[i].nanos;
+            totalWork[i].calls+=frameWork[i].calls;
+            totalWork[i].triangles+=frameWork[i].triangles;
+        }
         if (count < Window) return false;
         std::sort(times, times+Window);
         median = .5*(times[89]+times[90]);

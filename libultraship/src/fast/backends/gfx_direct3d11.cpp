@@ -1030,8 +1030,19 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
 
     if (!batch.lightMode) {
         mContext->OMSetRenderTargets(0, nullptr, nullptr);
-        if (ms) mContext->ResolveSubresource(w.color.Get(), 0, dst.texture.Get(), 0, w.format);
-        else mContext->CopyResource(w.color.Get(), dst.texture.Get());
+        if (ms) {
+            // D3D11 resolves multisampled resources as a whole subresource.
+            mContext->ResolveSubresource(w.color.Get(), 0, dst.texture.Get(), 0, w.format);
+        } else {
+            const auto box = FieldWater::LocalSnapshotBounds(batch, int(desc.Width), int(desc.Height), true);
+            if (box.Full(int(desc.Width), int(desc.Height))) {
+                mContext->CopyResource(w.color.Get(), dst.texture.Get());
+            } else {
+                const D3D11_BOX region{ UINT(box.x0), UINT(box.y0), 0, UINT(box.x1), UINT(box.y1), 1 };
+                mContext->CopySubresourceRegion(w.color.Get(), 0, region.left, region.top, 0, dst.texture.Get(), 0,
+                                                &region);
+            }
+        }
         mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), w.readDepth.Get());
     }
     mContext->OMSetDepthStencilState(fog?w.noDepth.Get():w.depth.Get(), 0);

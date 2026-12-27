@@ -36,9 +36,9 @@ int main() {
     FieldWetContactState state{};
     int owner=1;
     FieldWetContact_Scope(&state,&owner,1,2);
-    assert(FieldWetContact_Record(&state,10,10,hitX,hitZ,255,0));
-    assert(!FieldWetContact_Record(&state,10,10,hitX,hitZ,255,0));
-    assert(FieldWetContact_Record(&state,11,11,hitX,hitZ,255,0));
+    assert(FieldWetContact_Record(&state,10,10,hitX,hitZ,-45.f,255,0));
+    assert(!FieldWetContact_Record(&state,10,10,hitX,hitZ,-45.f,255,0));
+    assert(FieldWetContact_Record(&state,11,11,hitX,hitZ,-45.f,255,0));
     assert(FieldWetContact_Age(&state.impact[0],11)==1 && FieldWetContact_Age(&state.impact[1],11)==0);
     assert(FieldWetContact_Age(&state.impact[0],24)==14);
     FieldWetContact_Scope(&state,&owner,1,3);
@@ -117,11 +117,38 @@ int main() {
     assert(std::abs(capture.batch.params.lightColor[0][3]-1.1f)<1e-5f);
     assert(capture.batch.params.lightColor[1][3]==4.f && capture.batch.params.lightColor[2][3]==2.f);
     assert(std::abs(capture.batch.params.lightColor[3][3]-1.15f)<1e-5f);
+    capture.ContactHeight(0,-45);
+    capture.ContactHeight(1,120);
+    assert(capture.batch.params.lightColor[0][3]==(-45+32770)*16+3);
+    assert(capture.batch.params.lightColor[3][3]==(120+32770)*16+4);
+    capture.ContactHeight(1,200);
+    assert(capture.batch.params.lightColor[3][3]==(120+32770)*16+4);
     capture.End();
     capture.Contact(0,0);
     assert(capture.batch.params.wetness[2]==-1.f);
     capture.Begin(255,0);
     assert(capture.batch.params.lightColor[0][3]==0.f && capture.batch.params.lightColor[3][3]==0.f);
+    // Snapshot rectangles use the actual projected viewport, not the
+    // world bounds. D3D's target coordinates reverse framebuffer Y.
+    Fast::FieldWater::Batch local;
+    local.params.viewport[0]=20;local.params.viewport[1]=10;
+    local.params.viewport[2]=100;local.params.viewport[3]=60;
+    local.vertices={{{-.5f,-.5f,0,1},{0,0,0},5},
+                    {{0.f,-.5f,0,1},{0,0,0},5},
+                    {{0.f,0.f,0,1},{0,0,0},5}};
+    const auto gl=Fast::FieldWater::LocalSnapshotBounds(local,200,100,false);
+    const auto dx=Fast::FieldWater::LocalSnapshotBounds(local,200,100,true);
+    assert(gl.x0==43 && gl.x1==72 && gl.y0==23 && gl.y1==42);
+    assert(dx.x0==43 && dx.x1==72 && dx.y0==58 && dx.y1==77);
+    local.vertices[0].material=0.f;
+    assert(Fast::FieldWater::LocalSnapshotBounds(local,200,100,true).Full(200,100));
+    local.params.fog[3]=2;local.params.wetness[0]=.2f;
+    assert(!Fast::FieldWater::LocalSnapshotBounds(local,200,100,true).Full(200,100));
+    local.params.wetness[0]=.8f;
+    assert(Fast::FieldWater::LocalSnapshotBounds(local,200,100,true).Full(200,100));
+    local.vertices[0].material=5;local.vertices[1].clip[3]=0;
+    assert(Fast::FieldWater::LocalSnapshotBounds(local,200,100,true).Full(200,100));
+    std::cout << "PASS local snapshot bounds, off-axis viewport, D3D Y, SSR and near-plane fallback\n";
     std::cout << "PASS wet contact: exact generated wave mask, " << hits << " wet/" << misses
               << " dry points, two impacts, scope/expiry, signed packet and wet wall/floor routing\n";
 }

@@ -174,7 +174,7 @@ int OotSurfaceWetness_FootContact(PlayState* play, Player* player) {
         !SurfaceWetness_Damp(play->sceneNum) &&
         (!SurfaceWetness_Urban(play->sceneNum) || player->floorSfxOffset == 1u || player->floorSfxOffset == 3u);
     return FieldWetContact_Record(&sWetContact, play->state.frames, sSurfaceWetness.tick, point.x, point.z,
-                                  sSurfaceWetness.film >> 8, porous);
+                                  actor->floorHeight, sSurfaceWetness.film >> 8, porous);
 }
 
 s16 firstInit = 0;
@@ -1792,9 +1792,11 @@ static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
         for (unsigned i = 0; i < 2; ++i) {
             const FieldWetImpact* impact = &sWetContact.impact[i];
             const unsigned age = FieldWetContact_Age(impact, sSurfaceWetness.tick);
-            if (age < FIELD_WET_CONTACT_LIFETIME)
+            if (age < FIELD_WET_CONTACT_LIFETIME) {
                 gSPFieldGrass((*cursor)++, FIELD_WET_CONTACT, (i << 8) | age,
                               ((u32)(u16)impact->x << 16) | (u16)impact->z);
+                gSPFieldGrass((*cursor)++, FIELD_WET_CONTACT_HEIGHT, i, (u32)(s32)impact->y);
+            }
         }
     }
     for (unsigned i = 0; i < 4 && lamps[i]; ++i) {
@@ -2257,7 +2259,7 @@ void Play_Draw(PlayState* play) {
                     }
                     if (!play->pauseCtx.state && !play->pauseCtx.debugState &&
                         CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Measure"), 0)) {
-                        u32 mode = 512; // Keeps the all-off baseline distinct from no measurement.
+                        u32 mode = 512 | (wetSurface ? 1024 : 0); // Distinguish baseline from no measurement.
                         if (water) {
                             mode |= CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Light"), 0)         ? 3
                                     : CVarGetInteger(CVAR_ENHANCEMENT("FieldWater.Reflections"), 1) ? 2

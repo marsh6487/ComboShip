@@ -2395,10 +2395,12 @@ static void fieldWaterTest() {
     FieldWater::FrameProbe probe;
     for (int i=0;i<=180;++i) {
         probe.Start(); probe.mode=512; probe.water=i%2;
+        probe.Note(0,2000000,100);probe.Note(1,250000,20);probe.Note(2,500000,10);
         bool ready=probe.Finish(100+i*10000000ULL,1280,720,1);
         require(ready==(i==180),"exact timing window");
     }
     require(probe.fps==100 && probe.median==10 && probe.p95==10 && probe.waterFrames==90,"field timing units");
+    require(probe.CpuMS(0)==2. && probe.Calls(1)==1. && probe.Triangles(2)==10.,"CPU pass work exact timing window");
     probe.mode=514;
     require(!probe.Finish(1810000100ULL,1280,720,1) && !probe.count,"changing effect settings resets timing");
     std::cout << "PASS field water draw, fallback, pause, viewport, mixed geometry, depth, timing and reset\n";
@@ -2494,6 +2496,10 @@ static void fieldWetnessTest() {
             texture->init->Path="custom/hd/redirected_png";
             g.GfxDpSetTextureImage(G_IM_FMT_RGBA,G_IM_SIZ_32b,64,canonical.c_str(),0,r.loaded_texture[0].raw_tex_metadata,nullptr);
             r.loaded_texture[0].raw_tex_metadata=r.texture_to_load.raw_tex_metadata;
+            cmd(39,2,(unsigned(uint16_t(-60))<<16)|120);
+            cmd(42,0,uint32_t(int32_t(-45)));
+            cmd(39,256|3,(unsigned(uint16_t(240))<<16)|uint16_t(-120));
+            cmd(42,1,120);
         }
         if(test==1 || test==11 || test==12 || test==15) {
             cmd(14,0,(unsigned(uint16_t(-60))<<16)|120);
@@ -2516,6 +2522,13 @@ static void fieldWetnessTest() {
         require(f.backend.wetDraws==unsigned(expect) &&
                 f.backend.wetVertices==(expect?3u:0u),"one bounded deferred wet pass or stock-only output");
         if(expect) {
+            if(test==0) require(f.backend.wetParams.lightColor[0][3]==(-45+32770)*16+3 &&
+                               f.backend.wetParams.lightColor[3][3]==(120+32770)*16+4 &&
+                               f.backend.wetParams.wetness[2]==-1.f && f.backend.wetParams.wetness[3]==-2.f,
+                               "actual contact height packets reach the fixed shader ABI");
+            if(test>=14) require(r.loaded_texture[0].raw_tex_metadata.wetSurfaceFamily==(test==15?4:3) &&
+                                r.loaded_texture[0].raw_tex_metadata.wetSurfaceMaterial==(test==14?1:test==16?3:2),
+                                "late-bound material identity cached for repeated terrain triangles");
             require(f.backend.opaqueBeforeWet==2 && f.backend.wetMaterial==(test==14?1.f:test==16?3.f:2.f) &&
                     f.backend.wetParams.eyeTime[3]==6.f, "late pass after actor and original terrain");
             if(test==1 || test==11 || test==15)

@@ -239,11 +239,26 @@ int MMWetSurface_FootContact(PlayState* play, Player* player) {
                                                           player->floorSfxOffset == NA_SE_PL_WALK_SAND - SFX_FLAG ||
                                                           player->floorSfxOffset == NA_SE_PL_WALK_DIRT - SFX_FLAG);
     return FieldWetContact_Record(&sWetContact, play->gameplayFrames, sState.ticks60 / 3, point.x, point.z,
-                                  (unsigned)lroundf(sState.wetness * 255.f), porous);
+                                  actor->floorHeight, (unsigned)lroundf(sState.wetness * 255.f), porous);
 }
 
 int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
     // No advancing simulation in draw, including interpolation and pause-buffer recapture.
+    // Existing opt-in FieldPerf log, now also available around Clock Town.
+    // Emit even with wetness disabled so on/off measurements share a scene.
+    if (play && cursor && *cursor && !IS_PAUSED(&play->pauseCtx) && MMFieldEffects_IsClockTown(play->sceneId) &&
+        CVarGetInteger("gEnhancements.FieldWater.Measure", 0)) {
+        u32 mode = 512 | (CVarGetInteger(MM_WET_SURFACE_CVAR, 0) ? 1024 : 0);
+        if (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0))
+            mode |= CVarGetInteger(MM_FIELD_WATER_CVAR("Light"), 0)         ? 3
+                    : CVarGetInteger(MM_FIELD_WATER_CVAR("Reflections"), 1) ? 2
+                                                                            : 1;
+        if (CVarGetInteger(MM_FIELD_GRASS_CVAR("Enabled"), 0)) {
+            mode |= (CVarGetInteger(MM_FIELD_GRASS_CVAR("Density"), 2) & 3) << 2;
+            mode |= (CVarGetInteger(MM_FIELD_GRASS_CVAR("Distance"), 14) & 31) << 4;
+        }
+        gSPFieldGrass((*cursor)++, 9, mode, play->sceneId);
+    }
     if (!cursor || !*cursor || !Eligible(play) || sState.owner != play || sState.scene != play->sceneId ||
         sState.room != play->roomCtx.curRoom.num) {
         return false;
@@ -267,8 +282,10 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
     for (unsigned i = 0; i < 2; ++i) {
         const FieldWetImpact* impact = &sWetContact.impact[i];
         const unsigned age = FieldWetContact_Age(impact, sState.ticks60 / 3);
-        if (age < FIELD_WET_CONTACT_LIFETIME)
+        if (age < FIELD_WET_CONTACT_LIFETIME) {
             gSPFieldGrass((*cursor)++, FIELD_WET_CONTACT, (i << 8) | age, PackPair(impact->x, impact->z));
+            gSPFieldGrass((*cursor)++, FIELD_WET_CONTACT_HEIGHT, i, (u32)(s32)impact->y);
+        }
     }
     for (u16 i = 0; i < MM_WET_SURFACE_LIGHTS; ++i) {
         const LightPoint* light = lights[i].point;

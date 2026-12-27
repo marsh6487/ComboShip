@@ -137,7 +137,9 @@ struct GLPass {
                 width=w; height=h;
             }
             glDisable(GL_SCISSOR_TEST);
-            glBlitFramebuffer(0,0,w,h,0,0,w,h,GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+            const auto box=LocalSnapshotBounds(b,w,h,false);
+            glBlitFramebuffer(box.x0,box.y0,box.x1,box.y1,box.x0,box.y0,box.x1,box.y1,
+                              GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,saved.draw);
             State::Set(GL_SCISSOR_TEST,saved.scissor);
         }

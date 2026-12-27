@@ -200,7 +200,14 @@ void Interpreter::Flush() {
         const bool matching = !mFieldWater.vertices.empty() &&
                               mFieldWater.vertices.size() == 3 * mBufVboNumTris;
         const bool overlay = matching && mFieldWater.OverlayMode();
-        const bool waterDrawn = matching && !overlay && mRapi->DrawFieldWater(mFieldWater);
+        auto drawWater = [&]() {
+            const bool measuring=mFieldProbe.Measuring();
+            const uint64_t start=measuring ? RenderCostNow() : 0;
+            const bool drawn=mRapi->DrawFieldWater(mFieldWater);
+            if (measuring) mFieldProbe.Note(1,RenderCostNow()-start,mFieldWater.vertices.size()/3);
+            return drawn;
+        };
+        const bool waterDrawn = matching && !overlay && drawWater();
         if (waterDrawn) mFieldProbe.water = true;
         if (!waterDrawn && mBufUsesIndices && mBufIndexedVertices < mBufIndexLen) {
             mRapi->DrawIndexedTriangles(mBufVbo, mBufVboLen, mBufIndices, mBufIndexLen, mBufVertexStride);
@@ -213,7 +220,7 @@ void Interpreter::Flush() {
             // writes. Failure therefore leaves the original draw untouched.
             const bool lite = mFieldWater.lightMode;
             mFieldWater.lightMode = false; // ice/falls require the scene snapshot
-            if (mRapi->DrawFieldWater(mFieldWater)) mFieldProbe.water = true;
+            if (drawWater()) mFieldProbe.water = true;
             mFieldWater.lightMode = lite;
         }
         mFieldWater.vertices.clear();
@@ -2918,19 +2925,26 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     }
 
     if (mFieldGrass.active && mRsp->modelview_matrix_stack_size && !is_rect && usedTextures[0] && primaryTexture) {
-        const auto& metadata=mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
-        const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
+        auto& metadata=mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
         const bool mm=mFieldGrass.IsMM();
+        const unsigned family=mm ? 2 : 1;
+        // A texture often binds before the room marker. Resolve its material
+        // once on first use in this game, including negative matches.
+        if (metadata.fieldGrassFamily!=family) {
+            const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
+            metadata.fieldGrass=init && FieldGrass::IsGround(init->Path,mm);
+            metadata.fieldGrassRoad=!mm && init && FieldGrass::IsKokiriRoad(init->Path);
+            metadata.fieldGrassFamily=family;
+        }
         const bool validSurface=!mm || (!use_alpha && !useModelOpacity && !mHydromancerMode &&
             !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
             (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
             !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
             !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)));
-        const bool road = !mm && init && FieldGrass::IsKokiriRoad(init->Path) && !use_alpha && !useModelOpacity &&
+        const bool road = metadata.fieldGrassRoad && !mm && !use_alpha && !useModelOpacity &&
                           !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
                           (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD);
-        const bool turf = metadata.fieldGrassFamily == (mm ? 2 : 1) ? metadata.fieldGrass :
-                          init && FieldGrass::IsGround(init->Path, mm);
+        const bool turf = metadata.fieldGrass;
         if (validSurface && (road || turf)) {
             auto world=[](const LoadedVertex* v) {
                 return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
@@ -2951,11 +2965,14 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
         !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
         (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC && usedTextures[0] && primaryTexture) {
-        const auto& meta = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
-        const auto init = meta.resource ? meta.resource->GetInitData() : nullptr;
+        auto& meta = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
         const unsigned family = mFieldWetness.materialMode + 1;
-        const unsigned material = meta.wetSurfaceFamily == family ? meta.wetSurfaceMaterial :
-                                  init ? FieldWetness::Material(init->Path,mFieldWetness.materialMode) : 0;
+        if (meta.wetSurfaceFamily!=family) {
+            const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
+            meta.wetSurfaceMaterial=init ? FieldWetness::Material(init->Path,mFieldWetness.materialMode) : 0;
+            meta.wetSurfaceFamily=family;
+        }
+        const unsigned material=meta.wetSurfaceMaterial;
         if (mFieldWetness.Eligible(*v1,*v2,*v3,material) &&
             mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
             mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1);
@@ -3535,6 +3552,11 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
     rawTexMetdata.fieldGrassFamily = mFieldGrass.active && rawTexMetdata.resource && texPath ?
                                     (mFieldGrass.IsMM() ? 2 : 1) : 0;
     rawTexMetdata.fieldGrass = rawTexMetdata.fieldGrassFamily && FieldGrass::IsGround(texPath,mFieldGrass.IsMM());
+    rawTexMetdata.fieldGrassRoad = false;
+    if (rawTexMetdata.fieldGrassFamily==1) {
+        const auto init=rawTexMetdata.resource->GetInitData();
+        rawTexMetdata.fieldGrassRoad=init && FieldGrass::IsKokiriRoad(init->Path);
+    }
     rawTexMetdata.wetSurfaceFamily = (mFieldWetness.open && rawTexMetdata.resource && texPath) ?
                                    (mFieldWetness.materialMode + 1) : 0;
     rawTexMetdata.wetSurfaceMaterial = rawTexMetdata.wetSurfaceFamily ?
@@ -5735,13 +5757,16 @@ void Interpreter::DrawFieldGrass() {
     };
     Flush();
     mTriangleState.valid=false;
-    mFieldGrass.Draw(camera,mInterpolationT,[&](const auto& a,const auto& b,const auto& c) {
+    const bool measuring=mFieldProbe.Measuring();
+    const uint64_t grassStart=measuring ? RenderCostNow() : 0;
+    const int generated=mFieldGrass.Draw(camera,mInterpolationT,[&](const auto& a,const auto& b,const auto& c) {
         if (len+3*stride>capacity) submit();
         pack(a);
         pack(b);
         pack(c);
     });
     submit();
+    if (measuring) mFieldProbe.Note(0,RenderCostNow()-grassStart,generated);
     if (started) mFieldProbe.grass = true;
 }
 
@@ -5750,6 +5775,10 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const unsigned field = (w.w0 >> 16) & 255;
     if (field == 39) {
         gfx->mFieldWetness.Contact(uint16_t(w.w0),uint32_t(w.w1));
+        return false;
+    }
+    if (field == 42) {
+        gfx->mFieldWetness.ContactHeight(uint16_t(w.w0),int32_t(w.w1));
         return false;
     }
     if (field == 40) {
@@ -5795,7 +5824,10 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
             if (wet.Ready() && !gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) &&
                 wet.Viewport(gfx->mRenderingState.viewport)) {
                 gfx->Flush();
+                const bool measuring=gfx->mFieldProbe.Measuring();
+                const uint64_t start=measuring ? RenderCostNow() : 0;
                 gfx->mRapi->DrawFieldWater(wet.batch);
+                if (measuring) gfx->mFieldProbe.Note(2,RenderCostNow()-start,wet.batch.vertices.size()/3);
             }
             wet.ResetScope(); // Keep frame rain for subsequent translucent water.
         }
@@ -7845,6 +7877,10 @@ void Interpreter::EndFrame() {
                     mRapi->GetName(), test.width, test.height, test.samples, (test.mode >> 2) & 3,
                     (test.mode >> 4) & 31, test.mode & 3, test.Window, test.mode >> 16, test.grassFrames, test.waterFrames,
                     test.fps, test.median, test.p95);
+        SPDLOG_INFO("[FieldPerf CPU/submit] wet_enabled={} grass_ms={:.3f} grass_tris={:.1f} "
+                    "water_ms={:.3f} water_calls={:.1f} wet_ms={:.3f} wet_calls={:.1f} wet_tris={:.1f}",
+                    bool(test.mode & 1024u), test.CpuMS(0), test.Triangles(0), test.CpuMS(1), test.Calls(1),
+                    test.CpuMS(2), test.Calls(2), test.Triangles(2));
     }
 }
 
