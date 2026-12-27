@@ -59,7 +59,49 @@ static Result DrawField(int tier, int season, int distant, bool near, bool mm = 
     return result;
 }
 
+static void KokiriRoadTest() {
+    assert(IsKokiriRoad("__OTR__@oot:alt/scenes/shared/spot04_scene/s04_01_road_01r_5400"));
+    assert(!IsKokiriRoad("@mm:scenes/shared/spot04_scene/s04_01_road_01r_5400"));
+    assert(!IsKokiriRoad("scenes/shared/spot04_scene/s04_yuka_01r_46800"));
+    assert(!IsGround("scenes/shared/spot04_scene/s04_01_road_01r_5400"));
+    assert(IsGround("scenes/shared/spot04_scene/s04_yuka_01r_46800"));
+    for (int season : {0,1,2,3}) {
+        Meadow g;
+        g.settings = {3,20,season,false,1.f,2};
+        g.input.eye={0,1.8f,-1};
+        g.input.player={0,0,0};
+        g.BeginGround(g.input.eye);
+        g.AddGround({-10,0,0},{10,0,0},{10,0,30});
+        g.AddGround({-10,0,0},{10,0,30},{-10,0,30});
+        // The road covers still-eligible underlying grass. Equal-height and
+        // a slight authored offset are both valid no-growth receivers.
+        g.AddKokiriRoad({-2,.01f,0},{2,.01f,0},{2,.01f,30});
+        g.AddKokiriRoad({-2,.01f,0},{2,.01f,30},{-2,.01f,30});
+        assert(g.KokiriRoadExcluded({0,0,10}));
+        assert(!g.KokiriRoadExcluded({4,0,10}));
+        assert(!g.KokiriRoadExcluded({0,2,10}));
+        g.trail.Push(g.input);
+        Camera camera{{1,0,0},{0,.98387f,.17889f},{0,-.17889f,.98387f},.93f,.52f};
+        int emitted=0, left=0, right=0;
+        g.Draw(camera,1.f,[&](Vertex a,Vertex b,Vertex c) {
+            for (auto v : {a,b,c}) {
+                // Check road interior, allowing vegetation to lean naturally
+                // over the outermost edge above its eligible ground.
+                assert(std::abs(v.p.x) >= 1.55f);
+                left += v.p.x < -2.f;
+                right += v.p.x > 2.f;
+            }
+            ++emitted;
+        });
+        assert(emitted>0 && left>0 && right>0);
+        g.BeginGround(g.input.eye);
+        assert(!g.KokiriRoadExcluded({0,0,10}));
+    }
+    std::puts("PASS Kokiri authored road mask: four seasons, near and distant, turf retained, height separation and reset");
+}
+
 int main() {
+    KokiriRoadTest();
     using LOD = Meadow::BloomLOD;
     assert(Meadow::FlowerLOD(2.f, 9.f) == LOD::Detailed);
     assert(Meadow::FlowerLOD(6.f, .5f) == LOD::Detailed);

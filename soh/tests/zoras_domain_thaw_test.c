@@ -24,7 +24,9 @@ static int alwaysThawed, legacyIce, registrations, deletions, alive[2], causticY
 static int previewSeason = -2, waterScrolls, frozenWaterScrolls;
 static PlayState play;
 static GraphicsContext gfx;
-static Gfx opaque[64], translucent[64], scroll[16];
+static Gfx opaque[64], translucent[4096], scroll[16];
+static Vtx cascadeVertices[4096];
+static size_t cascadeUsed;
 static Mtx matrix;
 static CollisionHeader nativeCollision;
 static WaterBox waterBoxes[2];
@@ -100,6 +102,19 @@ void Gfx_SetupDL_25Xlu(GraphicsContext* current) {
 Mtx* Matrix_NewMtx(GraphicsContext* current, char* file, s32 line) {
     REQUIRE(current == &gfx);
     return &matrix;
+}
+void* Graph_Alloc(GraphicsContext* current, size_t size) {
+    REQUIRE(current == &gfx);
+    REQUIRE(size % sizeof(Vtx) == 0 && cascadeUsed + size / sizeof(Vtx) <= ARRAY_COUNT(cascadeVertices));
+    Vtx* ptr = cascadeVertices + cascadeUsed;
+    cascadeUsed += size / sizeof(Vtx);
+    return ptr;
+}
+void gSPVertex(Gfx* command, uintptr_t vertices, int n, int first) {
+    REQUIRE(n > 0 && first >= 0 && first + n <= 32);
+    REQUIRE(vertices >= (uintptr_t)cascadeVertices &&
+            vertices + n * sizeof(Vtx) <= (uintptr_t)(cascadeVertices + cascadeUsed));
+    __gSPVertex(command, vertices, n, first);
 }
 void gSPDisplayList(Gfx* command, Gfx* list) {
     __gSPDisplayList(command, list);
@@ -519,11 +534,52 @@ static void GrottoMouthChecks(void) {
     puts("PASS OoT native grotto mouth selection and bounded packet");
 }
 
+static void RevisedCascadeDraw(void) {
+    dynamicWater = dynamicIce = 0;
+    dynamicFalls = 1;
+    Configure(0, SEASON_SPRING, 0, 0);
+    for (int type = 0; type < 2; ++type) {
+        BgSpot07Taki actor = { 0 };
+        actor.dyna.actor.params = type;
+        BgSpot07Taki_Init(&actor.dyna.actor, &play);
+        cascadeUsed = 0;
+        gfx.polyOpa.p = opaque;
+        gfx.polyXlu.p = translucent;
+        BgSpot07Taki_Draw(&actor.dyna.actor, &play);
+        REQUIRE(!alive[type] && cascadeUsed > 0 && cascadeUsed < ARRAY_COUNT(cascadeVertices));
+        REQUIRE(!HasList(translucent, gfx.polyXlu.p,
+                         type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460));
+        int active = 0, begins = 0, triangles = 0;
+        for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
+            const unsigned op = (cmd->words.w0 >> 24) & 255;
+            if (op == G_FIELD_GRASS) {
+                const int field = (cmd->words.w0 >> 16) & 255;
+                if (field == 7) {
+                    REQUIRE(!active && (cmd->words.w0 & FIELD_SURFACE_FALL));
+                    active = 1;
+                    ++begins;
+                } else if (field == 8) {
+                    REQUIRE(active);
+                    active = 0;
+                }
+            } else if (op == G_TRI2) {
+                REQUIRE(active);
+                ++triangles;
+            }
+        }
+        REQUIRE(!active && begins == 2 && triangles > 400);
+        BgSpot07Taki_Destroy(&actor.dyna.actor, &play);
+    }
+    dynamicFalls = 0;
+    puts("PASS native Domain checkbox revised sheet and independent contact impact");
+}
+
 int main(void) {
     gPlayState = &play;
     play.state.gfxCtx = &gfx;
     play.colCtx.dyna.bgActorMax = ARRAY_COUNT(alive);
     ActorMatrix();
+    RevisedCascadeDraw();
     dynamicWater = 1;
     ActorMatrix();
     LiveToggle();

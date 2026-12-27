@@ -2926,12 +2926,20 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
             !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
             !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)));
-        if (validSurface && (metadata.fieldGrassFamily == (mm ? 2 : 1) ? metadata.fieldGrass :
-                             init && FieldGrass::IsGround(init->Path,mm))) {
+        const bool road = !mm && init && FieldGrass::IsKokiriRoad(init->Path) && !use_alpha && !useModelOpacity &&
+                          !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
+                          (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD);
+        const bool turf = metadata.fieldGrassFamily == (mm ? 2 : 1) ? metadata.fieldGrass :
+                          init && FieldGrass::IsGround(init->Path, mm);
+        if (validSurface && (road || turf)) {
             auto world=[](const LoadedVertex* v) {
                 return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
             };
-            mFieldGrass.AddGround(world(v1),world(v2),world(v3));
+            if (road) {
+                mFieldGrass.AddKokiriRoad(world(v1),world(v2),world(v3));
+            } else {
+                mFieldGrass.AddGround(world(v1),world(v2),world(v3));
+            }
         }
     }
 

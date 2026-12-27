@@ -7,6 +7,7 @@
 #include <fast/interpreter.h>
 #include <fast/resource/ResourceType.h>
 #include <fast/resource/type/DisplayList.h>
+#include <fast/resource/type/Vertex.h>
 #include <libultraship/bridge/resourcebridge.h>
 #include <ship/Context.h>
 #include <ship/resource/CrossRMRegistry.h>
@@ -42,6 +43,8 @@ extern "C" {
 #else
 #define COMBO_OWN_RM() (Ship::Context::GetRawInstance()->GetResourceManager())
 #endif
+
+#include "mods/zora_cascade_bounds.h"
 
 #include <algorithm>
 #include <cstring>
@@ -635,6 +638,81 @@ extern "C" LinkAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeaderInPlace(const 
 
 extern "C" void ResourceMgr_PushCurrentDirectory(char* path) {
     Fast::gfx_push_current_dir(path);
+}
+
+// This particular actor list has no game-owned Vtx symbol in its asset header.
+// Resolve only its direct serialized vertex packets; fail closed for replaced
+// or nested lists we cannot establish a safe footprint for.
+extern "C" int ResourceMgr_GetZoraRiverStreamBounds(ZoraCascadeBounds* bounds) {
+    if (!bounds)
+        return 0;
+    const char* path = "__OTR__objects/object_spot03_object/object_spot03_object_DL_001580";
+    auto owner = COMBO_OWN_RM();
+    if (!owner)
+        return 0;
+    auto list = std::dynamic_pointer_cast<Fast::DisplayList>(ResourceMgr_GetResourceByNameHandlingMQ(path));
+    if (!list || list->Instructions.empty() || list->Instructions.size() > 2048)
+        return 0;
+    std::vector<Vtx> points;
+    bool ended = false;
+    for (size_t i = 0; i < list->Instructions.size(); ++i) {
+        const auto& cmd = list->Instructions[i];
+        const unsigned op = (cmd.words.w0 >> 24) & 0xffu;
+        if (op == G_ENDDL) {
+            ended = true;
+            break;
+        }
+        if (op == G_DL_OTR_HASH || op == G_DL_OTR_FILEPATH || op == G_BRANCH_Z_OTR || op == G_MTX || op == G_MTX_OTR ||
+            op == G_MTX_OTR_FILEPATH)
+            return 0;
+        if (op == G_SETTIMG_OTR_HASH || op == G_MOVEMEM_OTR) {
+            if (++i >= list->Instructions.size())
+                return 0;
+            continue;
+        }
+        if (op != G_VTX_OTR_HASH && op != G_VTX_OTR_FILEPATH)
+            continue;
+        if (++i >= list->Instructions.size())
+            return 0;
+        const auto& data = list->Instructions[i];
+        std::shared_ptr<Ship::IResource> resource;
+        size_t count, index;
+        if (op == G_VTX_OTR_HASH) {
+            const uint64_t hash = (static_cast<uint64_t>(data.words.w0) << 32) | static_cast<uint32_t>(data.words.w1);
+            resource = owner->LoadResource(hash);
+            auto* vertexSource = dynamic_cast<Fast::IVertexSource*>(resource.get());
+            if (!vertexSource)
+                return 0;
+            const size_t stride = vertexSource->GetVertexRecordSize();
+            if ((stride != 16 && stride != 22) || cmd.words.w1 > UINT32_MAX || cmd.words.w1 % stride)
+                return 0;
+            index = cmd.words.w1 / stride;
+            count = (cmd.words.w0 >> 12) & 0xffu;
+            const size_t end = (cmd.words.w0 >> 1) & 0x7fu;
+            if (!count || end < count || end > 32)
+                return 0;
+        } else {
+            if (!cmd.words.w1)
+                return 0;
+            resource = ResourceMgr_GetResourceByNameHandlingMQ(reinterpret_cast<const char*>(cmd.words.w1));
+            if (!dynamic_cast<Fast::IVertexSource*>(resource.get()))
+                return 0;
+            count = data.words.w0;
+            index = data.words.w1 & 0xffffu;
+            const size_t start = data.words.w1 >> 16;
+            if (!count || start > 32 || count > 32 - start)
+                return 0;
+        }
+        const size_t bytes = resource->GetPointerSize(), available = bytes / sizeof(Vtx);
+        if (bytes % sizeof(Vtx) || !count || index > available || count > available - index || count > 1024 ||
+            points.size() > 1024 - count)
+            return 0;
+        const auto* vertices = reinterpret_cast<const Vtx*>(resource->GetRawPointer());
+        if (!vertices)
+            return 0;
+        points.insert(points.end(), vertices + index, vertices + index + count);
+    }
+    return ended && ZoraCascade_Bounds(points.data(), static_cast<unsigned>(points.size()), bounds);
 }
 
 extern "C" Gfx* ResourceMgr_LoadGfxByName(const char* path) {

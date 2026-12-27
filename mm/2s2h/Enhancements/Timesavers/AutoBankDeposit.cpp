@@ -127,28 +127,25 @@ static bool CrossedNotificationThreshold(s16 balanceBeforeDeposit, s16 balanceAf
     return false;
 }
 
+// Used by the native timesaver and by ComboShip's foreign rupee reward
+// path. Dormant MM deposits update bank/check state without emitting MM UI.
+int DepositWalletOverflowInBank(int amount, bool notify) {
+    const s16 currentBankBalance = HS_GET_BANK_RUPEES();
+    if (amount <= 0 || currentBankBalance >= BANK_MAX_CAPACITY)
+        return 0;
+
+    const s16 depositAmount = MIN(amount, BANK_MAX_CAPACITY - currentBankBalance);
+    const s16 balanceAfterDeposit = currentBankBalance + depositAmount;
+    HS_SET_BANK_RUPEES(balanceAfterDeposit);
+
+    if (notify && CrossedNotificationThreshold(currentBankBalance, balanceAfterDeposit))
+        EmitDepositNotification(balanceAfterDeposit);
+    GrantBankerReward(currentBankBalance, balanceAfterDeposit);
+    return depositAmount;
+}
+
 static void HandleWalletOverflow() {
-    s16 currentBankBalance = HS_GET_BANK_RUPEES();
-
-    if (currentBankBalance >= BANK_MAX_CAPACITY) {
-        return;
-    }
-
-    s16 spaceInBank = BANK_MAX_CAPACITY - currentBankBalance;
-    s16 depositAmount = MIN(gSaveContext.rupeeAccumulator, spaceInBank);
-
-    if (depositAmount > 0) {
-        s16 balanceBeforeDeposit = currentBankBalance;
-        s16 balanceAfterDeposit = currentBankBalance + depositAmount;
-
-        HS_SET_BANK_RUPEES(balanceAfterDeposit);
-        gSaveContext.rupeeAccumulator -= depositAmount;
-
-        if (CrossedNotificationThreshold(balanceBeforeDeposit, balanceAfterDeposit)) {
-            EmitDepositNotification(balanceAfterDeposit);
-        }
-        GrantBankerReward(balanceBeforeDeposit, balanceAfterDeposit);
-    }
+    gSaveContext.rupeeAccumulator -= DepositWalletOverflowInBank(gSaveContext.rupeeAccumulator, true);
 }
 
 static void RegisterAutoBankDeposit() {

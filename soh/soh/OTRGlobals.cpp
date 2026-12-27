@@ -7,6 +7,7 @@ extern "C" void Partners_Reset(void);
 #include "soh/Enhancements/randomizer/RustyDoorKeys.h"
 #include "../../combo/rando/ZfgWalletMode.h"
 #include "rando/CrossDungeonCatalogue.h"
+#include "../../combo/rando/CrossRupeeReward.h"
 #include "rando/MagicMirrorSettingsSnapshot.h"
 #include "rando/RitoMaskSettingsSnapshot.h"
 #include "rando/SongEvents.h"
@@ -4403,6 +4404,22 @@ extern "C" COMBO_EXPORT void SOH_GrantCrossItem(const char* itemName) {
     if (GrantOotItemByName(itemName, &granted)) {
         FleetShared_OnNativeObtained((int)granted);
     }
+}
+
+extern "C" COMBO_EXPORT int SOH_CreditCrossRupees(int slot, int amount) {
+    if (!Combo_IsCombinedGame() || !IS_RANDO || gSaveContext.fileNum != slot || amount <= 0)
+        return -1;
+    const int capacity = OotWallet_PlayCapacity();
+    const auto credit =
+        ComboRando::CreditCrossRupees(gSaveContext.rupees, gSaveContext.rupeeAccumulator, capacity, amount);
+    // Count the pickup in native gameplay stats, then commit the calculated balance
+    // directly so neither a switch nor a save before the HUD's count-up can lose it.
+    Rupees_ChangeBy(static_cast<s16>(amount));
+    gSaveContext.rupees = static_cast<s16>(credit.balance);
+    gSaveContext.rupeeAccumulator = static_cast<s16>(credit.pendingOverflow);
+    if (SaveManager::Instance)
+        SaveManager::Instance->SaveFile(slot);
+    return credit.overflow;
 }
 
 extern "C" COMBO_EXPORT bool SOH_GrantBossWarpReward(int slot, const char* itemName) {

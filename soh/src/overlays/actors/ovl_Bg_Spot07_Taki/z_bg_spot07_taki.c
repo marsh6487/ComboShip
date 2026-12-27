@@ -8,6 +8,7 @@
 #include "render/FieldSurfaceHost.h"
 #include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
+#include "mods/zora_cascade.h"
 #include "objects/object_spot07_object/object_spot07_object.h"
 #include "mods/extended_inventory.h" // Skijer's NEI: Seasons_* — Winter freezes it, Summer thaws it
 #include "soh/Enhancements/Graphics/ZorasDomain.h"
@@ -153,7 +154,9 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexWaterScroll(play, 0, ((frames * -1) & 0x7F), ((frames * 1) & 0x7F), 32, 32, 1,
                                      ((frames * 1) & 0x7F), ((frames * 1) & 0x7F), 32, 32, -1, 1, 1, 1));
 
-    if (!isFrozen) {
+    if (!isFrozen && ZoraCascade_DrawDomain(play, this->dyna.actor.params)) {
+        // Dynamic Waterfalls owns the revised liquid sheet and impact only.
+    } else if (!isFrozen) {
         gDPSetEnvColor(POLY_XLU_DISP++, 255, 255, 255, 128);
         if (this->dyna.actor.params == 0) {
             gSPSegment(POLY_XLU_DISP++, 0x09,

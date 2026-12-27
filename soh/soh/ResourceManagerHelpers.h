@@ -83,6 +83,9 @@ void ResourceMgr_UnpatchGfxByName(const char* path, const char* patchName);
 char* ResourceMgr_LoadArrayByNameAsVec3s(const char* path);
 Vtx* ResourceMgr_LoadVtxByCRC(uint64_t crc);
 Vtx* ResourceMgr_LoadVtxByName(char* path);
+// Bounds for the exact independent River stream; no retained resource pointers.
+struct ZoraCascadeBounds;
+int ResourceMgr_GetZoraRiverStreamBounds(struct ZoraCascadeBounds* bounds);
 SoundFont* ResourceMgr_LoadAudioSoundFontByName(const char* path);
 SequenceData ResourceMgr_LoadSeqByName(const char* path);
 SequenceData* ResourceMgr_LoadSeqPtrByName(const char* path);

@@ -245,6 +245,29 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     assert np.mean(abs(a-b)[clear_fall])<3.3, "waterfall motion too visually abrupt"
     assert np.max(abs(a-base)[occluder])<=1, "no material applied over foreground occluder"
     print("PASS production ice/cascade pixels: opaque authored depth, static ice, moving gravity-aligned flow, occluder")
+    # The actual hardware raster depth is unchanged by camera reconstruction
+    # error. An opaque ice replay must continue to shade right to its near
+    # edge, rather than reveal a moving band of native texture. The near
+    # contact occluder still wins the depth test.
+    params[0,:3]-=forward*.24
+    drifted=draw(.5)
+    assert np.count_nonzero((np.max(abs(drifted-base),axis=-1)>4)&clear_ice)>int(clear_ice.sum()*.70), "camera drift must not remove ice coverage"
+    assert np.max(abs(drifted-base)[occluder])<=1
+    params[0,:3]+=forward*.24
+    # Repeat for a translucent iced pool whose native draw leaves the
+    # existing scene depth. The raster-depth foreground guard must not
+    # rely on reconstructed camera position in this case either.
+    verts[:6,7]=4.
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    params[0,:3]-=forward*.24
+    translucent=draw(.5)
+    assert np.count_nonzero((np.max(abs(translucent-base),axis=-1)>4)&clear_ice)>int(clear_ice.sum()*.70)
+    assert np.max(abs(translucent-base)[occluder])<=1
+    params[0,:3]+=forward*.24
+    verts[:6,7]=6.
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    print("PASS ice replay uses raster depth despite camera reconstruction drift; foreground occlusion unchanged")
+
     # Same projection and hardware depth, 10x world scale. The far cliff
     # now sits ~5,400 units from camera, where an ordinary fall faded out.
     # Scale inverse projection depth consistently, then compare only fall pixels.
@@ -510,6 +533,23 @@ def pixel_fixture(g,prog,waves,preview=None):
         assert np.array_equal(shower,draw(amount,1.,material)), "paused impacts must be stable"
         assert np.array_equal(clear,draw(amount,0.,material)), "no residual impacts"
     assert np.array_equal(draw(1.,1.,7.),draw(1.,0.,7.)), "no rain rings on walls"
+    # Natural clear-weather dampness in the Domain is visible without direct
+    # point lights, rain or a puddle hit. Off and depth occlusion stay exact.
+    old_damp=draw(.70,material=2.)
+    domain_damp=draw(.70,material=8.)
+    domain_wall=draw(.70,material=9.)
+    assert np.count_nonzero((np.max(abs(domain_damp-old_damp),axis=-1)>6)&truefloor)>int(truefloor.sum()*.55)
+    assert np.count_nonzero((np.max(abs(domain_wall-base),axis=-1)>6)&truefloor)>int(truefloor.sum()*.55)
+    assert np.max(abs(domain_damp[valid&wall]-base[valid&wall]))<=1
+    assert np.max(abs(domain_wall[valid&wall]-base[valid&wall]))<=1
+    assert np.array_equal(draw(0.,material=8.),dry) and np.array_equal(draw(0.,material=9.),dry)
+    assert np.array_equal(draw(.70,1.,9.),domain_wall), "no rain rings on Domain walls"
+    # A wall must never turn into a broad pale reflected sky slab. With no
+    # nearby lights, the wet film mainly absorbs and modulates native stone.
+    wall_gain=(domain_wall-base)[truefloor]
+    assert np.percentile(wall_gain,95)<20, "wall sheen must not bleach native rock"
+    assert np.count_nonzero((np.max(abs(draw(.70,1.,8.)-domain_damp),axis=-1)>3)&truefloor)>4
+    print("PASS Domain clear-weather wet film coverage, toggle-off, rain and occlusion")
     assert np.array_equal(draw(0.,1.),dry), "no impacts outside the wet mask"
     for mode in (-1.,0.,1.):
         params[6,3]=mode

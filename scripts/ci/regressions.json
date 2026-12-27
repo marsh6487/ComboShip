@@ -2483,5 +2483,26 @@
     "native_abi": "explicit",
     "name": "OoT solver inventory isolation and progression lock rejection",
     "run": "python3 -B tests/oot_solver_inventory/run_tests.py --sanitize"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Zora waterfall mesh, deterministic splash and native River draw dispatch",
+    "run": "python3 -B scripts/diagnostics/run_zora_cascade_geometry_test.py\npython3 -B scripts/diagnostics/run_zora_river_surface_test.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Beetle first-press native handoff in OoT and MM",
+    "run": "python3 -B scripts/diagnostics/run_beetle_draw_handoff_test.py"
+  },
+  {
+    "suite": "items",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Cross-game rupee active wallet, native bank limit and check deduplication",
+    "run": "python3 -B tests/cross_rupees/test_cross_rupee_reward.py"
   }
 ]

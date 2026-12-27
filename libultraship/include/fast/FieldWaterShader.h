@@ -89,8 +89,11 @@ Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0, float mater
 // reciprocal depth is linear, then refine the first crossing. Discard hits
 // beyond the viewport or in front of the water. Unseen sky uses a gradient.
 inline constexpr char Surface[] = R"water(
+float distanceFromDepth(float depth) {
+    return -params[4].y/max(.000001,params[4].x+1.-2.*depth);
+}
 float distanceAt(vec2 q) {
-    return -params[4].y/max(.000001,params[4].x+1.-2.*readZ(q));
+    return distanceFromDepth(readZ(q));
 }
 vec3 reflection(vec2 uv, vec3 ray, float d, vec3 fallback) {
     vec4 vp=params[5];
@@ -331,7 +334,8 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     float rain=clamp(params[7].y,0.,1.);
     vec3 rawNormal=cross(dFdx(worldPos),dFdy(worldPos));
     vec3 n=rawNormal/max(.00001,length(rawNormal));
-    bool wall=material>6.5;
+    bool domain=material>7.5;
+    bool wall=(material>6.5 && material<7.5) || material>8.5;
     if(wall) { if(dot(n,-incident)<0.) n=-n; }
     else {
         if(n.z<0.) n=-n;
@@ -347,6 +351,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     // Damp surface remains opaque with its original paving, dirt and grass
     // texture. Depression field is world-anchored and never follows camera.
     float absorb=.14+.10*turf+.14*soil+(wall?.09:0.);
+    if(domain) absorb=wall ? .31 : .29;
     vec3 color=base*(1.-wet*absorb);
     if(wall) {
         // A damp stone film glances along the wall rather than creating
@@ -359,6 +364,31 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     float rings=0.;
     vec4 drop=rainImpacts(p,timeSec,wall ? 0. : rain*smoothstep(.66,.95,n.z),d);
     float film=smoothstep(0.,.12,wet)*(1.-.38*soil-.65*turf);
+    if(domain && wet>0.) {
+        // Continuous damp stone, even without rainfall: a low-frequency
+        // reflective film across the rock, with the original texture left
+        // visible. Vertical film follows gravity rather than acting as pools.
+        vec2 tangent=vec2(n.y,-n.x);
+        tangent=length(tangent)>.001 ? normalize(tangent) : vec2(1.,0.);
+        vec2 stoneUV=wall ? vec2(dot(worldPos.xy,tangent),worldPos.z*.23) : p;
+        vec4 grain=waveAtLevel0(stoneUV*.16);
+        float sheen=clamp(.48+.58*grain.b,0.,1.);
+        float grazing=pow(1.-clamp(dot(n,viewDir),0.,1.),2.4);
+        vec3 filmNormal=normalize(n+vec3((grain.rg-.5)*.10,0.));
+        vec3 halfV=normalize(viewDir+normalize(vec3(-.25,.57,.78)));
+        float gloss=pow(clamp(dot(filmNormal,halfV),0.,1.),14.);
+        vec3 sky=mix(vec3(.43,.53,.57),params[6].xyz,.48);
+        if(wall) {
+            // Reflections on exposed rough stone are small, high-contrast
+            // glints, not a broad blue/white sky wash. Modulate the existing
+            // rock color; keep crevices dark and preserve texture contrast.
+            color+=base*wet*sheen*(.10*grazing+.36*pow(gloss,2.));
+        } else {
+            float reflectance=wet*(.18+.42*grazing+.27*gloss)*sheen;
+            color=mix(color,sky,reflectance);
+            color+=wet*vec3(.22,.33,.35)*gloss*sheen*.40;
+        }
+    }
     color+=vec3(.74,.86,.94)*drop.w*film*.43;
     if(wet>.27 && turf<.5 && !wall && fade>.001) {
         float depression=waveAtLevel0(p*.024).b*.72+
@@ -366,7 +396,11 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
         float threshold=mix(.86,.40,wet)+.10*soil;
         pool=smoothstep(threshold,threshold+.055,depression)*
              smoothstep(.34,.70,wet)*smoothstep(.91,.99,n.z)*fade;
-        if(pool>.001) {
+        // Domain stone has a thinner reflective film between the pooled
+        // depressions. Reuse the same ray march rather than adding a second
+        // reflection pass. Foot contacts and splash crests remain pool-only.
+        float thinFilm=domain ? wet*.48*fade*smoothstep(.72,.92,n.z) : 0.;
+        if(max(pool,thinFilm)>.001) {
             vec2 micro=(waveAt(p*.27+vec2(.038,-.031)*timeSec).rg-.5)*.015;
             vec2 ripple=drop.xy*.20;
             // Two independently aging planted-foot contacts. The event packet
@@ -383,7 +417,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
                 ripple+=r/max(radius,.002)*sin(front*43.)*pulse*.24;
                 rings+=pulse*.65;
             }
-            wetNormal=normalize(n+vec3((micro+ripple)*pool,0.));
+            wetNormal=normalize(n+vec3(micro*max(pool,thinFilm)+ripple*pool,0.));
             float facing=clamp(dot(viewDir,wetNormal),0.,1.);
             float fresnel=.045+.955*pow(1.-facing,4.);
             vec3 ray=reflect(-viewDir,wetNormal);
@@ -395,6 +429,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
             vec3 reflected=mix(ambient,refl.rgb,refl.a);
             float grout=.50+.50*smoothstep(.04,.23,dot(base,vec3(.2126,.7152,.0722)));
             float weight=pool*(.25+.58*fresnel)*grout*(1.-.40*soil);
+            if(domain) weight=max(min(.92,weight*1.38),thinFilm*(.24+.76*fresnel)*grout);
             color=mix(color,reflected,weight);
             color+=vec3(.024,.027,.030)*rings*pool;
             color+=vec3(.74,.86,.94)*(.18*drop.z+.20*drop.w)*pool;
@@ -420,9 +455,10 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
             vec3 hv=lightDir+viewDir;
             hv/=max(.0001,length(hv));
             float drySpec=pow(clamp(dot(hv,n),0.,1.),18.)*.035;
-            float filmSpec=pow(clamp(dot(hv,wetNormal),0.,1.),38.)*wet*.17;
+            float filmSpec=pow(clamp(dot(hv,wetNormal),0.,1.),domain ? 22. : 38.)*wet*(domain ? .48 : .17);
             float puddleSpec=pow(clamp(dot(hv,wetNormal),0.,1.),96.)*pool*1.55;
-            color+=lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
+            vec3 specColor=domain && wall ? mix(base,vec3(1.),.18) : vec3(1.);
+            color+=specColor*lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
         }
     }
     return vec4(clamp(color,0.,1.),1.);
@@ -468,10 +504,17 @@ vec3 surfaceRefraction(vec2 uv,vec2 shift,float d,vec3 base) {
     if(z<d-.035-.006*d) return base;
     return sceneAt(q);
 }
-vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind) {
+vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
     vec3 base=sceneAt(uv);
     vec3 eye=params[0].xyz-world;
     float d=-dot(eye,params[3].xyz);
+    // Ice replays the identical native raster triangles. Use the actual
+    // raster depth, not an independently reconstructed camera/position
+    // dot product, for receiver visibility and distance. In particular,
+    // a small camera reconstruction mismatch must not cause a moving
+    // horizontal seam across the translucent frozen lake. Leave fall
+    // optics on their existing path.
+    if(kind<4.5 || kind>5.5) d=distanceFromDepth(clamp(fragmentDepth,0.,1.));
     // The authored Lake Hylia cliff spans thousands of world units.
     // Preserve the same waterfall material across the lake, not only at its foot.
     bool wideFall=kind>5.03 && kind<5.10;
@@ -630,8 +673,8 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
     s += Surface;
     s += WetSurface;
     s += IceCascade;
-    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>3.5 && i.surfaceClass<6.5) return iceCascadeSurface(uv,i.pointWS,i.surfaceClass); if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass); return waterSurface(uv,i.pointWS);}"
-            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(surfaceClass>3.5 && surfaceClass<6.5) outputColor=iceCascadeSurface(uv,place,surfaceClass); else if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass); else outputColor=waterSurface(uv,place); }";
+    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>3.5 && i.surfaceClass<6.5) return iceCascadeSurface(uv,i.pointWS,i.surfaceClass,i.pos.z); if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass); return waterSurface(uv,i.pointWS);}"
+            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(surfaceClass>3.5 && surfaceClass<6.5) outputColor=iceCascadeSurface(uv,place,surfaceClass,gl_FragCoord.z); else if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass); else outputColor=waterSurface(uv,place); }";
     return s;
 }
 } // namespace Fast::FieldWater

@@ -50,6 +50,20 @@ int main() {
     assert(!Material("@mm:scenes/shared/spot07_scene/spot07_room_0Tex_004748",5));
     assert(!Material("scenes/shared/spot07_scene/caustic_tex",5));
     assert(!Material("objects/object_link_child/boots",5));
+    for (auto path : {"@oot:alt/scenes/shared/spot07_scene/s07_yuka_01_2DF80",
+                      "scenes/shared/spot07_scene/s07_yuka_02_38780",
+                      "scenes/shared/spot07_scene/s07_yuka_03_3DB80",
+                      "scenes/shared/spot07_scene/s07_kaidan_01_17A80",
+                      "scenes/shared/spot07_scene/s07_kabe_01_80",
+                      "scenes/shared/spot07_scene/s07_kmn_01_1A480"}) {
+        assert(Material(path,5)==8);
+        assert(Material(path,0)!=8 && Material(path,6)!=8);
+    }
+    for (auto path : {"scenes/shared/spot07_scene/s07_01_92",
+                      "scenes/shared/spot07_scene/s07_toki_01_2A080",
+                      "scenes/shared/spot07_scene/s07_nuki_01_24C80",
+                      "objects/object_spot07_object/object_spot07_object_Tex_004930"})
+        assert(!Material(path,5));
     Capture capture;
     Fast::FieldWater::Batch lake;
     capture.Begin((153u << 8) | 200u, 22);
@@ -81,6 +95,22 @@ int main() {
     capture.Add(a,b,wall,7,false,false);
     assert(capture.batch.vertices.size()==6 && capture.batch.vertices[0].material==2.f &&
           capture.batch.vertices[3].material==7.f);
+    // Authored upper/lower walkways, ramp and wall remain damp while the
+    // occupied floor height changes. Above-camera ceilings never get puddles.
+    V ramp{0,30,60}, remoteA{0,-920,0}, remoteB{60,-920,0}, remoteC{0,-920,60};
+    assert(capture.Eligible(topA,topB,topC,8) && capture.Eligible(remoteA,remoteB,remoteC,8));
+    assert(capture.Eligible(a,b,ramp,8) && !capture.Eligible(a,a,a,8));
+    capture.Add(a,b,c,8,false,false);
+    capture.Add(a,b,ramp,8,false,false);
+    capture.Add(a,b,wall,8,false,false);
+    capture.Add(topA,topB,topC,8,false,false);
+    capture.Add(remoteA,remoteB,remoteC,8,false,false);
+    assert(capture.batch.vertices.size()==21);
+    assert(capture.batch.vertices[6].material==8.f && capture.batch.vertices[9].material==8.f &&
+           capture.batch.vertices[12].material==9.f && capture.batch.vertices[15].material==9.f &&
+           capture.batch.vertices[18].material==8.f);
+    capture.floor=800.f;
+    assert(capture.Eligible(a,b,c,8) && capture.Eligible(remoteA,remoteB,remoteC,8));
     capture.Contact(2,(uint32_t(uint16_t(-60))<<16)|uint16_t(120));
     capture.Contact(256|3,(uint32_t(uint16_t(240))<<16)|uint16_t(-120));
     assert(capture.batch.params.wetness[2]==-1.f && capture.batch.params.wetness[3]==-2.f);

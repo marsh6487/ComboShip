@@ -37,6 +37,22 @@ inline unsigned Material(std::string_view path, unsigned mode) {
                                     path.starts_with("scenes/nonmq/Z2_35TAKI_scene/"));
         if (!domain && !zora) return 0;
         if (FieldWater::Role(path)!=FieldWater::WaterRole::Unknown) return 0;
+        // POC3's authored Domain room materials: these are exact stone,
+        // paving and stair textures. Unlike the generic nearby-floor
+        // selector, their film is scene-anchored, including upper tiers.
+        if (domain && path.starts_with("scenes/shared/spot07_scene/")) {
+            const auto leaf=path.substr(path.find_last_of('/')+1);
+            constexpr std::string_view stone[]={
+                "s07_kabe_01_80", "s07_kabe_02_A880", "s07_kabe_03_15080",
+                "s07_kaidan_01_17A80", "s07_kmn_01_1A480", "s07_kmn_02_DC80",
+                "s07_yuka_01_2DF80", "s07_yuka_02_38780", "s07_yuka_03_3DB80",
+                "s07_tura_01_2CA80"
+            };
+            if (std::find(std::begin(stone),std::end(stone),leaf)!=std::end(stone)) return 8;
+            // Animated caustics, cutout plants and decorative motifs are
+            // not stone receivers. Retain legacy native texture fallback.
+            if (leaf.starts_with("s07_")) return 0;
+        }
         auto includes = [&](std::string_view word) { return path.find(word)!=path.npos; };
         if (includes("water") || includes("Water") || includes("caustic") || includes("kawa") ||
             includes("foam") || includes("banner") || includes("fence") || includes("roof") ||
@@ -229,6 +245,16 @@ struct Capture {
             const float area=nx*nx+ny*ny+nz*nz;
             return std::isfinite(area) && area>.0001f;
         }
+        if (materialMode==5 && material==8u) {
+            // Scene-scoped and explicitly named: no player-height band.
+            // Walking the stairs must not switch the distant stone film on
+            // and off. Winding-independent slope classification happens in Add.
+            const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
+            const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
+            const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            const float area=nx*nx+ny*ny+nz*nz;
+            return std::isfinite(area) && area>.0001f;
+        }
         if (materialMode==5 || materialMode==6) {
             if (material!=7u || lo > floor+450.f || hi < floor-400.f) return false;
             const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
@@ -275,12 +301,18 @@ struct Capture {
     void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d) {
         if (!hasCamera || batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
         if (materialMode!=4 && materialMode<5 && batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
-        if (material==7u) {
+        if (material==7u || material==8u) {
             const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
             const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
             const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-            if (nx*nx+nz*nz<=.12f*ny*ny) {
-                if (batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+            const bool top=batch.params.eyeTime[2]*60.f > (a.wy+b.wy+c.wy)/3.f;
+            if (material==8u) {
+                // A walkable ramp takes the wet-ground shader but puddles
+                // remain restricted to near-horizontal normals by the shader.
+                // Ceiling undersides and rock walls get film only, never pools.
+                material=top && nx*nx+nz*nz<=.54f*ny*ny ? 8u : 9u;
+            } else if (nx*nx+nz*nz<=.12f*ny*ny) {
+                if (!top) return;
                 material=2u;
             }
         }

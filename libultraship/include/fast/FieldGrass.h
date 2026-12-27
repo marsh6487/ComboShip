@@ -109,6 +109,15 @@ inline bool IsGround(std::string_view path, bool mm=false) {
            path == "20_scene/spot20_sceneTex_00D1E0" || path == "20_scene/spot20_sceneTex_00D9E0";
 }
 
+// Authored Kokiri road is a separate opaque receiver over the turf.
+// Normalize the same resource aliases as IsGround; never match another scene.
+inline bool IsKokiriRoad(std::string_view path) {
+    if (path.starts_with("__OTR__")) path.remove_prefix(7);
+    if (path.starts_with("@oot:")) path.remove_prefix(5);
+    if (path.starts_with("alt/")) path.remove_prefix(4);
+    return path == "scenes/shared/spot04_scene/s04_01_road_01r_5400";
+}
+
 // World axes are unchanged. One local unit is 60 game units, as in the preview.
 struct V {
     float x = 0, y = 0, z = 0;
@@ -209,6 +218,17 @@ template<int Radius, int CellSize = 1> class GroundGrid {
         }
         return result;
     }
+    // Road receivers can overlap the turf geometry at nearly equal height.
+    // Query the actual submitted road triangles, independent of draw order.
+    bool NearHeight(V point, float tolerance) const {
+        const int x=int(std::floor(point.x/CellSize))-ox, z=int(std::floor(point.z/CellSize))-oz;
+        if (std::abs(x)>range || std::abs(z)>range) return false;
+        for (int i=first[(z+Radius)*Width+x+Radius];i>=0;i=entries[i].next) {
+            const auto& p=entries[i].plane;
+            if (p.Contains(point.x,point.z) && std::abs(p.Y(point.x,point.z)-point.y)<=tolerance) return true;
+        }
+        return false;
+    }
     template<class Fn> void Visit(Fn tile) const {
         // Nearest rings have priority even on an ultrawide camera.
         for (int r=0; r<=range; ++r) {
@@ -304,6 +324,8 @@ struct Meadow {
     bool IsMM() const { return (scene & 0x10000u)!=0; }
     Ground ground;
     DistantGround distantGround;
+    DistantGround kokiriRoad;
+    bool hasKokiriRoad=false;
     Trail trail;
     Sample input;
     Settings settings;
@@ -339,12 +361,23 @@ struct Meadow {
     int DistantRange() const { return settings.distance * 2; }
     void BeginGround(V eye) {
         grottoCount=0;
+        hasKokiriRoad=false;
         ground.Begin(eye,settings.distance);
         if (settings.distant) distantGround.Begin(eye,DistantRange());
     }
     void AddGround(V a,V b,V c) {
         ground.Add(a,b,c);
         if (settings.distant) distantGround.Add(a,b,c);
+    }
+    void AddKokiriRoad(V a,V b,V c) {
+        if (!hasKokiriRoad) {
+            kokiriRoad.Begin(input.eye,settings.distant ? DistantRange() : settings.distance);
+            hasKokiriRoad=true;
+        }
+        kokiriRoad.Add(a,b,c);
+    }
+    bool KokiriRoadExcluded(V p) const {
+        return hasKokiriRoad && kokiriRoad.NearHeight(p,.22f);
     }
     void ResetScope(bool retainGrottos=false) { active=false; slot=0; hasPendingScene=false; if (!retainGrottos) grottoCount=0; }
     // Each field is a single self-contained command. Malformed or interrupted
@@ -470,6 +503,7 @@ struct Meadow {
                 const auto* plane=distantGround.At(head,x,z);
                 if (!plane) continue;
                 const V base{x,plane->Y(x,z)-.008f,z}, e=base-s.eye;
+                if (KokiriRoadExcluded(base)) continue;
                 const float d=Dot(e,camera.forward);
                 if (d<0.f || std::abs(Dot(e,camera.right))>d*camera.tanX+.5f ||
                     std::abs(Dot(e,camera.up))>d*camera.tanY+.6f) continue;
@@ -492,6 +526,7 @@ struct Meadow {
                 if (!plane->Contains(base.x-edge.x,base.z-edge.z) || !plane->Contains(base.x+edge.x,base.z+edge.z))
                     continue;
                 edge.y=plane->slopeX*edge.x+plane->slopeZ*edge.z;
+                if (KokiriRoadExcluded(base-edge) || KokiriRoadExcluded(base+edge)) continue;
                 const V tip=base+V{h*(.22f+.46f*gust),h,-h*.16f*gust};
                 if (nearGrotto && GrottoExcluded(base,.26f)) continue;
                 const float hue=Sat(.38f+.28f*patch+.37f*rng());
@@ -536,6 +571,7 @@ struct Meadow {
                 const auto* plane=ground.At(head,x,z);
                 if (!plane) continue;
                 const V p{x,plane->Y(x,z),z}, e=p-s.eye;
+                if (KokiriRoadExcluded(p)) continue;
                 const float d=Dot(e,camera.forward);
                 if (d<-.15f || std::abs(Dot(e,camera.right))>d*camera.tanX+.3f ||
                     std::abs(Dot(e,camera.up))>d*camera.tanY+.3f) continue;
@@ -563,7 +599,7 @@ struct Meadow {
                     base+dir*(size*.34f)+side*(width*.76f),base+dir*size,
                     base+dir*(size*.34f)-side*(width*.76f),base-dir*(size*.32f)-side*width};
                 bool fits=true;
-                for (auto v:rim) if (!plane->Contains(v.x,v.z)) { fits=false; break; }
+                for (auto v:rim) if (!plane->Contains(v.x,v.z) || KokiriRoadExcluded(v)) { fits=false; break; }
                 if (!fits) continue;
                 const float layer=(Hash(seed+uint32_t(i)*41u)&255u)*(1.f/255.f)*.022f*cluster;
                 auto terrain=[&](V v,float lift) {
@@ -653,6 +689,7 @@ struct Meadow {
                 auto plane=ground.At(head,x,z);
                 if (!plane) continue;
                 V p{x,plane->Y(x,z),z};
+                if (KokiriRoadExcluded(p)) continue;
                 V e=p-s.eye;
                 float d=Dot(e,camera.forward);
                 if (d<-.35f || std::abs(Dot(e,camera.right))>d*camera.tanX+.52f ||
@@ -720,7 +757,7 @@ struct Meadow {
                     const float bladeBend=.14f+.44f*rng();
                     const float bladeWidth=.007f+.006f*rng();
                     const float bladeHue=rng();
-                    if (bladeCoverage <= 0.f) continue;
+                    if (bladeCoverage <= 0.f || KokiriRoadExcluded(base)) continue;
                     float h=height*(bloom?1.42f:heightFactor);
                     if (spring && !bloom) h*=.57f;
                     V bend=wind+dir*bladeBend;
@@ -734,6 +771,7 @@ struct Meadow {
                     if (bloom) width=(spring?.004f:.0025f)*widthScale;
                     float rotation=Dot(shift,camera.right)*4.5f*Sat(.45f-camera.forward.y);
                     V edge=(camera.right-camera.up*rotation)*(width/std::sqrt(1+rotation*rotation));
+                    if (KokiriRoadExcluded(base-edge) || KokiriRoadExcluded(base+edge)) continue;
                     float hue=Sat(.49f+.26f*patch+.53f*(bladeHue-.5f)+.19f*gust);
                     V c=Mix(low,high,hue)*(shade*(.9f-.15f*dir.z+.32f*gust+.05f*flutter));
                     Vertex tip{top,c*1.18f+V{.092f,.089f,.043f}*settings.light};

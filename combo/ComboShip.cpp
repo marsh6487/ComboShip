@@ -36,6 +36,7 @@
 #include <SDL2/SDL_net.h>
 
 #include "rando/CrossForeign.h"
+#include "rando/CrossRupeeReward.h"
 #include "rando/CrossWorldRando.h"
 #include "rando/ComboPlaythrough.h"
 #include "rando/CrossHints.h"
@@ -1266,6 +1267,12 @@ static FnSetCrossDeliver SOH_SetCrossDeliver = nullptr;
 static FnSetCrossDeliver MM_SetCrossDeliver = nullptr;
 static FnGrantCrossItem SOH_GrantCrossItem = nullptr;
 static FnGrantCrossItem MM_GrantCrossItem = nullptr;
+// Return this reward's overflow, or -1 when the requested active slot is not writable.
+typedef int (*FnCreditCrossRupees)(int, int);
+typedef void (*FnDepositCrossRupees)(int, int, bool);
+static FnCreditCrossRupees SOH_CreditCrossRupees = nullptr;
+static FnCreditCrossRupees MM_CreditCrossRupees = nullptr;
+static FnDepositCrossRupees MM_DepositCrossRupees = nullptr;
 static FnSetCrossRoute SOH_SetMarkForeignObtained = nullptr;
 static FnSetCrossRoute MM_SetMarkForeignObtained = nullptr;
 static FnGrantCrossItem SOH_MarkForeignObtained = nullptr;
@@ -1694,6 +1701,24 @@ static void DeliverCrossItem(int targetGame, const char* itemName, const char* s
         std::lock_guard<std::mutex> lock(sAppliedCrossChecksMutex);
         if (!sAppliedCrossChecks.insert(srcCheckName).second) {
             return; // already delivered for this check
+        }
+    }
+    // Cross rewards that are ordinary money belong in the player's current wallet,
+    // not the dormant game's wallet. Do this after the existing check-name dedup so
+    // local collection, network echo, and resync cannot each pay the same check.
+    const int activeGame = ComboAnchor::sActiveGame.load();
+    const int rupees = ComboRando::CrossRupeeValue(targetGame, itemName);
+    const auto credit = activeGame == 1 ? MM_CreditCrossRupees : SOH_CreditCrossRupees;
+    if (rupees > 0 && credit && ComboIsValidSlot(g_comboCompletionSlot)) {
+        const int overflow = credit(g_comboCompletionSlot, rupees);
+        if (overflow >= 0) {
+            // The MM resident save is slot-bound even while OoT is running.
+            // Never deposit into stale memory from another slot.
+            if (overflow > 0 && MM_DepositCrossRupees && g_MmSaveInMemorySlot == g_comboCompletionSlot) {
+                MM_DepositCrossRupees(g_comboCompletionSlot, overflow, activeGame == 1);
+            }
+            Combo_OnSharedChanged(activeGame, g_comboCompletionSlot);
+            return;
         }
     }
     grant(itemName);
@@ -4157,6 +4182,9 @@ int main(int argc, char** argv) {
     MM_SetCrossDeliver = (FnSetCrossDeliver)GetSym(mmModule, "MM_SetCrossDeliver");
     SOH_GrantCrossItem = (FnGrantCrossItem)GetSym(sohModule, "SOH_GrantCrossItem");
     MM_GrantCrossItem = (FnGrantCrossItem)GetSym(mmModule, "MM_GrantCrossItem");
+    SOH_CreditCrossRupees = (FnCreditCrossRupees)GetSym(sohModule, "SOH_CreditCrossRupees");
+    MM_CreditCrossRupees = (FnCreditCrossRupees)GetSym(mmModule, "MM_CreditCrossRupees");
+    MM_DepositCrossRupees = (FnDepositCrossRupees)GetSym(mmModule, "MM_DepositCrossRupees");
     SOH_SetMarkForeignObtained = (FnSetCrossRoute)GetSym(sohModule, "SOH_SetMarkForeignObtained");
     MM_SetMarkForeignObtained = (FnSetCrossRoute)GetSym(mmModule, "MM_SetMarkForeignObtained");
     SOH_MarkForeignObtained = (FnGrantCrossItem)GetSym(sohModule, "SOH_MarkForeignObtained");

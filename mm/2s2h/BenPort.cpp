@@ -49,6 +49,7 @@ extern "C" void Horse_ResetMountState(void);
 #include "vanilla/ComboVanillaPolicy.h"
 #include "vanilla/ComboVanillaMode.h"
 #include "rando/StartupCheckReceipt.h"
+#include "../../combo/rando/CrossRupeeReward.h"
 #include "mods/combo_rpg.h"
 #include "../../combo/rando/RpgMagicRules.h"
 
@@ -5807,6 +5808,30 @@ extern "C" COMBO_EXPORT void MM_GrantCrossItem(const char* itemName) {
     if (GrantMmItemByName(itemName, &granted)) {
         FleetShared_OnNativeObtained((int)granted);
     }
+}
+
+extern "C" COMBO_EXPORT int MM_CreditCrossRupees(int slot, int amount) {
+    if (!Combo_IsCombinedGame() || !IS_RANDO || gSaveContext.fileNum != slot || amount <= 0)
+        return -1;
+    const int capacity = RandoCapacity_HasSpendableWallet() ? CUR_CAPACITY(UPG_WALLET) : 0;
+    const int pending = RandoCapacity_InfiniteWallet() ? std::max(0, static_cast<int>(gSaveContext.rupeeAccumulator))
+                                                       : gSaveContext.rupeeAccumulator;
+    const auto credit =
+        ComboRando::CreditCrossRupees(gSaveContext.save.saveInfo.playerData.rupees, pending, capacity, amount);
+    gSaveContext.save.saveInfo.playerData.rupees = static_cast<s16>(credit.balance);
+    gSaveContext.rupeeAccumulator = static_cast<s16>(credit.pendingOverflow);
+    SaveManager_SaveCurrentForCombo();
+    return credit.overflow;
+}
+
+// Shared implementation with the existing Auto Bank Deposit timesaver.
+int DepositWalletOverflowInBank(int amount, bool notify);
+
+extern "C" COMBO_EXPORT void MM_DepositCrossRupees(int slot, int amount, bool notify) {
+    if (!Combo_IsCombinedGame() || !IS_RANDO || gSaveContext.fileNum != slot || amount <= 0)
+        return;
+    if (DepositWalletOverflowInBank(amount, notify) > 0)
+        SaveManager_SaveCurrentForCombo();
 }
 
 extern "C" COMBO_EXPORT bool MM_GrantBossWarpReward(int slot, const char* itemName) {
