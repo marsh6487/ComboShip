@@ -25,7 +25,7 @@ struct Vertex {
 struct Uniforms {
     float eyeTime[4], rightX[4], upY[4], forwardLight[4];
     float depthMode[4], viewport[4], fog[4];
-    float wetness[4]; // wet mode: amount, rain, foot X/Y; water mode: cove flag in Z
+    float wetness[4]; // wet mode: amount, rain, foot X/Y; water mode: rain in Y, cove flag in Z
     float lightPosition[4][4]; // east, north, up, radius in 60-unit lengths (0=disabled)
     float lightColor[4][4]; // normalized RGB, reserved
     void Target(float width, float height, bool flip) {

@@ -240,6 +240,9 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     assert a[clear_fall].mean()<base[clear_fall].mean()*1.20
     assert np.max(abs(a-b)[clear_ice])<=1, "frozen ice must stay still"
     assert np.count_nonzero((np.max(abs(a-b),axis=-1)>3)&clear_fall)>100, "waterfall must flow"
+    # At equal real-time sampling, the moving highlights must not flicker/
+    # flash strongly. Check the authored-color-preserving near curtain.
+    assert np.mean(abs(a-b)[clear_fall])<3.3, "waterfall motion too visually abrupt"
     assert np.max(abs(a-base)[occluder])<=1, "no material applied over foreground occluder"
     print("PASS production ice/cascade pixels: opaque authored depth, static ice, moving gravity-aligned flow, occluder")
     # Same projection and hardware depth, 10x world scale. The far cliff
@@ -255,7 +258,18 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     assert np.max(abs(short[clear_fall]-base[clear_fall]))<=1, "ordinary distant fall should fade"
     assert np.count_nonzero((np.max(abs(distant-base),axis=-1)>4)&clear_fall)>150, "perimeter cascade remains visible at lake scale"
     assert np.count_nonzero((np.max(abs(distant-moving),axis=-1)>3)&clear_fall)>100, "distant cascade still flows"
+    assert np.mean(abs(distant-moving)[clear_fall])<3.3, "distant waterfall motion too visually abrupt"
     assert np.max(abs(distant-base)[occluder])<=1, "distant cascade respects depth"
+    # A known spray face still breaks up at lake scale in clear weather.
+    verts[6:,7]=5.25
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    impact=draw(.5)
+    assert np.count_nonzero((np.max(abs(impact-draw(1.35)),axis=-1)>0)&clear_fall)>10
+    assert np.max(abs(impact-base)[occluder])<=1
+    params[7,1]=1.
+    assert np.array_equal(impact,draw(.5)), "rain cannot animate frozen ice or override spray"
+    params[7,1]=0.
+    print("PASS distant impact spray, occluder and ice isolation")
     verts[:,4:7]/=10.;verts[6:,7]=5.
     params[0,:3]/=10.;params[4,1]/=10.
     g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
@@ -488,6 +502,24 @@ def pixel_fixture(g,prog,waves,preview=None):
     assert turf[truefloor].mean()<base[truefloor].mean()
     rings=draw(1.,1.,time=.93)
     assert np.sum(np.any(rings!=wet,axis=-1)&truefloor)>12
+    # Compare identical clocks to isolate actual impacts from water waves.
+    for material,amount in ((2.,.21),(3.,.21),(1.,.5),(2.,.95)):
+        clear=draw(amount,0.,material)
+        shower=draw(amount,1.,material)
+        assert np.count_nonzero((np.max(abs(clear-shower),axis=-1)>3)&truefloor)>4
+        assert np.array_equal(shower,draw(amount,1.,material)), "paused impacts must be stable"
+        assert np.array_equal(clear,draw(amount,0.,material)), "no residual impacts"
+    assert np.array_equal(draw(1.,1.,7.),draw(1.,0.,7.)), "no rain rings on walls"
+    assert np.array_equal(draw(0.,1.),dry), "no impacts outside the wet mask"
+    for mode in (-1.,0.,1.):
+        params[6,3]=mode
+        clear=draw(0.,0.,0.)
+        shower=draw(0.,1.,0.)
+        assert np.count_nonzero((np.max(abs(clear-shower),axis=-1)>4)&truefloor)>12
+        assert np.array_equal(shower,draw(0.,1.,0.)), "paused water"
+        assert np.array_equal(clear,draw(0.,0.,0.)), "reset to dry weather"
+    params[6,3]=2.
+    print("PASS rain impacts on lite, full and reflective water, wet film, turf, soil, puddles, pause and reset")
     # No rain: a planted contact must independently perturb the same
     # reflective surface, remain local, decay, and not affect dry ground.
     still=draw(1.)

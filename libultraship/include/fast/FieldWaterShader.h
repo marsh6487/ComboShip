@@ -139,6 +139,51 @@ vec3 waterLocalGlint(vec3 worldPos,vec3 normal,vec3 viewDir) {
     }
     return glint;
 }
+// One event per cell, jittered in time and space on every strike. The
+// outer front dies before the cell boundary. XY slope, Z crest, W splash.
+float dropHash(vec2 p) {
+    vec3 h=fract(vec3(p.x,p.y,p.x)*vec3(.1031,.1030,.0973));
+    h+=dot(h,h.yzx+33.33);
+    return fract((h.x+h.y)*h.z);
+}
+vec4 rainStrike(vec2 p,float timeSec,float rain,float d) {
+    if(rain<=0. || d>=24.) return vec4(0.,0.,0.,0.);
+    vec2 q=p*1.58;
+    vec2 cell=floor(q);
+    float clock=timeSec*.91+dropHash(cell+vec2(5.,91.));
+    vec2 key=cell+(floor(clock)-256.*floor(clock/256.))*vec2(7.,19.);
+    float seed=dropHash(key+vec2(19.,24.));
+    float live=smoothstep(seed-.12,seed+.06,rain)*smoothstep(0.,.14,rain);
+    float age=fract(clock)*1.48;
+    if(live<=0. || age>=1.) return vec4(0.,0.,0.,0.);
+    vec2 rel=fract(q)-.32-.36*vec2(dropHash(key),dropHash(key+vec2(53.,9.)));
+    float r=length(rel);
+    float front=r-(.019+age*(.36-.085*age));
+    float width=.012+.012*age+.010*smoothstep(4.,17.,d);
+    float crest=1.-smoothstep(.0,width,abs(front));
+    float echo=(1.-smoothstep(.0,width,abs(front+.054)))*smoothstep(.17,.35,age);
+    float life=live*(1.-smoothstep(.34,1.,age))*(1.-smoothstep(9.,24.,d));
+    float pulse=(crest+.48*echo)*life;
+    float splash=(1.-smoothstep(.11,.28,age))*(1.-smoothstep(.006,.034,r))*live;
+    vec2 dir=rel/max(r,.001);
+    float petals=abs(dir.x*(dir.x*dir.x-3.*dir.y*dir.y));
+    splash+=smoothstep(.68,.98,petals)*(1.-smoothstep(.004,.016,abs(r-age*.29)))*
+            (1.-smoothstep(.12,.33,age))*live;
+    float crown=(1.-smoothstep(.08,.31,age))*crest*live;
+    float slope=sin(front*88.)*pulse;
+    return vec4(rel/max(r,.001)*slope,pulse,(splash+crown*.6)*(1.-smoothstep(6.,17.,d)));
+}
+vec4 rainImpacts(vec2 p,float timeSec,float rain,float d) {
+    vec4 drops=rainStrike(p,timeSec,rain,d);
+    if(rain>.38 && d<14.) {
+        // Offset a smaller set of hits in heavy rain. Rotate the slope back.
+        vec2 q=vec2(.8*p.x-.6*p.y,.6*p.x+.8*p.y)*1.22;
+        vec4 fine=rainStrike(q+vec2(13.1,4.3),timeSec*1.19,rain,d);
+        fine.xy=vec2(.8*fine.x+.6*fine.y,-.6*fine.x+.8*fine.y);
+        drops+=fine*.76*smoothstep(.38,.94,rain)*(1.-smoothstep(8.,14.,d));
+    }
+    return drops;
+}
 vec4 waterSurface(vec2 uv,vec3 worldPos) {
     vec3 incident=worldPos-params[0].xyz;
     float d=max(.001,dot(incident,params[3].xyz));
@@ -146,25 +191,28 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     float timeSec=params[0].w;
     float illumination=params[3].w;
     vec2 p=worldPos.xy;
+    vec4 drop=rainImpacts(p,timeSec,clamp(params[7].y,0.,1.),d);
+    vec3 rainLight=vec3(.76,.91,1.)*(.18*drop.z+.58*drop.w);
     vec4 a=waveAt(p*.108+timeSec*vec2(.044,-.016));
     vec4 b=waveAt(vec2(.77*p.x+.64*p.y,-.64*p.x+.77*p.y)*.196+timeSec*vec2(.027,-.04)+a.rg*.024);
     // No scene or depth copy for this uniform branch. Hardware alpha
     // blending supplies the undistorted bed underneath the surface.
     if (params[6].w<-.5) {
         vec2 slopes=(a.rg-.5)*.29+(b.rg-.5)*.21;
-        vec3 normalLite=normalize(vec3(slopes,1.));
+        vec3 normalLite=normalize(vec3(slopes+drop.xy*.26,1.));
         float rim=1.-clamp(dot(viewDir,normalLite),0.,1.);
         vec3 tint=mix(vec3(.016,.50,.58),vec3(.67,.86,.95),rim*rim*rim);
         float sparkle=clamp(dot(normalLite,normalize(viewDir+normalize(vec3(-.83,.56,.37)))),0.,1.);
         float gleam=pow(sparkle,680.)*smoothstep(.52,.98,illumination);
         tint+=vec3(.96,.92,.78)*gleam+vec3(.02,.08,.092)*(a.b+b.b-.9);
-        tint+=waterLocalGlint(worldPos,normalLite,viewDir);
+        tint+=waterLocalGlint(worldPos,normalLite,viewDir)+rainLight;
         return vec4(mix(tint*illumination,params[6].xyz,smoothstep(29.,129.,d)*.8),
                     clamp(.51+.42*rim*rim+.5*gleam,.0,1.));
     }
     vec4 c=waveAt(vec2(.42*p.x-.91*p.y,.91*p.x+.42*p.y)*.51+timeSec*vec2(-.027,.102)+b.rg*.026);
     float fade=smoothstep(3.,36.,length(incident));
     vec2 bend=((a.rg-.5)*.29+(b.rg-.5)*.22+(c.rg-.5)*.109)*(1.-fade*.6);
+    bend+=drop.xy*.26;
     vec3 n=normalize(vec3(bend,1.));
     float facing=clamp(dot(viewDir,n),0.,1.);
     float fresnel=.084+.89*pow(1.-facing,2.9);
@@ -207,7 +255,7 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     float foam=(1.-smoothstep(0.,band,shore))*smoothstep(.46,1.06,b.a+.36*c.a);
     float edging=(1.-smoothstep(.003,.019,abs(shore-band)))*smoothstep(.76,1.14,c.a+b.b);
     color=mix(color,vec3(.89,1.,.974)*illumination,clamp(foam*.81+edging*.44,0.,1.));
-    color+=waterLocalGlint(worldPos,n,viewDir);
+    color+=waterLocalGlint(worldPos,n,viewDir)+rainLight*illumination;
     return vec4(mix(color,params[6].xyz,smoothstep(29.,129.,d)*.8),1.);
 }
 )water";
@@ -215,9 +263,6 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
 // submits after opaque scene and actors. Sample that completed scene once:
 // puddles can reflect visible geometry, not just a generic sky texture.
 inline constexpr char WetSurface[] = R"wet(
-float wetHash(vec2 p) {
-    return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);
-}
 vec3 wetScenePoint(vec2 q,float d) {
     vec2 p=(q-params[5].xy)/params[5].zw;
     return params[0].xyz+d*(params[3].xyz+params[1].xyz*p.x/params[1].w
@@ -312,6 +357,9 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
     float pool=0.;
     vec3 wetNormal=n;
     float rings=0.;
+    vec4 drop=rainImpacts(p,timeSec,wall ? 0. : rain*smoothstep(.66,.95,n.z),d);
+    float film=smoothstep(0.,.12,wet)*(1.-.38*soil-.65*turf);
+    color+=vec3(.74,.86,.94)*drop.w*film*.43;
     if(wet>.27 && turf<.5 && !wall && fade>.001) {
         float depression=waveAtLevel0(p*.024).b*.72+
             waveAtLevel0(vec2(.8*p.x-.6*p.y,.6*p.x+.8*p.y)*.051).b*.28;
@@ -319,20 +367,8 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
         pool=smoothstep(threshold,threshold+.055,depression)*
              smoothstep(.34,.70,wet)*smoothstep(.91,.99,n.z)*fade;
         if(pool>.001) {
-            // Small radial rain impacts with deterministic locations and
-            // independent phases. No motion when the logic clock is paused.
-            vec2 grid=p*3.5, cell=floor(grid);
-            vec2 origin=vec2(.30+.40*wetHash(cell+vec2(7.,13.)),
-                              .30+.40*wetHash(cell+vec2(21.,-11.)));
-            vec2 rel=fract(grid)-origin;
-            float rad=length(rel);
-            float phase=fract(timeSec*1.25+wetHash(cell+vec2(18.,31.)));
-            float ringDist=rad-mix(.025,.27,phase);
-            rings=(1.-smoothstep(.009,.036,abs(ringDist)))*
-                  (1.-smoothstep(.48,1.,phase))*rain;
-            vec2 radial=rel/max(.002,rad);
             vec2 micro=(waveAt(p*.27+vec2(.038,-.031)*timeSec).rg-.5)*.015;
-            vec2 ripple=radial*sin(ringDist*95.)*rings*.065;
+            vec2 ripple=drop.xy*.20;
             // Two independently aging planted-foot contacts. The event packet
             // stores coordinates in the same world basis as this surface.
             for(int i=0;i<2;++i) {
@@ -354,13 +390,14 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
             vec4 refl=wetReflection(uv,worldPos,ray,n,d);
             // An invalid/off-screen ray contributes a subdued ambient film
             // only. Do not substitute a uniform bright mirror over tiles.
-            color*=1.-pool*(.065+.035*soil);
+            color*=1.-pool*(.065+.035*soil+.145*rain);
             vec3 ambient=mix(color,params[6].xyz,.24);
             vec3 reflected=mix(ambient,refl.rgb,refl.a);
             float grout=.50+.50*smoothstep(.04,.23,dot(base,vec3(.2126,.7152,.0722)));
             float weight=pool*(.25+.58*fresnel)*grout*(1.-.40*soil);
             color=mix(color,reflected,weight);
             color+=vec3(.024,.027,.030)*rings*pool;
+            color+=vec3(.74,.86,.94)*(.18*drop.z+.20*drop.w)*pool;
         }
     }
     // Four actual, world-space point lights selected by the game. Their
@@ -438,7 +475,8 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind) {
     // The authored Lake Hylia cliff spans thousands of world units.
     // Preserve the same waterfall material across the lake, not only at its foot.
     bool wideFall=kind>5.03 && kind<5.10;
-    if(d<=.01 || d>(wideFall ? 185. : 125.)) return vec4(base,1.);
+    bool impact=kind>5.1 && kind<5.5;
+    if(d<=.01 || d>((wideFall || impact) ? 185. : 125.)) return vec4(base,1.);
     float captured=distanceAt(uv);
     // Opaque native ice is replayed only at equal scene depth; translucent
     // native sheets use hardware LEQUAL and a foreground rejection.
@@ -449,18 +487,22 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind) {
     if(length(n)<.1) return vec4(base,1.);
     float facing=clamp(dot(n,v),0.,1.);
     float light=params[3].w;
-    float fade=wideFall ? 1.-smoothstep(85.,185.,d) : 1.-smoothstep(22.,70.,d);
+    float fade=(wideFall || impact) ? 1.-smoothstep(85.,185.,d) : 1.-smoothstep(22.,70.,d);
     vec2 axis=vec2(n.y,-n.x);
     axis=length(axis)>.001 ? normalize(axis) : vec2(1.,0.);
     // Keep adjacent triangles consistently oriented across a two-sided sheet.
     if(axis.x<0. || (abs(axis.x)<.001 && axis.y<0.)) axis=-axis;
     if(kind>4.5 && kind<5.5) {
-        // Aerated water: coherent falling ribbons, a slower transparent core
-        // and fast thin surface fragmentation. Scene material remains visible
-        // in deep moving blue-green troughs, not uniformly painted cyan.
+        // Aerated water: coherent, slowly descending ribbons with a quiet
+        // transparent core and restrained fine highlights. Preserve the native
+        // material instead of painting an opaque white/cyan curtain.
         vec2 p=vec2(dot(world.xy,axis),world.z);
-        float t=params[0].w;
+        // Review pass: gravity bands move at one quarter of R11's phase rate.
+        // Keep impact foam independently animated; neither affects native
+        // texture scroll, pools, ice, or the shared scene clock.
+        float t=params[0].w*.25;
         if(kind>5.1) {
+            t=params[0].w*.40;
             // Known impact/spray geometry already has native alpha/tint. Use
             // the native composite to gate new white highlights so transparent
             // borders and gaps never become an opaque flat rectangle.
@@ -469,19 +511,28 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind) {
             float lum=dot(base,vec3(.24,.53,.23));
             float mask=smoothstep(.44,.84,lum);
             float froth=smoothstep(.40,.77,billow.b*.64+bubbles.b*.36);
-            vec3 mist=mix(base,vec3(.79,.94,.97),.06+froth*.20);
+            // Breaking whitewater continues in clear weather. Sample the
+            // vertical component too, so upright spray does not smear.
+            vec2 jetUV=world.xy+vec2(.29,.61)*world.z;
+            float jet=waveAt(jetUV*.86+vec2(.11,-.62)*t).b;
+            float flecks=smoothstep(.54,.75,jet*.72+bubbles.b*.28);
+            vec3 mist=mix(base,vec3(.90,.98,1.),.08+froth*.36+flecks*.29);
+            mist+=vec3(.12,.14,.15)*flecks*froth;
             return vec4(clamp(mix(base,mist,mask*fade*.65),0.,1.),1.);
         }
         // The native curtain remains the primary color and texture.
-        // World-space gravity flow is deliberately slow: fine bands travel
-        // at ~1.2 world-scale units/s, not dozens of units per second.
-        vec4 broad=waveAt(p*vec2(.28,.072)+vec2(0.,t*.074));
-        vec2 flow=p+vec2((broad.r-.5)*.09,0.);
-        vec4 curtain=waveAt(flow*vec2(.75,.118)+vec2(broad.r*.018,t*.13));
-        vec4 strands=waveAt(flow*vec2(1.55,.21)+vec2(curtain.r*.026,t*.225));
-        vec4 pearls=waveAt(flow*vec2(2.35,.31)+vec2(0.,t*.33));
+        // All three spatial scales advect together at approximately .27
+        // world-scale units/s (about one quarter of R11), reducing flicker.
+        // Stretch the vertical patterns so they read as long liquid ribbons
+        // instead of many tiny flashes. Halve phase coefficients with spatial
+        // frequency to retain the slower world-space travel rate.
+        vec4 broad=waveAt(p*vec2(.28,.036)+vec2(0.,t*.037));
+        vec2 flow=p+vec2((broad.r-.5)*.07,0.);
+        vec4 curtain=waveAt(flow*vec2(.75,.059)+vec2(broad.r*.012,t*.065));
+        vec4 strands=waveAt(flow*vec2(1.55,.105)+vec2(curtain.r*.018,t*.1125));
+        vec4 pearls=waveAt(flow*vec2(2.35,.155)+vec2(0.,t*.165));
         float luma=dot(base,vec3(.2126,.7152,.0722));
-        float ribbon=(curtain.b-.5)*.45+(strands.b-.5)*.4+(pearls.b-.5)*.15;
+        float ribbon=(curtain.b-.5)*.62+(strands.b-.5)*.30+(pearls.b-.5)*.08;
         float rim=pow(1.-facing,2.4);
         // Very small local changes to the *existing* texture. Do not read a
         // shifted scene color across the edge of an alpha waterfall curtain.
@@ -489,8 +540,8 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind) {
                               vec3(0.,0.,(strands.g-.5)*.16));
         vec3 halfV=normalize(v+normalize(vec3(-.37,.54,.76)));
         float glint=pow(clamp(dot(normal,halfV),0.,1.),38.);
-        float lace=smoothstep(.52,.83,strands.b*.62+pearls.b*.38);
-        float sheen=(.025+lace*.065+glint*.04+rim*.024)*smoothstep(.06,.38,luma);
+        float lace=smoothstep(.52,.83,curtain.b*.24+strands.b*.64+pearls.b*.12);
+        float sheen=(.025+lace*.046+glint*.028+rim*.024)*smoothstep(.06,.38,luma);
         vec3 color=base*(1.+ribbon*.32)+vec3(.35,.56,.60)*sheen*(.65+.35*light);
         color+=waterLocalGlint(world,normal,v)*.15;
         return vec4(clamp(mix(base,color,fade),0.,1.),1.);

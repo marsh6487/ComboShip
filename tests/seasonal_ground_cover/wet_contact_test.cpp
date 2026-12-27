@@ -51,6 +51,24 @@ int main() {
     assert(!Material("scenes/shared/spot07_scene/caustic_tex",5));
     assert(!Material("objects/object_link_child/boots",5));
     Capture capture;
+    Fast::FieldWater::Batch lake;
+    capture.Begin((153u << 8) | 200u, 22);
+    capture.End();
+    capture.ResetScope();
+    for (unsigned flags : {205u, 2048u | 205u, 512u | 205u}) {
+        lake.Begin(flags, 22, 0);
+        lake.Cove();
+        capture.CopyRain(lake);
+        assert(std::abs(lake.params.wetness[1] - .6f) < 1e-6f);
+        assert(lake.params.wetness[0] == 0 && lake.params.wetness[2] == 1);
+    }
+    lake.Begin(FIELD_SURFACE_ICE | 205u, 22, 0);
+    capture.CopyRain(lake);
+    assert(lake.params.wetness[1] == 0);
+    capture.Reset();
+    lake.Begin(205, 23, 0);
+    capture.CopyRain(lake);
+    assert(lake.params.wetness[1] == 0);
     capture.Begin(255,0);
     capture.Floor(5,0);
     struct V {float wx,wy,wz,x=0,y=0,z=0,w=1;};

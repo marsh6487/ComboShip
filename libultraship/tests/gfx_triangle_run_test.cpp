@@ -2527,6 +2527,20 @@ static void fieldWetnessTest() {
         }
         require(!g.mFieldWetness.open && !g.mFieldWetness.closed && g.mFieldWetness.batch.vertices.empty(),
                 "reset/consume packet; no frame or actor scope leak");
+        // The actual dispatcher must retain rain after opaque wet rendering,
+        // including native fallback, until translucent water begins.
+        const float rain = test==1 || test==2 || test==12 || test==13 || test==15 ? 0.f : .8f;
+        cmd(7,205,120);
+        require(std::abs(g.mFieldWater.params.wetness[1]-rain)<1e-6f,
+                "translucent water receives current frame rain after wet pass");
+        cmd(8,0,0);
+        cmd(7,8192u|205u,120);
+        require(g.mFieldWater.params.wetness[1]==0.f,"ice ignores rain");
+        cmd(8,0,0);
+        g.SpReset();
+        cmd(7,205,121);
+        require(g.mFieldWater.params.wetness[1]==0.f,"scene/frame reset removes stale rain");
+        cmd(8,0,0);
         g.Flush();
     }
     std::cout << "PASS deferred wet ground: material, slope, depth, late actor snapshot, dry lights, signed packets and reset guards\n";

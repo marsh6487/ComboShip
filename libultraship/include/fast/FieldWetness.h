@@ -134,7 +134,17 @@ struct Capture {
     float floor = 0;
     std::array<uint8_t,4> lightFields{};
     std::array<float,16> projection{};
+    // The wet pass ends on OPA before the translucent water lists run.
+    // Retain only this frame's precipitation, never the player's contacts.
+    float frameRain = 0.f;
+    void CopyRain(FieldWater::Batch& dst) const {
+        if (dst.active && !dst.ice) dst.params.wetness[1] = frameRain;
+    }
     void Reset() {
+        frameRain = 0.f;
+        ResetScope();
+    }
+    void ResetScope() {
         open = closed = clockTown = hasFloor = hasCamera = false;
         materialMode = 0;
         lightFields.fill(0);
@@ -149,7 +159,8 @@ struct Capture {
         batch.light = 1;
         batch.lightMode = false;
         batch.params.wetness[0] = float(amounts & 255) / 255.f;
-        batch.params.wetness[1] = float(amounts >> 8) / 255.f;
+        frameRain = float(amounts >> 8) / 255.f;
+        batch.params.wetness[1] = frameRain;
     }
     void Floor(unsigned mode, int32_t value) {
         if (!open || hasCamera || mode > 6 || value < -32767 || value > 32767) return;

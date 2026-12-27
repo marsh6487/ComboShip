@@ -5789,7 +5789,7 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
                 gfx->Flush();
                 gfx->mRapi->DrawFieldWater(wet.batch);
             }
-            wet.Reset(); // Unsupported/native fallback already drew untouched.
+            wet.ResetScope(); // Keep frame rain for subsequent translucent water.
         }
         return false;
     }
@@ -5807,6 +5807,7 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
         if (field == 7) {
             gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
             gfx->mFieldFog.CopyLights(gfx->mFieldWater.params);
+            gfx->mFieldWetness.CopyRain(gfx->mFieldWater);
         } else gfx->mFieldWater.Reset();
         return false;
     }
