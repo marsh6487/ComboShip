@@ -48,6 +48,8 @@ with tempfile.TemporaryDirectory(prefix='mm-wolf-host-') as td:
                               'u8 Hydromancer_IsActive(Player* p) {return 0;}\n'
                               'static int MedallionCosmeticWaterSteps(Player* p) {return 0;}\n'
                               'static void HydroFootstep(Player* p, int heavy) {__builtin_trap();}\n'
+                              '// This Wolf lifecycle fixture models dry surfaces.\n'
+                              'int MMWetSurface_FootContact(PlayState* play, Player* p) {return 0;}\n'
                               '#include "mods/forms/wolf_link_host.h"\n'
                               '#include "expansions/ssbb/ssbb_spawn.h"\n'
                               '#include "mods/items/custom_items.h"\n'

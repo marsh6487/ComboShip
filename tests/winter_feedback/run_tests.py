@@ -138,7 +138,17 @@ static PlayState testPlay;
 PlayState* gPlayState = &testPlay;
 SaveContext gSaveContext;
 static int winter = 1, onWater, frozen, foreignAudio = 1, mmCalls, nativeCalls, transformed;
-static int lastSfx, hydro, cosmetic, ripples;
+static int lastSfx, hydro, cosmetic, ripples, puddleContact;
+// Rendering and puddle eligibility are covered by the real wet-surface tests.
+// This fixture controls the contact result to verify native sound routing.
+#ifdef WINTER_TEST_MM
+int MMWetSurface_FootContact(PlayState* play, Player* p) {
+#else
+int OotSurfaceWetness_FootContact(PlayState* play, Player* p) {
+#endif
+    assert(play == &testPlay && p);
+    return puddleContact;
+}
 u8 Hydromancer_IsActive(Player* p) {return hydro;}
 static int MedallionCosmeticWaterSteps(Player* p) {return cosmetic;}
 // The real HydroFootstep is inactive for cosmetic-only sounds; its guard is
@@ -233,7 +243,17 @@ int main(void) {
     cosmetic = 0;
     STEP(&p, 0.0f);
     assert(lastSfx != NA_SE_PL_WALK_WATER0 && ripples == 1);
-    puts("PASS snow terrain selection, ice/water priority, boot/form offsets, native fallback and medallion ripples");
+    winter = 0;
+    puddleContact = 1;
+    int beforeNative = nativeCalls, beforeMm = mmCalls;
+    STEP(&p, 1.0f);
+    assert(lastSfx == NA_SE_PL_WALK_WATER0 && nativeCalls == beforeNative + 1 &&
+           mmCalls == beforeMm && ripples == 1);
+    assert(p.floorSfxOffset == 0); // wet audio must not mutate floor physics
+    puddleContact = 0;
+    STEP(&p, 1.0f);
+    assert(lastSfx != NA_SE_PL_WALK_WATER0 && ripples == 1);
+    puts("PASS snow terrain selection, ice/water priority, boot/form offsets, native fallback, medallion ripples and puddle steps");
 }
 '''.replace('STEP(', step + '(')
     compile_run(host, 'surface', prefix + '\n'.join(funcs) + checks)
