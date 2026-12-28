@@ -2933,7 +2933,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (metadata.fieldGrassFamily!=family) {
             const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
             metadata.fieldGrass=init && FieldGrass::IsGround(init->Path,mm);
-            metadata.fieldGrassRoad=!mm && init && FieldGrass::IsKokiriRoad(init->Path);
+            metadata.fieldGrassRoad=!mm && (metadata.fieldGrassRoad || (init && FieldGrass::IsKokiriRoad(init->Path)));
             metadata.fieldGrassFamily=family;
         }
         const bool validSurface=!mm || (!use_alpha && !useModelOpacity && !mHydromancerMode &&
@@ -2941,10 +2941,10 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
             !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
             !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)));
-        const bool road = metadata.fieldGrassRoad && !mm && !use_alpha && !useModelOpacity &&
-                          !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
-                          (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD);
-        const bool turf = metadata.fieldGrass;
+        const bool road = mFieldGrass.RoadReceiver(metadata.fieldGrassRoad, (mRdp->other_mode_l & Z_CMP) != 0,
+                                                  useModelOpacity, mFbActive,
+                                                  (mRdp->other_mode_l & G_ZS_PRIM) != 0);
+        const bool turf = !mFieldGrass.roadOnly && metadata.fieldGrass && !metadata.fieldGrassRoad;
         if (validSurface && (road || turf)) {
             auto world=[](const LoadedVertex* v) {
                 return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
@@ -3553,9 +3553,12 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
                                     (mFieldGrass.IsMM() ? 2 : 1) : 0;
     rawTexMetdata.fieldGrass = rawTexMetdata.fieldGrassFamily && FieldGrass::IsGround(texPath,mFieldGrass.IsMM());
     rawTexMetdata.fieldGrassRoad = false;
-    if (rawTexMetdata.fieldGrassFamily==1) {
+    if (rawTexMetdata.resource && texPath) {
         const auto init=rawTexMetdata.resource->GetInitData();
-        rawTexMetdata.fieldGrassRoad=init && FieldGrass::IsKokiriRoad(init->Path);
+        // Prefer the authored request identity, even if a replacement resolves
+        // to a resource whose InitData path is a different physical image.
+        rawTexMetdata.fieldGrassRoad=FieldGrass::IsKokiriRoad(texPath) ||
+                                     (init && FieldGrass::IsKokiriRoad(init->Path));
     }
     rawTexMetdata.wetSurfaceFamily = (mFieldWetness.open && rawTexMetdata.resource && texPath) ?
                                    (mFieldWetness.materialMode + 1) : 0;

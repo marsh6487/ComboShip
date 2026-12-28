@@ -2875,6 +2875,44 @@ static void fieldGrassTest() {
         r.other_mode_l &= ~Z_UPD;
         require(frame(termina,41,false,0,0,true).empty(),"MM never covers non-depth-writing geometry");
         r.other_mode_l |= Z_UPD;
+        if (tier==1) {
+            // Exact Kokiri archive decal render mode 0xc8104f50: blended,
+            // depth compare enabled, depth write disabled. Use the canonical
+            // request even with a replacement resource's redirected InitData.
+            configure(f,1);
+            command(20,0,85);
+            command(0,1|(14<<2),42);
+            command(1,0,60<<16);
+            for (int j=2;j<=4;++j) command(j,0,0);
+            command(5,205,0);
+            texture->init->Path="redirected/field.png";
+            auto v=rsp.loaded_vertices;
+            v[0].wx=-600; v[0].wy=0; v[0].wz=0;
+            v[1].wx=600; v[1].wy=0; v[1].wz=0;
+            v[2].wx=0; v[2].wy=0; v[2].wz=-600;
+            auto drawMaterial=[&](const char* requested) {
+                g.GfxDpSetTextureImage(G_IM_FMT_RGBA,G_IM_SIZ_32b,64,requested,0,loaded.raw_tex_metadata,nullptr);
+                loaded.raw_tex_metadata=r.texture_to_load.raw_tex_metadata;
+                beginRun(g,true);
+                g.GfxSpTri1(0,1,2,false);
+                g.Flush();
+            };
+            drawMaterial("scenes/shared/spot04_scene/s04_yuka_01r_46800");
+            command(FIELD_GRASS_WAIT_ROAD,0,0);
+            require(!g.mFieldGrass.active && g.mFieldGrass.waitingForRoad,
+                    "Kokiri opaque turf waits for both room passes");
+            command(FIELD_GRASS_ROAD_BEGIN,0,0);
+            r.other_mode_l=0xc8104f50;
+            drawMaterial("alt/scenes/shared/spot04_scene/spot04_sceneTex_00F218");
+            require(g.mTriangleState.use_alpha && !(r.other_mode_l&Z_UPD) &&
+                    g.mFieldGrass.KokiriRoadExcluded({0,0,-2}),
+                    "actual alpha/depth-compare road draw masks opaque turf");
+            command(FIELD_GRASS_ROAD_END,0,0);
+            require(!g.mFieldGrass.active && !g.mFieldGrass.roadOnly && !g.mFieldGrass.waitingForRoad,
+                    "Kokiri mask closes exactly once");
+            r.other_mode_l=Z_CMP|Z_UPD;
+            std::puts("PASS Kokiri translucent road receiver: actual render mode, canonical alias and deferred generation");
+        }
         command(0,0,0);
         command(5,0,0);
         require(!g.mFieldGrass.active,"interrupted field command");

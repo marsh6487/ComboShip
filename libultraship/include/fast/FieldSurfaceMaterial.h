@@ -18,3 +18,9 @@
 #define FIELD_ROOM_DRY 1u
 #define FIELD_ROOM_FALL 2u
 #define FIELD_ROOM_WATER 4u
+
+// Kokiri deposits its dirt-road decals in POLY_XLU, after opaque turf.
+// Suspend, reopen for road-only capture, and emit the meadow once, in order.
+#define FIELD_GRASS_WAIT_ROAD 43u
+#define FIELD_GRASS_ROAD_BEGIN 44u
+#define FIELD_GRASS_ROAD_END 45u

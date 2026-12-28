@@ -2244,10 +2244,14 @@ void Play_Draw(PlayState* play) {
                 const bool meadow = FieldGrass_InScene(play->sceneNum) && (roomDrawFlags & 1) &&
                                     GET_PLAYER(play) != NULL &&
                                     CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Enabled"), 0);
+                const bool kokiriRoad = meadow && (roomDrawFlags & 2) && play->sceneNum == SCENE_KOKIRI_FOREST;
                 const bool water = (roomDrawFlags & 2) && SceneWater_Enabled(play);
                 const bool roomWater = (roomDrawFlags & 2) != 0;
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
+                    if (kokiriRoad) {
+                        gSPFieldGrass(POLY_XLU_DISP++, FIELD_GRASS_ROAD_BEGIN, 0, 0);
+                    }
                     const bool waterRoom =
                         roomWater && SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.curRoom.num);
                     if (meadow) {
@@ -2281,7 +2285,12 @@ void Play_Draw(PlayState* play) {
                     if (waterRoom) {
                         gSPFieldGrass(POLY_XLU_DISP++, 8, 0, 0);
                     }
-                    if (meadow) {
+                    if (kokiriRoad) {
+                        // OPA turf first, then current/previous room XLU dirt
+                        // decals. No grass is generated before the mask exists.
+                        gSPFieldGrass(POLY_OPA_DISP++, FIELD_GRASS_WAIT_ROAD, 0, 0);
+                        gSPFieldGrass(POLY_XLU_DISP++, FIELD_GRASS_ROAD_END, 0, 0);
+                    } else if (meadow) {
                         gSPFieldGrass(POLY_OPA_DISP++, 6, 0, 0);
                     }
                     FrameTiming_EndNamedSpan("play_draw_detail", "room_previous", roomSpan);

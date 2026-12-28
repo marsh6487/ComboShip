@@ -85,6 +85,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
         assert g("GetAttribLocation", I, U, S)(prog, b"materialClass") >= 0
         print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
         pixel_fixture(g,prog,waves)
+        pixel_fixture(g,prog,waves,steep=True)
         surface_scene = ice_cascade_fixture(g,prog,waves,surface_preview,surface_motion)
         if preview:
             pixel_fixture(g,prog,waves,preview)
@@ -334,7 +335,7 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     return dict(w=w,h=h,eye=eye,right=right,up=up,forward=forward,sx=sx,sy=sy,dirs=dirs,A=A,Bz=Bz,depth=depth,base=a)
 
 
-def pixel_fixture(g,prog,waves,preview=None,contact_motion=None):
+def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
     """Exercise actual fragment shader against a known opaque framebuffer,
     using an analytic tiled plane plus a red vertical rectangle as scene input.
     The fixture disables hardware depth testing deliberately so the shader
@@ -343,7 +344,7 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None):
     import numpy as np
     w,h=(640,432) if preview or contact_motion else (192,144)
     eye=np.array([0.,-5.,3.],dtype=np.float64)
-    forward=np.array([0.,1.,-.32]); forward/=np.linalg.norm(forward)
+    forward=np.array([0.,1.,-2. if steep else -.32]); forward/=np.linalg.norm(forward)
     right=np.array([1.,0.,0.]); up=np.cross(right,forward); up/=np.linalg.norm(up)
     sx,sy=1.65*h/w,1.65
     near,far=.1,100.
@@ -559,9 +560,61 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None):
     dry=draw(0.)
     valid=(floor & (ground<40.) & (pos[...,1]>-4.75))
     assert np.max(abs(dry[valid]-base[valid]))<=1, "Dry tiles must retain scene snapshot"
+    if steep:
+        # No elevated object can be hit by the strongly upward reflection
+        # rays in this foreground region. Vary only the native ambient tint:
+        # visible wet film should still respond, not vanish with SSR.
+        near_floor=valid&~wall&(yv<-.12)
+        assert near_floor.sum()>1000
+        original_tint=params[6,:3].copy()
+        params[6,:3]=(.18,.22,.26)
+        dark=draw(1.)
+        params[6,:3]=(.60,.63,.68)
+        bright=draw(1.)
+        delta=np.max(abs(bright-dark),axis=-1)
+        assert np.count_nonzero((delta>4)&near_floor)>int(near_floor.sum()*.10), "off-screen sky sheen vanished"
+        assert np.array_equal(draw(0.),dry), "environment fallback modified dry ground"
+        params[6,:3]=original_tint
+        still=draw(1.)
+        # An impact near the bottom of the view must survive on both sides
+        # of the foot even when SSR misses. Search fixed world positions in
+        # the deterministic depressions; dry parts may legitimately reject it.
+        best=0
+        for x in (-1.8,-.9,0.,.9,1.8):
+            for y in (-4.15,-3.65,-3.15):
+                center=np.array((x,y))
+                local=np.linalg.norm(pos[...,:2]-center,axis=-1)<.51
+                eligible=near_floor&local
+                if eligible.sum()<10:
+                    continue
+                stepped=draw(1.,contact=(x,y,.15))
+                changed=(np.max(abs(stepped-still),axis=-1)>2)&eligible
+                both=min(np.count_nonzero(changed&(pos[...,1]<y)),
+                         np.count_nonzero(changed&(pos[...,1]>y)))
+                best=max(best,both)
+                if best>2:
+                    break
+            if best>2:
+                break
+        assert best>2, "steep camera clipped the local impact on one side"
+        print(f"PASS steep foreground: {np.count_nonzero((delta>4)&near_floor)} sky-responsive pixels, contact on both sides ({best} each)")
+        g("DeleteBuffers",None,I,P)(1,C.byref(vb))
+        g("DeleteVertexArrays",None,I,P)(1,C.byref(va))
+        g("DeleteTextures",None,I,P)(3,textures)
+        return
     wet=draw(1.,1.)
     assert np.max(abs(wet[valid&wall]-base[valid&wall]))<=1, "Wet pass altered occluding rectangle"
     truefloor=valid&~wall
+    # The receiver geometry & snapshot depth are unchanged, but camera
+    # reconstruction can drift from the actual rasterization. Coverage must
+    # stay on the same opaque plane, including its nearest screen rows.
+    params[0,:3]-=forward*.24
+    drifted=draw(1.,1.)
+    params[0,:3]+=forward*.24
+    foreground=truefloor&(yv<-.15)
+    assert np.count_nonzero((np.max(abs(drifted-base),axis=-1)>3)&foreground)>int(foreground.sum()*.90), "camera drift clipped wet foreground"
+    assert np.max(abs(drifted[valid&wall]-base[valid&wall]))<=1, "camera drift shaded foreground occluder"
+    print("PASS wet replay uses raster depth despite camera reconstruction drift")
     reflected=(wet[...,0]-wet[...,1])-(base[...,0]-base[...,1])
     hits=int(np.sum((reflected>8)&truefloor))
     assert hits>8, f"Expected red scene reflection from depth/color SSR, got {hits} pixels"

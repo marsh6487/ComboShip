@@ -722,6 +722,7 @@ struct SurfaceMaterial {
     const char* palette = nullptr;
     bool drawFallback = false;
     bool autumnCrimson = false;
+    bool loadBeforeDraw = false; // Exact mixed trim that must be bound even on a cold scene entry.
 };
 constexpr SurfaceMaterial kSurfaceMaterials[] = {
 #ifdef COMBO_BUILD
@@ -762,7 +763,8 @@ constexpr SurfaceMaterial kSurfaceMaterials[] = {
     { "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_027050", 0xFFD078FF },
     // The Fairy Fountain slope in North Clock Town puts its grass edging and
     // the cliff face in one tile. Recolor only the green pixels on the edging.
-    { "scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60", 0xD99C45FF, SCENE_BACKTOWN },
+    { "scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60", 0xD99C45FF, SCENE_BACKTOWN, false, false, true, true, nullptr,
+      false, false, true },
     // Keep the wall's secondary gradient intact: tint only green primary
     // texels so brown/stone samples retain both original combine inputs.
     { "objects/object_mtoride/gWoodfallSceneryPurifiedWalls2Tex", 0xB96848FF, SCENE_21MITURINMAE },
@@ -857,9 +859,11 @@ std::shared_ptr<Fast::Texture> BuildSurfaceTexture(const std::shared_ptr<Fast::T
     const unsigned colorSum = red + green + blue;
     const unsigned blend = color & 255;
     const bool packed16 = source->Type == Fast::TextureType::RGBA16bpp && source->Flags == 0;
-    const bool raw = (source->Flags & TEX_FLAG_LOAD_AS_RAW) != 0;
+    // Both HD upload modes carry a physical RGBA8 payload, even when the
+    // texture's declared N64 type is RGBA16 or CI. Preserve the upload flags.
+    const bool rgbaImage = (source->Flags & (TEX_FLAG_LOAD_AS_RAW | TEX_FLAG_LOAD_AS_IMG)) != 0;
     const unsigned pixelBytes = packed16 ? 2 : 4;
-    if ((!packed16 && !raw && source->Type != Fast::TextureType::RGBA32bpp) || source->ImageData == nullptr ||
+    if ((!packed16 && !rgbaImage && source->Type != Fast::TextureType::RGBA32bpp) || source->ImageData == nullptr ||
         source->Width == 0 || source->Height == 0 ||
         size_t(source->Width) * source->Height * pixelBytes != source->ImageDataSize || colorSum == 0) {
         return nullptr;
@@ -987,6 +991,14 @@ void UpdateSurfaceTextures(const PlayState* play, const std::shared_ptr<Ship::Re
                     continue; // Object textures have no generated scene namespace.
                 path.insert(0, prefix);
                 auto source = std::dynamic_pointer_cast<Fast::Texture>(rm->GetCachedResource(path, true));
+                if (source == nullptr && material.loadBeforeDraw) {
+                    const auto archives = rm->GetArchiveManager();
+                    const auto exists = [&](const std::string& name) {
+                        return archives->HasFile(name) && archives->GetArchiveFromFile(name) != nullptr;
+                    };
+                    if (exists(path) || exists(path + ".meta"))
+                        source = std::dynamic_pointer_cast<Fast::Texture>(rm->LoadResource(path, true));
+                }
                 if (source == nullptr) {
                     continue; // Leave cold assets to the normal renderer load path.
                 }

@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 using namespace Fast::FieldGrass;
 
@@ -62,6 +63,48 @@ static Result DrawField(int tier, int season, int distant, bool near, bool mm = 
 static void KokiriRoadTest() {
     assert(IsKokiriRoad("__OTR__@oot:alt/scenes/shared/spot04_scene/s04_01_road_01r_5400"));
     assert(!IsKokiriRoad("@mm:scenes/shared/spot04_scene/s04_01_road_01r_5400"));
+    for (const char* name : {"spot04_sceneTex_00F218", "spot04_room_0Tex_019290",
+                             "spot04_room_0Tex_019A90", "spot04_room_1Tex_007D78"}) {
+        const auto path=std::string("scenes/shared/spot04_scene/")+name;
+        assert(IsKokiriRoad(path) && IsKokiriRoad("__OTR__@oot:alt/"+path));
+        assert(!IsKokiriRoad("@mm:"+path) && !IsGround(path));
+    }
+    assert(!IsKokiriRoad("scenes/shared/spot04_scene/spot04_sceneTex_00FA18"));
+    // OPA collects turf, then suspends until the translucent room draws.
+    Meadow split;
+    split.Command(20u<<16,85);
+    split.Command(0,1);
+    for (unsigned i=1;i<=4;++i) split.Command(i<<16,0);
+    split.Command((5u<<16)|205,0);
+    assert(split.active && !split.roadOnly);
+    split.AddGround({-2,0,0},{2,0,0},{0,0,2});
+    assert(!split.Command(FIELD_GRASS_WAIT_ROAD<<16,0));
+    assert(!split.active && split.waitingForRoad);
+    assert(!split.RoadReceiver(true,true,false,false,false));
+    assert(!split.Command(FIELD_GRASS_ROAD_BEGIN<<16,0));
+    assert(split.active && split.roadOnly && !split.waitingForRoad);
+    assert(split.RoadReceiver(true,true,false,false,false));
+    assert(!split.RoadReceiver(true,false,false,false,false));
+    assert(!split.RoadReceiver(false,true,false,false,false));
+    assert(!split.RoadReceiver(true,true,true,false,false));
+    assert(!split.RoadReceiver(true,true,false,true,false));
+    assert(!split.RoadReceiver(true,true,false,false,true));
+    split.AddKokiriRoad({-2,.01f,0},{2,.01f,0},{0,.01f,2});
+    assert(split.KokiriRoadExcluded({0,0,1}));
+    assert(split.Command(FIELD_GRASS_ROAD_END<<16,0));
+    assert(!split.active && !split.waitingForRoad && !split.roadOnly);
+    assert(!split.Command(FIELD_GRASS_ROAD_END<<16,0));
+    assert(!split.Command(FIELD_GRASS_ROAD_BEGIN<<16,0));
+    assert(!split.active);
+    // Malformed or interrupted packets cannot carry the deferred scope.
+    split.Command(20u<<16,85);
+    split.Command(0,2);
+    for (unsigned i=1;i<=4;++i) split.Command(i<<16,0);
+    split.Command((5u<<16)|205,0);
+    split.Command(FIELD_GRASS_WAIT_ROAD<<16,0);
+    split.ResetScope();
+    assert(!split.Command(FIELD_GRASS_ROAD_BEGIN<<16,0) && !split.active);
+    std::puts("PASS Kokiri actual dirt-decal identities, depth-compare-only receiver and OPA/XLU lifecycle");
     assert(!IsKokiriRoad("scenes/shared/spot04_scene/s04_yuka_01r_46800"));
     assert(!IsGround("scenes/shared/spot04_scene/s04_01_road_01r_5400"));
     assert(IsGround("scenes/shared/spot04_scene/s04_yuka_01r_46800"));

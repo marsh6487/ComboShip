@@ -1,5 +1,7 @@
 #pragma once
 
+#include "fast/FieldSurfaceMaterial.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -109,13 +111,18 @@ inline bool IsGround(std::string_view path, bool mm=false) {
            path == "20_scene/spot20_sceneTex_00D1E0" || path == "20_scene/spot20_sceneTex_00D9E0";
 }
 
-// Authored Kokiri road is a separate opaque receiver over the turf.
+// Authored Kokiri road includes separate alpha-blended dirt decals over the turf.
 // Normalize the same resource aliases as IsGround; never match another scene.
 inline bool IsKokiriRoad(std::string_view path) {
     if (path.starts_with("__OTR__")) path.remove_prefix(7);
     if (path.starts_with("@oot:")) path.remove_prefix(5);
     if (path.starts_with("alt/")) path.remove_prefix(4);
-    return path == "scenes/shared/spot04_scene/s04_01_road_01r_5400";
+    constexpr std::string_view prefix = "scenes/shared/spot04_scene/";
+    if (!path.starts_with(prefix)) return false;
+    path.remove_prefix(prefix.size());
+    return path == "s04_01_road_01r_5400" || path == "spot04_sceneTex_00F218" ||
+           path == "spot04_room_0Tex_019290" || path == "spot04_room_0Tex_019A90" ||
+           path == "spot04_room_1Tex_007D78";
 }
 
 // World axes are unchanged. One local unit is 60 game units, as in the preview.
@@ -334,6 +341,7 @@ struct Random {
 
 struct Meadow {
     bool active=false;
+    bool waitingForRoad=false, roadOnly=false;
     int slot=0;
     unsigned scene=0, pendingScene=0;
     bool hasPendingScene=false;
@@ -395,12 +403,40 @@ struct Meadow {
     bool KokiriRoadExcluded(V p) const {
         return hasKokiriRoad && kokiriRoad.NearHeight(p,.22f);
     }
-    void ResetScope(bool retainGrottos=false) { active=false; slot=0; hasPendingScene=false; if (!retainGrottos) grottoCount=0; }
+    void ResetScope(bool retainGrottos=false) {
+        active=false; waitingForRoad=false; roadOnly=false; slot=0; hasPendingScene=false;
+        if (!retainGrottos) grottoCount=0;
+    }
+    // Road decals use depth compare without depth write, and may alpha blend.
+    // Turf must never be collected during the translucent road scope.
+    bool RoadReceiver(bool road, bool depthCompare, bool modelOpacity, bool framebuffer, bool primitiveDepth) const {
+        return active && !IsMM() && road && depthCompare && !modelOpacity && !framebuffer && !primitiveDepth;
+    }
     // Each field is a single self-contained command. Malformed or interrupted
     // sequences cannot read past a display list or into the next scene.
     bool Command(uint32_t w0, uint32_t w1) {
         int code=(w0>>16)&255;
         uint32_t lo=w0&65535;
+        if (code==FIELD_GRASS_WAIT_ROAD) {
+            if (active && !IsMM() && !roadOnly && slot==6 && lo==0 && w1==0) {
+                active=false;
+                waitingForRoad=true;
+            } else ResetScope();
+            return false;
+        }
+        if (code==FIELD_GRASS_ROAD_BEGIN) {
+            if (waitingForRoad && !active && !IsMM() && slot==6 && lo==0 && w1==0) {
+                waitingForRoad=false;
+                active=true;
+                roadOnly=true;
+            } else ResetScope();
+            return false;
+        }
+        if (code==FIELD_GRASS_ROAD_END) {
+            const bool draw=active && roadOnly && slot==6 && lo==0 && w1==0;
+            ResetScope(draw);
+            return draw;
+        }
         if (code==20) {
             ResetScope();
             if (lo<=1 && w1<=65535) {
@@ -427,7 +463,7 @@ struct Meadow {
             settings.distance=std::clamp(int((lo>>2)&31),6,20);
             settings.season=(lo>>7)&3;
             settings.paused=(lo&512)!=0;
-        } else if (code!=slot) {
+        } else if (code!=slot || waitingForRoad || roadOnly) {
             ResetScope();
             return false;
         } else if (code<=4) {

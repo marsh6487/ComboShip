@@ -336,10 +336,12 @@ vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
     }
     return vec4(0.,0.,0.,0.);
 }
-vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
+vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     vec3 base=sceneAt(uv);
     vec3 incident=worldPos-params[0].xyz;
-    float d=dot(incident,params[3].xyz);
+    float d=distanceFromDepth(clamp(fragmentDepth,0.,1.));
+    // Use the identical raster depth for receiver coverage, not a second
+    // world/camera dot product that can disagree near the camera.
     // Depth equality guards the delayed replay against foreground actors,
     // transparent holes, and tiles that were covered by a later opaque draw.
     // LEQUAL still tests actual raster coverage with the unchanged positions.
@@ -405,6 +407,16 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
             color+=wet*vec3(.22,.33,.35)*gloss*sheen*.40;
         }
     }
+    // A rough directional sheen remains even if there is no screen-space
+    // hit or pooled depression. Keep turf and rough soil subdued; the
+    // Domain's dedicated stone film above already has its own glints.
+    if(!domain && !wall && turf<.5 && wet>0.) {
+        vec3 halfV=viewDir+normalize(vec3(-.25,.57,.78));
+        halfV/=max(.0001,length(halfV));
+        float spec=pow(clamp(dot(n,halfV),0.,1.),12.);
+        color+=vec3(.24,.29,.34)*wet*film*fade*(.035+.22*spec)*
+               (1.-.55*soil)*params[3].w;
+    }
     color+=vec3(.74,.86,.94)*drop.w*film*.43;
     if(wet>.27 && turf<.5 && !wall && fade>.001) {
         float depression=waveAtLevel0(p*.024).b*.72+
@@ -452,13 +464,18 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
             }
             wetNormal=normalize(n+vec3(micro*max(pool,thinFilm)+ripple*pool,0.));
             float facing=clamp(dot(viewDir,wetNormal),0.,1.);
-            float fresnel=.045+.955*pow(1.-facing,4.);
+            float fresnel=.16+.84*pow(1.-facing,3.);
             vec3 ray=reflect(-viewDir,wetNormal);
 
-            // An invalid/off-screen ray contributes a subdued ambient film
-            // only. Do not substitute a uniform bright mirror over tiles.
+            // Keep an environment sheen even when the screen-space ray
+            // misses (especially when looking down). Use native sky/fog
+            // tint and illumination; this is a rough, tinted fallback, not
+            // a flat white mirror or an additional scene capture.
             color*=1.-pool*(.065+.035*soil+.145*rain);
-            vec3 ambient=mix(color,params[6].xyz,.24);
+            float skyUp=clamp(ray.z,0.,1.);
+            vec3 sky=mix(vec3(.53,.58,.62),vec3(.33,.44,.56),skyUp);
+            sky=mix(sky,params[6].xyz,.55)*params[3].w;
+            vec3 ambient=mix(color,sky,.55);
             float grout=.50+.50*smoothstep(.04,.23,dot(base,vec3(.2126,.7152,.0722)));
             float weight=pool*(.25+.58*fresnel)*grout*(1.-.40*soil);
             if(domain) weight=max(min(.92,weight*1.38),thinFilm*(.24+.76*fresnel)*grout);
@@ -498,7 +515,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material) {
             float drySpec=pow(clamp(dot(hv,n),0.,1.),18.)*.035;
             float filmSpec=pow(clamp(dot(hv,wetNormal),0.,1.),domain ? 22. : 38.)*wet*(domain ? .48 : .17);
             float puddleSpec=pow(clamp(dot(hv,wetNormal),0.,1.),96.)*pool*1.55;
-            vec3 specColor=domain && wall ? mix(base,vec3(1.),.18) : vec3(1.);
+            vec3 specColor=domain && wall ? mix(base,vec3(1.,1.,1.),.18) : vec3(1.,1.,1.);
             color+=specColor*lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
         }
     }
@@ -714,8 +731,8 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
     s += Surface;
     s += WetSurface;
     s += IceCascade;
-    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>3.5 && i.surfaceClass<6.5) return iceCascadeSurface(uv,i.pointWS,i.surfaceClass,i.pos.z); if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass); return waterSurface(uv,i.pointWS);}"
-            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(surfaceClass>3.5 && surfaceClass<6.5) outputColor=iceCascadeSurface(uv,place,surfaceClass,gl_FragCoord.z); else if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass); else outputColor=waterSurface(uv,place); }";
+    s += dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>3.5 && i.surfaceClass<6.5) return iceCascadeSurface(uv,i.pointWS,i.surfaceClass,i.pos.z); if(params[6].w>1.5) return wetSurface(uv,i.pointWS,i.surfaceClass,i.pos.z); return waterSurface(uv,i.pointWS);}"
+            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(surfaceClass>3.5 && surfaceClass<6.5) outputColor=iceCascadeSurface(uv,place,surfaceClass,gl_FragCoord.z); else if(params[6].w>1.5) outputColor=wetSurface(uv,place,surfaceClass,gl_FragCoord.z); else outputColor=waterSurface(uv,place); }";
     return s;
 }
 } // namespace Fast::FieldWater

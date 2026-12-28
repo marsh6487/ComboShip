@@ -16,6 +16,7 @@ on:
       - 'tests/solo_games/**'
       - 'tests/regional_passages/**'
       - 'tests/rom_setup/**'
+      - 'tests/seasonal_ground_cover/field_water_d3d11_compile_test.cpp'
       - '.github/workflows/build.yml'
       - '.github/workflows/probe-custom-tex-scroll.yml'
 
@@ -34,6 +35,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Compile generated field water, wetness, ice and fog shaders with D3DCompiler 47
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP "field-water-d3d11-compile.exe"
+          $obj = Join-Path $env:RUNNER_TEMP "field-water-d3d11-compile.obj"
+          cl /nologo /std:c++20 /EHsc /Ilibultraship/include tests/seasonal_ground_cover/field_water_d3d11_compile_test.cpp "/Fe:$exe" "/Fo:$obj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify game picker with Windows SDK before configuring
         run: python -B tests/solo_games/selection_test.py --msvc --compiler cl

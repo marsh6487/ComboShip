@@ -139,6 +139,7 @@ struct Context {
 } // namespace Ship
 namespace Fast {
 #define TEX_FLAG_LOAD_AS_RAW (1 << 0)
+#define TEX_FLAG_LOAD_AS_IMG (1 << 1)
 enum class TextureType { Error = 0, RGBA32bpp = 1, RGBA16bpp = 2, Palette4bpp = 3, Palette8bpp = 4 };
 struct Texture : Ship::IResource {
     explicit Texture(std::shared_ptr<Ship::ResourceInitData> data = nullptr) {
@@ -686,7 +687,7 @@ static unsigned CheckSurfacePixels(const std::shared_ptr<Fast::Texture>& origina
 }
 static void CheckSelectiveSurface(const char* logicalPath, const std::shared_ptr<Fast::Texture>& supplied,
                                   int targetScene = SCENE_21MITURINMAE, const char* ownerPath = nullptr,
-                                  const std::vector<Gfx>* ownerCommands = nullptr) {
+                                  const std::vector<Gfx>* ownerCommands = nullptr, bool cold = false) {
     const bool scenePath = std::string(logicalPath).starts_with("scenes/nonmq/");
     for (const auto* suffix : { "", "_scene" }) {
         if (!scenePath && *suffix != '\0')
@@ -702,7 +703,10 @@ static void CheckSelectiveSurface(const char* logicalPath, const std::shared_ptr
             path.insert(0, prefix);
             auto source = supplied;
             const auto original = *source->mImageBuffer;
-            rm->resources[path] = source;
+            if (cold)
+                rm->archive->files[path] = source;
+            else
+                rm->resources[path] = source;
             if (ownerPath != nullptr) {
                 auto owner = std::make_shared<Fast::DisplayList>();
                 owner->Instructions = *ownerCommands;
@@ -725,7 +729,7 @@ static void CheckSelectiveSurface(const char* logicalPath, const std::shared_ptr
                 assert(*source->mImageBuffer == original && rm->resources.at(path + "_unrelated") == unrelated);
                 for (unsigned i = 0; i < 100; ++i)
                     MMAutumnSceneFoliage_Update(&play);
-                assert(rm->resources.at(path) == copy && rm->loads == 0);
+                assert(rm->resources.at(path) == copy && rm->loads == unsigned(cold));
                 for (int inactive : { SEASON_OFF, SEASON_SUMMER, -1 }) {
                     season = inactive;
                     MMAutumnSceneFoliage_Update(&play);
@@ -2532,6 +2536,8 @@ int main() {
     CheckRecoveredLeafMaterials();
     CheckWoodfallSurfaces();
     CheckSelectiveSurface("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60", SurfaceTexture(), SCENE_BACKTOWN);
+    CheckSelectiveSurface("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60", SurfaceTexture(), SCENE_BACKTOWN, nullptr,
+                          nullptr, true);
     CheckRoadForestPair();
     CheckSpringSceneCoverage();
     CheckBankGrassSurface();
