@@ -28,8 +28,10 @@ static CollisionHeader fogCollision;
 static WaterBox fogBoxes[3];
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
-    if (strcmp(name, FIELD_WET_BUILDINGS_CVAR) == 0) return buildings;
-    if (strcmp(name, FIELD_RAIN_LENS_CVAR) == 0) return lens;
+    if (strcmp(name, FIELD_WET_BUILDINGS_CVAR) == 0)
+        return buildings;
+    if (strcmp(name, FIELD_RAIN_LENS_CVAR) == 0)
+        return lens;
     if (strcmp(name, MM_WET_SURFACE_CVAR) == 0)
         return option;
     if (strcmp(name, MM_DYNAMIC_FOG_CVAR) == 0)
@@ -416,9 +418,8 @@ int main(void) {
         play.sceneId = districts[i];
         Step(100);
         REQUIRE(MMFieldEffects_IsClockTown(play.sceneId) && MMFieldEffects_IsOutdoorScene(play.sceneId));
-        REQUIRE(Draw() == 4 && Wet() > 0 && (Lo(commands[1]) & 255) == 1 &&
-                (Lo(commands[1]) & FIELD_WET_EXPLICIT) && (Lo(commands[1]) & FIELD_WET_BUILDINGS) &&
-                !(Lo(commands[1]) & FIELD_WET_GROUND));
+        REQUIRE(Draw() == 4 && Wet() > 0 && (Lo(commands[1]) & 255) == 1 && (Lo(commands[1]) & FIELD_WET_EXPLICIT) &&
+                (Lo(commands[1]) & FIELD_WET_BUILDINGS) && !(Lo(commands[1]) & FIELD_WET_GROUND));
     }
     puts("PASS independent building wetness packet in all four Clock Town districts and Laundry Pool");
     Gfx* lensCursor = commands;

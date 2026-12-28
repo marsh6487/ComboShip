@@ -95,8 +95,7 @@ static bool SurfaceWetness_Damp(s32 scene) {
 }
 
 static bool BuildingWetness_Enabled(PlayState* play) {
-    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) &&
-           !SurfaceWetness_Damp(play->sceneNum) &&
+    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && !SurfaceWetness_Damp(play->sceneNum) &&
            (MarketWeather_IsExterior(play) ||
             (!play->envCtx.indoors && (FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)))) &&
            gSaveContext.gameMode == GAMEMODE_NORMAL && GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL &&
@@ -1793,10 +1792,12 @@ static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
     if (!cavernIce && !(OotSurfaceWetness_Packet(&sSurfaceWetness) & 255) && !lamps[0])
         return false;
     gSPFieldGrass((*cursor)++, 13, cavernIce ? 255 : OotSurfaceWetness_Packet(&sSurfaceWetness), sSurfaceWetness.tick);
-    const u16 mode = cavernIce ? 4 : SurfaceWetness_Damp(play->sceneNum) ? 5 : SurfaceWetness_Urban(play->sceneNum) ? 3 : 0;
-    const u16 receiverFlags = mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) |
-                                             (buildings ? FIELD_WET_BUILDINGS : 0)
-                                       : 0;
+    const u16 mode = cavernIce                              ? 4
+                     : SurfaceWetness_Damp(play->sceneNum)  ? 5
+                     : SurfaceWetness_Urban(play->sceneNum) ? 3
+                                                            : 0;
+    const u16 receiverFlags =
+        mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) | (buildings ? FIELD_WET_BUILDINGS : 0) : 0;
     gSPFieldGrass((*cursor)++, 19, mode | receiverFlags, (s32)floor);
     if (ground && !cavernIce && sWetContact.owner == play && sWetContact.scene == play->sceneNum &&
         sWetContact.room == play->roomCtx.curRoom.num) {
@@ -2378,8 +2379,8 @@ void Play_Draw(PlayState* play) {
         if (CVarGetInteger(FIELD_RAIN_LENS_CVAR, 0) && play->envCtx.unk_EE[1] && !play->envCtx.unk_EE[2] &&
             (!play->envCtx.indoors || MarketWeather_IsExterior(play) || SurfaceWetness_Damp(play->sceneNum)) &&
             SeasonWeather_SeasonForPlay(play) != 3 && play->pauseCtx.state == 0 && play->pauseCtx.debugState == 0 &&
-            play->csCtx.state == CS_STATE_IDLE && gSaveContext.gameMode == GAMEMODE_NORMAL &&
-            GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100)) {
+            play->csCtx.state == CS_STATE_IDLE && gSaveContext.gameMode == GAMEMODE_NORMAL && GET_ACTIVE_CAM(play) &&
+            !(GET_ACTIVE_CAM(play)->unk_14C & 0x100)) {
             const unsigned density = play->envCtx.unk_EE[1];
             gSPFieldGrass(POLY_XLU_DISP++, FIELD_RAIN_LENS, density >= 30 ? 255 : density * 255 / 30,
                           play->state.frames);

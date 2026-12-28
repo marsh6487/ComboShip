@@ -45,8 +45,7 @@ static int Eligible(const PlayState* play) {
 }
 
 static int BuildingEligible(const PlayState* play) {
-    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && EligibleForContext(play, 0) &&
-           !NaturallyDamp(play->sceneId);
+    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && EligibleForContext(play, 0) && !NaturallyDamp(play->sceneId);
 }
 
 static int FogEligible(const PlayState* play) {
@@ -194,8 +193,10 @@ void MMWetSurface_Update(PlayState* play) {
         sState.scene = play->sceneId;
         sState.room = play->roomCtx.curRoom.num;
     }
-    if (Eligible(play)) FieldWetContact_Scope(&sWetContact, play, play->sceneId, play->roomCtx.curRoom.num);
-    else FieldWetContact_Reset(&sWetContact);
+    if (Eligible(play))
+        FieldWetContact_Scope(&sWetContact, play, play->sceneId, play->roomCtx.curRoom.num);
+    else
+        FieldWetContact_Reset(&sWetContact);
     if (IS_PAUSED(&play->pauseCtx) || IREG(72) != 0 ||
         (sState.frameValid && play->gameplayFrames == sState.lastFrame)) {
         return;
@@ -283,9 +284,8 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
     }
     gSPFieldGrass((*cursor)++, 13, wet | ((u16)sState.rain << 8), sState.ticks60 / 3);
     const u16 mode = NaturallyDamp(play->sceneId) ? 6 : MMFieldEffects_IsClockTown(play->sceneId) ? 1 : 2;
-    const u16 receiverFlags = mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) |
-                                             (buildings ? FIELD_WET_BUILDINGS : 0)
-                                       : 0;
+    const u16 receiverFlags =
+        mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) | (buildings ? FIELD_WET_BUILDINGS : 0) : 0;
     gSPFieldGrass((*cursor)++, 19, mode | receiverFlags, (u32)floor);
     for (unsigned i = 0; ground && i < 2; ++i) {
         const FieldWetImpact* impact = &sWetContact.impact[i];
