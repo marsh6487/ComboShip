@@ -2,6 +2,13 @@
 #include <cstdint>
 #include "libultraship/bridge/consolevariablebridge.h"
 
+// Use the production scene IDs so weather eligibility follows the real scene table.
+#define DEFINE_SCENE(_0, _1, scene, _3, _4, _5) scene,
+enum SceneID : int {
+#include "../../include/tables/scene_table.h"
+};
+#undef DEFINE_SCENE
+
 struct Color_RGB8 {
     uint8_t r, g, b;
 };

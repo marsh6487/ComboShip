@@ -27,11 +27,17 @@ enum : GLenum {
     GL_COLOR_ATTACHMENT0=0x8CE0, GL_DEPTH_STENCIL_ATTACHMENT=0x821A,
     GL_COLOR_BUFFER_BIT=0x4000, GL_DEPTH_BUFFER_BIT=0x100, GL_STENCIL_BUFFER_BIT=0x400,
     GL_DEPTH_TEST=0x0B71, GL_BLEND=0x0BE2, GL_SCISSOR_TEST=0x0C11,
+    GL_BLEND_SRC_RGB=0x80C9, GL_BLEND_DST_RGB=0x80C8,
+    GL_BLEND_SRC_ALPHA=0x80CB, GL_BLEND_DST_ALPHA=0x80CA,
+    GL_BLEND_EQUATION_RGB=0x8009, GL_BLEND_EQUATION_ALPHA=0x883D,
+    GL_FUNC_ADD=0x8006, GL_SRC_ALPHA=0x0302, GL_ONE_MINUS_SRC_ALPHA=0x0303, GL_ONE=1,
     GL_POLYGON_OFFSET_FILL=0x8037, GL_STENCIL_TEST=0x0B90, GL_CULL_FACE=0x0B44,
     GL_DEPTH_FUNC=0x0B74, GL_DEPTH_WRITEMASK=0x0B72, GL_LEQUAL=0x0203, GL_GREATER=0x0204,
     GL_VIEWPORT=0x0BA2, GL_SCISSOR_BOX=0x0C10,
 };
 extern "C" {
+void glBlendEquationSeparate(GLenum,GLenum);
+void glBlendFuncSeparate(GLenum,GLenum,GLenum,GLenum);
 GLuint glCreateShader(GLenum); GLuint glCreateProgram();
 void glShaderSource(GLuint,GLsizei,const char* const*,const GLint*);
 void glCompileShader(GLuint); void glGetShaderiv(GLuint,GLenum,GLint*);
@@ -59,6 +65,7 @@ void glClearColor(float,float,float,float); void glClearDepth(double); void glCl
 void glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*); GLenum glGetError();
 }
 #include "fast/backends/FieldWaterGL.h"
+#include "fast/FieldRainRunoff.h"
 
 extern "C" void field_fog_gl_backend_test() {
     using namespace Fast::FieldWater;
@@ -171,6 +178,35 @@ extern "C" void field_fog_gl_backend_test() {
         materialPixels+=after[i]!=61||after[i+1]!=120||after[i+2]!=140;
     assert(materialPixels>10);
     std::printf("PASS local GL waterfall snapshot identical to full copy (%d of %d pixels copied)\n",pixelArea,W*H);
+    // Refractive lens beads copy only small color regions, never depth.
+    // Force nonstandard caller blend state and verify exact restoration.
+    clearSource(); readback();
+    const auto dryLens = after;
+    glBlendFuncSeparate(GL_ONE,GL_ONE,GL_ONE,GL_ONE);
+    glBlendEquationSeparate(0x800B,0x800B); // reverse subtract
+    auto rainLens=Fast::FieldRain::Lens({0,0,W,H},1.f,1.0f,false,false);
+    // Use one bead so even this tiny diagnostic render target has a valid
+    // non-fallback color rectangle. Preserve the same native scissor.
+    size_t first=0;
+    while(first<rainLens.vertices.size() && rainLens.vertices[first].material!=Fast::FieldRain::LensDrop) first+=6;
+    assert(first<rainLens.vertices.size());
+    const std::vector<Vertex> single(rainLens.vertices.begin()+first,rainLens.vertices.begin()+first+6);
+    rainLens.vertices=single; rainLens.receiverRanges.clear(); rainLens.RecordReceiverScissor(0,Fast::FieldWater::ReceiverScissor{0,0,W,H});
+    const auto copies=LensSnapshotRects(rainLens,W,H,false);
+    assert(copies.count==1 && copies.pixels>0 && copies.pixels<W*H/10);
+    assert(pass.Draw(rainLens,W,H,false));
+    restored();
+    equal(GL_BLEND_SRC_RGB,GL_ONE); equal(GL_BLEND_DST_RGB,GL_ONE);
+    equal(GL_BLEND_SRC_ALPHA,GL_ONE); equal(GL_BLEND_DST_ALPHA,GL_ONE);
+    equal(GL_BLEND_EQUATION_RGB,0x800B); equal(GL_BLEND_EQUATION_ALPHA,0x800B);
+    readback();
+    unsigned lensPixels=0;
+    for(size_t i=0;i<after.size();i+=4)
+        lensPixels+=after[i]!=dryLens[i] || after[i+1]!=dryLens[i+1] || after[i+2]!=dryLens[i+2];
+    assert(lensPixels>0);
+    glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    std::printf("PASS GLPass refractive rain lens: %u blended pixels, bounded color copy, unchanged depth, restored blend/scissor state\n",lensPixels);
     pass.Release();restored();
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0); glBindFramebuffer(GL_READ_FRAMEBUFFER,0);
     glDeleteFramebuffers(2,fb);glDeleteTextures(2,surfaces);glDeleteTextures(4,textures);
@@ -294,7 +330,10 @@ extern "C" void field_third_person_gl_test() {
         };
         replay(after);
         if (architecture) {
-          std::vector<unsigned char> still(before.size()), dry(before.size());
+          std::vector<unsigned char> still(before.size()), dry(before.size()), contact(before.size());
+          drawNative();
+          scene.receiver.params.lightColor[0][3] = 32770.f * 16.f + 4.f;
+          replay(contact);
           drawNative();
           scene.receiver.params.wetness[1] = 0.f;
           scene.receiver.params.eyeTime[3] = 1.1f;
@@ -304,7 +343,7 @@ extern "C" void field_third_person_gl_test() {
           scene.receiver.params.wetness[0] = 0.f;
           replay(dry);
           assert(
-              ValidateArchitecture("GL", material, before, after, still, dry));
+              ValidateArchitecture("GL", material, before, after, still, dry, contact));
         } else {
           assert(Validate("GL", pose, material, false, before, after));
         }

@@ -1358,6 +1358,17 @@ void SohMenu::AddMenuEnhancements() {
             "Rain gradually wets eligible outdoor ground, forming shallow reflective patches with ripples. "
             "Surfaces dry gradually; eligible ground also reflects nearby moving lights, even when dry. "
             "Uses desktop OpenGL or D3D11; separate from Dynamic Water."));
+    AddWidget(path, "Dynamic Building Wetness & Runoff", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicBuildingWetness")
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Rain-darkened exterior architecture, flowing roof and wall films and falling eave droplets. "
+            "Independent of ground puddles and water."));
+    AddWidget(path, "Rain Camera Droplets", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.RainCameraDrops")
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Subtle translucent droplets on the camera during visible rain. The HUD remains clear."));
     AddWidget(path, "Dynamic Ice", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.DynamicIce")
         .RaceDisable(false)

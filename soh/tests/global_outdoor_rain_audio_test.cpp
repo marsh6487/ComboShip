@@ -629,4 +629,25 @@ int main() {
         GlobalOutdoorRain_Update(&play);
     REQUIRE(play.envCtx.unk_EE[0] == 0);
     RequireMixFrame(100);
+
+    // Market image rooms retain indoor lighting but allow persistent rain.
+    // The native scene IDs keep these exceptions separate from shops and ruins.
+    sEnabled = 1;
+    for (const auto scene :
+         { SCENE_MARKET_ENTRANCE_DAY, SCENE_MARKET_ENTRANCE_NIGHT, SCENE_MARKET_DAY, SCENE_MARKET_NIGHT,
+           SCENE_BACK_ALLEY_DAY, SCENE_BACK_ALLEY_NIGHT, SCENE_MARKET_ENTRANCE_RUINS, SCENE_MARKET_RUINS,
+           SCENE_BACK_ALLEY_HOUSE, SCENE_MARKET_GUARD_HOUSE }) {
+        GlobalOutdoorRain_Reset();
+        PlayState market = {};
+        market.sceneNum = scene;
+        market.envCtx.indoors = 1;
+        market.skyboxId = SKYBOX_NORMAL_SKY;
+        for (int frame = 0; frame < 62; ++frame)
+            GlobalOutdoorRain_Update(&market);
+        const bool exterior = scene != SCENE_MARKET_ENTRANCE_RUINS && scene != SCENE_MARKET_RUINS &&
+                              scene != SCENE_BACK_ALLEY_HOUSE && scene != SCENE_MARKET_GUARD_HOUSE;
+        REQUIRE(market.envCtx.unk_EE[0] == (exterior ? 25 : 0));
+        REQUIRE(market.envCtx.gloomySkyMode == 0 && market.envCtx.indoors == 1);
+    }
+    GlobalOutdoorRain_Reset();
 }

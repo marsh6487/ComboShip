@@ -1956,6 +1956,15 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Gradual rain puddles, drying and moving point-light reflections on supported outdoor ground and "
             "Clock Town paving. Requires a supported renderer."));
+    AddWidget(path, "Dynamic Building Wetness & Runoff", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicBuildingWetness")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Rain-darkened exterior architecture, flowing roof and wall films and falling eave droplets. "
+            "Independent of ground puddles and water."));
+    AddWidget(path, "Rain Camera Droplets", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.RainCameraDrops")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Subtle translucent droplets on the camera during visible rain. The HUD remains clear."));
     AddWidget(path, "Dynamic Ice", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.DynamicIce")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

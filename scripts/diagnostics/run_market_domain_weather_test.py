@@ -17,6 +17,7 @@ fixture = r'''
 #include <cstdint>
 #include <cstring>
 #include "mods/surface_wetness_state.h"
+#include "fast/FieldSurfaceMaterial.h"
 #include "render/FieldWetContactHost.h"
 #include "soh/Enhancements/audio/GlobalOutdoorRain.h"
 using s32=int;
@@ -41,10 +42,11 @@ struct { int unk_14C=0; } cam;
 #define GET_PLAYER(p) (p)
 #define CVAR_AUDIO(n) n
 #define CVAR_ENHANCEMENT(n) n
-bool wetness=true, persistent=true, frozen=false;
+bool wetness=true, buildings=false, persistent=true, frozen=false;
 int CVarGetInteger(const char* name,int fallback) {
     if (!strcmp(name,"GlobalOutdoorRain")) return persistent;
     if (!strcmp(name,"DynamicSurfaceWetness")) return wetness;
+    if (!strcmp(name,FIELD_WET_BUILDINGS_CVAR)) return buildings;
     return fallback;
 }
 bool FieldGrass_InScene(int) { return false; }
@@ -72,7 +74,7 @@ void UpdateLightning(PlayState*,bool,bool) {}
 void UpdateOvercast(PlayState*,bool,bool outdoor) { assert(!outdoor); }
 void PlayRainLoop(float) {}
 '''
-for name in ("SurfaceWetness_Urban", "SurfaceWetness_Damp", "SurfaceWetness_Enabled", "SurfaceWetness_Update"):
+for name in ("SurfaceWetness_Urban", "SurfaceWetness_Damp", "BuildingWetness_Enabled", "SurfaceWetness_Enabled", "SurfaceWetness_Update"):
     fixture += function(play, name)
 fixture += function(rain, "GlobalOutdoorRain_Update")
 fixture += r'''
@@ -109,6 +111,13 @@ int main(){
     assert(OotSurfaceWetness_Packet(&sSurfaceWetness)==0);
     wetness=true; frozen=true; p.state.frames++; SurfaceWetness_Update(&p);
     assert(OotSurfaceWetness_Packet(&sSurfaceWetness)==0);
+    frozen=false; wetness=false; buildings=true; GlobalOutdoorRain_Reset();
+    PlayState city{SCENE_MARKET_DAY};
+    for(unsigned i=1;i<=180;i++){ city.state.frames=i; city.envCtx.unk_EE[1]=25; SurfaceWetness_Update(&city); }
+    assert(BuildingWetness_Enabled(&city) && !SurfaceWetness_Enabled(&city));
+    assert((OotSurfaceWetness_Packet(&sSurfaceWetness)&255)>0);
+    PlayState shop{SHOP}; assert(!BuildingWetness_Enabled(&shop));
+    puts("PASS building-only rain accumulation and shop exclusion");
     puts("PASS six indoor-lit Market weather modes; shops and ruins excluded; constant Domain film, rain, freeze and off");
 }
 '''
@@ -119,5 +128,5 @@ with tempfile.TemporaryDirectory(prefix="market-domain-") as tmp:
     out = Path(tmp)/"test"
     subprocess.run([os.environ.get("CXX","c++"),"-std=c++20","-O1","-fsanitize=address,undefined",
                     "-fno-sanitize-recover=all","-fno-pie","-no-pie","-DGLOBAL_OUTDOOR_RAIN_TEST",
-                    "-I"+str(ROOT/"soh"),"-I"+str(ROOT/"combo"),str(src),str(rain_file),"-o",str(out)],check=True)
+                    "-I"+str(ROOT/"soh"),"-I"+str(ROOT/"combo"),"-I"+str(ROOT/"libultraship/include"),str(src),str(rain_file),"-o",str(out)],check=True)
     subprocess.run([str(out)],check=True,env={**os.environ,"ASAN_OPTIONS":"detect_leaks=0"})

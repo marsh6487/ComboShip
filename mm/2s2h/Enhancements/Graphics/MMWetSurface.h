@@ -18,6 +18,7 @@ void MMWetSurface_Reset(void);
 int MMWetSurface_Begin(struct PlayState* play, Gfx** cursor);
 void MMWetSurface_End(Gfx** cursor);
 void MMWetSurface_Draw(Gfx** cursor);
+void MMRainLens_Draw(struct PlayState* play, Gfx** cursor);
 int MMDynamicFog_Begin(struct PlayState* play, Gfx** cursor);
 void MMDynamicFog_End(Gfx** cursor);
 void MMDynamicFog_Draw(Gfx** cursor);

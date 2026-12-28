@@ -206,8 +206,9 @@ inline bool ValidateArchitecture(const char *backend, float material,
                                  const std::vector<unsigned char> &before,
                                  const std::vector<unsigned char> &wet,
                                  const std::vector<unsigned char> &clear,
-                                 const std::vector<unsigned char> &dry) {
-  unsigned surface = 0, affected = 0, leaks = 0, dryDamage = 0, otherDamage = 0;
+                                 const std::vector<unsigned char> &dry,
+                                 const std::vector<unsigned char> &contact) {
+  unsigned surface = 0, affected = 0, rainChanges = 0, leaks = 0, dryDamage = 0, otherDamage = 0;
   for (size_t i = 0; i < before.size(); i += 4) {
     const auto *b = before.data() + i;
     const auto *w = wet.data() + i;
@@ -215,17 +216,18 @@ inline bool ValidateArchitecture(const char *backend, float material,
         std::abs(int(b[2]) - 99) <= 1) {
       ++surface;
       affected += Delta(b, w) > 3;
-      leaks += Delta(w, clear.data() + i) > 1;
+      rainChanges += Delta(w, clear.data() + i) > 1;
+      leaks += Delta(w, contact.data() + i) > 1;
       dryDamage += Delta(b, dry.data() + i) > 1;
     } else {
       otherDamage += Delta(b, w) > 1;
     }
   }
-  const bool ok = surface > 1000 && affected * 100 >= surface * 95 && !leaks &&
+  const bool ok = surface > 1000 && affected * 100 >= surface * 95 && rainChanges > 10 && !leaks &&
                   !dryDamage && !otherDamage;
-  std::printf("%s %s architecture mat %.0f: %u/%u affected, %u "
-              "rain/time/contact leaks, %u dry changes, %u other changes\n",
-              ok ? "PASS" : "FAIL", backend, material, affected, surface, leaks,
+  std::printf("%s %s architecture mat %.0f: %u/%u affected, %u rain changes, %u "
+              "contact leaks, %u dry changes, %u other changes\n",
+              ok ? "PASS" : "FAIL", backend, material, affected, surface, rainChanges, leaks,
               dryDamage, otherDamage);
   return ok;
 }

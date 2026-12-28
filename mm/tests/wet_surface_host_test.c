@@ -1,4 +1,5 @@
 #include "global.h"
+#include "fast/FieldSurfaceMaterial.h"
 #include "render/FieldWetContactHost.h"
 
 extern int MMWetSurface_FootContact(PlayState* play, Player* player);
@@ -14,6 +15,7 @@ extern int MMWetSurface_FootContact(PlayState* play, Player* player);
 SaveContext gSaveContext;
 static RegEditor regs;
 RegEditor* gRegEditor = &regs;
+static int buildings, lens;
 static int option, density, suppress, season, fogOption, fogDensity;
 static u32 storm;
 static PlayState play;
@@ -26,6 +28,8 @@ static CollisionHeader fogCollision;
 static WaterBox fogBoxes[3];
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (strcmp(name, FIELD_WET_BUILDINGS_CVAR) == 0) return buildings;
+    if (strcmp(name, FIELD_RAIN_LENS_CVAR) == 0) return lens;
     if (strcmp(name, MM_WET_SURFACE_CVAR) == 0)
         return option;
     if (strcmp(name, MM_DYNAMIC_FOG_CVAR) == 0)
@@ -64,6 +68,7 @@ static void Init(void) {
     memset(info, 0, sizeof(info));
     memset(nodes, 0, sizeof(nodes));
     option = 1;
+    buildings = lens = 0;
     fogOption = 0;
     fogDensity = 85;
     density = suppress = 0;
@@ -108,7 +113,7 @@ static int Draw(void) {
     }
     REQUIRE((commands[0].words.w0 >> 24) == G_FIELD_GRASS);
     REQUIRE(Field(commands[0]) == 13 && Field(commands[1]) == 19 &&
-            Lo(commands[1]) ==
+            (Lo(commands[1]) & 255) ==
                 ((play.sceneId == SCENE_33ZORACITY || play.sceneId == SCENE_31MISAKI || play.sceneId == SCENE_35TAKI)
                      ? 6
                  : MMFieldEffects_IsClockTown(play.sceneId) ? 1
@@ -250,7 +255,7 @@ int main(void) {
     REQUIRE(Draw() == 4 && Wet() < 6 && Tick() == 1);
     play.sceneId = SCENE_00KEIKOKU;
     Step(1);
-    REQUIRE(Draw() == 4 && Lo(commands[1]) == 2 && Wet() > 0);
+    REQUIRE(Draw() == 4 && (Lo(commands[1]) & 255) == 2 && Wet() > 0);
     season = SEASON_WINTER;
     Step(1);
     REQUIRE(Draw() == 0);
@@ -275,6 +280,7 @@ int main(void) {
     Step(1);
     REQUIRE(Draw() == 0);
     option = 1;
+    buildings = lens = 0;
     Step(1);
     REQUIRE(Draw() == 4);
     play.actorCtx.actorLists[ACTORCAT_PLAYER].first = NULL;
@@ -397,6 +403,41 @@ int main(void) {
     puts("PASS MM interactive fog host: independent option, signed player/water/light packets, scoped clock and attack "
          "edges");
 
+    // Building wetness and rain lens are independent of ground puddles.
+    Init();
+    option = 0;
+    buildings = 1;
+    lens = 1;
+    density = 45;
+    Step(100);
+    REQUIRE(Draw() == 4 && Wet() > 0 && (Lo(commands[1]) & FIELD_WET_BUILDINGS) &&
+            !(Lo(commands[1]) & FIELD_WET_GROUND));
+    for (int i = 0; i < 5; ++i) {
+        play.sceneId = districts[i];
+        Step(100);
+        REQUIRE(MMFieldEffects_IsClockTown(play.sceneId) && MMFieldEffects_IsOutdoorScene(play.sceneId));
+        REQUIRE(Draw() == 4 && Wet() > 0 && (Lo(commands[1]) & 255) == 1 &&
+                (Lo(commands[1]) & FIELD_WET_EXPLICIT) && (Lo(commands[1]) & FIELD_WET_BUILDINGS) &&
+                !(Lo(commands[1]) & FIELD_WET_GROUND));
+    }
+    puts("PASS independent building wetness packet in all four Clock Town districts and Laundry Pool");
+    Gfx* lensCursor = commands;
+    MMRainLens_Draw(&play, &lensCursor);
+    REQUIRE(lensCursor == commands + 1 && Field(commands[0]) == FIELD_RAIN_LENS);
+    lens = 0;
+    lensCursor = commands;
+    MMRainLens_Draw(&play, &lensCursor);
+    REQUIRE(lensCursor == commands);
+    buildings = 0;
+    Step(1);
+    REQUIRE(Draw() == 0);
+    buildings = lens = 1;
+    play.sceneId = SCENE_INSIDETOWER;
+    Step(1);
+    REQUIRE(Draw() == 0);
+    lensCursor = commands;
+    MMRainLens_Draw(&play, &lensCursor);
+    REQUIRE(lensCursor == commands);
     puts("PASS MM wet surface host: rain presentation, accumulated wetness and drying, pause/replay, light packets and "
          "floor scope, scene resets");
     return 0;

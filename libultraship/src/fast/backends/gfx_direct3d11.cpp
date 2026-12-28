@@ -968,7 +968,12 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     }
     D3D11_TEXTURE2D_DESC desc{};
     dst.texture->GetDesc(&desc);
-    if (!batch.lightMode && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
+    // MSAA resolve is necessarily full-frame on D3D11; use the analytic
+    // lens fallback in that case instead of adding that cost for tiny drops.
+    const auto lensCopies=ms ? FieldWater::LensCopies{} :
+        FieldWater::LensSnapshotRects(batch,int(desc.Width),int(desc.Height),true);
+    const bool lens=lensCopies.count!=0;
+    if ((!batch.lightMode || lens) && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
         w.scene.Reset();
         w.color.Reset();
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -1004,6 +1009,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         !FieldWater::EnsureReceiverBuffer(mDevice.Get(), w.vb, batch.vertices.size()))
         return false;
     auto u = batch.params;
+    if (batch.LensMode() && !lens) u.fog[3]=-1.f;
     u.Target(float(desc.Width), float(desc.Height), true);
     if (!upload(w.vb.Get(), batch.vertices.data(), sizeof(FieldWater::Vertex)*batch.vertices.size()) ||
         !upload(w.cb.Get(), &u, sizeof(u))) return false;
@@ -1034,9 +1040,17 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     mContext->OMGetBlendState(blend.GetAddressOf(), factor, &mask);
     mContext->RSGetState(raster.GetAddressOf());
 
-    if (!batch.lightMode) {
+    if (!batch.lightMode || lens) {
         mContext->OMSetRenderTargets(0, nullptr, nullptr);
-        if (ms) {
+        if (lens) {
+            // Copy only bounded bead rectangles. Trails do not sample scene
+            // color, and the native depth target remains untouched.
+            for(unsigned i=0;i<lensCopies.count;++i) {
+                const auto& r=lensCopies.rects[i];
+                const D3D11_BOX region{UINT(r.x0),UINT(r.y0),0,UINT(r.x1),UINT(r.y1),1};
+                mContext->CopySubresourceRegion(w.color.Get(),0,region.left,region.top,0,dst.texture.Get(),0,&region);
+            }
+        } else if (ms) {
             // D3D11 resolves multisampled resources as a whole subresource.
             mContext->ResolveSubresource(w.color.Get(), 0, dst.texture.Get(), 0, w.format);
         } else {
@@ -1049,7 +1063,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
                                                 &region);
             }
         }
-        mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), w.readDepth.Get());
+        mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(),
+                                     lens ? fb.depth_stencil_view.Get() : w.readDepth.Get());
     }
     mContext->OMSetDepthStencilState(fog?w.noDepth.Get():w.depth.Get(), 0);
     mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
@@ -1061,7 +1076,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     UINT vertexSize = sizeof(FieldWater::Vertex), zero = 0;
     mContext->IASetVertexBuffers(0, 1, w.vb.GetAddressOf(), &vertexSize, &zero);
     mContext->PSSetConstantBuffers(0, 1, w.cb.GetAddressOf());
-    ID3D11ShaderResourceView* views[] = { batch.lightMode ? nullptr : w.scene.Get(),
+    ID3D11ShaderResourceView* views[] = { (batch.lightMode && !lens) ? nullptr : w.scene.Get(),
                                           batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get(),
                                           fog ? w.fogGrid.Get() : nullptr };
     ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };

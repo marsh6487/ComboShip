@@ -78,6 +78,8 @@ struct GLPass {
     struct State {
         GLint prog, array, vbo, active, tex[4], read, draw, func;
         GLboolean blend, depth, mask, scissor, decal, stencil, cull;
+        GLint factors[4], equations[2];
+        bool restoreBlend=false;
         State() {
             glGetIntegerv(GL_CURRENT_PROGRAM,&prog); glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&array);
             glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&vbo); glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
@@ -90,7 +92,19 @@ struct GLPass {
             }
         }
         static void Set(GLenum key, bool value) { if (value) glEnable(key); else glDisable(key); }
+        void OverlayBlend() {
+            glGetIntegerv(GL_BLEND_SRC_RGB,&factors[0]); glGetIntegerv(GL_BLEND_DST_RGB,&factors[1]);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA,&factors[2]); glGetIntegerv(GL_BLEND_DST_ALPHA,&factors[3]);
+            glGetIntegerv(GL_BLEND_EQUATION_RGB,&equations[0]); glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&equations[1]);
+            glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);
+            glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            restoreBlend=true;
+        }
         ~State() {
+            if (restoreBlend) {
+                glBlendEquationSeparate(equations[0],equations[1]);
+                glBlendFuncSeparate(factors[0],factors[1],factors[2],factors[3]);
+            }
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw); glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
             glUseProgram(prog); glBindVertexArray(array); glBindBuffer(GL_ARRAY_BUFFER,vbo);
             for(int i=0;i<4;++i) { glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,tex[i]); }
@@ -123,7 +137,9 @@ struct GLPass {
                 glTexSubImage2D(GL_TEXTURE_2D,0,0,0,FogTile,FogTile,GL_RGBA,GL_FLOAT,b.fogGrid.data());
             }
         }
-        if (!b.lightMode) {
+        const auto lensCopies=LensSnapshotRects(b,w,h,false);
+        const bool lens=lensCopies.count!=0;
+        if (!b.lightMode || lens) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER,saved.draw);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
             if (width!=w || height!=h) {
@@ -137,17 +153,26 @@ struct GLPass {
                 width=w; height=h;
             }
             glDisable(GL_SCISSOR_TEST);
-            const auto box=LocalSnapshotBounds(b,w,h,false);
-            glBlitFramebuffer(box.x0,box.y0,box.x1,box.y1,box.x0,box.y0,box.x1,box.y1,
-                              GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+            if(lens) {
+                for(unsigned i=0;i<lensCopies.count;++i) {
+                    const auto& r=lensCopies.rects[i];
+                    glBlitFramebuffer(r.x0,r.y0,r.x1,r.y1,r.x0,r.y0,r.x1,r.y1,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+                }
+            } else {
+                const auto box=LocalSnapshotBounds(b,w,h,false);
+                glBlitFramebuffer(box.x0,box.y0,box.x1,box.y1,box.x0,box.y0,box.x1,box.y1,
+                                  GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
+            }
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,saved.draw);
             State::Set(GL_SCISSOR_TEST,saved.scissor);
         }
         State::Set(GL_BLEND,b.lightMode);
+        if (b.lightMode && b.vertices.front().material>12.5f) saved.OverlayBlend();
         glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE); glDisable(GL_POLYGON_OFFSET_FILL);
         State::Set(GL_DEPTH_TEST,!fog); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
         glUseProgram(fog?fogProgram:program);
         auto u=b.params;
+        if (b.LensMode() && !lens) u.fog[3]=-1.f;
         // Inverted GL targets flip clip Y but keep the viewport origin.
         u.Target(float(w),float(h),false);
         if (invertY) u.viewport[3]*=-1;

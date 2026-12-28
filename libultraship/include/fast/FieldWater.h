@@ -123,6 +123,7 @@ struct Batch {
     // Optional fullscreen fog receiver grid (height, water openness, validity, wake).
     std::vector<std::array<float,4>> fogGrid;
     bool FogMode() const { return params.fog[3]>2.5f && fogGrid.size()==FogTile*FogTile; }
+    bool LensMode() const { return lightMode && params.fog[3]==-2.f; }
     uint64_t slots = 0;
     bool active = false;
     bool reflect = true, lightMode = false;
@@ -336,6 +337,56 @@ struct SnapshotRect {
     int x0, y0, x1, y1;
     bool Full(int w,int h) const { return x0==0 && y0==0 && x1==w && y1==h; }
 };
+// Refractive camera beads only sample a few pixels beyond their own quad.
+// Copy those disjoint color regions, not the depth buffer or a full screen.
+// Invalid or excessive coverage falls back to the analytic drop shader.
+struct LensCopies {
+    std::array<SnapshotRect,16> rects{};
+    unsigned count=0;
+    int64_t pixels=0;
+};
+inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool topLeft) {
+    LensCopies out;
+    if (!b.LensMode() || width<=0 || height<=0 || b.vertices.size()%6!=0) return out;
+    const auto& vp=b.params.viewport;
+    if (!(vp[2]>0.f && vp[3]>0.f && std::isfinite(vp[0]+vp[1]+vp[2]+vp[3]))) return out;
+    // GLSL/HLSL lens displacement is capped to this amount plus filtering.
+    const float pad=std::ceil(std::clamp(float(height)*.008f,.5f,8.f))+2.f;
+    for(size_t first=0;first<b.vertices.size();first+=6) {
+        if (b.vertices[first].material!=14.f) continue; // trails need no snapshot
+        float xmin=float(width),ymin=float(height),xmax=0.f,ymax=0.f;
+        for(size_t i=first;i<first+6;++i) {
+            const auto& v=b.vertices[i];
+            if(v.material!=14.f || v.clip[3]!=1.f || !std::isfinite(v.clip[0]+v.clip[1])) return {};
+            const float x=vp[0]+(.5f+.5f*v.clip[0])*vp[2];
+            const float y0=vp[1]+(.5f+.5f*v.clip[1])*vp[3];
+            const float y=topLeft?float(height)-y0:y0;
+            xmin=std::min(xmin,x);xmax=std::max(xmax,x);
+            ymin=std::min(ymin,y);ymax=std::max(ymax,y);
+        }
+        SnapshotRect box{int(std::floor(std::clamp(xmin-pad,0.f,float(width)))),
+                         int(std::floor(std::clamp(ymin-pad,0.f,float(height)))),
+                         int(std::ceil(std::clamp(xmax+pad,0.f,float(width)))),
+                         int(std::ceil(std::clamp(ymax+pad,0.f,float(height))))};
+        if(box.x0>=box.x1 || box.y0>=box.y1) continue;
+        // Coalesce overlapping copies, never bridge distant peripheral drops.
+        for(unsigned j=0;j<out.count;) {
+            const auto& r=out.rects[j];
+            if(box.x0<=r.x1 && box.x1>=r.x0 && box.y0<=r.y1 && box.y1>=r.y0) {
+                box={std::min(box.x0,r.x0),std::min(box.y0,r.y0),std::max(box.x1,r.x1),std::max(box.y1,r.y1)};
+                out.rects[j]=out.rects[--out.count]; j=0;
+            } else ++j;
+        }
+        if(out.count==out.rects.size()) return {};
+        out.rects[out.count++]=box;
+    }
+    for(unsigned i=0;i<out.count;++i) {
+        const auto& r=out.rects[i];
+        out.pixels+=int64_t(r.x1-r.x0)*(r.y1-r.y0);
+    }
+    if(out.pixels*10>int64_t(width)*height) return {}; // bounded budget, no full snapshot fallback
+    return out;
+}
 inline SnapshotRect LocalSnapshotBounds(const Batch& b,int width,int height,bool topLeft) {
     const SnapshotRect full{0,0,width,height};
     if (width<=0 || height<=0 || b.vertices.empty() || b.FogMode()) return full;

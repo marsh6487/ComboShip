@@ -105,15 +105,15 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
     return surface_scene
 
 
-def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
+def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=None,resolution=None,pitch=None):
     """Render the production ice/fall shader on original geometric receivers.
     A simple analytic color/depth snapshot stands in for the native scene.
     Test depth preservation, static frozen detail and moving falling water.
     """
     import numpy as np
-    w,h=(640,432) if preview or motion else (192,144)
+    w,h=resolution or ((640,432) if preview or motion else (192,144))
     eye=np.array([0.,-4.8,2.25])
-    forward=np.array([0.,1.,-.16]); forward/=np.linalg.norm(forward)
+    forward=np.array([0.,1.,-.16 if pitch is None else -pitch]); forward/=np.linalg.norm(forward)
     right=np.array([1.,0.,0.]); up=np.cross(right,forward)
     sx,sy=1.35*h/w,1.35
     near,far=.1,100.; A=(far+near)/(far-near); Bz=-2*far*near/(far-near)
@@ -135,6 +135,21 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     # Generic pale, authored-style base surface, not a texture from a game.
     ice_base=np.array([94.,136.,157.])+(np.sin(pos[...,0]*3.8+pos[...,1]*4.4)*7+
                  np.sin(pos[...,0]*12.6-pos[...,1]*8.2)*4)[...,None]
+    if material_texture is not None:
+        # Optional visual review plate: sample the user's approved crystal
+        # floor texture in world space. The regression above remains asset
+        # independent; this does not pack it into any runtime or CI source.
+        tex=np.asarray(material_texture,dtype=np.float32)[...,:3]
+        th,tw=tex.shape[:2]
+        u=pos[...,0]*.26*tw; v=pos[...,1]*.26*th
+        i=np.floor(u).astype(int); j=np.floor(v).astype(int)
+        fx=(u-i)[...,None]; fy=(v-j)[...,None]
+        ice_base=(tex[j%th,i%tw]*(1-fx)*(1-fy)+tex[j%th,(i+1)%tw]*fx*(1-fy)+
+                  tex[(j+1)%th,i%tw]*(1-fx)*fy+tex[(j+1)%th,(i+1)%tw]*fx*fy)
+        # Use the supplied material as the underlying color; dim it in
+        # deeper parts of this original test plane to assess transmission.
+        shade=.72+.25*np.sin(pos[...,0]*.85+pos[...,1]*.96)**2
+        ice_base*=shade[...,None]
     rgb[ledge,:3]=np.clip(ice_base[ledge],0,255).astype(np.uint8)
     stone=np.array([68.,88.,106.])+(np.sin(backpos[...,0]*14+backpos[...,2]*6)*6+
             np.sin(backpos[...,0]*29-backpos[...,2]*11)*3)[...,None]
@@ -266,6 +281,7 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     # rely on reconstructed camera position in this case either.
     verts[:6,7]=4.
     g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    translucent_normal=draw(.5)
     params[0,:3]-=forward*.24
     translucent=draw(.5)
     assert np.count_nonzero((np.max(abs(translucent-base),axis=-1)>4)&clear_ice)>int(clear_ice.sum()*.70)
@@ -336,7 +352,7 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None):
     g("DeleteTextures",None,I,P)(2,attachments)
     g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va))
     g("DeleteTextures",None,I,P)(3,textures)
-    return dict(w=w,h=h,eye=eye,right=right,up=up,forward=forward,sx=sx,sy=sy,dirs=dirs,A=A,Bz=Bz,depth=depth,base=a)
+    return dict(w=w,h=h,eye=eye,right=right,up=up,forward=forward,sx=sx,sy=sy,dirs=dirs,A=A,Bz=Bz,depth=depth,base=a,native=base,translucent=translucent_normal,ice_mask=clear_ice)
 
 
 def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
@@ -796,7 +812,11 @@ def architecture_fixture(g,prog,waves,preview=None):
         if material==2. and slope>=.7:
             assert motion>10 and impacts>10, f"{title}: floor rain motion missing"
         else:
-            assert np.array_equal(wet[central],rain[central]) and np.array_equal(rain[central],later[central]), f"{title}: horizontal ripple/contact leakage"
+            if material >= 10.:
+                assert motion>10 and impacts>10, f"{title}: gravity-directed runoff missing"
+                assert np.array_equal(later[central],draw(1.,1.,1.1,False)[central]), f"{title}: horizontal contact leakage"
+            else:
+                assert np.array_equal(wet[central],rain[central]) and np.array_equal(rain[central],later[central]), f"{title}: horizontal ripple/contact leakage"
             assert np.percentile((wet-dry)[central],95)<20, f"{title}: bleached texture"
             assert wet[central].mean()<dry[central].mean(), f"{title}: albedo not rain-darkened"
             if material>=10.:
@@ -1056,7 +1076,7 @@ def main():
         d = Path(d)
         # Keep native-independent contact, vegetation and fog packet/geometry
         # regressions on the existing environmental shader CI entry point.
-        for name in ("wet_contact_test", "grass_lod_test", "fog_near_capture_test"):
+        for name in ("wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
             test=d/name
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O2",
                             "-I"+str(ROOT), "-I"+str(ROOT/"libultraship/include"),

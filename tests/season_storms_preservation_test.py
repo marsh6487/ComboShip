@@ -261,6 +261,12 @@ def program(read):
         "SeasonWeather_SeasonForPlay", "SeasonWeather_Reset", "SeasonWeather_Update"))
     cicadas = (read("combo/audio/SummerCicadas.h").replace("#pragma once", "")
                if "SummerCicadas::kEnabledCvar" in controller else "")
+    market = ""
+    if "MarketWeather_IsExterior" in controller:
+        # Use the actual scene IDs and helper in the extracted controller.
+        market = ("\n#define DEFINE_SCENE(_0,_1,scene,_3,_4,_5) scene,\nenum SceneID : int {\n" +
+                  read("soh/include/tables/scene_table.h") + "\n};\n#undef DEFINE_SCENE\n" +
+                  read("soh/mods/market_weather.h").replace("#pragma once", ""))
     bridge = function(read(ROD), "Seasons_ApplyWeather", True)
     native = "\n".join(function(read(path), name, True) for path, name in (
         (GROTTO,"DoorAna_SetupAction"),(GROTTO,"DoorAna_WaitClosed"),
@@ -271,7 +277,7 @@ def program(read):
         (BEAN,"ObjBean_WaitForWater"),(FU,"func_80A1DB60"),(GATES,"Seasons_UpdateGates")))
     call = "Seasons_ApplyWeather(&play, static_cast<u8>(savedSeason))" if ", u8 season)" in bridge else "Seasons_ApplyWeather(&play)"
     return ("#define GLOBAL_OUTDOOR_RAIN_TEST\n" + policy + rain_header + cicadas + event_defines + "\n" + storm_defines + "\n" +
-            PREFIX + pure + flags + event + state + controller + bridge + native +
+            PREFIX + market + pure + flags + event + state + controller + bridge + native +
             MAIN.replace("ROD_CALL", call))
 
 

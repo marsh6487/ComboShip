@@ -1588,6 +1588,7 @@ void Play_DrawMain(PlayState* this) {
             if (drawDynamicFog) {
                 MMDynamicFog_Draw(&POLY_XLU_DISP);
             }
+            MMRainLens_Draw(this, &POLY_XLU_DISP);
 
             if (1) {
                 if (!this->envCtx.sunDisabled) {

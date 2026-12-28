@@ -1,4 +1,5 @@
 #include "MMWetSurface.h"
+#include "fast/FieldSurfaceMaterial.h"
 #include "global.h"
 #include "MMFieldEffects.h"
 #include "../../../../combo/render/FieldFogHost.h"
@@ -41,6 +42,11 @@ static int EligibleForContext(const PlayState* play, int damp) {
 
 static int Eligible(const PlayState* play) {
     return CVarGetInteger(MM_WET_SURFACE_CVAR, 0) && EligibleForContext(play, 1);
+}
+
+static int BuildingEligible(const PlayState* play) {
+    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && EligibleForContext(play, 0) &&
+           !NaturallyDamp(play->sceneId);
 }
 
 static int FogEligible(const PlayState* play) {
@@ -175,7 +181,7 @@ void MMWetSurface_Update(PlayState* play) {
     } else {
         FieldFogHost_Reset(&sFieldFog);
     }
-    if (!Eligible(play)) {
+    if (!Eligible(play) && !BuildingEligible(play)) {
         FieldWetContact_Reset(&sWetContact);
         memset(&sState, 0, sizeof(sState));
         return;
@@ -188,7 +194,8 @@ void MMWetSurface_Update(PlayState* play) {
         sState.scene = play->sceneId;
         sState.room = play->roomCtx.curRoom.num;
     }
-    FieldWetContact_Scope(&sWetContact, play, play->sceneId, play->roomCtx.curRoom.num);
+    if (Eligible(play)) FieldWetContact_Scope(&sWetContact, play, play->sceneId, play->roomCtx.curRoom.num);
+    else FieldWetContact_Reset(&sWetContact);
     if (IS_PAUSED(&play->pauseCtx) || IREG(72) != 0 ||
         (sState.frameValid && play->gameplayFrames == sState.lastFrame)) {
         return;
@@ -259,7 +266,8 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         }
         gSPFieldGrass((*cursor)++, 9, mode, play->sceneId);
     }
-    if (!cursor || !*cursor || !Eligible(play) || sState.owner != play || sState.scene != play->sceneId ||
+    const int ground = Eligible(play), buildings = BuildingEligible(play);
+    if (!cursor || !*cursor || (!ground && !buildings) || sState.owner != play || sState.scene != play->sceneId ||
         sState.room != play->roomCtx.curRoom.num) {
         return false;
     }
@@ -274,12 +282,12 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         return false;
     }
     gSPFieldGrass((*cursor)++, 13, wet | ((u16)sState.rain << 8), sState.ticks60 / 3);
-    gSPFieldGrass((*cursor)++, 19,
-                  NaturallyDamp(play->sceneId)                ? 6
-                  : MMFieldEffects_IsClockTown(play->sceneId) ? 1
-                                                              : 2,
-                  (u32)floor);
-    for (unsigned i = 0; i < 2; ++i) {
+    const u16 mode = NaturallyDamp(play->sceneId) ? 6 : MMFieldEffects_IsClockTown(play->sceneId) ? 1 : 2;
+    const u16 receiverFlags = mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) |
+                                             (buildings ? FIELD_WET_BUILDINGS : 0)
+                                       : 0;
+    gSPFieldGrass((*cursor)++, 19, mode | receiverFlags, (u32)floor);
+    for (unsigned i = 0; ground && i < 2; ++i) {
         const FieldWetImpact* impact = &sWetContact.impact[i];
         const unsigned age = FieldWetContact_Age(impact, sState.ticks60 / 3);
         if (age < FIELD_WET_CONTACT_LIFETIME) {
@@ -297,6 +305,15 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         gSPFieldGrass((*cursor)++, 16, i, ((u32)light->color[0] << 16) | ((u32)light->color[1] << 8) | light->color[2]);
     }
     return true;
+}
+
+void MMRainLens_Draw(PlayState* play, Gfx** cursor) {
+    if (!cursor || !*cursor || !CVarGetInteger(FIELD_RAIN_LENS_CVAR, 0) || !EligibleForContext(play, 1) ||
+        IS_PAUSED(&play->pauseCtx) || IREG(72) != 0 || MMWeather_SeasonForPlay(play) == SEASON_WINTER)
+        return;
+    const u8 rain = Rain(play);
+    if (rain)
+        gSPFieldGrass((*cursor)++, FIELD_RAIN_LENS, rain, play->gameplayFrames);
 }
 
 void MMWetSurface_End(Gfx** cursor) {

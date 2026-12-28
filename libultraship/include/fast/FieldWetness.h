@@ -1,6 +1,7 @@
 #pragma once
 #include "fast/FieldGrass.h"
 #include "fast/FieldWater.h"
+#include "fast/FieldRainRunoff.h"
 #include <array>
 #include <cmath>
 #include <string_view>
@@ -9,7 +10,7 @@ namespace Fast::FieldWetness {
 // Material identities 10/11 are also shader receiver classes. 12 is
 // capture-only: an opaque, unnamed MM outdoor texture stays porous on the
 // ground, but can receive architecture film on a steep face.
-inline constexpr unsigned WallFilm = 10, RoofFilm = 11, OutdoorUnknown = 12;
+inline constexpr unsigned WallFilm = 10, RoofFilm = 11, OutdoorUnknown = 12, BuildingUnknown = 15;
 // The host brackets static opaque scene/room draws only. Resource identity,
 // slope and floor-height restrict which of those polygons can receive a film.
 // No generic actor, object, water or UI texture can enter this pass.
@@ -114,8 +115,8 @@ inline unsigned Material(std::string_view path, unsigned mode) {
     const bool wall = named("wall") || named("kabe") || named("plaster");
     // Wood is wettable on identified architecture, not on arbitrary foliage
     // or decorative props. Preserve the exact ground texture allowlist.
-    if (named("wood") && !wall && !roof)
-        return 0;
+    const bool woodOnly = named("wood") && !wall && !roof;
+    if (woodOnly && !urban) return 0;
     if (FieldGrass::IsGround(path,mm)) return 1;
     if (named("grass") || named("turf"))
         return 0;
@@ -142,7 +143,7 @@ inline unsigned Material(std::string_view path, unsigned mode) {
         if (!market) return 0;
         if (const auto kind = architecture())
             return kind;
-        return dirt ? 3 : 2;
+        return woodOnly ? BuildingUnknown : dirt ? 3 : 2;
     }
     if (contains("Z2_BACKTOWNTex_007A40") || contains("Z2_ALLEYTex_006AE0") ||
         contains("Z2_ALLEYTex_008100") || contains("Z2_00KEIKOKUTex_034098") ||
@@ -156,7 +157,7 @@ inline unsigned Material(std::string_view path, unsigned mode) {
             return 0;
         if (const auto kind = architecture())
             return kind;
-        return dirt ? 3 : 2;
+        return woodOnly ? BuildingUnknown : dirt ? 3 : 2;
     }
     // Outdoor MM offset names cannot identify roof vs. ground. Retain the
     // porous floor class at replay; only eligible architectural slopes get
@@ -188,6 +189,18 @@ inline unsigned Material(std::string_view path, unsigned mode) {
 
 struct Capture {
     FieldWater::Batch batch;
+    FieldWater::Batch buildings, runoff;
+    FieldRain::Eaves eaves;
+    bool explicitReceivers = false, groundEnabled = true, buildingsEnabled = true;
+    static constexpr size_t MaxBuildingTriangles=8192;
+    bool IsBuilding(unsigned material) const { return material==WallFilm || material==RoofFilm; }
+    bool EnabledReceiver(unsigned material) const {
+        if (!material) return false;
+        if (!explicitReceivers) return true;
+        return IsBuilding(material) ? buildingsEnabled && batch.params.wetness[0]>0.f &&
+                                      buildings.vertices.size()<MaxBuildingTriangles*3 :
+                                      groundEnabled && batch.vertices.size()<FieldWater::MaxWetTriangles*3;
+    }
     bool open = false, closed = false, clockTown = false, hasFloor = false, hasCamera = false;
     unsigned materialMode = 0;
     float floor = 0;
@@ -206,6 +219,8 @@ struct Capture {
     void ResetScope() {
         open = closed = clockTown = hasFloor = hasCamera = false;
         materialMode = 0;
+        explicitReceivers=false; groundEnabled=buildingsEnabled=true;
+        buildings.Reset(); runoff.Reset(); eaves.Reset();
         lightFields.fill(0);
         batch.Reset();
         batch.params = {};
@@ -222,9 +237,12 @@ struct Capture {
         batch.params.wetness[1] = frameRain;
     }
     void Floor(unsigned mode, int32_t value) {
-        if (!open || hasCamera || mode > 6 || value < -32767 || value > 32767) return;
-        materialMode = mode;
-        clockTown = mode == 1 || mode == 3;
+        if (!open || hasCamera || (mode & 255u) > 6 || (mode & ~0x7ffu) || value < -32767 || value > 32767) return;
+        materialMode = mode & 255u;
+        explicitReceivers = materialMode<4 && (mode & FIELD_WET_EXPLICIT);
+        groundEnabled = !explicitReceivers || (mode & FIELD_WET_GROUND);
+        buildingsEnabled = !explicitReceivers || (mode & FIELD_WET_BUILDINGS);
+        clockTown = materialMode == 1 || materialMode == 3;
         floor = float(value);
         hasFloor = true;
     }
@@ -279,7 +297,8 @@ struct Capture {
     }
     bool WantsSurface() const {
         return open && hasFloor && (batch.params.wetness[0] > 0 || HasLights()) &&
-            batch.vertices.size() < FieldWater::MaxWetTriangles*3;
+            (batch.vertices.size() < FieldWater::MaxWetTriangles*3 ||
+             (explicitReceivers && buildingsEnabled && buildings.vertices.size()<MaxBuildingTriangles*3));
     }
     template <typename V> bool Eligible(const V& a,const V& b,const V& c,unsigned material) const {
         if (!material || !WantsSurface()) return false;
@@ -320,7 +339,7 @@ struct Capture {
                    (lateral>4.f*ny*ny ? lateral>.0001f :
                     ny*ny>.0001f && lateral<=.12f*ny*ny && hi<=floor+120.f);
         }
-        return ExteriorReceiver(a, b, c, material) != 0;
+        return EnabledReceiver(ExteriorReceiver(a, b, c, material));
     }
     // Return a replay class using the native world-space normal (Y is up).
     // Winding is not consistent across room/HD meshes, so use its squared
@@ -343,10 +362,20 @@ struct Capture {
             lo <= floor + band && hi >= floor - band && (!clockTown || (hi <= floor + 90.f && lo >= floor - 135.f));
         if (material == WallFilm || material == RoofFilm)
             return material;
+        if (material == BuildingUnknown && !explicitReceivers) return 0;
+        // Generic exterior wood must never become a ground receiver. An
+        // elevated angled wood face is a roof even inside the legacy floor band.
+        if (material == BuildingUnknown && lo > floor + 90.f && slope2 >= .04f && slope2 < .99f)
+            return RoofFilm;
+        // Broad Market floor band also contains elevated pitched rooftops.
+        // Only redirect steeply elevated masonry when the new option is on.
+        if (explicitReceivers && buildingsEnabled && material == 2u &&
+            lo > floor + 180.f && slope2 >= .04f && slope2 < .85f)
+            return RoofFilm;
         if (slope2 >= .49f && nearFloor)
-            return material == OutdoorUnknown ? 3u : material;
+            return material == BuildingUnknown ? 0u : material == OutdoorUnknown ? 3u : material;
         // Grass and explicitly porous ground never become shiny walls.
-        if (material != 2u && material != OutdoorUnknown)
+        if (material != 2u && material != OutdoorUnknown && material != BuildingUnknown)
             return 0;
         if (slope2 < .04f)
             return WallFilm;
@@ -374,14 +403,34 @@ struct Capture {
         return hasCamera && batch.params.viewport[0]==view.x && batch.params.viewport[1]==view.y &&
                batch.params.viewport[2]==view.width && batch.params.viewport[3]==view.height;
     }
+    bool WantsEaves() const {
+        return open && explicitReceivers && buildingsEnabled && hasFloor && materialMode<4 &&
+               batch.params.wetness[0]>.09f && batch.params.wetness[1]>.06f &&
+               eaves.edges.size()+3<=FieldRain::Eaves::MaxEdges;
+    }
     template <typename V>
-    void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d) {
-        if (!hasCamera || batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
+    void RecordEave(const V& a, const V& b, const V& c, unsigned material, bool invertY, bool d3d,
+                    const FieldWater::ReceiverScissor& scissor) {
+        if (!WantsEaves() || !hasCamera || scissor.width<=0 || scissor.height<=0 ||
+            std::min({a.wy,b.wy,c.wy})<=floor+90.f) return;
+        std::array<float,4> normal{};
+        if (ExteriorReceiver(a,b,c,material,&normal)==RoofFilm &&
+            normal[1]*normal[1]>.04f*normal[3] && normal[1]*normal[1]<.99f*normal[3])
+            eaves.Add(a,b,c,scissor,invertY,d3d);
+    }
+    template <typename V>
+    void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d,
+             const FieldWater::ReceiverScissor& scissor = {}) {
+        if (!hasCamera) return;
+        if (!explicitReceivers && batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
         if (materialMode < 4) {
             std::array<float, 4> normal{};
             material = ExteriorReceiver(a, b, c, material, &normal);
-            if (!material)
+            if (!EnabledReceiver(material))
                 return;
+            // Capture the sloped upper roof boundary before rejecting a
+            // back-facing roof film. Drips can be visible from below.
+            if (material==RoofFilm) RecordEave(a,b,c,material,invertY,d3d,scissor);
             // Reject the underside of tilted/near-horizontal receivers, not
             // an entire roof just because it is higher than the camera.
             // Orient the geometric normal upwards, independent of winding.
@@ -419,15 +468,38 @@ struct Capture {
                 material = 9u;
             }
         }
-        batch.Add(a,invertY,d3d,float(material));
-        batch.Add(b,invertY,d3d,float(material));
-        batch.Add(c,invertY,d3d,float(material));
+        auto& target = explicitReceivers && IsBuilding(material) ? buildings : batch;
+        if (target.vertices.size()+3 > (IsBuilding(material) && explicitReceivers ? MaxBuildingTriangles :
+                                         FieldWater::MaxWetTriangles)*3) return;
+        size_t first=target.vertices.size();
+        target.Add(a,invertY,d3d,float(material));
+        target.Add(b,invertY,d3d,float(material));
+        target.Add(c,invertY,d3d,float(material));
+        if (&target==&buildings) target.RecordReceiverScissor(first,scissor);
     }
     void End() { closed=open; open=false; }
     bool Ready() {
-        if (!closed || !hasCamera || batch.vertices.empty()) return false;
+        if (!closed || !hasCamera) return false;
+        // Ground and ice keep their accepted budget. Architecture occupies
+        // only the remaining receiver capacity, with its own small ceiling.
+        const size_t count=std::min(buildings.vertices.size(),FieldWater::MaxWetTriangles*3-batch.vertices.size());
+        if(count) {
+            const size_t first=batch.vertices.size();
+            batch.vertices.insert(batch.vertices.end(),buildings.vertices.begin(),buildings.vertices.begin()+count);
+            for(auto range:buildings.receiverRanges) {
+                if(range.first>=count) break;
+                range.count=std::min(range.count,count-range.first); range.first+=first;
+                batch.receiverRanges.push_back(range);
+            }
+        }
+        buildings.Reset();
         for (unsigned i=0;i<4;++i) if (lightFields[i]!=7) batch.params.lightPosition[i][3]=0;
-        return batch.params.wetness[0]>0 || HasLights();
+        return !batch.vertices.empty() && (batch.params.wetness[0]>0 || HasLights());
+    }
+    bool RunoffReady() {
+        if(!closed || !hasCamera || !explicitReceivers || !buildingsEnabled) return false;
+        eaves.Build(batch.params,runoff);
+        return !runoff.vertices.empty();
     }
 };
 } // namespace Fast::FieldWetness

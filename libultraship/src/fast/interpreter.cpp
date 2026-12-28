@@ -2406,6 +2406,39 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         }
     }
 
+    // Roof edges remain physical runoff sources even when the roof's
+    // upper face is hidden by backface/frustum culling in third person.
+    // Capture only depth-writing static room geometry; never replay the
+    // culled triangles themselves or change their native culling.
+    auto captureCulledEave = [&]() {
+        if (!mFieldWetness.WantsEaves() || mFbActive || is_rect || mHydromancerMode ||
+            !mShaderStack.empty() || !mRsp->modelview_matrix_stack_size ||
+            !(mRsp->geometry_mode & G_ZBUFFER) ||
+            (!mModelOpacity.empty() && mModelOpacity.back()<1.f)) return;
+        const uint32_t mode=mRdp->other_mode_l;
+        const bool blended=((mode & (3U<<20))==(G_BL_CLR_MEM<<20) && (mode & (3U<<16))==(G_BL_1MA<<16)) ||
+                           ((mode & (3U<<22))==(G_BL_CLR_MEM<<22) && (mode & (3U<<18))==(G_BL_1MA<<18));
+        const bool invisible=(mode & (3U<<24))==(G_BL_0<<24) && (mode & (3U<<20))==(G_BL_CLR_MEM<<20);
+        if (blended || invisible || (mode & (Z_CMP|Z_UPD))!=(Z_CMP|Z_UPD) ||
+            (mode & (G_ZS_PRIM|CVG_X_ALPHA)) || (mode & (3U<<G_MDSFT_ALPHACOMPARE)) ||
+            (mode & ZMODE_DEC)==ZMODE_DEC) return;
+        auto& meta=mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index].raw_tex_metadata;
+        const unsigned family=mFieldWetness.materialMode+1;
+        if (meta.wetSurfaceFamily!=family) {
+            const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
+            meta.wetSurfaceMaterial=init ? FieldWetness::Material(init->Path,mFieldWetness.materialMode) : 0;
+            meta.wetSurfaceFamily=family;
+        }
+        const auto material=meta.wetSurfaceMaterial;
+        if (!material || !mFieldWetness.Eligible(*v1,*v2,*v3,material) ||
+            mFieldWetness.ExteriorReceiver(*v1,*v2,*v3,material)!=FieldWetness::RoofFilm ||
+            !mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) return;
+        const auto& scissor=mRdp->scissor;
+        const auto clip=mRapi->GetClipParameters();
+        mFieldWetness.RecordEave(*v1,*v2,*v3,material,clip.invertY,clip.z_is_from_0_to_1,
+                                {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)});
+    };
+
     // if (rand()%2) return;
 
     if (v1->clip_rej & v2->clip_rej & v3->clip_rej) {
@@ -2426,6 +2459,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             mFieldFog.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
             mFieldFog.AddNear(*v1, *v2, *v3);
         }
+        captureCulledEave();
         return;
     }
 
@@ -2456,10 +2490,12 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
 
         if (cull_type == cull_front) {
             if (cross <= 0) {
+                captureCulledEave();
                 return;
             }
         } else if (cull_type == cull_back) {
             if (cross >= 0) {
+                captureCulledEave();
                 return;
             }
         } else if (cull_type == cull_both) {
@@ -2977,7 +3013,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
             auto& batch = mFieldWetness.batch;
             const size_t first = batch.vertices.size();
-            mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1);
+            const auto& scissor=mRenderingState.scissor;
+            mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1,
+                              {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)});
             batch.RecordReceiverScissor(first, mRenderingState.scissor);
         }
     }
@@ -5779,6 +5817,19 @@ void Interpreter::DrawFieldGrass() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field == FIELD_RAIN_LENS) {
+        if (!gfx->mFbActive && (w.w0 & 255u)) {
+            const auto& r=gfx->mRenderingState.viewport;
+            const auto clip=gfx->mRapi->GetClipParameters();
+            auto batch=FieldRain::Lens({int(r.x),int(r.y),int(r.width),int(r.height)},float(w.w0&255u)/255.f,
+                                       float(uint32_t(w.w1)%240000u)*.05f,clip.invertY,clip.z_is_from_0_to_1);
+            if(!batch.vertices.empty()) {
+                gfx->Flush();
+                gfx->mRapi->DrawFieldWater(batch);
+            }
+        }
+        return false;
+    }
     if (field == 39) {
         gfx->mFieldWetness.Contact(uint16_t(w.w0),uint32_t(w.w1));
         return false;
@@ -5834,6 +5885,11 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
                 const uint64_t start=measuring ? RenderCostNow() : 0;
                 gfx->mRapi->DrawFieldWater(wet.batch);
                 if (measuring) gfx->mFieldProbe.Note(2,RenderCostNow()-start,wet.batch.vertices.size()/3);
+            }
+            if (!gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) && wet.Viewport(gfx->mRenderingState.viewport) &&
+                wet.RunoffReady()) {
+                gfx->Flush();
+                gfx->mRapi->DrawFieldWater(wet.runoff);
             }
             wet.ResetScope(); // Keep frame rain for subsequent translucent water.
         }

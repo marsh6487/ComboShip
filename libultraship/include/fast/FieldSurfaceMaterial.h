@@ -26,3 +26,12 @@
 #define FIELD_GRASS_WAIT_ROAD 43u
 #define FIELD_GRASS_ROAD_BEGIN 44u
 #define FIELD_GRASS_ROAD_END 45u
+
+// Independent receiver selection in field 19. Low byte retains the original
+// scene/material family. Old packets remain readable by the renderer.
+#define FIELD_WET_EXPLICIT 0x100u
+#define FIELD_WET_GROUND 0x200u
+#define FIELD_WET_BUILDINGS 0x400u
+#define FIELD_WET_BUILDINGS_CVAR "gEnhancements.Graphics.DynamicBuildingWetness"
+#define FIELD_RAIN_LENS_CVAR "gEnhancements.Graphics.RainCameraDrops"
+#define FIELD_RAIN_LENS 46u
