@@ -1,0 +1,26 @@
+diff --git a/libultraship/include/fast/FieldWaterShader.h b/libultraship/include/fast/FieldWaterShader.h
+index f70c20b..d15b5f7 100644
+--- a/libultraship/include/fast/FieldWaterShader.h
++++ b/libultraship/include/fast/FieldWaterShader.h
+@@ -584,8 +584,11 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
+     float captured=distanceAt(uv);
+     // Opaque native ice is replayed only at equal scene depth; translucent
+     // native sheets use hardware LEQUAL and a foreground rejection.
+-    if(captured<d-.025-.004*d || (kind>5.5 && abs(captured-d)>.026+.006*d))
+-        return vec4(base,1.);
++    // A viewport with an odd origin can share a 2x2 derivative quad with
++    // cleared depth outside the view. Keep ice helper lanes alive through
++    // the mip samples and crack footprint, even when depth differs there.
++    bool hiddenIce=captured<d-.025-.004*d || (kind>5.5 && abs(captured-d)>.026+.006*d);
++    if(kind>4.5 && kind<5.5 && hiddenIce) return vec4(base,1.);
+     vec3 v=eye/max(.0001,length(eye));
+     if(dot(n,n)==0.) return vec4(base,1.);
+     if(dot(n,v)<0.) n=-n;
+@@ -665,6 +668,7 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
+     vec2 rot=vec2(dot(p,vec2(.82,.57)),dot(p,vec2(-.57,.82)));
+     vec4 branch=crystalFacet(rot*vec2(.93,1.24)+vec2(4.2,1.9)+(cloud.rg-.5)*.23);
+     float px=max(.003,min(.08,length(dFdx(p0))+length(dFdy(p0))));
++    if(hiddenIce) return vec4(base,1.);
+     float seam=1.-smoothstep(.003,.013+px*.34,fracture.z);
+     float veil=1.-smoothstep(.011,.047+px*.33,fracture.z);
+     float branchLine=1.-smoothstep(.002,.011+px*.25,branch.z);

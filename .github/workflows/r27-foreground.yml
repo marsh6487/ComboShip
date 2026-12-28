@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   warp:
-    name: Compare R25 and R27 on Windows D3D11 WARP at 1920x1080
+    name: Compare R27 offset ice before and after on Windows D3D11 WARP at 1920x1080
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -23,9 +23,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           git apply --ignore-space-change diagnostics/r27/fixture.patch
           if ($LASTEXITCODE -ne 0) { throw 'Cannot apply fixture' }
+          git apply --ignore-space-change diagnostics/r27/normal.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot apply initial R27' }
           foreach ($stage in @('before','after')) {
             if ($stage -eq 'after') {
-              git apply --ignore-space-change diagnostics/r27/normal.patch
+              git apply --ignore-space-change diagnostics/r27/offset.patch
               if ($LASTEXITCODE -ne 0) { throw 'Cannot apply correction' }
             }
             $output = Join-Path $PWD "warp-output/$stage"
@@ -39,10 +41,10 @@ jobs:
             $result = $LASTEXITCODE
             $log = Get-Content -Raw "$output/warp.log"
             if ($stage -eq 'before') {
-              $reproduced = $result -eq 1 -and $log.Contains('FAIL full 30deg-HD optics') -and $log.Contains('FAIL full 30deg-HD ice continuity mat 4') -and $log.Contains('FAIL full 30deg-HD ice continuity mat 6')
+              $reproduced = $result -eq 1 -and $log.Contains('FAIL offset 30deg-HD ice continuity mat 6') -and $log.Contains('PASS native WARP 30-degree third-person receiver test (full')
             } elseif ($result -ne 0) { throw 'R27 failed the HD checks' }
           }
-          if (!$reproduced) { throw 'R25 did not reproduce all three failures' }
+          if (!$reproduced) { throw 'Expected offset ice failure did not reproduce' }
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
@@ -50,6 +52,6 @@ jobs:
           name: r27-warp-1080p
           path: |
             warp-output/*/warp.log
-            warp-output/*/warp-full-30deg-HD-*-material.ppm
-            warp-output/*/warp-full-30deg-close-*-material.ppm
+            warp-output/*/warp-*-30deg-HD-*-material.ppm
+            warp-output/*/warp-*-30deg-close-*-material.ppm
           retention-days: 7
