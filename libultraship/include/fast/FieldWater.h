@@ -14,7 +14,10 @@ namespace Fast::FieldWater {
 inline constexpr uint64_t SurfaceHash = 0xb9cdbe68a4388a87ULL;
 // A deferred wet ground pass reuses the private water GPU state, but never
 // replaces native water batches. Its cap bounds CPU capture + GPU upload.
-inline constexpr size_t MaxWetTriangles = 8192;
+inline constexpr size_t InitialWetTriangles = 8192;
+// Keep a safety ceiling for malformed display lists, but allow dense authored
+// rooms eight times the previous capture budget. GPU storage grows on demand.
+inline constexpr size_t MaxWetTriangles = 65536;
 inline constexpr int UniformCount = 16;
 inline constexpr unsigned FogTile = 128;
 struct Vertex {
@@ -88,9 +91,35 @@ inline WaterRole Role(std::string_view p) {
         p=="objects/object_spot07_object/object_spot07_object_Tex_005D30") return R::Ice;
     return R::Unknown;
 }
+// Fast3D uses bottom-left framebuffer pixel coordinates for its applied
+// viewport/scissor. The receiver's native scissor belongs to the captured
+// triangles, NOT whichever opaque actor happens to draw before replay.
+struct ReceiverScissor {
+    int x, y, width, height;
+    bool operator==(const ReceiverScissor&) const = default;
+};
+struct ReceiverRange {
+    size_t first, count;
+    ReceiverScissor scissor;
+};
 struct Batch {
     Uniforms params{};
     std::vector<Vertex> vertices;
+    std::vector<ReceiverRange> receiverRanges;
+    template <typename Rect> void RecordReceiverScissor(size_t first, const Rect& rect) {
+        if (first >= vertices.size())
+            return;
+        const ReceiverScissor scissor{ int(rect.x), int(rect.y), int(rect.width), int(rect.height) };
+        const size_t count = vertices.size() - first;
+        if (!receiverRanges.empty()) {
+            auto& last = receiverRanges.back();
+            if (last.first + last.count == first && last.scissor == scissor) {
+                last.count += count;
+                return;
+            }
+        }
+        receiverRanges.push_back({ first, count, scissor });
+    }
     // Optional fullscreen fog receiver grid (height, water openness, validity, wake).
     std::vector<std::array<float,4>> fogGrid;
     bool FogMode() const { return params.fog[3]>2.5f && fogGrid.size()==FogTile*FogTile; }
@@ -113,6 +142,7 @@ struct Batch {
         policy = 0;
         slots = count = next = 0;
         vertices.clear();
+        receiverRanges.clear();
         fogGrid.clear();
         std::fill_n(params.wetness,4,0.f);
     }

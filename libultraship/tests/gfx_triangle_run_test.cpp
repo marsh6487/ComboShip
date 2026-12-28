@@ -34,6 +34,9 @@ class RecordingBackend : public BackendDefaults {
     size_t lastIndexedStride = 0;
     bool supportsIndexed = true;
     bool recording = true;
+    std::array<int, 4> scissorState{}, lastNativeScissor{}, wetReplayScissor{}, iceReplayScissor{};
+    std::vector<FieldWater::ReceiverRange> receiverRanges;
+    std::vector<FieldWater::Vertex> replayVertices;
 #ifdef GFX_HAS_FIELD_WATER
     bool acceptWater = true;
     size_t waterVertices = 0, materialDraws = 0, nativeBeforeMaterial = 0;
@@ -51,6 +54,8 @@ class RecordingBackend : public BackendDefaults {
     bool DrawFieldWater(const FieldWater::Batch& batch) override {
         if (batch.OverlayMode()) {
             ++materialDraws;
+            iceReplayScissor = scissorState;
+            replayVertices = batch.vertices;
             nativeBeforeMaterial=triangles;
             lastMaterial=batch.vertices.front().material;
             assert(!batch.lightMode && "ice/fall always read native snapshot");
@@ -68,6 +73,9 @@ class RecordingBackend : public BackendDefaults {
 #endif
 #ifdef GFX_HAS_FIELD_WETNESS
         if (batch.params.fog[3] > 1.5f) {
+            wetReplayScissor = scissorState;
+            receiverRanges = batch.receiverRanges;
+            replayVertices = batch.vertices;
             wetVertices += batch.vertices.size();
             ++wetDraws;
             opaqueBeforeWet = triangles;
@@ -130,7 +138,13 @@ class RecordingBackend : public BackendDefaults {
     }
     void SetZmodeDecal(bool a) override { event(6, a); }
     void SetViewport(int x, int y, int w, int h) override { event(7, x); event(7, y); event(7, w); event(7, h); }
-    void SetScissor(int x, int y, int w, int h) override { event(8, x); event(8, y); event(8, w); event(8, h); }
+    void SetScissor(int x, int y, int w, int h) override {
+        scissorState = { x, y, w, h };
+        event(8, x);
+        event(8, y);
+        event(8, w);
+        event(8, h);
+    }
     void SetUseAlpha(bool a) override {
         event(9, a);
 #ifdef GFX_HAS_MODEL_OPACITY
@@ -139,6 +153,7 @@ class RecordingBackend : public BackendDefaults {
     }
     void SetCurrentPrimDepth(float z) override { uint32_t bits; memcpy(&bits, &z, 4); event(10, bits); }
     void DrawTriangles(float* data, size_t length, size_t count) override {
+        lastNativeScissor = scissorState;
         triangles += count;
         event(11, count); event(12, length);
 #ifdef GFX_HAS_MODEL_OPACITY
@@ -2290,7 +2305,7 @@ static void fieldWaterTest() {
         w.Reset();
         require(!w.ice && !w.waterfall && !w.surfaceOnly && !w.active && !w.policy && !w.hasPolicy,"surface scope reset");
     }
-    for (unsigned test=0; test<6; ++test) {
+    for (unsigned test = 0; test < 7; ++test) {
         Fixture f;
         configure(f,test==1?3:1); // true alpha for waterfall only
         auto& g=f.gfx;
@@ -2307,6 +2322,18 @@ static void fieldWaterTest() {
             v.wz=test==1?0.f:i==2?60.f:0.f;
             v.wy=test==1&&i==2?60.f:0.f;
         }
+        if (test == 6) {
+            f.backend.clip = { true, false };
+            r.viewport = { 0, 0, 640, 480 };
+            r.scissor = { 0, 140, 640, 340 };
+            rsp.loaded_vertices[0].x = 0;
+            rsp.loaded_vertices[0].y = 0;
+            rsp.loaded_vertices[0].z = -2;
+            rsp.loaded_vertices[0].w = -1;
+            rsp.loaded_vertices[0].clip_rej = 15;
+            rsp.loaded_vertices[1].z = -2;
+            rsp.loaded_vertices[1].w = 1;
+        }
         if (test==3) r.other_mode_l |= CVG_X_ALPHA;
         if (test==4) r.other_mode_l &= ~Z_UPD;
         if (test==5) g.mFbActive=true;
@@ -2320,6 +2347,15 @@ static void fieldWaterTest() {
         g.GfxSpTri1(0,1,2,false);
         cmd.words.w0=(unsigned(OTR_G_FIELD_GRASS)<<24)|(8u<<16); cmd.words.w1=0;
         gfx_field_grass_handler_custom(&g,&cursor);
+        if (test == 6) {
+            require(f.backend.triangles == 1 && f.backend.materialDraws == 1 &&
+                        f.backend.replayVertices[0].clip[3] == -1.f && f.backend.replayVertices[0].clip[2] == -1.5f &&
+                        f.backend.iceReplayScissor == f.backend.lastNativeScissor &&
+                        f.backend.iceReplayScissor == std::array<int, 4>{ 0, 140, 640, 340 },
+                    "immediate ice uses native scissor and retains eye-plane crossing");
+            std::cout << "PASS immediate actor ice submits near/eye-plane crossing under same native scissor\n";
+            continue;
+        }
         require(f.backend.triangles==1,"native surface always submitted exactly once");
         require(f.backend.materialDraws==(test<3?1u:0u),"ice/fall overlay eligibility and safe fallback");
         if(test<3) require(f.backend.nativeBeforeMaterial==1 && f.backend.lastMaterial==(test==1?5.f:6.f),
@@ -2412,6 +2448,26 @@ static void fieldWetnessTest() {
     using FieldWetness::Material;
     {
         FieldWater::Batch batch;
+        const FieldWater::ReceiverScissor full{ 0, 0, 640, 480 }, inset{ 20, 40, 600, 400 };
+        batch.vertices.resize(3);
+        batch.RecordReceiverScissor(0, full);
+        batch.vertices.resize(6);
+        batch.RecordReceiverScissor(3, full);
+        batch.vertices.resize(9);
+        batch.RecordReceiverScissor(6, inset);
+        batch.RecordReceiverScissor(9, inset);
+        batch.vertices.resize(12);
+        batch.RecordReceiverScissor(9, full);
+        require(batch.receiverRanges.size() == 3 && batch.receiverRanges[0].count == 6 &&
+                    batch.receiverRanges[1].first == 6 && batch.receiverRanges[1].scissor == inset &&
+                    batch.receiverRanges[2].first == 9 && batch.receiverRanges[2].scissor == full,
+                "receiver ranges preserve native scissor changes and draw order without splitting unchanged geometry");
+        batch.Reset();
+        require(batch.receiverRanges.empty() && batch.vertices.empty(),
+                "no receiver range survives a frame or scope reset");
+    }
+    {
+        FieldWater::Batch batch;
         batch.Begin(2048u|205u,0,0); batch.Cove();
         require(batch.params.wetness[2]==1.f && !batch.lightMode && !batch.reflect,
                 "cove refracts even in lightweight mode, without forcing reflections");
@@ -2454,9 +2510,11 @@ static void fieldWetnessTest() {
             !Material("@oot:scenes/shared/spot06_scene/s06_yuka_01_60F80",2) &&
             !Material("scenes/nonmq/Z2_00KEIKOKU/water",2),
             "both games have turf, outdoor wet-ground, and supported plaza modes");
-    for (unsigned test=0;test<17;++test) {
+    for (unsigned test = 0; test < 21; ++test) {
         Fixture f;
         configure(f,1);
+        if (test >= 17)
+            f.backend.clip = { true, false };
         auto& g=f.gfx;
         auto& r=*g.mRdp;
         auto& rsp=*g.mRsp;
@@ -2466,17 +2524,34 @@ static void fieldWetnessTest() {
         rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1.f;
         rsp.P_matrix[3][1]=-104.f; rsp.P_matrix[3][2]=-12.f;
         auto texture=std::make_shared<Texture>();
-        texture->init->Path=test==3 ? "scenes/nonmq/Z2_TOWN/water" :
-            test==14 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50" :
-            test==15 ? "scenes/shared/market_day_scene/paving" :
-            test==16 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000" :
-            "scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000";
+        texture->init->Path = test == 3    ? "scenes/nonmq/Z2_TOWN/water"
+                              : test == 14 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50"
+                              : test == 15 ? "scenes/shared/market_day_scene/paving"
+                              : test == 16 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000"
+                              : test == 20 ? "scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50"
+                                           : "scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000";
         r.loaded_texture[0].raw_tex_metadata.resource=texture;
         for(unsigned i=0;i<3;++i) {
             auto& v=rsp.loaded_vertices[i];
             v.wx= i==1 ? 60.f : 0.f;
             v.wz= i==2 ? 60.f : 0.f;
             v.wy=test==4 ? 500.f : test==5 && i==1 ? 90.f : 0.f;
+        }
+        if (test >= 17) {
+            r.viewport = { 0, 0, 640, 480 };
+            r.scissor = { 0, 0, 640, 480 };
+        }
+        if (test == 18) {
+            // Explicitly straddle the eye and near plane; CPU trivial reject
+            // uses common clip bits (no near-plane bit), as native loader does.
+            auto& v = rsp.loaded_vertices[0];
+            v.x = 0.f;
+            v.y = 0.f;
+            v.z = -2.f;
+            v.w = -1.f;
+            v.clip_rej = 15;
+            rsp.loaded_vertices[1].z = -2.f;
+            rsp.loaded_vertices[1].w = 1.f;
         }
         if(test==6) r.other_mode_l |= CVG_X_ALPHA;
         if(test==7) r.other_mode_l &= ~Z_UPD;
@@ -2489,7 +2564,8 @@ static void fieldWetnessTest() {
             gfx_field_grass_handler_custom(&g,&cursor);
         };
         cmd(13,test==1||test==2||test==12||test==15 ? 0 : (190 | (204<<8)),120);
-        if(test!=10) cmd(19,test==14||test==16 ? 2 : test==15 ? 3 : 1,0);
+        if (test != 10)
+            cmd(19, test == 14 || test == 16 ? 2 : test == 15 ? 3 : test == 20 ? 4 : 1, 0);
         if(test==0) {
             // Canonical material identity survives an HD payload redirect.
             const auto canonical=texture->init->Path;
@@ -2508,15 +2584,58 @@ static void fieldWetnessTest() {
         }
         beginRun(g,true);
         g.GfxSpTri1(0,1,2,false);
+        if (test == 19) {
+            for (size_t n = 1; n < FieldWater::InitialWetTriangles + 1; ++n)
+                g.GfxSpTri1(0, 1, 2, false);
+        }
         require(f.backend.wetDraws==0,"wet surface must not replace original opaque draw");
+        if (test == 17 || test == 20) {
+            g.Flush();
+            require(f.backend.lastNativeScissor == std::array<int, 4>{ 0, 0, 640, 480 }, "capture native full scissor");
+        }
         cmd(17,0,0);
         if(test==13) g.SpReset();
         else {
             // Actor, using the same material identity for a worst-case check:
             // the capture bracket is closed, so it cannot become another receiver.
+            if (test == 17 || test == 20) {
+                // Later opaque actor changes scissor, but leaves viewport alone.
+                r.scissor = { 0, 140, 640, 340 };
+                r.viewport_or_scissor_changed = true;
+                beginRun(g, true);
+            }
             g.GfxSpTri1(0,1,2,false);
             if(test==11) f.backend.acceptWater=false;
             cmd(18,0,0);
+        }
+        if (test >= 17) {
+            if (test == 17 || test == 20) {
+                require(f.backend.wetDraws == 1 && f.backend.wetVertices == 3 &&
+                            f.backend.wetReplayScissor == std::array<int, 4>{ 0, 140, 640, 340 } &&
+                            f.backend.receiverRanges.size() == 1 && f.backend.receiverRanges[0].first == 0 &&
+                            f.backend.receiverRanges[0].count == 3 &&
+                            f.backend.receiverRanges[0].scissor == FieldWater::ReceiverScissor{ 0, 0, 640, 480 },
+                        "deferred replay carries the full captured terrain scissor, not the later actor rectangle");
+                std::cout << "PASS " << (test == 20 ? "opaque ice" : "wetness")
+                          << ": native terrain 640x480 retains captured scissor after later actor shrinks bound state "
+                             "by 29.17%\n";
+            } else if (test == 18) {
+                require(f.backend.wetDraws == 1 && f.backend.wetVertices == 3 &&
+                            f.backend.replayVertices[0].clip[3] == -1.f &&
+                            f.backend.replayVertices[0].clip[2] == -1.5f && f.backend.replayVertices[1].clip[2] == -.5f,
+                        "visible native receiver crossing eye/near plane is captured unmodified");
+                std::cout << "PASS wetness eye/near-plane crossing reaches DX11 replay with original homogeneous W and "
+                             "converted Z\n";
+            } else if (test == 19) {
+                require(f.backend.wetDraws == 1 && f.backend.wetVertices == (FieldWater::InitialWetTriangles + 1) * 3 &&
+                            f.backend.triangles == FieldWater::InitialWetTriangles + 2 &&
+                            f.backend.receiverRanges.size() == 1 &&
+                            f.backend.receiverRanges[0].count == f.backend.wetVertices,
+                        "dense wet capture retains eligible triangle 8193 and coalesces identical scissor");
+                std::cout
+                    << "PASS dense wet capture retains all 8193 eligible triangles including the old cap overflow\n";
+            }
+            continue;
         }
         const bool expect=test==0 || test==1 || test==11 || test>=14;
         require(f.backend.wetDraws==unsigned(expect) &&

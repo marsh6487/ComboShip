@@ -154,7 +154,21 @@ struct GLPass {
         glUniform4fv(fog?fogParams:params,UniformCount,u.eyeTime);
         glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,buffer);
         glBufferData(GL_ARRAY_BUFFER,b.vertices.size()*sizeof(Vertex),b.vertices.data(),GL_STREAM_DRAW);
-        glDrawArrays(GL_TRIANGLES,0,GLsizei(b.vertices.size()));
+        if (b.receiverRanges.empty()) {
+            glDrawArrays(GL_TRIANGLES, 0, GLsizei(b.vertices.size()));
+        } else {
+            // Match native scene capture in both backends; restore the
+            // later caller's rectangle and enable state after replay.
+            GLint prior[4];
+            glGetIntegerv(GL_SCISSOR_BOX, prior);
+            glEnable(GL_SCISSOR_TEST);
+            for (const auto& range : b.receiverRanges) {
+                const auto& r = range.scissor;
+                glScissor(r.x, r.y, r.width, r.height);
+                glDrawArrays(GL_TRIANGLES, GLint(range.first), GLsizei(range.count));
+            }
+            glScissor(prior[0], prior[1], prior[2], prior[3]);
+        }
         return true;
     }
 };

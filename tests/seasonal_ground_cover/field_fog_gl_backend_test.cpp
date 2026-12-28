@@ -178,3 +178,142 @@ extern "C" void field_fog_gl_backend_test() {
     std::printf("PASS exact GLPass cold/warm fog + fallback: %u changed pixels, untouched depth and restored backend bindings/state\n",changed);
     std::fflush(stdout);
 }
+
+#include "third_person_receiver_fixture.h"
+#include <cstdlib>
+#include <string>
+
+extern "C" void field_third_person_gl_test() {
+    using namespace Fast::FieldWater;
+    using namespace ThirdPersonReceiver;
+    constexpr GLenum depthClamp = 0x864F;
+    GLuint fbo, images[2], vao, vbo;
+    glGenFramebuffers(1, &fbo);
+    glGenTextures(2, images);
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glBindTexture(GL_TEXTURE_2D, images[0]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, Width, Height, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, images[0], 0);
+    glBindTexture(GL_TEXTURE_2D, images[1]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, Width, Height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
+                 nullptr);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, images[1], 0);
+    assert(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glViewport(0, 0, Width, Height);
+    for (auto cap : { GL_SCISSOR_TEST, GL_BLEND, GL_POLYGON_OFFSET_FILL, GL_CULL_FACE, GL_STENCIL_TEST })
+        glDisable(cap);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(depthClamp);
+    glDepthFunc(GL_LEQUAL);
+    auto shader = [](GLenum type, const char* source) {
+        GLuint id = glCreateShader(type);
+        glShaderSource(id, 1, &source, nullptr);
+        glCompileShader(id);
+        GLint ok;
+        glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
+        assert(ok);
+        return id;
+    };
+    GLuint vs = shader(GL_VERTEX_SHADER, GLVertex);
+    GLuint fs =
+        shader(GL_FRAGMENT_SHADER,
+               "#version 150\nuniform vec4 nativeColor; out vec4 outputColor; void main(){outputColor=nativeColor;}");
+    GLuint native = glCreateProgram();
+    glAttachShader(native, vs);
+    glAttachShader(native, fs);
+    glBindAttribLocation(native, 0, "position");
+    glLinkProgram(native);
+    GLint linked;
+    glGetProgramiv(native, GL_LINK_STATUS, &linked);
+    assert(linked);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    auto colorLoc = glGetUniformLocation(native, "nativeColor");
+    auto nativeDraw = [&](const std::vector<Vertex>& verts, const std::array<float, 4>& color, bool write) {
+        if (verts.empty())
+            return;
+        glDepthMask(write ? GL_TRUE : GL_FALSE);
+        glUseProgram(native);
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(Vertex), verts.data(), GL_STREAM_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+        glUniform4fv(colorLoc, 1, color.data());
+        glDrawArrays(GL_TRIANGLES, 0, GLsizei(verts.size()));
+    };
+    std::vector<unsigned char> before(Width * Height * 4), after(before.size());
+    std::vector<float> depth(Width * Height), depthAfter(depth.size());
+    GLPass pass;
+    for (const Pose& pose : Poses)
+        for (float material : { 2.f, 4.f, 6.f }) {
+            auto scene = Build(pose, material, false);
+            const bool deferred = material != 4.f;
+            if (deferred)
+                scene.receiver.RecordReceiverScissor(0, ReceiverScissor{ 0, 0, Width, Height });
+            auto drawNative = [&] {
+                glDisable(GL_SCISSOR_TEST);
+                glDepthMask(GL_TRUE);
+                glClearDepth(1.);
+                glClearColor(.12f, .14f, .15f, 1.f);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+                nativeDraw(scene.substrate, GroundColor, true);
+                nativeDraw(scene.ground, GroundColor, material != 4.f);
+                nativeDraw(scene.player, PlayerColor, true);
+            };
+            drawNative();
+            glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, before.data());
+            glReadPixels(0, 0, Width, Height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+            auto replay = [&](std::vector<unsigned char>& result) {
+                if (deferred) {
+                    glEnable(GL_SCISSOR_TEST);
+                    glScissor(0, 52, Width, Height - 52);
+                }
+                assert(pass.Draw(scene.receiver, Width, Height, false));
+                if (deferred) {
+                    GLint box[4];
+                    glGetIntegerv(GL_SCISSOR_BOX, box);
+                    assert(glIsEnabled(GL_SCISSOR_TEST) && box[0] == 0 && box[1] == 52 && box[2] == Width &&
+                           box[3] == Height - 52);
+                }
+                glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
+                glReadPixels(0, 0, Width, Height, GL_DEPTH_COMPONENT, GL_FLOAT, depthAfter.data());
+                assert(depth == depthAfter);
+            };
+            replay(after);
+            assert(Validate("GL", pose, material, false, before, after));
+            if (material == 2.f) {
+                std::vector<unsigned char> still(before.size()), sky(before.size());
+                drawNative();
+                scene.receiver.params.wetness[1] = 0.f;
+                replay(still);
+                drawNative();
+                scene.receiver.params.wetness[1] = .8f;
+                scene.receiver.params.fog[0] = .86f;
+                scene.receiver.params.fog[1] = .66f;
+                scene.receiver.params.fog[2] = .22f;
+                replay(sky);
+                assert(ValidateOptics("GL", pose, false, before, after, still, sky));
+                if (pose.name == Poses[0].name)
+                    assert(RejectInjectedBanner("GL", pose, false, before, after, still, sky));
+            }
+            if (const char* out = std::getenv("COMBOSHIP_RECEIVER_PREVIEW_DIR")) {
+                std::string stem = std::string(out) + "/gl-" + pose.name + "-" + std::to_string(int(material));
+                SavePpm((stem + "-native.ppm").c_str(), before, false);
+                SavePpm((stem + "-material.ppm").c_str(), after, false);
+            }
+        }
+    pass.Release();
+    glDisable(depthClamp);
+    glUseProgram(0);
+    glDeleteProgram(native);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(2, images);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &vbo);
+}

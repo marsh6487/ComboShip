@@ -39,6 +39,7 @@
 #include "fast/interpreter.h"
 #include "fast/shadow_eye_glow.h"
 #include "fast/FieldWaterShader.h"
+#include "fast/backends/FieldWaterReplayDX11.h"
 
 #include <prism/processor.h>
 #include "ship/config/ConsoleVariable.h"
@@ -885,7 +886,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
                                               w.layout.GetAddressOf()))) return false;
         D3D11_BUFFER_DESC bd{};
         bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-        bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * FieldWater::MaxWetTriangles;
+        bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * FieldWater::InitialWetTriangles;
         bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.vb.GetAddressOf()))) return false;
@@ -997,6 +998,11 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         mContext->Unmap(buffer, 0);
         return true;
     };
+    // Ordinary water batches retain the original allocation; grow only
+    // when the accepted deferred receiver geometry actually needs it.
+    if (batch.vertices.size() > FieldWater::InitialWetTriangles * 3 &&
+        !FieldWater::EnsureReceiverBuffer(mDevice.Get(), w.vb, batch.vertices.size()))
+        return false;
     auto u = batch.params;
     u.Target(float(desc.Width), float(desc.Height), true);
     if (!upload(w.vb.Get(), batch.vertices.data(), sizeof(FieldWater::Vertex)*batch.vertices.size()) ||
@@ -1061,7 +1067,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };
     mContext->PSSetShaderResources(0, 4, views);
     mContext->PSSetSamplers(0, 2, samplers);
-    mContext->Draw(UINT(batch.vertices.size()), 0);
+    FieldWater::DrawReceiverRanges(mContext.Get(), batch, int(desc.Height));
 
     mContext->PSSetShaderResources(0, 4, oldViews);
     mContext->PSSetSamplers(0, 2, oldSamplers);
