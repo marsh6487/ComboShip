@@ -42,9 +42,9 @@ struct Scene {
 
 inline Scene Build(Pose pose, float material, bool d3d) {
     const float fy = std::cos(Pitch), fz = -std::sin(Pitch);
-    const float uy = -fz, uz = fy, far = 190.f;
-    const float A = (far + pose.nearPlane) / (far - pose.nearPlane);
-    const float B = -2.f * far * pose.nearPlane / (far - pose.nearPlane);
+    const float uy = -fz, uz = fy, farPlane = 190.f;
+    const float A = (farPlane + pose.nearPlane) / (farPlane - pose.nearPlane);
+    const float B = -2.f * farPlane * pose.nearPlane / (farPlane - pose.nearPlane);
     Scene scene;
     auto& b = scene.receiver;
     // Exactly the native matrix decomposition and clip-space conversion.
