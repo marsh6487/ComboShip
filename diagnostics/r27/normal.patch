@@ -1,0 +1,67 @@
+diff --git a/libultraship/include/fast/FieldWaterShader.h b/libultraship/include/fast/FieldWaterShader.h
+index a0f5c35..f70c20b 100644
+--- a/libultraship/include/fast/FieldWaterShader.h
++++ b/libultraship/include/fast/FieldWaterShader.h
+@@ -89,6 +89,14 @@ Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0, float mater
+ // reciprocal depth is linear, then refine the first crossing. Discard hits
+ // beyond the viewport or in front of the water. Unseen sky uses a gradient.
+ inline constexpr char Surface[] = R"water(
++// The cross product measures world area per pixel. Its magnitude shrinks
++// near the camera and at higher resolutions. Only a degenerate face has
++// no direction. A fixed denominator floor would turn flat ground into walls.
++vec3 receiverNormal(vec3 world) {
++    vec3 area=cross(dFdx(world),dFdy(world));
++    if(!(dot(area,area)>0.)) return vec3(0.,0.,0.);
++    return normalize(area);
++}
+ float distanceFromDepth(float depth) {
+     return -params[4].y/max(.000001,params[4].x+1.-2.*depth);
+ }
+@@ -337,6 +345,7 @@ vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
+     return vec4(0.,0.,0.,0.);
+ }
+ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
++    vec3 n=receiverNormal(worldPos);
+     vec3 base=sceneAt(uv);
+     vec3 incident=worldPos-params[0].xyz;
+     float d=distanceFromDepth(clamp(fragmentDepth,0.,1.));
+@@ -349,8 +358,6 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
+         return vec4(base,1.);
+     float wet=clamp(params[7].x,0.,1.);
+     float rain=clamp(params[7].y,0.,1.);
+-    vec3 rawNormal=cross(dFdx(worldPos),dFdy(worldPos));
+-    vec3 n=rawNormal/max(.00001,length(rawNormal));
+     bool domain=material>7.5;
+     bool wall=(material>6.5 && material<7.5) || material>8.5;
+     if(wall) { if(dot(n,-incident)<0.) n=-n; }
+@@ -526,11 +533,6 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
+ // Static ice has crystalline veins/frost and view-dependent clear glints;
+ // vertical liquid has gravity-aligned ribbons and broken descending foam.
+ inline constexpr char IceCascade[] = R"surface(
+-vec3 surfaceNormal(vec3 world,vec3 viewDir) {
+-    vec3 n=cross(dFdx(world),dFdy(world));
+-    n/=max(.00001,length(n));
+-    return dot(n,viewDir)<0. ? -n : n;
+-}
+ vec2 crystalHash(vec2 p) {
+     return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);
+ }
+@@ -563,6 +565,7 @@ vec3 surfaceRefraction(vec2 uv,vec2 shift,float d,vec3 base) {
+     return sceneAt(q);
+ }
+ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
++    vec3 n=receiverNormal(world);
+     vec3 base=sceneAt(uv);
+     vec3 eye=params[0].xyz-world;
+     float d=-dot(eye,params[3].xyz);
+@@ -584,8 +587,8 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
+     if(captured<d-.025-.004*d || (kind>5.5 && abs(captured-d)>.026+.006*d))
+         return vec4(base,1.);
+     vec3 v=eye/max(.0001,length(eye));
+-    vec3 n=surfaceNormal(world,v);
+-    if(length(n)<.1) return vec4(base,1.);
++    if(dot(n,n)==0.) return vec4(base,1.);
++    if(dot(n,v)<0.) n=-n;
+     float facing=clamp(dot(n,v),0.,1.);
+     float light=params[3].w;
+     float fade=(wideFall || impact) ? 1.-smoothstep(85.,185.,d) : 1.-smoothstep(22.,70.,d);

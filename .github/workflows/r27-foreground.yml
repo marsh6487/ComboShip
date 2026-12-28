@@ -1,0 +1,55 @@
+name: R27 foreground comparison
+on:
+  push:
+    branches: ['diagnostics/r27-hd-foreground-20261228']
+permissions:
+  contents: read
+jobs:
+  warp:
+    name: Compare R25 and R27 on Windows D3D11 WARP at 1920x1080
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Render production shader before and after, verify negative control
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          git apply --ignore-space-change diagnostics/r27/fixture.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot apply fixture' }
+          foreach ($stage in @('before','after')) {
+            if ($stage -eq 'after') {
+              git apply --ignore-space-change diagnostics/r27/normal.patch
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot apply correction' }
+            }
+            $output = Join-Path $PWD "warp-output/$stage"
+            New-Item -ItemType Directory -Force $output | Out-Null
+            $exe = Join-Path $env:RUNNER_TEMP "$stage.exe"
+            $obj = Join-Path $env:RUNNER_TEMP "$stage.obj"
+            cl /nologo /std:c++20 /O2 /EHsc /DCOMBOSHIP_RECEIVER_HD /Ilibultraship/include tests/seasonal_ground_cover/field_water_d3d11_compile_test.cpp "/Fe:$exe" "/Fo:$obj"
+            if ($LASTEXITCODE -ne 0) { throw 'MSVC build failed' }
+            $env:COMBOSHIP_RECEIVER_PREVIEW_DIR = $output
+            & $exe 2>&1 | Tee-Object -FilePath "$output/warp.log"
+            $result = $LASTEXITCODE
+            $log = Get-Content -Raw "$output/warp.log"
+            if ($stage -eq 'before') {
+              $reproduced = $result -eq 1 -and $log.Contains('FAIL full 30deg-HD optics') -and $log.Contains('FAIL full 30deg-HD ice continuity mat 4') -and $log.Contains('FAIL full 30deg-HD ice continuity mat 6')
+            } elseif ($result -ne 0) { throw 'R27 failed the HD checks' }
+          }
+          if (!$reproduced) { throw 'R25 did not reproduce all three failures' }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r27-warp-1080p
+          path: |
+            warp-output/*/warp.log
+            warp-output/*/warp-full-30deg-HD-*-material.ppm
+            warp-output/*/warp-full-30deg-close-*-material.ppm
+          retention-days: 7
