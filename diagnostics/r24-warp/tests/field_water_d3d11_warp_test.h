@@ -1,0 +1,314 @@
+#pragma once
+
+// Actual headless D3D11 WARP rasterization, not a shader compiler proxy.
+// Match production DrawFieldWater resources, input layout, native depth
+// clamp, read-only depth view/SRV, LEQUAL and snapshot copy. No game assets.
+#include <d3d11.h>
+#include <wrl/client.h>
+#include <cstring>
+#include <cstdlib>
+#include <string>
+#include "third_person_receiver_fixture.h"
+
+namespace FieldWaterWarp {
+using Fast::FieldWater::Uniforms;
+using Fast::FieldWater::Vertex;
+using Microsoft::WRL::ComPtr;
+using ThirdPersonReceiver::Height;
+using ThirdPersonReceiver::Width;
+using Compiler = decltype(&D3DCompile);
+
+inline void Check(HRESULT hr, const char* operation) {
+    if (FAILED(hr)) {
+        std::fprintf(stderr, "FAIL WARP %s: HRESULT 0x%08lx\n", operation, static_cast<unsigned long>(hr));
+        throw std::runtime_error(operation);
+    }
+}
+
+inline bool RunAtTarget(Compiler compile, int targetWidth, int targetHeight, int viewX, int viewTop, const char* label) {
+    using namespace ThirdPersonReceiver;
+    // Dynamic loading keeps the same cl command as the existing compiler test.
+    struct Module {
+        HMODULE handle = LoadLibraryW(L"d3d11.dll");
+        ~Module() {
+            if (handle)
+                FreeLibrary(handle);
+        }
+    } module;
+    if (!module.handle)
+        throw std::runtime_error("d3d11.dll missing");
+    auto create = reinterpret_cast<decltype(&D3D11CreateDevice)>(GetProcAddress(module.handle, "D3D11CreateDevice"));
+    if (!create)
+        throw std::runtime_error("D3D11CreateDevice missing");
+
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> ctx;
+    D3D_FEATURE_LEVEL level;
+    Check(create(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, device.GetAddressOf(),
+                 &level, ctx.GetAddressOf()),
+          "D3D11CreateDevice(WARP)");
+    std::printf("WARP device created: feature level 0x%x, single sample; %s: target %dx%d, viewport %d,%d %dx%d\n",
+                unsigned(level), label, targetWidth, targetHeight, viewX, viewTop, Width, Height);
+
+    auto shader = [&](const std::string& source, const char* entry, const char* target) {
+        ComPtr<ID3DBlob> blob, error;
+        HRESULT hr = compile(source.data(), source.size(), "third-person-receiver.hlsl", nullptr, nullptr, entry,
+                             target, D3DCOMPILE_OPTIMIZATION_LEVEL2, 0, blob.GetAddressOf(), error.GetAddressOf());
+        if (FAILED(hr) && error)
+            std::fprintf(stderr, "%s\n", static_cast<const char*>(error->GetBufferPointer()));
+        Check(hr, entry);
+        return blob;
+    };
+    std::string source = Fast::FieldWater::Source(true, false, false);
+    auto vbCode = shader(source, "WaterVS", "vs_4_0");
+    auto psCode = shader(source, "WaterPS", "ps_4_0");
+    // Same production vertex shader for the native opaque and receiver
+    // draws. Simple colors permit exact receiver/marker identification.
+    auto nativeCode = shader(R"hlsl(
+struct Input {float4 pos : SV_POSITION; float3 world : TEXCOORD0; nointerpolation float kind : TEXCOORD1;};
+float4 NativePS(Input i) : SV_TARGET {
+    if(i.kind > 9.) return float4(.90,.18,.14,1.);
+    return float4(.51,.48,.39,1.);
+}
+)hlsl",
+                             "NativePS", "ps_4_0");
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps, nativePS;
+    Check(device->CreateVertexShader(vbCode->GetBufferPointer(), vbCode->GetBufferSize(), nullptr, vs.GetAddressOf()),
+          "vertex shader");
+    Check(device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, ps.GetAddressOf()),
+          "receiver shader");
+    Check(device->CreatePixelShader(nativeCode->GetBufferPointer(), nativeCode->GetBufferSize(), nullptr,
+                                    nativePS.GetAddressOf()),
+          "native shader");
+    D3D11_INPUT_ELEMENT_DESC attrs[] = {
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+    };
+    ComPtr<ID3D11InputLayout> layout;
+    Check(
+        device->CreateInputLayout(attrs, 3, vbCode->GetBufferPointer(), vbCode->GetBufferSize(), layout.GetAddressOf()),
+        "input layout");
+
+    ComPtr<ID3D11Buffer> vb, cb;
+    D3D11_BUFFER_DESC bd{};
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    bd.ByteWidth = sizeof(Vertex) * 2048;
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    Check(device->CreateBuffer(&bd, nullptr, vb.GetAddressOf()), "vertex buffer");
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    bd.ByteWidth = sizeof(Uniforms);
+    Check(device->CreateBuffer(&bd, nullptr, cb.GetAddressOf()), "constant buffer");
+    auto upload = [&](ID3D11Buffer* dst, const void* data, size_t bytes) {
+        D3D11_MAPPED_SUBRESOURCE m{};
+        Check(ctx->Map(dst, 0, D3D11_MAP_WRITE_DISCARD, 0, &m), "upload buffer");
+        std::memcpy(m.pData, data, bytes);
+        ctx->Unmap(dst, 0);
+    };
+
+    ComPtr<ID3D11Texture2D> color, scene, original, depth, colorCPU, depthCPU, wave;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    ComPtr<ID3D11DepthStencilView> dsv, readDSV;
+    ComPtr<ID3D11ShaderResourceView> sceneSRV, depthSRV, waveSRV;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = targetWidth;
+    td.Height = targetHeight;
+    td.MipLevels = td.ArraySize = 1;
+    td.SampleDesc.Count = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    Check(device->CreateTexture2D(&td, nullptr, color.GetAddressOf()), "color target");
+    Check(device->CreateRenderTargetView(color.Get(), nullptr, rtv.GetAddressOf()), "RTV");
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    Check(device->CreateTexture2D(&td, nullptr, scene.GetAddressOf()), "scene snapshot");
+    Check(device->CreateShaderResourceView(scene.Get(), nullptr, sceneSRV.GetAddressOf()), "scene SRV");
+    td.BindFlags = 0;
+    Check(device->CreateTexture2D(&td, nullptr, original.GetAddressOf()), "native color backup");
+    td.Usage = D3D11_USAGE_STAGING;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    Check(device->CreateTexture2D(&td, nullptr, colorCPU.GetAddressOf()), "color staging");
+    // Same typeless resource and views as production shared D3D11 depth.
+    td.Format = DXGI_FORMAT_R24G8_TYPELESS;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.CPUAccessFlags = 0;
+    td.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+    Check(device->CreateTexture2D(&td, nullptr, depth.GetAddressOf()), "native depth");
+    D3D11_DEPTH_STENCIL_VIEW_DESC dd{};
+    dd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    dd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    Check(device->CreateDepthStencilView(depth.Get(), &dd, dsv.GetAddressOf()), "native DSV");
+    dd.Flags = D3D11_DSV_READ_ONLY_DEPTH;
+    Check(device->CreateDepthStencilView(depth.Get(), &dd, readDSV.GetAddressOf()), "read-only DSV");
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+    sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sd.Texture2D.MipLevels = 1;
+    Check(device->CreateShaderResourceView(depth.Get(), &sd, depthSRV.GetAddressOf()), "depth SRV");
+    td.Usage = D3D11_USAGE_STAGING;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    td.BindFlags = 0;
+    Check(device->CreateTexture2D(&td, nullptr, depthCPU.GetAddressOf()), "depth staging");
+
+    td = {};
+    td.Width = td.Height = Fast::FieldWater::Tile;
+    td.ArraySize = td.SampleDesc.Count = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    Check(device->CreateTexture2D(&td, nullptr, wave.GetAddressOf()), "wave tile");
+    Check(device->CreateShaderResourceView(wave.Get(), nullptr, waveSRV.GetAddressOf()), "wave SRV");
+    auto waves = Fast::FieldWater::Waves();
+    ctx->UpdateSubresource(wave.Get(), 0, nullptr, waves.data(), 4 * Fast::FieldWater::Tile, 0);
+    ctx->GenerateMips(waveSRV.Get());
+
+    D3D11_SAMPLER_DESC sampler{};
+    sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    sampler.MaxLOD = D3D11_FLOAT32_MAX;
+    sampler.MaxAnisotropy = 1;
+    ComPtr<ID3D11SamplerState> clamp, wrap;
+    Check(device->CreateSamplerState(&sampler, clamp.GetAddressOf()), "clamp sampler");
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    Check(device->CreateSamplerState(&sampler, wrap.GetAddressOf()), "wrap sampler");
+    D3D11_RASTERIZER_DESC rs{};
+    rs.FillMode = D3D11_FILL_SOLID;
+    rs.CullMode = D3D11_CULL_NONE;
+    rs.ScissorEnable = TRUE;
+    rs.DepthClipEnable = FALSE; // actual native/receiver state
+    ComPtr<ID3D11RasterizerState> raster;
+    Check(device->CreateRasterizerState(&rs, raster.GetAddressOf()), "rasterizer");
+    D3D11_DEPTH_STENCIL_DESC ds{};
+    ds.DepthEnable = TRUE;
+    ds.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+    ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+    ComPtr<ID3D11DepthStencilState> depthWrite, depthRead;
+    Check(device->CreateDepthStencilState(&ds, depthWrite.GetAddressOf()), "native depth state");
+    ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    Check(device->CreateDepthStencilState(&ds, depthRead.GetAddressOf()), "receiver depth state");
+
+    D3D11_VIEWPORT viewport{ float(viewX), float(viewTop), float(Width), float(Height), 0, 1 };
+    D3D11_RECT scissor{ viewX, viewTop, viewX + Width, viewTop + Height };
+    ctx->RSSetViewports(1, &viewport);
+    ctx->RSSetScissorRects(1, &scissor);
+    ctx->RSSetState(raster.Get());
+    ctx->IASetInputLayout(layout.Get());
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    UINT stride = sizeof(Vertex), offset = 0;
+    ctx->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+    ctx->VSSetShader(vs.Get(), nullptr, 0);
+    ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    ctx->PSSetConstantBuffers(0, 1, cb.GetAddressOf());
+    ID3D11SamplerState* samplers[] = { clamp.Get(), wrap.Get() };
+    ctx->PSSetSamplers(0, 2, samplers);
+
+    auto draw = [&](const std::vector<Vertex>& verts) {
+        if (verts.empty())
+            return;
+        if (verts.size() > 2048)
+            throw std::runtime_error("fixture vertex capacity");
+        upload(vb.Get(), verts.data(), verts.size() * sizeof(Vertex));
+        ctx->Draw(UINT(verts.size()), 0);
+    };
+    auto unbind = [&] {
+        ID3D11ShaderResourceView* empty[3]{};
+        ctx->PSSetShaderResources(0, 3, empty);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+    };
+    auto read = [&](ID3D11Texture2D* src, ID3D11Texture2D* staging, std::vector<unsigned char>& bytes) {
+        ctx->CopyResource(staging, src);
+        D3D11_MAPPED_SUBRESOURCE m{};
+        Check(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &m), "readback");
+        for (int y = 0; y < Height; ++y)
+            std::memcpy(bytes.data() + y * Width * 4,
+                        static_cast<const unsigned char*>(m.pData) + size_t(y + viewTop) * m.RowPitch + viewX * 4,
+                        Width * 4);
+        ctx->Unmap(staging, 0);
+    };
+    std::vector<unsigned char> before(Width * Height * 4), after(before.size()), depthBefore(before.size()),
+        depthAfter(before.size());
+    bool ok = true;
+    for (const Pose& pose : Poses)
+        for (float material : { 2.f, 4.f, 6.f }) {
+            auto fixture = Build(pose, material, true);
+            // Fast3D viewport is bottom-left; D3D11 uses native top-left coordinates.
+            fixture.receiver.params.viewport[0] = float(viewX);
+            fixture.receiver.params.viewport[1] = float(targetHeight - viewTop - Height);
+            unbind();
+            ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
+            const float clear[]{ .12f, .14f, .15f, 1.f };
+            ctx->ClearRenderTargetView(rtv.Get(), clear);
+            ctx->ClearDepthStencilView(dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
+            ctx->PSSetShader(nativePS.Get(), nullptr, 0);
+            ctx->OMSetDepthStencilState(depthWrite.Get(), 0);
+            draw(fixture.substrate);
+            ctx->OMSetDepthStencilState(material == 4.f ? depthRead.Get() : depthWrite.Get(), 0);
+            draw(fixture.ground);
+            ctx->OMSetDepthStencilState(depthWrite.Get(), 0);
+            draw(fixture.player);
+            unbind();
+            read(color.Get(), colorCPU.Get(), before);
+            read(depth.Get(), depthCPU.Get(), depthBefore);
+            ctx->CopyResource(original.Get(), color.Get());
+
+            auto replay = [&](std::vector<unsigned char>& pixels) {
+                unbind();
+                ctx->CopyResource(color.Get(), original.Get());
+                const auto box = Fast::FieldWater::LocalSnapshotBounds(fixture.receiver, targetWidth, targetHeight, true);
+                if (box.Full(targetWidth, targetHeight))
+                    ctx->CopyResource(scene.Get(), color.Get());
+                else {
+                    D3D11_BOX rect{ UINT(box.x0), UINT(box.y0), 0, UINT(box.x1), UINT(box.y1), 1 };
+                    ctx->CopySubresourceRegion(scene.Get(), 0, rect.left, rect.top, 0, color.Get(), 0, &rect);
+                }
+                auto u = fixture.receiver.params;
+                u.Target(float(targetWidth), float(targetHeight), true);
+                upload(cb.Get(), &u, sizeof(u));
+                ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), readDSV.Get());
+                ctx->OMSetDepthStencilState(depthRead.Get(), 0);
+                ctx->PSSetShader(ps.Get(), nullptr, 0);
+                ID3D11ShaderResourceView* views[] = { sceneSRV.Get(), depthSRV.Get(), waveSRV.Get() };
+                ctx->PSSetShaderResources(0, 3, views);
+                draw(fixture.receiver.vertices);
+                unbind();
+                read(color.Get(), colorCPU.Get(), pixels);
+                read(depth.Get(), depthCPU.Get(), depthAfter);
+                if (depthAfter != depthBefore)
+                    throw std::runtime_error("receiver changed native depth/stencil");
+            };
+            replay(after);
+            ok &= Validate(label, pose, material, true, before, after);
+            if (material == 2.f) {
+                std::vector<unsigned char> still(before.size()), sky(before.size());
+                fixture.receiver.params.wetness[1] = 0.f;
+                replay(still);
+                fixture.receiver.params.wetness[1] = .8f;
+                fixture.receiver.params.fog[0] = .86f;
+                fixture.receiver.params.fog[1] = .66f;
+                fixture.receiver.params.fog[2] = .22f;
+                replay(sky);
+                ok &= ValidateOptics(label, pose, true, before, after, still, sky);
+                if (pose.name == Poses[0].name)
+                    ok &= RejectInjectedBanner(label, pose, true, before, after, still, sky);
+            }
+            if (const char* out = std::getenv("COMBOSHIP_RECEIVER_PREVIEW_DIR")) {
+                std::string stem = std::string(out) + "/warp-" + std::string(label) + "-" + pose.name + "-" + std::to_string(int(material));
+                SavePpm((stem + "-native.ppm").c_str(), before, true);
+                SavePpm((stem + "-material.ppm").c_str(), after, true);
+            }
+        }
+    ctx->ClearState();
+    ctx->Flush();
+    std::printf(
+        "%s native WARP 30-degree third-person receiver test (%s; wetness, translucent/opaque ice, unchanged depth)\n",
+        ok ? "PASS" : "FAIL", label);
+    return ok;
+}
+inline bool Run(Compiler compile) {
+    const bool full = RunAtTarget(compile, Width, Height, 0, 0, "full");
+    const bool inset = RunAtTarget(compile, 512, 320, 37, 61, "offset");
+    return full && inset;
+}
+} // namespace FieldWaterWarp

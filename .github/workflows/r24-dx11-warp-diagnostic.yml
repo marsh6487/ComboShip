@@ -1,0 +1,57 @@
+name: R24 DX11 WARP scanline diagnostic
+on:
+  push:
+    branches: ['diagnostics/r24-dx11-warp-20261227']
+    paths:
+      - '.github/workflows/r24-dx11-warp-diagnostic.yml'
+      - 'diagnostics/r24-warp/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scanlines:
+    name: Native WARP (${{ matrix.variant }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [R22, R24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile and run native receiver scanlines
+        shell: pwsh
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path $PWD 'diagnostics/r24-warp'
+          $output = Join-Path $PWD 'warp-output'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          $includes = Join-Path $env:RUNNER_TEMP 'warp-includes'
+          New-Item -ItemType Directory -Force "$includes/fast" | Out-Null
+          Copy-Item libultraship/include/fast/Field*.h "$includes/fast"
+          if ($env:VARIANT -eq 'R24') {
+            Copy-Item "$src/candidate/*.h" "$includes/fast" -Force
+          }
+          Get-FileHash "$includes/fast/FieldWater.h","$includes/fast/FieldWaterShader.h" |
+            Format-List | Out-String | Tee-Object -FilePath "$output/warp.log"
+          $exe = Join-Path $env:RUNNER_TEMP 'warp.exe'
+          $obj = Join-Path $env:RUNNER_TEMP 'warp.obj'
+          & cl /nologo /std:c++20 /EHsc "/I$includes" "$src/tests/field_water_d3d11_compile_test.cpp" "/Fe:$exe" "/Fo:$obj" 2>&1 |
+            Tee-Object -Append -FilePath "$output/warp.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COMBOSHIP_RECEIVER_PREVIEW_DIR = $output
+          & $exe 2>&1 | Tee-Object -Append -FilePath "$output/warp.log"
+          exit $LASTEXITCODE
+      - name: Upload WARP logs and raster previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: warp-${{ matrix.variant }}-logs-and-previews-attempt-${{ github.run_attempt }}
+          path: warp-output/
+          retention-days: 3
+          if-no-files-found: warn
