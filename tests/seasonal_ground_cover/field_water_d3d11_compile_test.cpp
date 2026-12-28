@@ -1,5 +1,6 @@
 // Compile the actual generated shaders with the same Windows compiler used
-// by DrawFieldWater. No GPU, game executable, assets, or device is needed.
+// by DrawFieldWater, then rasterize the third-person receiver scene on WARP.
+// No physical GPU, game executable or assets are needed.
 #define NOMINMAX
 #include <windows.h>
 #include <d3dcompiler.h>
@@ -7,6 +8,7 @@
 #include "fast/FieldWaterShader.h"
 
 #include <cstdio>
+#include "field_water_d3d11_warp_test.h"
 
 int main() {
     HMODULE module = LoadLibraryW(L"D3DCompiler_47.dll");
@@ -49,6 +51,14 @@ int main() {
                 if (bytecode)
                     bytecode->Release();
             }
+        }
+    }
+    if (ok) {
+        try {
+            ok = FieldWaterWarp::Run(compile);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "FAIL WARP test: %s\n", e.what());
+            ok = false;
         }
     }
     FreeLibrary(module);

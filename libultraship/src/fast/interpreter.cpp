@@ -2975,7 +2975,10 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         const unsigned material=meta.wetSurfaceMaterial;
         if (mFieldWetness.Eligible(*v1,*v2,*v3,material) &&
             mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
+            auto& batch = mFieldWetness.batch;
+            const size_t first = batch.vertices.size();
             mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1);
+            batch.RecordReceiverScissor(first, mRenderingState.scissor);
         }
     }
 

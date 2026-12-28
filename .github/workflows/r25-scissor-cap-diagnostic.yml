@@ -1,0 +1,43 @@
+name: R25 capture replay and WARP diagnostic
+on:
+  push:
+    branches: ['diagnostics/r25-scissor-cap-20261228']
+permissions:
+  contents: read
+jobs:
+  interpreter:
+    name: Production interpreter replay regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -B scripts/diagnostics/run_gfx_triangle_run_tests.py
+  warp:
+    name: Native DX11 WARP scissor and dense receiver checks
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Run exact production HLSL and receiver range helpers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $PWD 'warp-output'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          $exe = Join-Path $env:RUNNER_TEMP 'warp.exe'
+          $obj = Join-Path $env:RUNNER_TEMP 'warp.obj'
+          cl /nologo /std:c++20 /EHsc /Ilibultraship/include tests/seasonal_ground_cover/field_water_d3d11_compile_test.cpp "/Fe:$exe" "/Fo:$obj" 2>&1 |
+            Tee-Object -FilePath "$output/warp.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:COMBOSHIP_RECEIVER_PREVIEW_DIR = $output
+          & $exe 2>&1 | Tee-Object -Append -FilePath "$output/warp.log"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r25-warp-logs-and-rendered-previews-attempt-${{ github.run_attempt }}
+          path: warp-output/
+          retention-days: 3

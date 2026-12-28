@@ -81,6 +81,9 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
             test = C.CDLL(str(backend)).field_fog_gl_backend_test
             test.restype, test.argtypes = None, []
             test()
+            third_person_test = C.CDLL(str(backend)).field_third_person_gl_test
+            third_person_test.restype, third_person_test.argtypes = None, []
+            third_person_test()
     else:
         assert g("GetAttribLocation", I, U, S)(prog, b"materialClass") >= 0
         print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
