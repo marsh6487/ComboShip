@@ -63,6 +63,12 @@ static void record_tri(Gfx* p,int a,int b,int c,int d,int e,int f) {
 #define gSPTexture(p,...) record(p,2)
 #define gDPSetTextureFilter(p,...) record(p,2)
 #define gDPLoadTextureBlock_4b(p,texture,...) ((void)(texture),record(p,2))
+static const char object_spot07_object_DL_000460[]="upper", object_spot07_object_DL_000BE0[]="lower";
+static int poolCalls, expectedLower;
+static void SceneWater_DrawDomainPool(PlayState* play, const void* list) {
+    assert(play->state.gfxCtx->polyXlu.p==commands && !poolCalls++);
+    assert(list==(expectedLower ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460));
+}
 #include "mods/zora_cascade.h"
 int main(void) {
     static Vtx sheet[ZORA_CASCADE_ROWS*(ZORA_CASCADE_LANES+1)];
@@ -98,8 +104,10 @@ int main(void) {
             GraphicsContext gfx={{commands}};
             PlayState play={0}; play.state.gfxCtx=&gfx; play.gameplayFrames=81;
             enabled=on; frozen=ice; failAllocation=fail; used=loaded=triangles=0;
+            poolCalls=0; expectedLower=type;
             int result=ZoraCascade_DrawDomain(&play,type);
             assert(result==(on&&!ice&&!fail));
+            assert(poolCalls==result);
             if(!result) { assert(gfx.polyXlu.p==commands); continue; }
             int active=0,begin=0;
             for(Gfx* v=commands;v<gfx.polyXlu.p;v++) {
@@ -121,6 +129,8 @@ def main():
         bridge = tmp / "libultraship/bridge/consolevariablebridge.h"
         bridge.parent.mkdir(parents=True)
         bridge.write_text("")
+        (tmp / "mods").mkdir()
+        (tmp / "mods/scene_water.h").write_text("")
         assets = tmp / "objects/object_spot07_object/object_spot07_object.h"
         assets.parent.mkdir(parents=True)
         assets.write_text('static const char object_spot07_object_Tex_004130[]="foam";\n'

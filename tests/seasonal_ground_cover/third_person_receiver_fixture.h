@@ -16,7 +16,11 @@
 namespace ThirdPersonReceiver {
 using Fast::FieldWater::Batch;
 using Fast::FieldWater::Vertex;
+#ifdef COMBOSHIP_RECEIVER_HD
+inline constexpr int Width = 1920, Height = 1080;
+#else
 inline constexpr int Width = 320, Height = 180;
+#endif
 inline constexpr float Sy = 1.55f, Sx = Sy * Height / Width;
 inline constexpr float Pitch = 0.5235987756f; // exactly 30 degrees
 inline constexpr float PlayerY = 0.f;
@@ -28,11 +32,17 @@ struct Pose {
     const char* name;
 };
 inline constexpr Pose Poses[] = {
-    { 0.f, -2.50f, 2.50f, 10.f / 60.f, "30deg-normal" },
-    { .65f, -3.00f, 3.00f, 10.f / 60.f, "30deg-moved" },
+#ifdef COMBOSHIP_RECEIVER_HD
+    // Small world-space pixel footprints expose resolution-dependent normals.
+    {0.f, -1.90f, 1.90f, 10.f / 60.f, "30deg-HD"},
+    {0.f, -1.15f, 1.15f, 10.f / 60.f, "30deg-close"},
+#else
+    {0.f, -2.50f, 2.50f, 10.f / 60.f, "30deg-normal"},
+    {.65f, -3.00f, 3.00f, 10.f / 60.f, "30deg-moved"},
     // Separate stress case: the near plane crosses the foreground. Native
     // Fast3D depth clamp preserves it; this is not the usual game near plane.
-    { 0.f, -2.50f, 2.50f, 2.7f, "30deg-near-crossing" },
+    {0.f, -2.50f, 2.50f, 2.7f, "30deg-near-crossing"},
+#endif
 };
 
 struct Scene {
@@ -98,54 +108,77 @@ inline Scene Build(Pose pose, float material, bool d3d) {
         }
         return out;
     };
-    const auto ground = floor(0.f);
+    auto ground = floor(0.f);
+    if (material == 10.f) {
+      // Tall vertical building face rises above the camera.
+      ground = {vertex(-12.f, 2.5f, -.3f), vertex(12.f, 2.5f, -.3f),
+                vertex(12.f, 2.5f, 8.f),   vertex(-12.f, 2.5f, -.3f),
+                vertex(12.f, 2.5f, 8.f),   vertex(-12.f, 2.5f, 8.f)};
+    } else if (material == 11.f) {
+      // Shallow exposed roof: normal.y > .7, but its texture identity
+      // must keep it film-only. The upper part exceeds the camera height.
+      const auto a = vertex(-12.f, -1.4f, .7f - .45f * 1.4f),
+                 c = vertex(12.f, -1.4f, .7f - .45f * 1.4f);
+      const auto d = vertex(12.f, 10.f, 5.2f), e = vertex(-12.f, 10.f, 5.2f);
+      ground = {a, c, d, a, d, e};
+    }
     // Normal scene draws are independent of receiver selection. If the
     // production capture drops a triangle, it remains visible native floor.
     scene.ground = pack(ground, material);
     if (material == 4.f)
         scene.substrate = pack(floor(-.18f), material);
-    scene.player = pack({ vertex(-.33f, PlayerY, 0.f), vertex(.33f, PlayerY, 0.f), vertex(.33f, PlayerY, 1.25f),
-                          vertex(-.33f, PlayerY, 0.f), vertex(.33f, PlayerY, 1.25f), vertex(-.33f, PlayerY, 1.25f) },
-                        10.f);
-    if (material == 2.f || material == 6.f) {
-        // Exercise actual Clock Town and authored cavern capture methods,
-        // not just manually labeled vertices sent straight into the shader.
-        Fast::FieldWetness::Capture capture;
-        capture.Begin(uint16_t(255u | (204u << 8)), 0);
-        const unsigned mode = material == 2.f ? 1u : 4u;
-        capture.Floor(mode, 0);
-        const auto kind =
-            Fast::FieldWetness::Material(material == 2.f ? "@mm:scenes/nonmq/Z2_TOWN/paving_fixture"
-                                                         : "scenes/nonmq/ice_doukutu_scene/cor_ice_cavern_wolfos_floor",
-                                         mode);
-        if (kind != unsigned(material))
-            throw std::runtime_error("fixture material routing rejected");
-        for (size_t i = 0; i < ground.size(); i += 3) {
-            const auto& a = ground[i];
-            const auto& c = ground[i + 1];
-            const auto& d = ground[i + 2];
-            if (capture.Eligible(a, c, d, kind) && capture.Camera(p, 1.f, viewport, fog))
-                capture.Add(a, c, d, kind, false, d3d);
-        }
-        capture.End();
-        if (!capture.Ready())
-            throw std::runtime_error("native wet/ice capture not ready");
-        b = std::move(capture.batch);
+    scene.player =
+        pack({vertex(-.33f, PlayerY, 0.f), vertex(.33f, PlayerY, 0.f),
+              vertex(.33f, PlayerY, 1.25f), vertex(-.33f, PlayerY, 0.f),
+              vertex(.33f, PlayerY, 1.25f), vertex(-.33f, PlayerY, 1.25f)},
+             20.f);
+    if (material == 2.f || material == 6.f || material == 10.f ||
+        material == 11.f) {
+      // Exercise actual Clock Town and authored cavern capture methods,
+      // not just manually labeled vertices sent straight into the shader.
+      Fast::FieldWetness::Capture capture;
+      capture.Begin(uint16_t(255u | (204u << 8)), 0);
+      const unsigned mode = material == 6.f ? 4u : 1u;
+      capture.Floor(mode, 0);
+      const auto kind = Fast::FieldWetness::Material(
+          material == 2.f    ? "@mm:scenes/nonmq/Z2_TOWN/paving_fixture"
+          : material == 10.f ? "@mm:scenes/nonmq/Z2_TOWN/wood_wall"
+          : material == 11.f
+              ? "@mm:scenes/nonmq/Z2_TOWN/roof_tile"
+              : "scenes/nonmq/ice_doukutu_scene/cor_ice_cavern_wolfos_floor",
+          mode);
+      if (kind != unsigned(material))
+        throw std::runtime_error("fixture material routing rejected");
+      for (size_t i = 0; i < ground.size(); i += 3) {
+        const auto &a = ground[i];
+        const auto &c = ground[i + 1];
+        const auto &d = ground[i + 2];
+        if (capture.Eligible(a, c, d, kind) &&
+            capture.Camera(p, 1.f, viewport, fog))
+          capture.Add(a, c, d, kind, false, d3d);
+      }
+      capture.End();
+      if (!capture.Ready())
+        throw std::runtime_error("native wet/ice capture not ready");
+      b = std::move(capture.batch);
     } else {
-        b.Begin(FIELD_SURFACE_ACTOR | FIELD_SURFACE_ICE | FIELD_SURFACE_ONLY | 512u | 205u, 0, 0.f);
-        if (!b.Camera(p, 1.f, viewport, fog))
-            throw std::runtime_error("ice camera decomposition failed");
-        for (size_t i = 0; i < ground.size(); i += 3) {
-            const auto& a = ground[i];
-            const auto& c = ground[i + 1];
-            const auto& d = ground[i + 2];
-            const float kind = b.Material(a, c, d, false, true, "ice_fixture", false);
-            if (kind == 4.f) {
-                b.Add(a, false, d3d, kind);
-                b.Add(c, false, d3d, kind);
-                b.Add(d, false, d3d, kind);
-            }
+      b.Begin(FIELD_SURFACE_ACTOR | FIELD_SURFACE_ICE | FIELD_SURFACE_ONLY |
+                  512u | 205u,
+              0, 0.f);
+      if (!b.Camera(p, 1.f, viewport, fog))
+        throw std::runtime_error("ice camera decomposition failed");
+      for (size_t i = 0; i < ground.size(); i += 3) {
+        const auto &a = ground[i];
+        const auto &c = ground[i + 1];
+        const auto &d = ground[i + 2];
+        const float kind =
+            b.Material(a, c, d, false, true, "ice_fixture", false);
+        if (kind == 4.f) {
+          b.Add(a, false, d3d, kind);
+          b.Add(c, false, d3d, kind);
+          b.Add(d, false, d3d, kind);
         }
+      }
     }
     if (std::abs(b.params.eyeTime[0] - pose.x) > .001f || std::abs(b.params.eyeTime[1] - pose.y) > .001f ||
         std::abs(b.params.eyeTime[2] - pose.z) > .001f)
@@ -164,6 +197,37 @@ inline unsigned Delta(const unsigned char* a, const unsigned char* b) {
     for (int c = 0; c < 3; ++c)
         d = std::max(d, unsigned(std::abs(int(a[c]) - int(b[c]))));
     return d;
+}
+
+// Actual native and replay render on the same architectural geometry.
+// With physically wet material held constant, rain/time/contact cannot
+// change a single color sample. The original opaque marker stays untouched.
+inline bool ValidateArchitecture(const char *backend, float material,
+                                 const std::vector<unsigned char> &before,
+                                 const std::vector<unsigned char> &wet,
+                                 const std::vector<unsigned char> &clear,
+                                 const std::vector<unsigned char> &dry) {
+  unsigned surface = 0, affected = 0, leaks = 0, dryDamage = 0, otherDamage = 0;
+  for (size_t i = 0; i < before.size(); i += 4) {
+    const auto *b = before.data() + i;
+    const auto *w = wet.data() + i;
+    if (std::abs(int(b[0]) - 130) <= 1 && std::abs(int(b[1]) - 122) <= 1 &&
+        std::abs(int(b[2]) - 99) <= 1) {
+      ++surface;
+      affected += Delta(b, w) > 3;
+      leaks += Delta(w, clear.data() + i) > 1;
+      dryDamage += Delta(b, dry.data() + i) > 1;
+    } else {
+      otherDamage += Delta(b, w) > 1;
+    }
+  }
+  const bool ok = surface > 1000 && affected * 100 >= surface * 95 && !leaks &&
+                  !dryDamage && !otherDamage;
+  std::printf("%s %s architecture mat %.0f: %u/%u affected, %u "
+              "rain/time/contact leaks, %u dry changes, %u other changes\n",
+              ok ? "PASS" : "FAIL", backend, material, affected, surface, leaks,
+              dryDamage, otherDamage);
+  return ok;
 }
 
 // Convert each pixel row to a ground intersection. The player's feet
@@ -196,10 +260,11 @@ inline bool Validate(const char* backend, Pose pose, float material, bool topLef
                      bool report = true) {
     unsigned samples[5]{}, hits[5]{}, marker = 0, markerDamage = 0, missing = 0;
     unsigned rowCount = 0;
+    unsigned maxSeamPixels = 0;
     float worstRow = 1.f;
     for (int y = 0; y < Height; ++y) {
         int band = Band(pose, y);
-        unsigned n = 0, hit = 0;
+        unsigned n = 0, hit = 0, seam = 0;
         for (int x = 2; x < Width - 2; ++x) {
             const auto* a = Pixel(before, x, y, topLeft);
             const auto* b = Pixel(after, x, y, topLeft);
@@ -218,6 +283,10 @@ inline bool Validate(const char* backend, Pose pose, float material, bool topLef
                 ++missing;
                 continue;
             }
+            // A flat ice sheet should never switch to wall coordinates
+            // across most of a scanline. Color coverage alone misses this.
+            if (Height >= 1080 && material >= 4.f && band < 4 && y + 1 < Height)
+              seam += Delta(b, Pixel(after, x, y + 1, topLeft)) > 10;
             ++samples[band];
             ++n;
             if (delta > 3) {
@@ -226,11 +295,18 @@ inline bool Validate(const char* backend, Pose pose, float material, bool topLef
             }
         }
         if (band >= 0 && band < 4 && n >= 20) {
-            ++rowCount;
-            worstRow = std::min(worstRow, float(hit) / n);
+          maxSeamPixels = std::max(maxSeamPixels, seam);
+          ++rowCount;
+          worstRow = std::min(worstRow, float(hit) / n);
         }
     }
-    bool ok = marker > 20 && markerDamage == 0 && missing == 0 && rowCount > 20 && worstRow >= .98f;
+    if (Height >= 1080 && material >= 4.f && report)
+      std::printf(
+          "%s %s %s ice continuity mat %.0f: peak adjacent-row jumps %u/%d\n",
+          maxSeamPixels < Width / 4 ? "PASS" : "FAIL", backend, pose.name,
+          material, maxSeamPixels, Width - 4);
+    bool ok = maxSeamPixels < Width / 4 && marker > 20 && markerDamage == 0 &&
+              missing == 0 && rowCount > 20 && worstRow >= .98f;
     for (int i = 0; i < 5; ++i)
         ok &= samples[i] > 200 && float(hits[i]) / samples[i] >= .98f;
     if (report)
@@ -250,10 +326,12 @@ inline bool ValidateOptics(const char* backend, Pose pose, bool topLeft, const s
                            const std::vector<unsigned char>& rainy, const std::vector<unsigned char>& still,
                            const std::vector<unsigned char>& alternateSky, bool report = true) {
     unsigned rain[5]{}, reflection[5]{};
+    unsigned responsiveRows = 0, foregroundRows = 0;
     for (int y = 0; y < Height; ++y) {
         int band = Band(pose, y);
         if (band < 0)
             continue;
+        unsigned priorRain = rain[band], priorReflection = reflection[band];
         for (int x = 2; x < Width - 2; ++x) {
             const auto* base = Pixel(before, x, y, topLeft);
             if (base[0] > 210 && base[1] < 70)
@@ -262,10 +340,20 @@ inline bool ValidateOptics(const char* backend, Pose pose, bool topLeft, const s
             rain[band] += Delta(a, Pixel(still, x, y, topLeft)) > 2;
             reflection[band] += Delta(a, Pixel(alternateSky, x, y, topLeft)) > 2;
         }
+        if (band < 4) {
+          ++foregroundRows;
+          responsiveRows +=
+              rain[band] > priorRain && reflection[band] > priorReflection;
+        }
     }
     // A real depression mask can have dry spots; require a visible
     // response in every band, not every single stone pixel.
-    bool ok = true;
+    bool ok = Height < 1080 ||
+              (foregroundRows > 0 && responsiveRows == foregroundRows);
+    if (Height >= 1080 && report)
+      std::printf("%s %s %s rain and reflection rows %u/%u\n",
+                  ok ? "PASS" : "FAIL", backend, pose.name, responsiveRows,
+                  foregroundRows);
     for (int i = 0; i < 5; ++i)
         ok &= rain[i] > 10 && reflection[i] > 10;
     if (report)

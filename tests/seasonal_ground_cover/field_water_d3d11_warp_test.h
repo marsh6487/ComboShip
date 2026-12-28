@@ -69,7 +69,7 @@ inline bool RunAtTarget(Compiler compile, int targetWidth, int targetHeight, int
     auto nativeCode = shader(R"hlsl(
 struct Input {float4 pos : SV_POSITION; float3 world : TEXCOORD0; nointerpolation float kind : TEXCOORD1;};
 float4 NativePS(Input i) : SV_TARGET {
-    if(i.kind > 9.) return float4(.90,.18,.14,1.);
+    if(i.kind > 19.) return float4(.90,.18,.14,1.);
     return float4(.51,.48,.39,1.);
 }
 )hlsl",
@@ -234,133 +234,170 @@ float4 NativePS(Input i) : SV_TARGET {
         depthAfter(before.size());
     bool ok = true;
     for (const Pose& pose : Poses)
-        for (float material : { 2.f, 4.f, 6.f }) {
-            auto fixture = Build(pose, material, true);
-            // Fast3D viewport is bottom-left; D3D11 uses native top-left coordinates.
-            fixture.receiver.params.viewport[0] = float(viewX);
-            fixture.receiver.params.viewport[1] = float(targetHeight - viewTop - Height);
-            // Native ground is rendered under the full scene scissor. In the
-            // deferred modes simulate a later actor narrowing it by 29%.
-            const bool deferred = material != 4.f;
-            auto& batch = fixture.receiver;
-            const Fast::FieldWater::ReceiverScissor full{ viewX, targetHeight - viewTop - Height, Width, Height };
-            if (deferred) {
-                // On the first pose, pad the captured geometry past 8192 with
-                // offscreen triangles. All visible receivers are at the END,
-                // exercising the real dynamic GPU buffer and range start.
-                if (pose.name == Poses[0].name) {
-                    const size_t padding = 3 * (Fast::FieldWater::InitialWetTriangles + 1);
-                    Vertex outside{ { 3.f, 3.f, .5f, 1.f }, { 0.f, 0.f, 0.f }, material };
-                    auto actual = std::move(batch.vertices);
-                    batch.vertices.assign(padding, outside);
-                    batch.RecordReceiverScissor(0,
-                                                Fast::FieldWater::ReceiverScissor{ viewX, full.y, Width / 2, Height });
-                    batch.vertices.insert(batch.vertices.end(), actual.begin(), actual.end());
-                    batch.RecordReceiverScissor(padding, full);
-                } else {
-                    batch.RecordReceiverScissor(0, full);
-                }
-            }
-            const D3D11_RECT stale{ viewX, viewTop, viewX + Width, viewTop + Height - 52 };
-            ctx->RSSetScissorRects(1, &scissor);
-            unbind();
-            ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
-            const float clear[]{ .12f, .14f, .15f, 1.f };
-            ctx->ClearRenderTargetView(rtv.Get(), clear);
-            ctx->ClearDepthStencilView(dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
-            ctx->PSSetShader(nativePS.Get(), nullptr, 0);
-            ctx->OMSetDepthStencilState(depthWrite.Get(), 0);
-            draw(fixture.substrate);
-            ctx->OMSetDepthStencilState(material == 4.f ? depthRead.Get() : depthWrite.Get(), 0);
-            draw(fixture.ground);
-            ctx->OMSetDepthStencilState(depthWrite.Get(), 0);
-            draw(fixture.player);
-            unbind();
-            read(color.Get(), colorCPU.Get(), before);
-            read(depth.Get(), depthCPU.Get(), depthBefore);
-            ctx->CopyResource(original.Get(), color.Get());
-
-            auto replay = [&](std::vector<unsigned char>& pixels) {
-                unbind();
-                ctx->CopyResource(color.Get(), original.Get());
-                const auto box =
-                    Fast::FieldWater::LocalSnapshotBounds(fixture.receiver, targetWidth, targetHeight, true);
-                if (box.Full(targetWidth, targetHeight))
-                    ctx->CopyResource(scene.Get(), color.Get());
-                else {
-                    D3D11_BOX rect{ UINT(box.x0), UINT(box.y0), 0, UINT(box.x1), UINT(box.y1), 1 };
-                    ctx->CopySubresourceRegion(scene.Get(), 0, rect.left, rect.top, 0, color.Get(), 0, &rect);
-                }
-                auto u = fixture.receiver.params;
-                u.Target(float(targetWidth), float(targetHeight), true);
-                upload(cb.Get(), &u, sizeof(u));
-                ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), readDSV.Get());
-                ctx->OMSetDepthStencilState(depthRead.Get(), 0);
-                ctx->PSSetShader(ps.Get(), nullptr, 0);
-                ID3D11ShaderResourceView* views[] = { sceneSRV.Get(), depthSRV.Get(), waveSRV.Get() };
-                ctx->PSSetShaderResources(0, 3, views);
-                const auto& active = deferred ? stale : scissor;
-                ctx->RSSetScissorRects(1, &active);
-                if (!Fast::FieldWater::EnsureReceiverBuffer(device.Get(), vb, batch.vertices.size()))
-                    throw std::runtime_error("receiver buffer growth");
-                ctx->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
-                upload(vb.Get(), batch.vertices.data(), batch.vertices.size() * sizeof(Vertex));
-                Fast::FieldWater::DrawReceiverRanges(ctx.Get(), batch, targetHeight);
-                D3D11_RECT restored{};
-                UINT count = 1;
-                ctx->RSGetScissorRects(&count, &restored);
-                if (count != 1 || std::memcmp(&active, &restored, sizeof(restored)) != 0)
-                    throw std::runtime_error("receiver leaked scissor state");
-                unbind();
-                read(color.Get(), colorCPU.Get(), pixels);
-                read(depth.Get(), depthCPU.Get(), depthAfter);
-                if (depthAfter != depthBefore)
-                    throw std::runtime_error("receiver changed native depth/stencil");
-            };
-            replay(after);
-            if (deferred && pose.name == Poses[0].name) {
-                D3D11_BUFFER_DESC grown{};
-                vb->GetDesc(&grown);
-                if (batch.vertices.size() <= Fast::FieldWater::InitialWetTriangles * 3 ||
-                    grown.ByteWidth < batch.vertices.size() * sizeof(Vertex))
-                    throw std::runtime_error("dense receiver fixture did not actually grow");
-                std::printf("PASS %s mat %.0f: %zu receiver triangles, %u-byte GPU buffer, captured scissor restored; "
-                            "later caller rectangle unchanged\n",
-                            label, material, batch.vertices.size() / 3, grown.ByteWidth);
-                // Prove the stale rectangle really creates the original
-                // horizontal banner by temporarily bypassing the range helper.
-                auto ranges = std::move(batch.receiverRanges);
-                batch.receiverRanges.clear();
-                std::vector<unsigned char> clipped(after.size());
-                replay(clipped);
-                batch.receiverRanges = std::move(ranges);
-                if (Validate(label, pose, material, true, before, clipped, false))
-                    throw std::runtime_error("stale scissor negative control did not clip receiver");
-                std::printf(
-                    "PASS %s mat %.0f: deliberate stale scissor clips the foreground; restored capture eliminates it\n",
-                    label, material);
-            }
-            ok &= Validate(label, pose, material, true, before, after);
-            if (material == 2.f) {
-                std::vector<unsigned char> still(before.size()), sky(before.size());
-                fixture.receiver.params.wetness[1] = 0.f;
-                replay(still);
-                fixture.receiver.params.wetness[1] = .8f;
-                fixture.receiver.params.fog[0] = .86f;
-                fixture.receiver.params.fog[1] = .66f;
-                fixture.receiver.params.fog[2] = .22f;
-                replay(sky);
-                ok &= ValidateOptics(label, pose, true, before, after, still, sky);
-                if (pose.name == Poses[0].name)
-                    ok &= RejectInjectedBanner(label, pose, true, before, after, still, sky);
-            }
-            if (const char* out = std::getenv("COMBOSHIP_RECEIVER_PREVIEW_DIR")) {
-                std::string stem = std::string(out) + "/warp-" + std::string(label) + "-" + pose.name + "-" +
-                                   std::to_string(int(material));
-                SavePpm((stem + "-native.ppm").c_str(), before, true);
-                SavePpm((stem + "-material.ppm").c_str(), after, true);
-            }
+      for (float material : {2.f, 4.f, 6.f, 10.f, 11.f}) {
+        const bool architecture = material >= 10.f;
+        if (architecture && pose.name != Poses[0].name)
+          continue;
+        auto fixture = Build(pose, material, true);
+        // Fast3D viewport is bottom-left; D3D11 uses native top-left
+        // coordinates.
+        fixture.receiver.params.viewport[0] = float(viewX);
+        fixture.receiver.params.viewport[1] =
+            float(targetHeight - viewTop - Height);
+        // Native ground is rendered under the full scene scissor. In the
+        // deferred modes simulate a later actor narrowing it by 29%.
+        const bool deferred = material != 4.f;
+        auto &batch = fixture.receiver;
+        const Fast::FieldWater::ReceiverScissor full{
+            viewX, targetHeight - viewTop - Height, Width, Height};
+        if (deferred) {
+          // On the first pose, pad the captured geometry past 8192 with
+          // offscreen triangles. All visible receivers are at the END,
+          // exercising the real dynamic GPU buffer and range start.
+          if (!architecture && pose.name == Poses[0].name) {
+            const size_t padding =
+                3 * (Fast::FieldWater::InitialWetTriangles + 1);
+            Vertex outside{{3.f, 3.f, .5f, 1.f}, {0.f, 0.f, 0.f}, material};
+            auto actual = std::move(batch.vertices);
+            batch.vertices.assign(padding, outside);
+            batch.RecordReceiverScissor(
+                0, Fast::FieldWater::ReceiverScissor{viewX, full.y, Width / 2,
+                                                     Height});
+            batch.vertices.insert(batch.vertices.end(), actual.begin(),
+                                  actual.end());
+            batch.RecordReceiverScissor(padding, full);
+          } else {
+            batch.RecordReceiverScissor(0, full);
+          }
         }
+        const D3D11_RECT stale{viewX, viewTop, viewX + Width,
+                               viewTop + Height - 52 * (Height / 180)};
+        ctx->RSSetScissorRects(1, &scissor);
+        unbind();
+        ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
+        const float clear[]{.12f, .14f, .15f, 1.f};
+        ctx->ClearRenderTargetView(rtv.Get(), clear);
+        ctx->ClearDepthStencilView(
+            dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
+        ctx->PSSetShader(nativePS.Get(), nullptr, 0);
+        ctx->OMSetDepthStencilState(depthWrite.Get(), 0);
+        draw(fixture.substrate);
+        ctx->OMSetDepthStencilState(
+            material == 4.f ? depthRead.Get() : depthWrite.Get(), 0);
+        draw(fixture.ground);
+        ctx->OMSetDepthStencilState(depthWrite.Get(), 0);
+        draw(fixture.player);
+        unbind();
+        read(color.Get(), colorCPU.Get(), before);
+        read(depth.Get(), depthCPU.Get(), depthBefore);
+        ctx->CopyResource(original.Get(), color.Get());
+
+        auto replay = [&](std::vector<unsigned char> &pixels) {
+          unbind();
+          ctx->CopyResource(color.Get(), original.Get());
+          const auto box = Fast::FieldWater::LocalSnapshotBounds(
+              fixture.receiver, targetWidth, targetHeight, true);
+          if (box.Full(targetWidth, targetHeight))
+            ctx->CopyResource(scene.Get(), color.Get());
+          else {
+            D3D11_BOX rect{UINT(box.x0), UINT(box.y0), 0,
+                           UINT(box.x1), UINT(box.y1), 1};
+            ctx->CopySubresourceRegion(scene.Get(), 0, rect.left, rect.top, 0,
+                                       color.Get(), 0, &rect);
+          }
+          auto u = fixture.receiver.params;
+          u.Target(float(targetWidth), float(targetHeight), true);
+          upload(cb.Get(), &u, sizeof(u));
+          ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), readDSV.Get());
+          ctx->OMSetDepthStencilState(depthRead.Get(), 0);
+          ctx->PSSetShader(ps.Get(), nullptr, 0);
+          ID3D11ShaderResourceView *views[] = {sceneSRV.Get(), depthSRV.Get(),
+                                               waveSRV.Get()};
+          ctx->PSSetShaderResources(0, 3, views);
+          const auto &active = deferred ? stale : scissor;
+          ctx->RSSetScissorRects(1, &active);
+          if (!Fast::FieldWater::EnsureReceiverBuffer(device.Get(), vb,
+                                                      batch.vertices.size()))
+            throw std::runtime_error("receiver buffer growth");
+          ctx->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+          upload(vb.Get(), batch.vertices.data(),
+                 batch.vertices.size() * sizeof(Vertex));
+          Fast::FieldWater::DrawReceiverRanges(ctx.Get(), batch, targetHeight);
+          D3D11_RECT restored{};
+          UINT count = 1;
+          ctx->RSGetScissorRects(&count, &restored);
+          if (count != 1 ||
+              std::memcmp(&active, &restored, sizeof(restored)) != 0)
+            throw std::runtime_error("receiver leaked scissor state");
+          unbind();
+          read(color.Get(), colorCPU.Get(), pixels);
+          read(depth.Get(), depthCPU.Get(), depthAfter);
+          if (depthAfter != depthBefore)
+            throw std::runtime_error("receiver changed native depth/stencil");
+        };
+        replay(after);
+        if (deferred && !architecture && pose.name == Poses[0].name) {
+          D3D11_BUFFER_DESC grown{};
+          vb->GetDesc(&grown);
+          if (batch.vertices.size() <=
+                  Fast::FieldWater::InitialWetTriangles * 3 ||
+              grown.ByteWidth < batch.vertices.size() * sizeof(Vertex))
+            throw std::runtime_error(
+                "dense receiver fixture did not actually grow");
+          std::printf("PASS %s mat %.0f: %zu receiver triangles, %u-byte GPU "
+                      "buffer, captured scissor restored; "
+                      "later caller rectangle unchanged\n",
+                      label, material, batch.vertices.size() / 3,
+                      grown.ByteWidth);
+          // Prove the stale rectangle really creates the original
+          // horizontal banner by temporarily bypassing the range helper.
+          auto ranges = std::move(batch.receiverRanges);
+          batch.receiverRanges.clear();
+          std::vector<unsigned char> clipped(after.size());
+          replay(clipped);
+          batch.receiverRanges = std::move(ranges);
+          if (Validate(label, pose, material, true, before, clipped, false))
+            throw std::runtime_error(
+                "stale scissor negative control did not clip receiver");
+          std::printf("PASS %s mat %.0f: deliberate stale scissor clips the "
+                      "foreground; restored capture eliminates it\n",
+                      label, material);
+        }
+        if (architecture) {
+          std::vector<unsigned char> still(before.size()), dry(before.size());
+          fixture.receiver.params.wetness[1] = 0.f;
+          fixture.receiver.params.eyeTime[3] = 1.1f;
+          fixture.receiver.params.lightColor[0][3] = 32770.f * 16.f + 4.f;
+          replay(still);
+          fixture.receiver.params.wetness[0] = 0.f;
+          replay(dry);
+          ok &=
+              ValidateArchitecture(label, material, before, after, still, dry);
+        } else {
+          ok &= Validate(label, pose, material, true, before, after);
+        }
+        if (material == 2.f) {
+          std::vector<unsigned char> still(before.size()), sky(before.size());
+          fixture.receiver.params.wetness[1] = 0.f;
+          replay(still);
+          fixture.receiver.params.wetness[1] = .8f;
+          fixture.receiver.params.fog[0] = .86f;
+          fixture.receiver.params.fog[1] = .66f;
+          fixture.receiver.params.fog[2] = .22f;
+          replay(sky);
+          ok &= ValidateOptics(label, pose, true, before, after, still, sky);
+          if (pose.name == Poses[0].name)
+            ok &= RejectInjectedBanner(label, pose, true, before, after, still,
+                                       sky);
+        }
+        if (const char *out = std::getenv("COMBOSHIP_RECEIVER_PREVIEW_DIR")) {
+          std::string stem = std::string(out) + "/warp-" + std::string(label) +
+                             "-" + pose.name + "-" +
+                             std::to_string(int(material));
+          SavePpm((stem + "-native.ppm").c_str(), before, true);
+          SavePpm((stem + "-material.ppm").c_str(), after, true);
+        }
+      }
     ctx->ClearState();
     ctx->Flush();
     std::printf(
@@ -370,7 +407,8 @@ float4 NativePS(Input i) : SV_TARGET {
 }
 inline bool Run(Compiler compile) {
     const bool full = RunAtTarget(compile, Width, Height, 0, 0, "full");
-    const bool inset = RunAtTarget(compile, 512, 320, 37, 61, "offset");
+    const bool inset =
+        RunAtTarget(compile, Width + 192, Height + 140, 37, 61, "offset");
     return full && inset;
 }
 } // namespace FieldWaterWarp

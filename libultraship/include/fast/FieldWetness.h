@@ -6,6 +6,10 @@
 #include <string_view>
 
 namespace Fast::FieldWetness {
+// Material identities 10/11 are also shader receiver classes. 12 is
+// capture-only: an opaque, unnamed MM outdoor texture stays porous on the
+// ground, but can receive architecture film on a steep face.
+inline constexpr unsigned WallFilm = 10, RoofFilm = 11, OutdoorUnknown = 12;
 // The host brackets static opaque scene/room draws only. Resource identity,
 // slope and floor-height restrict which of those polygons can receive a film.
 // No generic actor, object, water or UI texture can enter this pass.
@@ -90,22 +94,44 @@ inline unsigned Material(std::string_view path, unsigned mode) {
         return std::find(std::begin(ice),std::end(ice),path)!=std::end(ice) ? 6u : 0u;
     }
     auto contains = [&](std::string_view s) { return path.find(s) != path.npos; };
-    if (contains("water") || contains("Water") || contains("kawa") || contains("foam") ||
-        contains("snow") || contains("Snow") || contains("ice_") || contains("object_") ||
-        contains("roof") || contains("Roof") || contains("yane") || contains("banner") ||
-        contains("fence") || contains("saku") || contains("kabe") || contains("wall") ||
-        contains("Wall") || contains("wood") || contains("_ki_") || contains("tuta") ||
-        contains("foliage") || contains("leaves") || contains("canopy")) return 0;
+    if (contains("/interior/") || contains("/indoors/") || contains("/skybox/") || contains("/objects/"))
+        return 0;
+    // Canonical scene texture identities are cached. Match the texture leaf
+    // case-insensitively, without treating an entire scene name as a material.
+    const auto leaf = path.substr(path.find_last_of('/') + 1);
+    auto named = [&](std::string_view word) {
+        auto lower = [](char ch) { return ch >= 'A' && ch <= 'Z' ? char(ch - 'A' + 'a') : ch; };
+        return std::search(leaf.begin(), leaf.end(), word.begin(), word.end(),
+                           [&](char a, char b) { return lower(a) == b; }) != leaf.end();
+    };
+    for (auto word : { "water",    "kawa",     "foam", "caustic", "snow",   "ice_",   "object_", "banner",  "fence",
+                       "saku",     "_ki_",     "tuta", "foliage", "leaves", "canopy", "sky",     "cloud",   "ceiling",
+                       "interior", "indoor",   "door", "window",  "glass",  "sign",   "cloth",   "curtain", "fabric",
+                       "metal",    "emissive", "lamp", "flower",  "plant",  "vine" })
+        if (named(word))
+            return 0;
+    const bool roof = named("roof") || named("yane") || named("shingle") || named("thatch");
+    const bool wall = named("wall") || named("kabe") || named("plaster");
+    // Wood is wettable on identified architecture, not on arbitrary foliage
+    // or decorative props. Preserve the exact ground texture allowlist.
+    if (named("wood") && !wall && !roof)
+        return 0;
     if (FieldGrass::IsGround(path,mm)) return 1;
-    const bool dirt=contains("dirt") || contains("soil") || contains("sand") ||
-        contains("tsuchi") || contains("_road_");
-    const bool tile=contains("tile") || contains("Tile") || contains("paving") ||
-        contains("Paving") || contains("floor") || contains("Floor") || contains("_iseki_");
+    if (named("grass") || named("turf"))
+        return 0;
+    const bool dirt = named("dirt") || named("soil") || named("sand") || named("tsuchi") || named("_road_");
+    const bool tile = named("tile") || named("paving") || named("floor") || named("_iseki_");
     const bool namedScene=path.starts_with("scenes/") || path.starts_with("custom/");
+    auto architecture = [&]() -> unsigned { return roof ? RoofFilm : wall ? WallFilm : 0u; };
+    if (!mm && urban && named("background"))
+        return 0;
     if (!mm && !urban) {
         if (!path.starts_with("scenes/shared/spot") && !path.starts_with("custom/prelude/spot")) return 0;
+        if (const auto kind = architecture())
+            return kind;
         if (path.ends_with("/s06_yuka_02_6B780") || path.ends_with("/s06_hatake_01_15D00") || dirt) return 3;
-        if (tile) return 2;
+        if (tile || named("stone") || named("rock") || named("brick"))
+            return 2;
         return 0;
     }
     if (!mm) {
@@ -114,6 +140,8 @@ inline unsigned Material(std::string_view path, unsigned mode) {
             contains("/entra_scene/") || contains("/entra_n_scene/") || contains("/enrui_scene/") ||
             contains("/skiejer_market_oot/"));
         if (!market) return 0;
+        if (const auto kind = architecture())
+            return kind;
         return dirt ? 3 : 2;
     }
     if (contains("Z2_BACKTOWNTex_007A40") || contains("Z2_ALLEYTex_006AE0") ||
@@ -124,14 +152,21 @@ inline unsigned Material(std::string_view path, unsigned mode) {
             contains("/Z2_BACKTOWN/") || contains("/Z2_CLOCKTOWER/") || contains("/Z2_ALLEY/") ||
             contains("/Z2_TOWN_scene/") || contains("/Z2_ICHIBA_scene/") || contains("/Z2_BACKTOWN_scene/") ||
             contains("/Z2_CLOCKTOWER_scene/") || contains("/Z2_ALLEY_scene/"));
-        if (!town && !(path.starts_with("custom/") && (tile || contains("_yuka_")))) return 0;
+        if (!town && !(path.starts_with("custom/") && (tile || contains("_yuka_")) && !architecture()))
+            return 0;
+        if (const auto kind = architecture())
+            return kind;
         return dirt ? 3 : 2;
     }
-    // Outdoor MM assets often use opaque offset names. Unknown native room texels
-    // can receive the restrained porous-ground film, never the glossy plaza material.
-    if (!namedScene) return 0;
-    if (dirt) return 3;
-    if (tile) return 2;
+    // Outdoor MM offset names cannot identify roof vs. ground. Retain the
+    // porous floor class at replay; only eligible architectural slopes get
+    // film. The scene allowlist precedes even named masonry/roof selection.
+    if (path.starts_with("custom/") && !architecture()) {
+        if (dirt)
+            return 3;
+        if (tile)
+            return 2;
+    }
     if (!path.starts_with("scenes/nonmq/Z2_")) return 0;
     constexpr std::string_view outdoors[]={"Z2_00KEIKOKU","Z2_F01","Z2_ROMANYMAE","Z2_20SICHITAI",
         "Z2_20SICHITAI2","Z2_24KEMONOMITI","Z2_26SARUNOMORI","Z2_22DEKUCITY","Z2_10YUKIYAMANOMURA",
@@ -140,7 +175,15 @@ inline unsigned Material(std::string_view path, unsigned mode) {
     auto scene=path.substr(13);
     scene=scene.substr(0,scene.find('/'));
     if (scene.ends_with("_scene")) scene.remove_suffix(6);
-    return std::find(std::begin(outdoors),std::end(outdoors),scene)!=std::end(outdoors) ? 3 : 0;
+    if (std::find(std::begin(outdoors), std::end(outdoors), scene) == std::end(outdoors))
+        return 0;
+    if (const auto kind = architecture())
+        return kind;
+    if (dirt)
+        return 3;
+    if (tile || named("stone") || named("rock") || named("brick"))
+        return 2;
+    return OutdoorUnknown;
 }
 
 struct Capture {
@@ -277,16 +320,41 @@ struct Capture {
                    (lateral>4.f*ny*ny ? lateral>.0001f :
                     ny*ny>.0001f && lateral<=.12f*ny*ny && hi<=floor+120.f);
         }
-        // Near the occupied plaza floor: do not polish roofs/awning tops or
-        // hidden underground floors. OoT has rolling terrain, so a wider band.
+        return ExteriorReceiver(a, b, c, material) != 0;
+    }
+    // Return a replay class using the native world-space normal (Y is up).
+    // Winding is not consistent across room/HD meshes, so use its squared
+    // component for slope. Architectural faces are not player-height culled.
+    template <typename V>
+    unsigned ExteriorReceiver(const V& a, const V& b, const V& c, unsigned material,
+                              std::array<float, 4>* normal = nullptr) const {
+        const float ux = b.wx - a.wx, uy = b.wy - a.wy, uz = b.wz - a.wz;
+        const float vx = c.wx - a.wx, vy = c.wy - a.wy, vz = c.wz - a.wz;
+        const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const float area = nx * nx + ny * ny + nz * nz;
+        if (!std::isfinite(area) || area <= .0001f)
+            return 0;
+        if (normal)
+            *normal = { nx, ny, nz, area };
+        const float slope2 = ny * ny / area;
+        const float lo = std::min({ a.wy, b.wy, c.wy }), hi = std::max({ a.wy, b.wy, c.wy });
         const float band = clockTown ? 135.f : 450.f;
-        if (lo > floor+band || hi < floor-band) return false;
-        if (clockTown && (hi > floor+90.f || lo < floor-135.f)) return false;
-        float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
-        float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
-        float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-        float slope=material==1 ? .74f : material==3 ? .25f : .08f;
-        return ny*ny > .0001f && nx*nx+nz*nz <= slope*ny*ny;
+        const bool nearFloor =
+            lo <= floor + band && hi >= floor - band && (!clockTown || (hi <= floor + 90.f && lo >= floor - 135.f));
+        if (material == WallFilm || material == RoofFilm)
+            return material;
+        if (slope2 >= .49f && nearFloor)
+            return material == OutdoorUnknown ? 3u : material;
+        // Grass and explicitly porous ground never become shiny walls.
+        if (material != 2u && material != OutdoorUnknown)
+            return 0;
+        if (slope2 < .04f)
+            return WallFilm;
+        // A sloped elevated roof can be well above the player. Do not
+        // guess that a distant level platform/ceiling is a roof.
+        if (slope2 < .49f || (lo > floor + 90.f && slope2 < .99f))
+            return RoofFilm;
+        return 0;
     }
     template <typename M,typename R,typename C>
     bool Camera(const M& p,float aspect,const R& view,const C& fog) {
@@ -309,12 +377,35 @@ struct Capture {
     template <typename V>
     void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d) {
         if (!hasCamera || batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
-        if (materialMode!=4 && materialMode<5 && batch.params.eyeTime[2]*60.f <= (a.wy+b.wy+c.wy)/3.f) return;
+        if (materialMode < 4) {
+            std::array<float, 4> normal{};
+            material = ExteriorReceiver(a, b, c, material, &normal);
+            if (!material)
+                return;
+            // Reject the underside of tilted/near-horizontal receivers, not
+            // an entire roof just because it is higher than the camera.
+            // Orient the geometric normal upwards, independent of winding.
+            // Vertical walls can be viewed from either side in exterior scope.
+            const auto [nx, ny, nz, area] = normal;
+            if (ny * ny >= .04f * area) {
+                const float dx = batch.params.eyeTime[0] * 60.f - a.wx;
+                const float dy = batch.params.eyeTime[2] * 60.f - a.wy;
+                const float dz = -batch.params.eyeTime[1] * 60.f - a.wz;
+                if ((nx * dx + ny * dy + nz * dz) * (ny < 0.f ? -1.f : 1.f) <= 0.f)
+                    return;
+            }
+        }
         if (material==7u || material==8u) {
             const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
             const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
             const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-            const bool top=batch.params.eyeTime[2]*60.f > (a.wy+b.wy+c.wy)/3.f;
+            // Test the camera against the actual ramp plane. Comparing the
+            // camera height to each triangle's centroid splits long stairs.
+            const float side = nx * (batch.params.eyeTime[0] * 60.f - a.wx) +
+                               ny * (batch.params.eyeTime[2] * 60.f - a.wy) +
+                               nz * (-batch.params.eyeTime[1] * 60.f - a.wz);
+            const bool top =
+                materialMode == 5 ? side * ny > 0.f : batch.params.eyeTime[2] * 60.f > (a.wy + b.wy + c.wy) / 3.f;
             if (material==8u) {
                 // A walkable ramp takes the wet-ground shader but puddles
                 // remain restricted to near-horizontal normals by the shader.
@@ -322,7 +413,10 @@ struct Capture {
                 material=top && nx*nx+nz*nz<=.54f*ny*ny ? 8u : 9u;
             } else if (nx*nx+nz*nz<=.12f*ny*ny) {
                 if (!top) return;
-                material=2u;
+                // Native stone fallback shares the authored Domain film.
+                material = materialMode == 5 ? 8u : 2u;
+            } else if (materialMode == 5) {
+                material = 9u;
             }
         }
         batch.Add(a,invertY,d3d,float(material));

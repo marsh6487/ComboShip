@@ -131,6 +131,7 @@ GlobalOutdoorRainColor GlobalOutdoorRain_SelectColor(GlobalOutdoorRainSource sou
 #include "WeatherSamplePlayer.h"
 #include "libultraship/bridge/consolevariablebridge.h"
 #include "z64.h"
+#include "mods/market_weather.h"
 
 extern "C" {
 #include "functions.h"
@@ -467,7 +468,7 @@ void GlobalOutdoorRain_Update(PlayState* play) {
     if (sScriptedRain)
         return;
     const bool enabled = CVarGetInteger(CVAR_AUDIO("GlobalOutdoorRain"), 0) != 0;
-    const bool outdoors = play->envCtx.indoors == 0;
+    const bool outdoors = play->envCtx.indoors == 0 || MarketWeather_IsExterior(play);
     const bool overcastEnabled = CVarGetInteger(CVAR_AUDIO("GlobalOutdoorRainOvercast"), 1) != 0;
     const bool thunderEnabled = CVarGetInteger(CVAR_AUDIO("ProximityWeatherThunder"), 1) != 0;
     if (CVarGetInteger(CVAR_AUDIO("WeatherAudioDiagnostics"), 0)) {
@@ -521,7 +522,7 @@ void GlobalOutdoorRain_Update(PlayState* play) {
     if (sRainSource != GlobalOutdoorRainSource::EnhancedOutdoor) {
         if (!sOwnsDensity)
             UpdateLightning(play, thunderEnabled, false);
-        UpdateOvercast(play, overcastEnabled, outdoors);
+        UpdateOvercast(play, overcastEnabled, !play->envCtx.indoors);
         return;
     }
 
@@ -539,7 +540,7 @@ void GlobalOutdoorRain_Update(PlayState* play) {
     // Zero intensity is also an audio transition (intermittent dry/mode reset).
     PlayRainLoop(sCycle.intensity);
     UpdateLightning(play, thunderEnabled, sCycle.phase != GlobalOutdoorRainPhase::Dry);
-    UpdateOvercast(play, overcastEnabled, outdoors);
+    UpdateOvercast(play, overcastEnabled, !play->envCtx.indoors);
     if ((!enabled || !outdoors) && sCycle.phase == GlobalOutdoorRainPhase::Dry) {
         sRainSource = GlobalOutdoorRainSource::None;
     }

@@ -154,9 +154,7 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexWaterScroll(play, 0, ((frames * -1) & 0x7F), ((frames * 1) & 0x7F), 32, 32, 1,
                                      ((frames * 1) & 0x7F), ((frames * 1) & 0x7F), 32, 32, -1, 1, 1, 1));
 
-    if (!isFrozen && ZoraCascade_DrawDomain(play, this->dyna.actor.params)) {
-        // Dynamic Waterfalls owns the revised liquid sheet and impact only.
-    } else if (!isFrozen) {
+    if (!isFrozen) {
         gDPSetEnvColor(POLY_XLU_DISP++, 255, 255, 255, 128);
         if (this->dyna.actor.params == 0) {
             gSPSegment(POLY_XLU_DISP++, 0x09,
@@ -165,7 +163,8 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_XLU_DISP++, 0x0A,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * 3) & 0x1FF), 32, 128, 1,
                                           frames * 0, ((frames * 3) & 0x1FF), 32, 128, 0, 3, 0, 3));
-            SceneWater_DrawCascade(play, object_spot07_object_DL_000460, false);
+            if (!ZoraCascade_DrawDomain(play, this->dyna.actor.params))
+                SceneWater_DrawCascade(play, object_spot07_object_DL_000460, false);
         } else {
             gSPSegment(POLY_XLU_DISP++, 0x09,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * -1) & 0x7F), 32, 32, 1,
@@ -173,7 +172,8 @@ void BgSpot07Taki_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_XLU_DISP++, 0x0A,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, frames * 0, ((frames * 3) & 0x1FF), 32, 128, 1,
                                           frames * 0, ((frames * 3) & 0x1FF), 32, 128, 0, 3, 0, 3));
-            SceneWater_DrawCascade(play, object_spot07_object_DL_000BE0, false);
+            if (!ZoraCascade_DrawDomain(play, this->dyna.actor.params))
+                SceneWater_DrawCascade(play, object_spot07_object_DL_000BE0, false);
         }
     } else {
         Gfx** cursor = &play->state.gfxCtx->polyXlu.p;

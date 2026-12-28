@@ -18,6 +18,8 @@
 #define FIELD_ROOM_DRY 1u
 #define FIELD_ROOM_FALL 2u
 #define FIELD_ROOM_WATER 4u
+// Native Domain actor list includes the pool as well as the replaced cascade.
+#define FIELD_DOMAIN_POOL_ONLY 8u
 
 // Kokiri deposits its dirt-road decals in POLY_XLU, after opaque turf.
 // Suspend, reopen for road-only capture, and emit the meadow once, in order.

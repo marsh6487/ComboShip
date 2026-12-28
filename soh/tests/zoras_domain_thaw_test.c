@@ -538,39 +538,50 @@ static void RevisedCascadeDraw(void) {
     dynamicWater = dynamicIce = 0;
     dynamicFalls = 1;
     Configure(0, SEASON_SPRING, 0, 0);
-    for (int type = 0; type < 2; ++type) {
-        BgSpot07Taki actor = { 0 };
-        actor.dyna.actor.params = type;
-        BgSpot07Taki_Init(&actor.dyna.actor, &play);
-        cascadeUsed = 0;
-        gfx.polyOpa.p = opaque;
-        gfx.polyXlu.p = translucent;
-        BgSpot07Taki_Draw(&actor.dyna.actor, &play);
-        REQUIRE(!alive[type] && cascadeUsed > 0 && cascadeUsed < ARRAY_COUNT(cascadeVertices));
-        REQUIRE(!HasList(translucent, gfx.polyXlu.p,
-                         type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460));
-        int active = 0, begins = 0, triangles = 0;
-        for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
-            const unsigned op = (cmd->words.w0 >> 24) & 255;
-            if (op == G_FIELD_GRASS) {
-                const int field = (cmd->words.w0 >> 16) & 255;
-                if (field == 7) {
-                    REQUIRE(!active && (cmd->words.w0 & FIELD_SURFACE_FALL));
-                    active = 1;
-                    ++begins;
-                } else if (field == 8) {
+    for (int enabled = 0; enabled <= 1; ++enabled) {
+        dynamicWater = enabled;
+        for (int type = 0; type < 2; ++type) {
+            BgSpot07Taki actor = { 0 };
+            actor.dyna.actor.params = type;
+            BgSpot07Taki_Init(&actor.dyna.actor, &play);
+            cascadeUsed = 0;
+            gfx.polyOpa.p = opaque;
+            gfx.polyXlu.p = translucent;
+            BgSpot07Taki_Draw(&actor.dyna.actor, &play);
+            REQUIRE(!alive[type] && cascadeUsed > 0 && cascadeUsed < ARRAY_COUNT(cascadeVertices));
+            REQUIRE(HasList(translucent, gfx.polyXlu.p,
+                            type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460));
+            int active = 0, begins = 0, triangles = 0, pools = 0, coves = 0;
+            for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
+                const unsigned op = (cmd->words.w0 >> 24) & 255;
+                if (op == G_FIELD_GRASS) {
+                    const int field = (cmd->words.w0 >> 16) & 255;
+                    if (field == 7) {
+                        REQUIRE(!active && (cmd->words.w0 & FIELD_SURFACE_ACTOR));
+                        REQUIRE(!!(cmd->words.w0 & FIELD_SURFACE_FALL) == (begins != 0));
+                        active = 1;
+                        ++begins;
+                    } else if (field == FIELD_SURFACE_POLICY) {
+                        REQUIRE(active && begins == 1 && (cmd->words.w0 & FIELD_DOMAIN_POOL_ONLY));
+                        REQUIRE(!!(cmd->words.w0 & FIELD_ROOM_WATER) == dynamicWater);
+                        ++pools;
+                    } else if (field == 40) {
+                        REQUIRE(active && begins == 1);
+                        ++coves;
+                    } else if (field == 8) {
+                        REQUIRE(active);
+                        active = 0;
+                    }
+                } else if (op == G_TRI2) {
                     REQUIRE(active);
-                    active = 0;
+                    ++triangles;
                 }
-            } else if (op == G_TRI2) {
-                REQUIRE(active);
-                ++triangles;
             }
+            REQUIRE(!active && begins == 3 && pools == 1 && coves == dynamicWater && triangles > 400);
+            BgSpot07Taki_Destroy(&actor.dyna.actor, &play);
         }
-        REQUIRE(!active && begins == 2 && triangles > 400);
-        BgSpot07Taki_Destroy(&actor.dyna.actor, &play);
     }
-    dynamicFalls = 0;
+    dynamicWater = dynamicFalls = 0;
     puts("PASS native Domain checkbox revised sheet and independent contact impact");
 }
 

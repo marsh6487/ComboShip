@@ -93,8 +93,9 @@ int main() {
     capture.batch.params.eyeTime[2]=2;
     capture.Add(a,b,c,7,false,false);
     capture.Add(a,b,wall,7,false,false);
-    assert(capture.batch.vertices.size()==6 && capture.batch.vertices[0].material==2.f &&
-          capture.batch.vertices[3].material==7.f);
+    assert(capture.batch.vertices.size() == 6 &&
+           capture.batch.vertices[0].material == 8.f &&
+           capture.batch.vertices[3].material == 9.f);
     // Authored upper/lower walkways, ramp and wall remain damp while the
     // occupied floor height changes. Above-camera ceilings never get puddles.
     V ramp{0,30,60}, remoteA{0,-920,0}, remoteB{60,-920,0}, remoteC{0,-920,60};
@@ -109,6 +110,23 @@ int main() {
     assert(capture.batch.vertices[6].material==8.f && capture.batch.vertices[9].material==8.f &&
            capture.batch.vertices[12].material==9.f && capture.batch.vertices[15].material==9.f &&
            capture.batch.vertices[18].material==8.f);
+    // Looking up a long ramp, both windings are visible even when the
+    // centroid is above the camera. The other game retains ordinary stone.
+    V high{0, 600, 1200};
+    capture.Add(a, b, high, 8, false, false);
+    capture.Add(a, high, b, 8, false, false);
+    assert(capture.batch.vertices[21].material == 8.f &&
+           capture.batch.vertices[24].material == 8.f);
+    Capture hall;
+    hall.Begin(255, 0);
+    hall.Floor(6, 0);
+    hall.hasCamera = true;
+    hall.batch.params.eyeTime[2] = 2;
+    hall.Add(a, b, c, 7, false, false);
+    hall.Add(a, b, wall, 7, false, false);
+    assert(hall.batch.vertices.size() == 6 &&
+           hall.batch.vertices[0].material == 2.f &&
+           hall.batch.vertices[3].material == 7.f);
     capture.floor=800.f;
     assert(capture.Eligible(a,b,c,8) && capture.Eligible(remoteA,remoteB,remoteC,8));
     capture.Contact(2,(uint32_t(uint16_t(-60))<<16)|uint16_t(120));

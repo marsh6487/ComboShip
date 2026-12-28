@@ -249,63 +249,88 @@ extern "C" void field_third_person_gl_test() {
     std::vector<float> depth(Width * Height), depthAfter(depth.size());
     GLPass pass;
     for (const Pose& pose : Poses)
-        for (float material : { 2.f, 4.f, 6.f }) {
-            auto scene = Build(pose, material, false);
-            const bool deferred = material != 4.f;
-            if (deferred)
-                scene.receiver.RecordReceiverScissor(0, ReceiverScissor{ 0, 0, Width, Height });
-            auto drawNative = [&] {
-                glDisable(GL_SCISSOR_TEST);
-                glDepthMask(GL_TRUE);
-                glClearDepth(1.);
-                glClearColor(.12f, .14f, .15f, 1.f);
-                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-                nativeDraw(scene.substrate, GroundColor, true);
-                nativeDraw(scene.ground, GroundColor, material != 4.f);
-                nativeDraw(scene.player, PlayerColor, true);
-            };
-            drawNative();
-            glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, before.data());
-            glReadPixels(0, 0, Width, Height, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
-            auto replay = [&](std::vector<unsigned char>& result) {
-                if (deferred) {
-                    glEnable(GL_SCISSOR_TEST);
-                    glScissor(0, 52, Width, Height - 52);
-                }
-                assert(pass.Draw(scene.receiver, Width, Height, false));
-                if (deferred) {
-                    GLint box[4];
-                    glGetIntegerv(GL_SCISSOR_BOX, box);
-                    assert(glIsEnabled(GL_SCISSOR_TEST) && box[0] == 0 && box[1] == 52 && box[2] == Width &&
-                           box[3] == Height - 52);
-                }
-                glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
-                glReadPixels(0, 0, Width, Height, GL_DEPTH_COMPONENT, GL_FLOAT, depthAfter.data());
-                assert(depth == depthAfter);
-            };
-            replay(after);
-            assert(Validate("GL", pose, material, false, before, after));
-            if (material == 2.f) {
-                std::vector<unsigned char> still(before.size()), sky(before.size());
-                drawNative();
-                scene.receiver.params.wetness[1] = 0.f;
-                replay(still);
-                drawNative();
-                scene.receiver.params.wetness[1] = .8f;
-                scene.receiver.params.fog[0] = .86f;
-                scene.receiver.params.fog[1] = .66f;
-                scene.receiver.params.fog[2] = .22f;
-                replay(sky);
-                assert(ValidateOptics("GL", pose, false, before, after, still, sky));
-                if (pose.name == Poses[0].name)
-                    assert(RejectInjectedBanner("GL", pose, false, before, after, still, sky));
-            }
-            if (const char* out = std::getenv("COMBOSHIP_RECEIVER_PREVIEW_DIR")) {
-                std::string stem = std::string(out) + "/gl-" + pose.name + "-" + std::to_string(int(material));
-                SavePpm((stem + "-native.ppm").c_str(), before, false);
-                SavePpm((stem + "-material.ppm").c_str(), after, false);
-            }
+      for (float material : {2.f, 4.f, 6.f, 10.f, 11.f}) {
+        const bool architecture = material >= 10.f;
+        if (architecture && pose.name != Poses[0].name)
+          continue;
+        auto scene = Build(pose, material, false);
+        const bool deferred = material != 4.f;
+        if (deferred)
+          scene.receiver.RecordReceiverScissor(
+              0, ReceiverScissor{0, 0, Width, Height});
+        auto drawNative = [&] {
+          glDisable(GL_SCISSOR_TEST);
+          glDepthMask(GL_TRUE);
+          glClearDepth(1.);
+          glClearColor(.12f, .14f, .15f, 1.f);
+          glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT |
+                  GL_STENCIL_BUFFER_BIT);
+          nativeDraw(scene.substrate, GroundColor, true);
+          nativeDraw(scene.ground, GroundColor, material != 4.f);
+          nativeDraw(scene.player, PlayerColor, true);
+        };
+        drawNative();
+        glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE,
+                     before.data());
+        glReadPixels(0, 0, Width, Height, GL_DEPTH_COMPONENT, GL_FLOAT,
+                     depth.data());
+        auto replay = [&](std::vector<unsigned char> &result) {
+          if (deferred) {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 52, Width, Height - 52);
+          }
+          assert(pass.Draw(scene.receiver, Width, Height, false));
+          if (deferred) {
+            GLint box[4];
+            glGetIntegerv(GL_SCISSOR_BOX, box);
+            assert(glIsEnabled(GL_SCISSOR_TEST) && box[0] == 0 &&
+                   box[1] == 52 && box[2] == Width && box[3] == Height - 52);
+          }
+          glReadPixels(0, 0, Width, Height, GL_RGBA, GL_UNSIGNED_BYTE,
+                       result.data());
+          glReadPixels(0, 0, Width, Height, GL_DEPTH_COMPONENT, GL_FLOAT,
+                       depthAfter.data());
+          assert(depth == depthAfter);
+        };
+        replay(after);
+        if (architecture) {
+          std::vector<unsigned char> still(before.size()), dry(before.size());
+          drawNative();
+          scene.receiver.params.wetness[1] = 0.f;
+          scene.receiver.params.eyeTime[3] = 1.1f;
+          scene.receiver.params.lightColor[0][3] = 32770.f * 16.f + 4.f;
+          replay(still);
+          drawNative();
+          scene.receiver.params.wetness[0] = 0.f;
+          replay(dry);
+          assert(
+              ValidateArchitecture("GL", material, before, after, still, dry));
+        } else {
+          assert(Validate("GL", pose, material, false, before, after));
         }
+        if (material == 2.f) {
+          std::vector<unsigned char> still(before.size()), sky(before.size());
+          drawNative();
+          scene.receiver.params.wetness[1] = 0.f;
+          replay(still);
+          drawNative();
+          scene.receiver.params.wetness[1] = .8f;
+          scene.receiver.params.fog[0] = .86f;
+          scene.receiver.params.fog[1] = .66f;
+          scene.receiver.params.fog[2] = .22f;
+          replay(sky);
+          assert(ValidateOptics("GL", pose, false, before, after, still, sky));
+          if (pose.name == Poses[0].name)
+            assert(RejectInjectedBanner("GL", pose, false, before, after, still,
+                                        sky));
+        }
+        if (const char *out = std::getenv("COMBOSHIP_RECEIVER_PREVIEW_DIR")) {
+          std::string stem = std::string(out) + "/gl-" + pose.name + "-" +
+                             std::to_string(int(material));
+          SavePpm((stem + "-native.ppm").c_str(), before, false);
+          SavePpm((stem + "-material.ppm").c_str(), after, false);
+        }
+      }
     pass.Release();
     glDisable(depthClamp);
     glUseProgram(0);

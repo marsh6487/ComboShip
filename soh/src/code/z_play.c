@@ -7,6 +7,7 @@
 #include "global.h"
 #include "mods/items/helpers/timestop_helper.h"
 #include "mods/scene_water.h"
+#include "mods/market_weather.h"
 #include "fast/FieldSurfaceMaterial.h"
 #include "mods/surface_wetness_state.h"
 #include "../../../combo/render/FieldFogHost.h"
@@ -95,7 +96,7 @@ static bool SurfaceWetness_Damp(s32 scene) {
 
 static bool SurfaceWetness_Enabled(PlayState* play) {
     return CVarGetInteger(CVAR_ENHANCEMENT("DynamicSurfaceWetness"), 0) &&
-           (SurfaceWetness_Damp(play->sceneNum) ||
+           (SurfaceWetness_Damp(play->sceneNum) || MarketWeather_IsExterior(play) ||
             ((FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)) && !play->envCtx.indoors)) &&
            gSaveContext.gameMode == GAMEMODE_NORMAL && GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL &&
            !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
@@ -129,22 +130,22 @@ static void SurfaceWetness_Update(PlayState* play) {
     const bool winter = SeasonWeather_SeasonForPlay(play) == 3;
     const unsigned density = winter || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
     const unsigned rain = density >= 30 ? 255 : density * 255 / 30;
-    OotSurfaceWetness_Update(&sSurfaceWetness, play->state.frames, SurfaceWetness_Enabled(play),
+    const bool enabled = SurfaceWetness_Enabled(play);
+    const bool domain = SurfaceWetness_Damp(play->sceneNum);
+    const bool frozen = domain ? SeasonScene_IsWaterScrollFrozen(play) : winter;
+    OotSurfaceWetness_Update(&sSurfaceWetness, play->state.frames, enabled,
                              play->pauseCtx.state != 0 || play->pauseCtx.debugState != 0, (u8)rain);
-    if (SurfaceWetness_Damp(play->sceneNum) && SurfaceWetness_Enabled(play) &&
-        (!winter || !SeasonScene_IsWaterScrollFrozen(play)) && sSurfaceWetness.film < 45875u) {
-        // Domain stone remains naturally damp without rain. Frozen seasonal
-        // outdoor regions continue to use the existing dry snow/ice treatment.
+    // A constant film from the first frame. Rain still drives the separate
+    // impact channel, but never dries or floods the Domain's stone.
+    if (enabled && domain && !frozen)
         sSurfaceWetness.film = 45875u;
-    }
-    if (!SurfaceWetness_Enabled(play) || (winter && !SurfaceWetness_Damp(play->sceneNum)) ||
-        (sWetContact.frameValid && play->state.frames < sWetContact.lastFrame)) {
+    if (!enabled || frozen || (sWetContact.frameValid && play->state.frames < sWetContact.lastFrame)) {
         FieldWetContact_Reset(&sWetContact);
     } else {
         FieldWetContact_Scope(&sWetContact, play, play->sceneNum, play->roomCtx.curRoom.num);
     }
     // Keep winter's accepted white grass/native snow. Dry local light remains available.
-    if (winter && (!SurfaceWetness_Damp(play->sceneNum) || SeasonScene_IsWaterScrollFrozen(play))) {
+    if (frozen) {
         sSurfaceWetness.film = 0;
         sSurfaceWetness.rain = 0;
     }
@@ -1933,6 +1934,21 @@ static void SceneWater_DrawSurfaceMode(PlayState* play, const void* displayList,
 
 void SceneWater_DrawSurface(PlayState* play, const void* displayList, bool setupXlu) {
     SceneWater_DrawSurfaceMode(play, displayList, setupXlu, false);
+}
+
+// The liquid actor owns a horizontal pool, not just a vertical curtain.
+// Submit it before the revised sheet so the pool cannot overdraw the impact.
+void SceneWater_DrawDomainPool(PlayState* play, const void* displayList) {
+    Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+    const bool water = SceneWater_Enabled(play);
+    const u32 policy = FIELD_DOMAIN_POOL_ONLY | (water ? FIELD_ROOM_WATER : 0) |
+                       (SeasonScene_DriesRoomPools(play) ? FIELD_ROOM_DRY : 0);
+    SceneWater_Begin(play, (*cursor)++, true, 0);
+    if (water)
+        gSPFieldGrass((*cursor)++, 40, 0, 0);
+    gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, policy, 0);
+    gSPDisplayList((*cursor)++, (Gfx*)displayList);
+    gSPFieldGrass((*cursor)++, 8, 0, 0);
 }
 
 void SceneWater_DrawCascade(PlayState* play, const void* displayList, bool setupXlu) {

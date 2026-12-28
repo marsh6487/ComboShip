@@ -40,6 +40,7 @@ def run(sanitize):
 #include <utility>
 #include <vector>
 #include "fast/FieldWater.h"
+#include "fast/RenderCostProbe.h"
 namespace Ship {
 struct ConsoleVariables {
  std::unordered_map<std::string,int> saved;
@@ -57,9 +58,6 @@ struct Context {
 /* CVAR_BRIDGE */
 namespace ShipInit {void Init(const char*){}}
 namespace Fast {
-enum class RenderCostOperation {DriverDraw};
-struct Probe {struct {size_t submittedTriangles=0;} report;bool Active(){return false;}auto& MutableReport(){return report;}};
-struct RenderOperationScope {RenderOperationScope(Probe*,RenderCostOperation){}};
 constexpr float N64_PRIM_DEPTH_MAX=32767.0f;
 struct Backend {
  bool supported=true,waterSupported=true;int draws=0,indexedDraws=0,waterDraws=0;
@@ -85,7 +83,7 @@ struct RDP {
  bool textures_changed[2]{};
 };
 struct Interpreter {
- Backend backend;Backend* mRapi=&backend;Probe mRenderCost;
+ Backend backend;Backend* mRapi=&backend;RenderCostProbe mRenderCost;
  FieldWater::Batch mFieldWater;FieldWater::FrameProbe mFieldProbe;
  struct {uint64_t packedVertexMask=0;bool valid=false;} mTriangleState;
  RDP rdp;RDP* mRdp=&rdp;
@@ -227,19 +225,26 @@ int main(int argc,char** argv) {
  // Use the real field-water batch and interpreter Flush in both modes.
  for(bool indexed:{false,true}) {
   Fast::Interpreter water;
+  // Execute the real timing branch rather than just compiling its declarations.
+  water.mFieldProbe.mode=1;
+  assert(water.mRenderCost.BeginFrame(true,Fast::RenderCostNow(),true));
   water.Pending(indexed);water.mFieldWater.vertices.resize(6);water.Flush();
+  assert(water.mFieldProbe.frameWork[1].calls==1 && water.mFieldProbe.frameWork[1].triangles==2);
+  assert(water.mRenderCost.Report().submittedTriangles==2 && water.mRenderCost.Report().driverDraw.calls==1);
+  water.mRenderCost.EndFrame(Fast::RenderCostNow());
   assert(water.backend.waterDraws==1 && water.mFieldProbe.water && water.mFieldWater.vertices.empty());
   assert(water.backend.draws==0 && water.backend.indexedDraws==0);
   water.mFieldProbe.Start();water.backend.waterSupported=false;
   water.Pending(indexed);water.mFieldWater.vertices.resize(6);water.Flush();
   assert(water.backend.waterDraws==1 && !water.mFieldProbe.water && water.mFieldWater.vertices.empty());
   assert(water.backend.draws==!indexed && water.backend.indexedDraws==indexed);
+  assert(water.mFieldProbe.frameWork[1].calls==0 && water.mFieldProbe.frameWork[1].triangles==0);
   water.backend.waterSupported=true;
   water.Pending(indexed);water.mFieldWater.vertices.resize(3);water.Flush();
   assert(water.backend.waterDraws==1 && !water.mFieldProbe.water && water.mFieldWater.vertices.empty());
   assert(water.backend.draws==2*!indexed && water.backend.indexedDraws==2*indexed);
  }
- puts("PASS water Flush: custom batch only when complete/supported, otherwise native indexed or expanded fallback");
+ puts("PASS water Flush: custom batch only when complete/supported, otherwise native indexed or expanded fallback; real timing probe on/off");
  puts("PASS indexed native Run: absent/existing config OFF, explicit opt-in, toggle batch flush, unsupported backend fallback");
 }
 '''

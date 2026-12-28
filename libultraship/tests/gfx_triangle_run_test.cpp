@@ -2225,6 +2225,24 @@ static void fieldWaterTest() {
                 w.Material(a,b,flat,false,true,"known fall",false)<0.f &&
                 w.Material(a,b,a,false,true,"known fall",false)<0.f,
                 "fall is restricted to steep nondegenerate faces in exclusive actor list");
+        constexpr auto domainPool = "alt/objects/object_spot07_object/object_spot07_object_Tex_003930";
+        constexpr auto domainSheet = "objects/object_spot07_object/object_spot07_object_Tex_004930";
+        constexpr auto domainFoam = "objects/object_spot07_object/object_spot07_object_Tex_004130";
+        for (unsigned options : { 0u, FIELD_ROOM_WATER, FIELD_ROOM_DRY, FIELD_ROOM_DRY | FIELD_ROOM_WATER }) {
+            w.Begin(205 | FIELD_SURFACE_ACTOR, 0, 0);
+            w.Policy(FIELD_DOMAIN_POOL_ONLY | options);
+            const float expected = (options & FIELD_ROOM_DRY) ? -2.f : (options & FIELD_ROOM_WATER) ? 0.f : -1.f;
+            require(w.Material(a, b, flat, false, true, domainPool, false) == expected &&
+                        w.Material(a, b, steep, false, true, domainPool, false) == -2.f &&
+                        w.Material(a, b, steep, false, true, domainSheet, false) == -2.f &&
+                        w.Material(a, b, flat, false, true, domainFoam, false) == -2.f &&
+                        w.Material(a, b, flat, false, true, "unrelated", false) == -1.f,
+                    "Domain actor keeps its pool and removes only the replaced cascade and impact");
+        }
+        w.Begin(205 | FIELD_SURFACE_ACTOR | FIELD_SURFACE_FALL | FIELD_SURFACE_ONLY, 0, 0);
+        require(w.Material(a, b, steep, false, true, domainSheet, false) == 5.f &&
+                    w.Material(a, b, flat, false, true, domainFoam, false) == 5.25f,
+                "pool-only policy ends before generated Domain sheet and foam");
         w.Begin(205|FIELD_SURFACE_ACTOR|FIELD_SURFACE_FALL,0,0);
         require(w.Material(a,b,flat,false,true,"water",false)==0.f,
                 "cascade may retain horizontal liquid path when separately enabled");
@@ -2446,6 +2464,12 @@ static void fieldWaterTest() {
 #ifdef GFX_HAS_FIELD_WETNESS
 static void fieldWetnessTest() {
     using FieldWetness::Material;
+    for (const auto* scene : { "entra", "entra_n", "market_day", "market_night", "market_alley", "market_alley_n" }) {
+        const std::string prefix = std::string("alt/scenes/shared/") + scene + "_scene/";
+        require(Material(prefix + "hairal_yuka_01_33E80", 3) == 2 && !Material(prefix + "room_0Background_000370", 3) &&
+                    !Material(prefix + "door", 3),
+                "six Market exteriors accept paving, not painted backgrounds or doors");
+    }
     {
         FieldWater::Batch batch;
         const FieldWater::ReceiverScissor full{ 0, 0, 640, 480 }, inset{ 20, 40, 600, 400 };
@@ -2497,20 +2521,47 @@ static void fieldWetnessTest() {
             Material("scenes/shared/spot06_scene/s06_hatake_01_15D00",false)==3 &&
             Material("@mm:alt/scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000",true)==2,
             "known Lake Hylia materials and scoped Clock Town family");
-    require(!Material("scenes/shared/spot06_scene/s06_uvwater_01_50381___Copie",false) &&
-            !Material("scenes/shared/spot06_scene/s06_kabe_01_26E00",false) &&
-            !Material("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_007A40",true) &&
-            !Material("objects/object_link_child/boots",true) &&
-            !Material("scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000",false) &&
-            !Material("scenes/nonmq/Z2_TOWN/snow_tile",true), "reject unrelated, snow, water, and foliage");
-    require(Material("@mm:alt/scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50",2)==1 &&
-            Material("scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000",2)==3 &&
-            Material("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_005A40",1)==1 &&
-            Material("@oot:scenes/shared/market_day_scene/paving",3)==2 &&
-            !Material("@oot:scenes/shared/spot06_scene/s06_yuka_01_60F80",2) &&
-            !Material("scenes/nonmq/Z2_00KEIKOKU/water",2),
+    require(!Material("scenes/shared/spot06_scene/s06_uvwater_01_50381___Copie", false) &&
+                Material("scenes/shared/spot06_scene/s06_kabe_01_26E00", false) == FieldWetness::WallFilm &&
+                !Material("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_007A40", true) &&
+                !Material("objects/object_link_child/boots", true) &&
+                !Material("scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000", false) &&
+                !Material("scenes/nonmq/Z2_TOWN/snow_tile", true),
+            "reject unrelated, snow, water, and foliage");
+    require(Material("@mm:alt/scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50", 2) == 1 &&
+                Material("scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000", 2) == FieldWetness::OutdoorUnknown &&
+                Material("scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_005A40", 1) == 1 &&
+                Material("@oot:scenes/shared/market_day_scene/paving", 3) == 2 &&
+                !Material("@oot:scenes/shared/spot06_scene/s06_yuka_01_60F80", 2) &&
+                !Material("scenes/nonmq/Z2_00KEIKOKU/water", 2),
             "both games have turf, outdoor wet-ground, and supported plaza modes");
-    for (unsigned test = 0; test < 21; ++test) {
+    require(Material("scenes/shared/market_day_scene/wood_wall", 3) == FieldWetness::WallFilm &&
+                Material("scenes/shared/spot04_scene/s04_yane_01", 0) == FieldWetness::RoofFilm &&
+                Material("scenes/nonmq/Z2_30GYOSON/RoofTile", 2) == FieldWetness::RoofFilm &&
+                !Material("scenes/nonmq/Z2_SHOP/roof_tile", 2) && !Material("scenes/nonmq/Z2_TOWN/interior/wall", 1) &&
+                !Material("scenes/nonmq/Z2_TOWN/roof_glass", 1) && !Material("scenes/nonmq/Z2_TOWN/wall_banner", 1) &&
+                !Material("scenes/shared/spot04_scene/roof_foliage", 0),
+            "both game architecture namespaces remain scoped, nonwettable materials excluded");
+    {
+        FieldWetness::Capture capture;
+        struct V {
+            float wx, wy, wz, x = 0, y = 0, z = 0, w = 1;
+        };
+        V a{ 0, 0, 0 }, b{ 60, 0, 0 }, c{ 0, 60, 60 };
+        capture.Begin(255, 0);
+        capture.Floor(1, 0);
+        capture.hasCamera = true;
+        capture.batch.params.eyeTime[2] = 3.f;
+        capture.batch.vertices.resize((FieldWater::MaxWetTriangles - 1) * 3);
+        require(capture.Eligible(a, b, c, 2), "last triangle below cap");
+        capture.Add(a, b, c, 2, false, false);
+        require(FieldWater::MaxWetTriangles == 65536 && capture.batch.vertices.size() == 65536 * 3 &&
+                    !capture.Eligible(a, b, c, 2) && !capture.Eligible(a, b, c, FieldWetness::RoofFilm),
+                "shared receiver cap remains exactly 65536 triangles across material classes");
+        capture.Add(a, b, c, FieldWetness::RoofFilm, false, false);
+        require(capture.batch.vertices.size() == 65536 * 3, "architecture cannot overrun bounded receiver buffer");
+    }
+    for (unsigned test = 0; test < 27; ++test) {
         Fixture f;
         configure(f,1);
         if (test >= 17)
@@ -2524,18 +2575,30 @@ static void fieldWetnessTest() {
         rsp.P_matrix[2][2]=rsp.P_matrix[2][3]=-1.f;
         rsp.P_matrix[3][1]=-104.f; rsp.P_matrix[3][2]=-12.f;
         auto texture=std::make_shared<Texture>();
-        texture->init->Path = test == 3    ? "scenes/nonmq/Z2_TOWN/water"
-                              : test == 14 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50"
-                              : test == 15 ? "scenes/shared/market_day_scene/paving"
-                              : test == 16 ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000"
-                              : test == 20 ? "scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50"
-                                           : "scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000";
+        texture->init->Path = test == 3                  ? "scenes/nonmq/Z2_TOWN/water"
+                              : test == 14               ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_01BE50"
+                              : test == 15               ? "scenes/shared/market_day_scene/paving"
+                              : test == 16               ? "scenes/nonmq/Z2_00KEIKOKU/Z2_00KEIKOKUTex_000000"
+                              : test == 20               ? "scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_0Tex_005F50"
+                              : test == 22               ? "scenes/nonmq/Z2_TOWN/wood_wall"
+                              : test == 23 || test == 24 ? "scenes/nonmq/Z2_TOWN/roof_tile"
+                              : test == 25               ? "scenes/nonmq/Z2_TOWN/skybox_roof"
+                              : test == 26               ? "scenes/nonmq/Z2_SHOP/roof_tile"
+                                                         : "scenes/nonmq/Z2_TOWN/Z2_TOWNTex_000000";
         r.loaded_texture[0].raw_tex_metadata.resource=texture;
         for(unsigned i=0;i<3;++i) {
             auto& v=rsp.loaded_vertices[i];
             v.wx= i==1 ? 60.f : 0.f;
             v.wz= i==2 ? 60.f : 0.f;
             v.wy=test==4 ? 500.f : test==5 && i==1 ? 90.f : 0.f;
+            if (test == 21 || test == 23)
+                v.wy = i == 1 ? 60.f : 0.f;
+            if (test == 22) {
+                v.wy = i == 2 ? 300.f : 140.f;
+                v.wz = 0.f;
+            }
+            if (test == 24)
+                v.wy = 500.f;
         }
         if (test >= 17) {
             r.viewport = { 0, 0, 640, 480 };
@@ -2608,6 +2671,18 @@ static void fieldWetnessTest() {
             if(test==11) f.backend.acceptWater=false;
             cmd(18,0,0);
         }
+        if (test >= 21) {
+            const bool expected = test <= 23;
+            require(f.backend.wetDraws == unsigned(expected) && f.backend.wetVertices == (expected ? 3u : 0u),
+                    "only eligible exterior receivers replay after opaque draw");
+            if (expected) {
+                const float expectedMaterial = test == 21 ? 2.f : test == 22 ? 10.f : 11.f;
+                require(f.backend.wetMaterial == expectedMaterial && f.backend.receiverRanges.size() == 1 &&
+                            f.backend.receiverRanges[0].scissor == FieldWater::ReceiverScissor{ 0, 0, 640, 480 },
+                        "floor, above-camera wall and named roof use distinct replay classes with full scissor");
+            }
+            continue;
+        }
         if (test >= 17) {
             if (test == 17 || test == 20) {
                 require(f.backend.wetDraws == 1 && f.backend.wetVertices == 3 &&
@@ -2637,7 +2712,7 @@ static void fieldWetnessTest() {
             }
             continue;
         }
-        const bool expect=test==0 || test==1 || test==11 || test>=14;
+        const bool expect = test == 0 || test == 1 || test == 5 || test == 11 || test >= 14;
         require(f.backend.wetDraws==unsigned(expect) &&
                 f.backend.wetVertices==(expect?3u:0u),"one bounded deferred wet pass or stock-only output");
         if(expect) {
@@ -2645,11 +2720,20 @@ static void fieldWetnessTest() {
                                f.backend.wetParams.lightColor[3][3]==(120+32770)*16+4 &&
                                f.backend.wetParams.wetness[2]==-1.f && f.backend.wetParams.wetness[3]==-2.f,
                                "actual contact height packets reach the fixed shader ABI");
-            if(test>=14) require(r.loaded_texture[0].raw_tex_metadata.wetSurfaceFamily==(test==15?4:3) &&
-                                r.loaded_texture[0].raw_tex_metadata.wetSurfaceMaterial==(test==14?1:test==16?3:2),
-                                "late-bound material identity cached for repeated terrain triangles");
-            require(f.backend.opaqueBeforeWet==2 && f.backend.wetMaterial==(test==14?1.f:test==16?3.f:2.f) &&
-                    f.backend.wetParams.eyeTime[3]==6.f, "late pass after actor and original terrain");
+            if (test >= 14)
+                require(r.loaded_texture[0].raw_tex_metadata.wetSurfaceFamily == (test == 15 ? 4 : 3) &&
+                            r.loaded_texture[0].raw_tex_metadata.wetSurfaceMaterial ==
+                                (test == 14   ? 1
+                                 : test == 16 ? FieldWetness::OutdoorUnknown
+                                              : 2),
+                        "late-bound material identity cached for repeated terrain triangles");
+            require(f.backend.opaqueBeforeWet == 2 &&
+                        f.backend.wetMaterial == (test == 14   ? 1.f
+                                                  : test == 16 ? 3.f
+                                                  : test == 5  ? 11.f
+                                                               : 2.f) &&
+                        f.backend.wetParams.eyeTime[3] == 6.f,
+                    "late pass after actor and original terrain");
             if(test==1 || test==11 || test==15)
                 require(f.backend.wetParams.lightPosition[0][0]==-1.f &&
                         f.backend.wetParams.lightPosition[0][1]==3.f &&
@@ -2675,6 +2759,7 @@ static void fieldWetnessTest() {
         cmd(8,0,0);
         g.Flush();
     }
+    std::cout << "PASS exterior wall/roof classes, slope threshold, underside and material guards, 65536 cap\n";
     std::cout << "PASS deferred wet ground: material, slope, depth, late actor snapshot, dry lights, signed packets and reset guards\n";
 }
 #endif

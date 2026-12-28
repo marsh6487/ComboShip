@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdint.h>
 #include "mods/zora_cascade_bounds.h"
+#include "mods/scene_water.h"
 
 typedef struct {
     float x, top, base, back, front, crestWidth, footWidth;
@@ -248,6 +249,9 @@ static inline int ZoraCascade_DrawDomain(PlayState* play, int lower) {
     Vtx* v = Graph_Alloc(play->state.gfxCtx, ZORA_CASCADE_ROWS * (ZORA_CASCADE_LANES + 1) * sizeof(Vtx));
     if (!v)
         return 0;
+    // Commit the replacement only after allocation succeeds. The fallback
+    // caller draws the complete original list if we return zero.
+    SceneWater_DrawDomainPool(play, lower ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460);
     ZoraCascade_MakeSheet(&p, v, play->gameplayFrames * .05f);
     Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
     const int material =

@@ -23,7 +23,7 @@ def bind(lib, name, restype, *args):
     return f
 
 
-def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_preview=None, surface_motion=None, cold_preview=None, cold_motion=None, surface_scene=None, puddle_motion=None):
+def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_preview=None, surface_motion=None, cold_preview=None, cold_motion=None, surface_scene=None, puddle_motion=None, architecture_preview=None):
     egl = C.CDLL("libEGL.so.1")
     gl = C.CDLL("libGL.so.1")
 
@@ -44,7 +44,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
         display, ints(0x3033, 1, 0x3040, 8, 0x3024, 8, 0x3023, 8,
                       0x3022, 8, 0x3025, 24, 0x3038), C.byref(cfg), 1, C.byref(cnt)
     ) and cnt.value
-    surf = e("CreatePbufferSurface", P, P, P, P)(display, cfg, ints(0x3057, 640 if preview or surface_preview or surface_motion or cold_preview or cold_motion or puddle_motion else 192, 0x3056, 432 if preview or surface_preview or surface_motion or cold_preview or cold_motion or puddle_motion else 144, 0x3038))
+    surf = e("CreatePbufferSurface", P, P, P, P)(display, cfg, ints(0x3057, 640 if preview or surface_preview or surface_motion or cold_preview or cold_motion or puddle_motion or architecture_preview else 192, 0x3056, 432 if preview or surface_preview or surface_motion or cold_preview or cold_motion or puddle_motion or architecture_preview else 144, 0x3038))
     ctx = e("CreateContext", P, P, P, P, P)(display, cfg, None, ints(0x3098, 3, 0x30FB, 2, 0x3038))
     assert surf and ctx and e("MakeCurrent", U, P, P, P, P)(display, surf, surf, ctx)
     print("OpenGL:", g("GetString", S, U)(0x1F02).decode())
@@ -89,6 +89,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
         print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
         pixel_fixture(g,prog,waves)
         pixel_fixture(g,prog,waves,steep=True)
+        architecture_fixture(g,prog,waves,architecture_preview)
         surface_scene = ice_cascade_fixture(g,prog,waves,surface_preview,surface_motion)
         if preview:
             pixel_fixture(g,prog,waves,preview)
@@ -687,6 +688,151 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
     g("DeleteTextures",None,I,P)(3,textures)
 
 
+def architecture_fixture(g,prog,waves,preview=None):
+    """Production pixel shader on independently rasterized, correctly sloped
+    receivers. Native world up is shader Z; no hand-drawn wetness effects.
+    """
+    import numpy as np
+    F=C.c_float
+    w,h=(360,240) if preview else (192,144)
+    textures=(U*3)()
+    g("GenTextures",None,I,P)(3,textures)
+    for i in range(3):
+        g("ActiveTexture",None,U)(0x84C0+i)
+        g("BindTexture",None,U,U)(0x0DE1,textures[i])
+        for key in (0x2801,0x2800):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2601 if i==2 else 0x2600)
+        for key in (0x2802,0x2803):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2901 if i==2 else 0x812F)
+    g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0x8058,256,256,0,0x1908,0x1401,C.cast(C.c_char_p(waves),P))
+    g("UseProgram",None,U)(prog)
+    location=lambda name:g("GetUniformLocation",I,U,S)(prog,name.encode())
+    for i,name in enumerate(("sceneTex","depthTex","waveTex")):
+        g("Uniform1i",None,I,I)(location(name),i)
+    g("Viewport",None,I,I,I,I)(0,0,w,h)
+    g("Disable",None,U)(0x0B71)
+    g("Disable",None,U)(0x0BE2)
+    va,vb=U(),U()
+    g("GenVertexArrays",None,I,P)(1,C.byref(va));g("BindVertexArray",None,U)(va.value)
+    g("GenBuffers",None,I,P)(1,C.byref(vb));g("BindBuffer",None,U,U)(0x8892,vb.value)
+    for name,n,offset in (("position",4,0),("world",3,16),("materialClass",1,28)):
+        idx=g("GetAttribLocation",I,U,S)(prog,name.encode())
+        g("EnableVertexAttribArray",None,U)(idx)
+        g("VertexAttribPointer",None,U,I,U,U,I,P)(idx,n,0x1406,0,32,offset)
+    near,far=.1,100.
+    A=(far+near)/(far-near); Bz=-2.*far*near/(far-near)
+    sx,sy=1.65*h/w,1.65
+    xv,yv=np.meshgrid((np.arange(w)+.5)/w*2-1,(np.arange(h)+.5)/h*2-1)
+    params=np.zeros((16,4),dtype=np.float32)
+    params[4]=(A,Bz,1/w,1/h)
+    params[6]=(.43,.47,.52,2.)
+    panels=[]
+    for title,slope,material,palette in (
+        ("Level paving",1.,2.,(117,109,94)),
+        ("Walkable slope (normal.y = 0.71)",.71,2.,(117,109,94)),
+        ("Sloped roof (normal.y = 0.87)",.87,11.,(139,80,55)),
+        ("Vertical wall (normal.y = 0)",0.,10.,(137,119,91)),
+        ("Steep unlabelled hard face",.50,2.,(137,119,91)),
+        ("Close-range slope (tiny derivatives)",.71,2.,(117,109,94)),
+    ):
+        n=np.array([0.,-np.sqrt(max(0,1-slope*slope)),slope])
+        v=np.array([0.,slope,np.sqrt(max(0,1-slope*slope))])
+        right=np.array([1.,0.,0.])
+        # Approximately 30 degree grazing angle to the actual receiver.
+        eye=3.4*n-4.2*v
+        if title.startswith("Close-range"): eye*=.035
+        forward=-eye/np.linalg.norm(eye)
+        up=np.cross(right,forward);up/=np.linalg.norm(up)
+        dirs=forward+xv[...,None]*right/sx+yv[...,None]*up/sy
+        t=-(eye@n)/(dirs@n)
+        valid=(t>near)&(t<far)
+        pos=eye+dirs*t[...,None]
+        pu=pos@right;pv=pos@v
+        # Stable, world-locked original texture (staggered masonry/tiles).
+        row=np.floor(pv*1.7)
+        brickX=pu*1.15+.5*(row%2)
+        grout=(np.abs(brickX-np.round(brickX))<.045)|(np.abs(pv*1.7-np.round(pv*1.7))<.06)
+        grain=(np.sin(pu*48+np.sin(pv*19))*np.cos(pv*40)+np.sin(7*pu+12*pv))*.045
+        variation=.91+.16*np.sin(np.floor(brickX)*3.9+row*6.7)+grain
+        variation=np.where(grout,variation*.48,variation)
+        rgb=np.full((h,w,4),255,np.uint8)
+        rgb[...,:3]=np.clip(variation[...,None]*np.array(palette),0,255).astype(np.uint8)
+        rgb[~valid,:3]=(65,79,94)
+        depth=np.ascontiguousarray(np.where(valid,.5*(A+Bz/np.maximum(t,.001))+.5,1),dtype=np.float32)
+        for i,inner,fmt,ty,data in ((0,0x8058,0x1908,0x1401,rgb),(1,0x822E,0x1903,0x1406,depth)):
+            g("ActiveTexture",None,U)(0x84C0+i)
+            g("BindTexture",None,U,U)(0x0DE1,textures[i])
+            g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,inner,w,h,0,fmt,ty,data.ctypes.data)
+        verts=[]
+        for u,q in ((-100,-100),(100,-100),(100,100),(-100,-100),(100,100),(-100,100)):
+            p=u*right+q*v; inc=p-eye; d=inc@forward
+            verts.append([inc@right*sx,inc@up*sy,A*d+Bz,d,*p,material])
+        verts=np.asarray(verts,dtype=np.float32)
+        g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+        params[0]=(*eye,.5);params[1]=(*right,sx);params[2]=(*up,sy);params[3]=(*forward,1.)
+        def draw(wet,rain,time,contact=False):
+            params[0,3]=time;params[7]=(wet,rain,0.,0.)
+            params[8:]=0
+            if contact:
+                params[12,3]=32770*16+4
+            g("Uniform4fv",None,I,I,P)(location("params[0]"),16,params.ctypes.data)
+            g("ClearColor",None,F,F,F,F)(0,0,0,1);g("Clear",None,U)(0x4000)
+            g("DrawArrays",None,U,I,I)(0x0004,0,6)
+            img=np.empty_like(rgb)
+            g("ReadPixels",None,I,I,I,I,U,U,P)(0,0,w,h,0x1908,0x1401,img.ctypes.data)
+            return img[...,:3].astype(np.int16)
+        dry=draw(0.,0.,.5)
+        wet=draw(1.,0.,.5)
+        rain=draw(1.,1.,.5)
+        later=draw(1.,1.,1.1,True)
+        central=valid&(np.abs(xv)<.80)&(np.abs(yv)<.80)
+        assert central.sum()>1000
+        base=rgb[...,:3].astype(np.int16)
+        assert np.max(abs(dry[central]-base[central]))<=1, f"{title}: dry material changed"
+        coverage=np.count_nonzero((np.max(abs(wet-dry),axis=-1)>3)&central)/central.sum()
+        assert coverage>.90, f"{title}: wet coverage {coverage:.2%}"
+        motion=np.count_nonzero((np.max(abs(later-rain),axis=-1)>2)&central)
+        impacts=np.count_nonzero((np.max(abs(rain-wet),axis=-1)>2)&central)
+        if material==2. and slope>=.7:
+            assert motion>10 and impacts>10, f"{title}: floor rain motion missing"
+        else:
+            assert np.array_equal(wet[central],rain[central]) and np.array_equal(rain[central],later[central]), f"{title}: horizontal ripple/contact leakage"
+            assert np.percentile((wet-dry)[central],95)<20, f"{title}: bleached texture"
+            assert wet[central].mean()<dry[central].mean(), f"{title}: albedo not rain-darkened"
+            if material>=10.:
+                original_tint=params[6,:3].copy()
+                params[6,:3]=(.10,.10,.10)
+                low=draw(1.,0.,.5)
+                params[6,:3]=(.85,.85,.85)
+                high=draw(1.,0.,.5)
+                params[6,:3]=original_tint
+                assert np.count_nonzero((np.max(abs(high-low),axis=-1)>2)&central)>100, f"{title}: Fresnel film missing"
+        print(f"PASS architecture {title}: {coverage:.1%} wet coverage, {impacts} rain-changed pixels, {motion} animated pixels")
+        if preview and len(panels)<4:
+            panels.append((title,np.where(valid[...,None],dry,base).astype(np.uint8),
+                           np.where(valid[...,None],rain,base).astype(np.uint8)))
+    if preview:
+        from PIL import Image,ImageDraw,ImageFont
+        font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",16)
+        small=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",13)
+        sheet=Image.new("RGB",(w*2,h*4+160),(22,26,31))
+        draw=ImageDraw.Draw(sheet)
+        draw.text((8,8),"R26 | Actual production wetness shader — dry vs rain",font=font,fill=(241,244,247))
+        draw.text((8,32),"Dry baseline",font=small,fill=(200,211,220))
+        draw.text((w+8,32),"Full wetness + rainfall",font=small,fill=(200,211,220))
+        for i,(name,dry,rain) in enumerate(panels):
+            y=54+i*(h+24)
+            draw.text((8,y),name,font=small,fill=(241,244,247))
+            sheet.paste(Image.fromarray(dry[::-1]),(0,y+20))
+            sheet.paste(Image.fromarray(rain[::-1]),(w,y+20))
+        draw.text((8,sheet.height-19),"Original diagnostic geometry; not gameplay.",font=small,fill=(200,211,220))
+        preview=Path(preview);preview.parent.mkdir(parents=True,exist_ok=True)
+        sheet.save(preview)
+    g("DeleteBuffers",None,I,P)(1,C.byref(vb))
+    g("DeleteVertexArrays",None,I,P)(1,C.byref(va))
+    g("DeleteTextures",None,I,P)(3,textures)
+
+
 def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     """Render exact shared fullscreen fog against a synthetic depth/color
     snapshot; test off, foreground clipping, local lights, waking, water and
@@ -904,6 +1050,7 @@ def main():
     parser.add_argument("--cold-preview",type=Path,help="optional cold ice mist comparison PNG (use with surface preview)")
     parser.add_argument("--cold-motion",type=Path,help="optional cold mist motion frames (use with surface preview)")
     parser.add_argument("--puddle-motion",type=Path,help="optional production planted-foot contact clip frames")
+    parser.add_argument("--architecture-preview",type=Path,help="production floor/roof/wall shader comparison PNG")
     args=parser.parse_args()
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -941,7 +1088,7 @@ int main() {
                         "-I"+str(ROOT/"libultraship/include"),
                         str(source), "-o", str(d/"emit")], check=True)
         subprocess.run([str(d/"emit")], cwd=d, check=True)
-        scene=compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview, surface_preview=args.surface_preview, surface_motion=args.surface_motion, puddle_motion=args.puddle_motion)
+        scene=compile_gl((d/"vs.glsl").read_bytes(), (d/"ps.glsl").read_bytes(), (d/"waves.bin").read_bytes(), args.preview, surface_preview=args.surface_preview, surface_motion=args.surface_motion, puddle_motion=args.puddle_motion, architecture_preview=args.architecture_preview)
         backend = d/"gl_backend.so"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-shared", "-fPIC",
                         "-I"+str(ROOT/"libultraship/include"),

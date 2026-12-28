@@ -27,7 +27,7 @@ def run(out, sanitize):
     getters += extract(ROOT / "soh/src/code/z_play.c", [
         "FieldGrass_Coord", "FieldGrass_Point", "FieldGrass_GrottoMouths",
         "FieldGrass_InScene", "SceneWater_IceEnabled", "SceneWater_Enabled", "SceneWater_Begin",
-        "SceneWater_DrawSurfaceMode", "SceneWater_DrawSurface", "SceneWater_DrawCascade", "SceneWater_BeginRoom",
+        "SceneWater_DrawSurfaceMode", "SceneWater_DrawSurface", "SceneWater_DrawCascade", "SceneWater_DrawDomainPool", "SceneWater_BeginRoom",
     ])
     getters += extract(ROOT / "soh/src/code/z_scene_table.c", ["func_8009E730"])
     (out / "zoras_domain_native.inc").write_text(getters)

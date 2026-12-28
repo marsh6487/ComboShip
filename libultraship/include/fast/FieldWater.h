@@ -135,7 +135,7 @@ struct Batch {
     void Policy(uint16_t flags) {
         if (!active) return;
         hasPolicy=true;
-        policy=flags & (FIELD_ROOM_DRY|FIELD_ROOM_FALL|FIELD_ROOM_WATER);
+        policy = flags & (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY);
     }
     void Reset() {
         active = actor = ice = waterfall = surfaceOnly = hasPolicy = false;
@@ -223,6 +223,14 @@ struct Batch {
             const bool pool=(role==WaterRole::Pool || role==WaterRole::Mixed) && horizontal;
             const bool fall=role==WaterRole::Fall || role==WaterRole::PerimeterFall || (role==WaterRole::Mixed && steep);
             if ((policy & FIELD_ROOM_DRY) && (pool || original)) return -2.f;
+            // Only the scoped liquid actor list in the Domain uses this bit.
+            // Retain the flat pool even when only Dynamic Waterfalls is on.
+            // The independent generated curtain and impact follow this draw.
+            if (actor && (policy & FIELD_DOMAIN_POOL_ONLY)) {
+                if (role == WaterRole::Foam || role == WaterRole::Fall || (role == WaterRole::Mixed && !horizontal))
+                    return -2.f;
+                return pool && !opaque && (policy & FIELD_ROOM_WATER) ? 0.f : -1.f;
+            }
             // 5.0625 uses the same fall shader with a scene-scale distance fade.
             if (!actor && (policy & FIELD_ROOM_FALL) && fall && !opaque)
                 return role==WaterRole::PerimeterFall ? 5.0625f : 5.f;
