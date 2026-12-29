@@ -311,6 +311,20 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=N
             assert response>max(30,int(clear_ice.sum()*.025)), ("missing real scene reflection",material,response)
             assert np.max(abs(reflected-original)[occluder])<=1
             print("PASS ice material",material,":",response,"receiver pixels reflect changed scene geometry")
+        # A dark, completely uniform native pool with no bright objects to
+        # reflect. The foreground must supply its own sheen and fractures.
+        flat=rgb.copy()
+        flat[...,:3]=(16,28,48)
+        upload_scene(flat)
+        near_ice=clear_ice & (yv<-.50)
+        assert near_ice.sum()>100
+        frozen=draw(.5)
+        blue=frozen[near_ice,2]
+        lift=np.median(blue)-48
+        contrast=np.percentile(blue,99)-np.percentile(blue,5)
+        print("Seasonal lake foreground: blue channel lift",lift,"detail range",contrast)
+        assert lift>=10 and contrast>=16, "flat native pool needs near sheen and crystalline detail"
+        assert np.max(abs(frozen-draw(8.))[near_ice])<=1, "frozen lake texture moved"
         # Use linear scene sampling (as in the renderer) to detect small
         # subpixel transmission shifts in high-frequency underlying detail.
         pattern=rgb.copy()
@@ -859,6 +873,14 @@ def architecture_fixture(g,prog,waves,preview=None):
         else:
             if material >= 10.:
                 assert motion>10 and impacts>10, f"{title}: gravity-directed runoff missing"
+                # Rain controls amplitude only. A one-tick change in rain
+                # must not reseed the running film after a long play session.
+                full=draw(1.,1.,257.5)
+                less=draw(1.,254./255.,257.5)
+                assert np.max(abs(full-less)[central])<=2, f"{title}: rain shifted runoff phase"
+                wrap=draw(1.,1.,12000.)
+                zero=draw(1.,1.,0.)
+                assert np.max(abs(wrap-zero)[central])<=3, f"{title}: discontinuous wetness clock"
                 assert np.array_equal(later[central],draw(1.,1.,1.1,False)[central]), f"{title}: horizontal contact leakage"
             else:
                 assert np.array_equal(wet[central],rain[central]) and np.array_equal(rain[central],later[central]), f"{title}: horizontal ripple/contact leakage"

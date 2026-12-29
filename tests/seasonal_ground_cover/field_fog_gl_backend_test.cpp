@@ -11,29 +11,78 @@ using GLenum=unsigned; using GLuint=unsigned; using GLbitfield=unsigned;
 using GLint=int; using GLsizei=int; using GLboolean=unsigned char;
 using GLsizeiptr=std::ptrdiff_t;
 enum : GLenum {
-    GL_FALSE=0, GL_TRUE=1, GL_NO_ERROR=0, GL_TRIANGLES=4,
-    GL_VERTEX_SHADER=0x8B31, GL_FRAGMENT_SHADER=0x8B30, GL_COMPILE_STATUS=0x8B81,
-    GL_LINK_STATUS=0x8B82, GL_CURRENT_PROGRAM=0x8B8D,
-    GL_VERTEX_ARRAY_BINDING=0x85B5, GL_ARRAY_BUFFER=0x8892, GL_ARRAY_BUFFER_BINDING=0x8894,
-    GL_STREAM_DRAW=0x88E0, GL_FLOAT=0x1406, GL_UNSIGNED_BYTE=0x1401, GL_UNSIGNED_INT_24_8=0x84FA,
-    GL_TEXTURE0=0x84C0, GL_ACTIVE_TEXTURE=0x84E0, GL_TEXTURE_2D=0x0DE1, GL_TEXTURE_BINDING_2D=0x8069,
-    GL_TEXTURE_MIN_FILTER=0x2801, GL_TEXTURE_MAG_FILTER=0x2800, GL_TEXTURE_WRAP_S=0x2802,
-    GL_TEXTURE_WRAP_T=0x2803, GL_TEXTURE_WIDTH=0x1000, GL_NEAREST=0x2600, GL_LINEAR=0x2601,
-    GL_LINEAR_MIPMAP_LINEAR=0x2703, GL_CLAMP_TO_EDGE=0x812F, GL_REPEAT=0x2901,
-    GL_RGBA=0x1908, GL_RGB=0x1907, GL_RGBA8=0x8058, GL_RGB8=0x8051, GL_RGBA32F=0x8814,
-    GL_DEPTH24_STENCIL8=0x88F0, GL_DEPTH_STENCIL=0x84F9, GL_DEPTH_COMPONENT=0x1902,
-    GL_READ_FRAMEBUFFER=0x8CA8, GL_DRAW_FRAMEBUFFER=0x8CA9, GL_READ_FRAMEBUFFER_BINDING=0x8CAA,
-    GL_DRAW_FRAMEBUFFER_BINDING=0x8CA6, GL_FRAMEBUFFER_COMPLETE=0x8CD5,
-    GL_COLOR_ATTACHMENT0=0x8CE0, GL_DEPTH_STENCIL_ATTACHMENT=0x821A,
-    GL_COLOR_BUFFER_BIT=0x4000, GL_DEPTH_BUFFER_BIT=0x100, GL_STENCIL_BUFFER_BIT=0x400,
-    GL_DEPTH_TEST=0x0B71, GL_BLEND=0x0BE2, GL_SCISSOR_TEST=0x0C11,
-    GL_BLEND_SRC_RGB=0x80C9, GL_BLEND_DST_RGB=0x80C8,
-    GL_BLEND_SRC_ALPHA=0x80CB, GL_BLEND_DST_ALPHA=0x80CA,
-    GL_BLEND_EQUATION_RGB=0x8009, GL_BLEND_EQUATION_ALPHA=0x883D,
-    GL_FUNC_ADD=0x8006, GL_SRC_ALPHA=0x0302, GL_ONE_MINUS_SRC_ALPHA=0x0303, GL_ONE=1,
-    GL_POLYGON_OFFSET_FILL=0x8037, GL_STENCIL_TEST=0x0B90, GL_CULL_FACE=0x0B44,
-    GL_DEPTH_FUNC=0x0B74, GL_DEPTH_WRITEMASK=0x0B72, GL_LEQUAL=0x0203, GL_GREATER=0x0204,
-    GL_VIEWPORT=0x0BA2, GL_SCISSOR_BOX=0x0C10,
+  GL_FALSE = 0,
+  GL_TRUE = 1,
+  GL_NO_ERROR = 0,
+  GL_TRIANGLES = 4,
+  GL_VERTEX_SHADER = 0x8B31,
+  GL_FRAGMENT_SHADER = 0x8B30,
+  GL_COMPILE_STATUS = 0x8B81,
+  GL_LINK_STATUS = 0x8B82,
+  GL_CURRENT_PROGRAM = 0x8B8D,
+  GL_VERTEX_ARRAY_BINDING = 0x85B5,
+  GL_ARRAY_BUFFER = 0x8892,
+  GL_ARRAY_BUFFER_BINDING = 0x8894,
+  GL_STREAM_DRAW = 0x88E0,
+  GL_FLOAT = 0x1406,
+  GL_UNSIGNED_BYTE = 0x1401,
+  GL_UNSIGNED_INT_24_8 = 0x84FA,
+  GL_TEXTURE0 = 0x84C0,
+  GL_ACTIVE_TEXTURE = 0x84E0,
+  GL_TEXTURE_2D = 0x0DE1,
+  GL_TEXTURE_BINDING_2D = 0x8069,
+  GL_TEXTURE_MIN_FILTER = 0x2801,
+  GL_TEXTURE_MAG_FILTER = 0x2800,
+  GL_TEXTURE_WRAP_S = 0x2802,
+  GL_TEXTURE_WRAP_T = 0x2803,
+  GL_TEXTURE_WIDTH = 0x1000,
+  GL_NEAREST = 0x2600,
+  GL_LINEAR = 0x2601,
+  GL_LINEAR_MIPMAP_LINEAR = 0x2703,
+  GL_CLAMP_TO_EDGE = 0x812F,
+  GL_REPEAT = 0x2901,
+  GL_RG = 0x8227,
+  GL_RG8 = 0x822B,
+  GL_RGBA = 0x1908,
+  GL_RGB = 0x1907,
+  GL_RGBA8 = 0x8058,
+  GL_RGB8 = 0x8051,
+  GL_RGBA32F = 0x8814,
+  GL_DEPTH24_STENCIL8 = 0x88F0,
+  GL_DEPTH_STENCIL = 0x84F9,
+  GL_DEPTH_COMPONENT = 0x1902,
+  GL_READ_FRAMEBUFFER = 0x8CA8,
+  GL_DRAW_FRAMEBUFFER = 0x8CA9,
+  GL_READ_FRAMEBUFFER_BINDING = 0x8CAA,
+  GL_DRAW_FRAMEBUFFER_BINDING = 0x8CA6,
+  GL_FRAMEBUFFER_COMPLETE = 0x8CD5,
+  GL_COLOR_ATTACHMENT0 = 0x8CE0,
+  GL_DEPTH_STENCIL_ATTACHMENT = 0x821A,
+  GL_COLOR_BUFFER_BIT = 0x4000,
+  GL_DEPTH_BUFFER_BIT = 0x100,
+  GL_STENCIL_BUFFER_BIT = 0x400,
+  GL_DEPTH_TEST = 0x0B71,
+  GL_BLEND = 0x0BE2,
+  GL_SCISSOR_TEST = 0x0C11,
+  GL_BLEND_SRC_RGB = 0x80C9,
+  GL_BLEND_DST_RGB = 0x80C8,
+  GL_BLEND_SRC_ALPHA = 0x80CB,
+  GL_BLEND_DST_ALPHA = 0x80CA,
+  GL_BLEND_EQUATION_RGB = 0x8009,
+  GL_BLEND_EQUATION_ALPHA = 0x883D,
+  GL_FUNC_ADD = 0x8006,
+  GL_SRC_ALPHA = 0x0302,
+  GL_ONE_MINUS_SRC_ALPHA = 0x0303,
+  GL_ONE = 1,
+  GL_POLYGON_OFFSET_FILL = 0x8037,
+  GL_STENCIL_TEST = 0x0B90,
+  GL_CULL_FACE = 0x0B44,
+  GL_DEPTH_FUNC = 0x0B74,
+  GL_DEPTH_WRITEMASK = 0x0B72,
+  GL_LEQUAL = 0x0203,
+  GL_GREATER = 0x0204,
+  GL_VIEWPORT = 0x0BA2,
+  GL_SCISSOR_BOX = 0x0C10,
 };
 extern "C" {
 void glBlendEquationSeparate(GLenum,GLenum);
@@ -290,6 +339,18 @@ extern "C" void field_third_person_gl_test() {
         if (architecture && pose.name != Poses[0].name)
           continue;
         auto scene = Build(pose, material, false);
+        const bool layered = material == 4.f || material == 6.f;
+        if (layered) {
+          auto layers = std::make_shared<IceLayers>();
+          layers->size = 32;
+          for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x) {
+              layers->rg.push_back(x < 16 ? 102 : 122);
+              layers->rg.push_back(y < 16 ? 101 : 123);
+            }
+          scene.receiver.iceLayers = layers;
+          scene.receiver.params.eyeTime[3] = 0.f;
+        }
         const bool deferred = material != 4.f;
         if (deferred)
           scene.receiver.RecordReceiverScissor(
@@ -329,6 +390,20 @@ extern "C" void field_third_person_gl_test() {
           assert(depth == depthAfter);
         };
         replay(after);
+        if (layered && pose.name == Poses[0].name) {
+          std::vector<unsigned char> moved(after.size()), loop(after.size());
+          drawNative();
+          scene.receiver.params.eyeTime[3] = 1.6f;
+          replay(moved);
+          assert(moved != after);
+          drawNative();
+          scene.receiver.params.eyeTime[3] = 6.4f;
+          replay(loop);
+          assert(loop == after);
+          std::printf("PASS class %.0f layered ice: both motion and exact "
+                      "128-frame return, depth preserved\n",
+                      material);
+        }
         if (architecture) {
           std::vector<unsigned char> still(before.size()), dry(before.size()), contact(before.size());
           drawNative();

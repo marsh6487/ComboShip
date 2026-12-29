@@ -172,7 +172,8 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
         Microsoft::WRL::ComPtr<ID3D11PixelShader> ps, fogPs;
         Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
         Microsoft::WRL::ComPtr<ID3D11Buffer> vb, cb;
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> scene, waves, fogGrid;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> scene, waves, fogGrid, ice;
+        std::shared_ptr<const FieldWater::IceLayers> loadedIce;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> color, fogTexture;
         Microsoft::WRL::ComPtr<ID3D11DepthStencilView> sourceDepth, readDepth;
         Microsoft::WRL::ComPtr<ID3D11SamplerState> border, wrap;

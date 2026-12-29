@@ -9953,6 +9953,7 @@ void Interface_Draw(PlayState* play) {
     s16 magicAlpha;
     bool fullUi = Interface_IsFullUi(play);
     const bool hidePassiveUi = UiVisibility_IsHidden();
+    const bool showShoppingWallet = hidePassiveUi && PickupCounter_IsShopping(play);
     MmUiDrawState uiDraw = MmUiDraw_Begin(play->state.gfxCtx, hidePassiveUi);
 
     OPEN_DISPS(play->state.gfxCtx);
@@ -10026,11 +10027,23 @@ void Interface_Draw(PlayState* play) {
 
         Gfx_SetupDL39_Overlay(play->state.gfxCtx);
 
+        // Retain just the native wallet in Hidden UI during shopping.
+        if (showShoppingWallet) {
+            MmUiDraw_End(play->state.gfxCtx, uiDraw);
+            gSPSegment(OVERLAY_DISP++, 0x02, interfaceCtx->parameterSegment);
+            Interface_SetOrthoView(interfaceCtx);
+            Gfx_SetupDL39_Overlay(play->state.gfxCtx);
+        }
+
         // Draw Rupee Icon
         if (fullUi && GameInteractor_Should(VB_DRAW_RUPEE_ICON, true)) {
             const u32 wallet = CUR_UPG_VALUE(UPG_WALLET);
             OVERLAY_DISP = Interface_DrawRupeeIcon(play, OVERLAY_DISP, sRupeeCounterIconPrimColors[wallet],
                                                    sRupeeCounterIconEnvColors[wallet]);
+        }
+
+        if (showShoppingWallet) {
+            uiDraw = MmUiDraw_Begin(play->state.gfxCtx, true);
         }
 
         switch (fullUi ? play->sceneId : -1) {
@@ -10307,6 +10320,10 @@ void Interface_Draw(PlayState* play) {
         }
 
         // Rupee Counter
+        if (showShoppingWallet) {
+            MmUiDraw_End(play->state.gfxCtx, uiDraw);
+            Gfx_SetupDL39_Overlay(play->state.gfxCtx);
+        }
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetCombineLERP(OVERLAY_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
                           PRIMITIVE, 0);
@@ -10377,6 +10394,10 @@ void Interface_Draw(PlayState* play) {
                     }
                 }
             }
+        }
+
+        if (showShoppingWallet) {
+            uiDraw = MmUiDraw_Begin(play->state.gfxCtx, true);
         }
 
         if (fullUi || gSaveContext.magicState > MAGIC_STATE_IDLE) {

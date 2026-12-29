@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <memory>
 
 namespace Fast::FieldWater {
 // spot00_room_0Vtx_014828 in the translucent 014E28 list. The same vertex
@@ -102,7 +103,33 @@ struct ReceiverRange {
     size_t first, count;
     ReceiverScissor scissor;
 };
+// Two archive-backed intensity channels. GPU slot 3 belongs to fog on
+// the separate fog program and is otherwise free during the ice pass.
+struct IceLayers {
+    unsigned size = 0;
+    std::vector<uint8_t> rg;
+
+    // HD O2Rs can retain the original RGBA16 type with a raw RGBA8 payload.
+    // Use the green channel as the intensity carrier on both backends.
+    bool Set(unsigned layer, const uint8_t* data, size_t bytes, unsigned width, unsigned height, bool rgba8) {
+        if (layer > 1 || !data || width < 2 || width > 2048 || width % 2 || height != width ||
+            (size && size != width) || bytes < (rgba8 ? 4u : 2u) * width * width)
+            return false;
+        size = width;
+        rg.resize(2u * width * height);
+        for (size_t i = 0; i < rg.size() / 2; ++i) {
+            if (rgba8) {
+                rg[2 * i + layer] = data[4 * i + 1];
+            } else {
+                const unsigned green = ((data[2 * i] & 7u) << 2) | (data[2 * i + 1] >> 6);
+                rg[2 * i + layer] = uint8_t((green << 3) | (green >> 2));
+            }
+        }
+        return true;
+    }
+};
 struct Batch {
+    std::shared_ptr<const IceLayers> iceLayers;
     Uniforms params{};
     std::vector<Vertex> vertices;
     std::vector<ReceiverRange> receiverRanges;
@@ -129,6 +156,9 @@ struct Batch {
     bool reflect = true, lightMode = false;
     float seconds = 0, light = 1;
     std::array<Pool, 32> pools{};
+    // Keep the common path inline. Winter rooms may contain more water
+    // boxes than the liquid pass budgets, including unbound additions.
+    std::vector<Pool> winterOverflow;
     unsigned count = 0, next = 0;
     bool actor = false, ice = false, waterfall = false, surfaceOnly = false;
     uint16_t policy = 0;
@@ -139,6 +169,7 @@ struct Batch {
         policy = flags & (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY);
     }
     void Reset() {
+        iceLayers.reset();
         active = actor = ice = waterfall = surfaceOnly = hasPolicy = false;
         policy = 0;
         slots = count = next = 0;
@@ -148,8 +179,18 @@ struct Batch {
         std::fill_n(params.wetness,4,0.f);
     }
     void Bounds(unsigned field, uint16_t extent, int32_t value) {
-        if (!active || actor || count == pools.size()) return;
-        Pool& p = pools[count];
+        if (!active || actor)
+            return;
+        if (count >= pools.size()) {
+            if (!ice || count >= 65535u)
+                return;
+            if (count - pools.size() >= winterOverflow.size()) {
+                if (field != 10)
+                    return;
+                winterOverflow.emplace_back();
+            }
+        }
+        Pool& p = count < pools.size() ? pools[count] : winterOverflow[count - pools.size()];
         if (field == 10) {
             p.y = float(value);
             next = 11;
@@ -190,7 +231,7 @@ struct Batch {
         const bool woodsPool = lo == -20.f && hi == lo &&
                                material.ends_with("/spot10_scene/spot10_room_3Tex_0052A8");
         for (unsigned i=0; i<count; ++i) {
-            const Pool& p = pools[i];
+            const Pool& p = i < pools.size() ? pools[i] : winterOverflow[i - pools.size()];
             if (woodsPool && p.y == 1.f && p.Contains(x,z)) return true;
             if (p.y < lo - 3.f || p.y > hi + 3.f) continue;
             if (p.Contains(x,z)) return true;
@@ -240,7 +281,8 @@ struct Batch {
             if (role==WaterRole::Foam)
                 return !opaque && ((policy & FIELD_ROOM_FALL) || waterfall) ? 5.25f : -1.f;
             if (!actor && fall) return -1.f;
-            if (!actor && pool && ice && !opaque) return 4.f;
+            if (!actor && pool && ice)
+                return opaque ? 6.f : 4.f;
             if (!actor && pool && (policy & FIELD_ROOM_WATER) && !opaque) return 0.f;
             if (!(policy & FIELD_ROOM_WATER) && !ice && !waterfall) return -1.f;
         }
@@ -252,7 +294,11 @@ struct Batch {
             // the old native liquid foam exclusion for the ice branch.
             const bool frozenTex=texture.ends_with("/object_spot07_object_Tex_005530");
             const bool pool=IsSurface(a,b,c,original,textured,frozenTex ? std::string_view{} : texture);
-            return !opaque && pool ? 4.f : -1.f;
+            if (!pool)
+                return -1.f;
+            if (opaque)
+                return actor || original || Role(texture) == WaterRole::Ice ? 6.f : -1.f;
+            return 4.f;
         }
         if (waterfall && actor && Role(texture)==WaterRole::Foam) return opaque ? -1.f : 5.25f;
         if (waterfall && actor && (lateral>4.f*ny*ny || Role(texture)==WaterRole::Fall || Role(texture)==WaterRole::PerimeterFall))

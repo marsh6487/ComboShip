@@ -390,39 +390,62 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     if(domain) absorb=wall ? .31 : .29;
     if(architecture) absorb=wall ? .30 : .25;
     vec3 color=base*(1.-wet*absorb);
+    vec3 wetNormal=n;
+    float coatGloss=0.;
     if(architecture && wet>0.) {
-        // Gravity projected onto the receiving plane. World-space lanes
-        // continue across neighboring triangles and roof slopes, and run
-        // downhill rather than following the camera or UV seams.
+        // A continuous film follows the surface. Only the small beads move,
+        // along projected gravity. Rain changes their strength, never phase.
         vec3 gravity=vec3(0.,0.,-1.);
         vec3 downhill=gravity-n*dot(n,gravity);
         float grade=length(downhill);
         downhill=grade>.001 ? downhill/grade : vec3(1.,0.,0.);
         vec3 across=normalize(cross(n,downhill));
         vec2 flowUV=vec2(dot(worldPos,across),dot(worldPos,downhill));
-        float lane=flowUV.x*(wall ? 3.8 : 3.25);
-        float laneID=floor(lane);
-        float seed=fract(sin(laneID*77.31+14.71)*43758.5453);
-        float wobble=waveAtLevel0(vec2(laneID*.071,flowUV.y*.095)).r-.5;
-        float center=.2+.6*seed+.11*wobble;
-        float stream=1.-smoothstep(.045,wall ? .19 : .15,abs(fract(lane)-center));
-        float live=smoothstep(.15,.72,seed)*smoothstep(.045,.6,rain);
-        float travel=flowUV.y*(wall ? 1.8 : 1.35)-timeSec*(wall ? .57 : .82)*(.55+.6*rain);
-        float beads=smoothstep(.30,.77,fract(travel+seed));
-        float close=1.-smoothstep(22.,50.,d);
-        float runoff=stream*live*(.42+.58*beads)*close*smoothstep(.09,.48,wet);
-        float fresnel=.15+.70*pow(1.-clamp(dot(n,viewDir),0.,1.),2.4);
-        vec3 hv=normalize(viewDir+normalize(vec3(-.25,.57,.78)));
-        vec3 flowNormal=normalize(n+across*(stream-.5)*.14*rain);
-        float gloss=pow(clamp(dot(flowNormal,hv),0.,1.),wall ? 12. : 18.);
-        vec3 tint=mix(vec3(.49,.57,.61),params[6].xyz,.32);
+        // Static capillary patches leave mortar and sheltered pores rough.
+        // Distort the downhill flow across these patches, without moving the
+        // substrate. The two advection rates wrap on the 12000 second clock.
+        vec4 patches=waveAtLevel0(flowUV*vec2(.057,.024));
+        vec4 pores=waveAtLevel0(flowUV*vec2(.27,.11)+patches.rg*.021);
         float albedo=dot(base,vec3(.2126,.7152,.0722));
-        float textureWeight=.24+.76*smoothstep(.015,.55,albedo);
-        // Dark, wet stone/wood retains its texture. Narrow animated
-        // glints are visible at low light without broad white slabs.
-        color*=1.-.12*wet*stream*(.4+.6*live);
-        color+=wet*textureWeight*tint*(.20*fresnel+.35*gloss)*params[3].w;
-        color+=runoff*((wall ? .22 : .10)+.16*fresnel+.29*gloss)*tint;
+        float grain=smoothstep(.018,.24,albedo);
+        float film=smoothstep(.27,.72,patches.b*.55+pores.b*.29+grain*.16);
+        float close=1.-smoothstep(12.,35.,d);
+        float live=close*rain*smoothstep(.04,.40,grade);
+        vec2 track=flowUV+vec2((patches.b-.5)*.19+(pores.b-.5)*.038,(pores.b-.5)*.08);
+        float clockPhase=fract(timeSec/1000.);
+        vec4 beads=waveAtLevel0(track*vec2(.46,.205)-vec2(0.,fract(clockPhase*(wall ? 72. : 51.))));
+        vec4 sheet=waveAtLevel0(track*vec2(.17,.048)-vec2(0.,fract(clockPhase*(wall ? 21. : 15.))));
+        // Fixed channels collect water. Only the thickness and local normal
+        // vary as rain arrives. Never paint bright moving beads on the wall.
+        float channel=smoothstep(.30,.72,patches.b*.42+pores.b*.40+grain*.18);
+        float flow=live*channel*smoothstep(.29,.69,sheet.b*.72+beads.b*.28);
+        float smoothFilm=clamp(.29+.64*film+.18*flow,0.,1.);
+        vec2 tilt=(pores.rg-.5)*mix(.09,.018,smoothFilm)+(patches.rg-.5)*.052;
+        tilt+=live*(.18+.82*channel)*((sheet.rg-.5)*.082+(beads.rg-.5)*.036);
+        wetNormal=normalize(n+across*tilt.x+downhill*tilt.y);
+        vec3 ray=reflect(-viewDir,wetNormal);
+        float fresnel=.16+.84*pow(1.-clamp(dot(wetNormal,viewDir),0.,1.),3.);
+        float coat=wet*(.68+.32*grain)*(.65+.49*smoothFilm);
+        coatGloss=coat*close;
+        vec3 sky=mix(vec3(.53,.58,.62),vec3(.33,.44,.56),clamp(ray.z,0.,1.));
+        sky=mix(sky,params[6].xyz,.55)*params[3].w;
+        float skyView=smoothstep(-.25,.62,ray.z);
+        // Grazing roof tiles catch more sky. Vertical faces keep the native
+        // grain under a broken, cool reflection when scenery is off screen.
+        // Let saturated patches pick up the same sky and scene as paving.
+        // Keep the grain visible in the gaps between rivulets.
+        float polish=smoothstep(.24,.94,smoothFilm);
+        vec3 reflected=mix(base*.58,sky,(wall ? .24 : .15)+.12*skyView+.17*polish);
+        float weight=coat*(.25+.58*fresnel)*(.85+.25*polish);
+        float reach=close*smoothstep(.27,.56,wet)*smoothstep(.065,.16,weight);
+        if(reach>.001 && dot(ray,n)>.015) {
+            vec4 hit=wetReflection(uv,worldPos,ray,n,d,.035);
+            reflected=mix(reflected,hit.rgb,reach*hit.a*(.85+.15*polish));
+        }
+        color*=1.+wet*(.085-.22*film-.085*flow);
+        color=mix(color,reflected,min(weight,.72));
+        float glint=pow(clamp(dot(ray,normalize(vec3(-.25,.57,.78))),0.,1.),28.);
+        color+=sky*coat*(.15*glint+.044*flow*fresnel);
     }
     if(wall && !architecture) {
         // A damp stone film glances along the wall rather than creating
@@ -431,7 +454,6 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
         color+=wet*rim*mix(base,params[6].xyz,.22)*.15;
     }
     float pool=0.;
-    vec3 wetNormal=n;
     float rings=0.;
     vec4 drop=vec4(0.,0.,0.,0.);
     if(floorReceiver && wet>0. && rain>0. && d<24.) drop=rainImpacts(p,timeSec,rain,d);
@@ -579,6 +601,10 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
             hv/=max(.0001,length(hv));
             float drySpec=pow(clamp(dot(hv,n),0.,1.),18.)*.035;
             float filmSpec=pow(clamp(dot(hv,wetNormal),0.,1.),domain ? 22. : 38.)*wet*(domain ? .48 : .17);
+            if(architecture && coatGloss>0.) {
+                float shine=clamp(dot(hv,wetNormal),0.,1.);
+                filmSpec+=coatGloss*(.33*pow(shine,24.)+.97*pow(shine,121.));
+            }
             float puddleSpec=pow(clamp(dot(hv,wetNormal),0.,1.),96.)*pool*(domain ? .48 : 1.55);
             vec3 specColor=domain && wall ? mix(base,vec3(1.,1.,1.),.18) : vec3(1.,1.,1.);
             color+=specColor*lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
@@ -590,28 +616,33 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
 inline constexpr char RainOverlay[] = R"rain(
 vec4 rainOverlay(vec2 uv,vec3 p,float material) {
     if(material<13.5) {
-        float taper=mix(.26,1.,smoothstep(0.,.65,p.y))*(1.-.78*smoothstep(.83,1.,p.y));
-        float edge=1.-smoothstep(taper*.32,taper,abs(p.x));
-        float light=1.-smoothstep(.0,.38,abs(p.x+.14));
-        float mask=edge*smoothstep(0.,.13,p.y)*(1.-smoothstep(.94,1.,p.y));
-        return vec4(mix(vec3(.36,.53,.60),vec3(.80,.92,.96),light),mask*p.z*.78);
+        // Rounded hanging cap, thinning neck and directional edge glint.
+        float neck=smoothstep(.08,.65,p.y);
+        float radius=(.13+.78*neck)*sqrt(max(0.,1.-pow(max(0.,(p.y-.65)/.35),2.)));
+        float side=p.x/max(.04,radius);
+        float mask=(1.-smoothstep(.51,1.,abs(side)))*smoothstep(0.,.10,p.y);
+        float spec=1.-smoothstep(.06,.42,abs(side+.35));
+        float focus=smoothstep(.73,.94,p.y);
+        vec3 color=mix(vec3(.12,.19,.23),vec3(.81,.91,.99),.18+.53*spec+.28*focus);
+        return vec4(color,mask*p.z*(.31+.56*neck));
     }
-    // A pinned droplet is a tiny lens, not a luminous sphere or trail.
-    // Asymmetric surface tension creates an irregular oval; the dark
-    // total-internal-reflection band and a bent image inside it are the
-    // visible cues. Use screen derivatives for pixel AA on either API.
-    vec2 q=vec2(p.x+.075*sin(p.y*4.2)+.060*p.y,
-               p.y+.050*sin(p.x*4.8)-.025*p.x);
-    float theta=atan(q.y/(abs(q.x)+.0001));
-    float r=length(q)/(1.+.065*sin(theta*3.+.8)+.033*sin(theta*6.+1.2));
-    float aa=clamp(.55*(length(dFdx(q))+length(dFdy(q))),.025,.20);
-    float body=1.-smoothstep(1.-aa,1.,r);
-    float meniscus=smoothstep(.59,.79,r)*(1.-smoothstep(.94,1.,r));
-    // Darker on the lower-left, slightly clearer on the upper-right.
-    float shadow=.74+.25*clamp(.5-.32*q.y-.22*q.x,0.,1.);
-    float rim=meniscus*shadow;
-    float crescent=(1.-smoothstep(.055,.19,abs(r-.78)))*
-                   smoothstep(.35,.82,q.y)*smoothstep(-.76,-.15,q.x);
+    // A convex cap with a slightly wider lower half. Leave space inside
+    // the quad for the contact line so the silhouette never gets clipped.
+    vec2 q=vec2(p.x*(1.+.105*p.y)+.042*sin(4.1*p.y),
+                p.y+.040*sin(4.8*p.x)-.034*p.x)*1.14;
+    float r=length(q);
+    float aa=clamp(.48*(length(dFdx(q))+length(dFdy(q))),.025,.22);
+    float body=1.-smoothstep(1.-aa,1.+aa*.25,r);
+    float rim=smoothstep(.62,.88,r)*(1.-smoothstep(.90,1.06,r));
+    // A broken sky reflection, small hot glint and light focused opposite
+    // it give a clear lens shape over both dark masonry and bright sky.
+    float h=.85*q.y-.52*q.x;
+    float arc=(1.-smoothstep(.025,.12+aa*.45,abs(r-.73)))*smoothstep(.41,.71,h);
+    vec2 spec=(q-vec2(-.30,.47))*vec2(.86,1.18);
+    float glint=1.-smoothstep(.035,.14+aa*.38,length(spec));
+    float caustic=(1.-smoothstep(.045,.25,abs(r-.67)))*smoothstep(.21,.64,-h);
+    float shine=.46*arc+.83*glint+.34*caustic;
+    vec3 daylight=vec3(.86,.94,1.);
     if(params[6].w< -1.5) {
         // The interior is an optical image of the scene, compressed and
         // curved by the convex surface. The maximum displacement matches
@@ -619,22 +650,22 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
         float sy=dFdy(p.y);
         vec2 scale=vec2(1./max(abs(dFdx(p.x)),.001),sign(sy)/max(abs(sy),.001));
         float cap=clamp(.008/max(params[4].w,.00001),.5,8.);
-        vec2 shift=clamp(-q*scale*(.72+.38*smoothstep(.25,.88,r)),-cap,cap);
+        vec2 shift=clamp((vec2(.04,.15)-q*(.61+.89*smoothstep(.16,.87,r)))*scale,-cap,cap);
         vec2 low=params[5].xy-abs(params[5].zw)+params[4].zw*.5;
         vec2 high=params[5].xy+abs(params[5].zw)-params[4].zw*.5;
         vec2 refUV=clamp(uv+shift*params[4].zw,low,high);
         vec3 scene=sceneAt(refUV);
         vec3 soft=sceneAt(clamp(refUV+params[4].zw*vec2(.85,-.65),low,high));
         scene=mix(scene,soft,.18);
-        vec3 color=scene*(1.-.94*rim);
-        // A broad, weak reflection of ambient light, not a white sparkle.
-        color+=vec3(.31,.37,.41)*crescent*.13;
-        return vec4(clamp(color,0.,1.),body*(.84+.15*rim)*p.z);
+        vec3 color=scene*(1.-.63*rim-.12*smoothstep(.06,.61,h));
+        color=mix(color,daylight,clamp(shine+.038*(1.-r),0.,1.));
+        return vec4(color,body*(.86+.13*rim)*p.z);
     }
-    // MSAA fallback retains the dark meniscus and faint reflected arc,
-    // without resolving the entire framebuffer or sampling stale color.
-    vec3 color=mix(vec3(.025,.035,.043),vec3(.35,.41,.45),crescent*.65);
-    return vec4(color,body*(.045+.78*rim+.075*crescent)*p.z);
+    // The MSAA fallback has no color snapshot. Keep the same directional
+    // highlights and leave the interior clear without a full-frame resolve.
+    float opacity=.032+.54*rim+shine;
+    vec3 color=mix(vec3(.022,.035,.045),daylight,shine/opacity);
+    return vec4(color,body*min(1.,opacity)*p.z);
 }
 )rain";
 // Material overlays preserve native geometry, illumination, tint and depth.
@@ -761,7 +792,7 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         return vec4(clamp(mix(base,color,fade),0.,1.),1.);
     }
     // Polished ice: transmit the native composite and reflect actual visible
-    // geometry. The material is clear, not a diffuse blue/frosted coating.
+    // geometry through a stationary fractured surface.
     // Opaque native ice still owns its depth; the translucent variant retains
     // the already-composited view of the substrate.
     vec2 p=abs(n.z)>.68 ? world.xy : vec2(dot(world.xy,axis),world.z);
@@ -769,21 +800,40 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
     vec3 bitangent=normalize(cross(n,tangent));
     vec4 grain=waveAt(p*.076+vec2(.31,.63));
     vec4 micro=waveAt(p*.56+vec2(.21,.37));
-    // Only a sparse stationary fracture layer. The authored ice texture
-    // already includes larger veins; do not paint a second white lattice.
-    vec2 p0=p*vec2(.255,.47)+(grain.rg-.5)*.125;
+    // Seasonal lakes supply native water, not the cavern's authored ice.
+    // Generate static clear plates with a buried vein and a beveled edge.
+    vec2 stress=vec2(.67*p.x+.742*p.y,.67*p.y-.742*p.x);
+    vec2 p0=stress*vec2(.36,.68)+(grain.rg-.5)*.068+(micro.rg-.5)*.008;
     vec4 fracture=crystalFacet(p0);
-    float px=max(.003,min(.08,length(dFdx(p0))+length(dFdy(p0))));
+    float px=clamp(length(dFdx(p0))+length(dFdy(p0)),.002,.095);
+    vec4 strata=waveAt(stress*vec2(.034,.113)+vec2(.39,.71));
+    // SDC_ICE_CAVERN segments 09/0A. Tile offsets are quarter texels,
+    // 32x32 tiles, S/T shifts (14,15) and (15,14). Project the first
+    // room's UV gradient onto other sheets. Only buried detail scrolls.
+    float glacial=0.;
+    if(params[7].z==2.) {
+        float phase=fract(params[0].w*(20./128.));
+        vec2 tile=p*vec2(-2276.,2275.)*(60./(800.*1024.))+vec2(455.,4095.)/1024.;
+        float deep=iceAt(tile*vec2(4.,2.)-vec2(127./128.-phase,phase)).r;
+        float nearLayer=iceAt(tile*vec2(2.,4.)-vec2(phase,phase)).g;
+        glacial=clamp((deep*.54+nearLayer*.46-.44)*2.4,-.24,.26);
+    }
     if(hiddenIce) return vec4(base,1.);
-    float split=1.-smoothstep(.001,.004+px*.35,fracture.z);
-    float bevel=smoothstep(.001,.004+px*.10,fracture.z)*
-                (1.-smoothstep(.005,.010+px*.17,fracture.z));
-    float breakup=smoothstep(.43,.76,grain.b*.53+micro.b*.24+fracture.x*.23);
-    float darkCrack=split*breakup;
-    float edgeGlint=bevel*breakup*(.15+.85*fracture.y);
-
-    // Preserve the detail below the surface. Neutral absorption, without
-    // adding any milky scattering or opaque blue volume color.
+    float lineWidth=.005+px*.31;
+    float split=1.-smoothstep(.0001,lineWidth,fracture.z);
+    float bevel=1.-smoothstep(lineWidth*.62,.012+px*.48,fracture.z);
+    float frost=1.-smoothstep(.006,.068,fracture.z);
+    float breakup=smoothstep(.25,.69,grain.b*.42+strata.b*.36+fracture.x*.22);
+    float detail=(1.-smoothstep(.025,.094,px))*(kind<4.5 ? 1. : .62);
+    float darkCrack=split*breakup*detail;
+    float edgeGlint=(bevel-split)*breakup*(.48+.52*fracture.y)*detail;
+    float trapped=frost*breakup*smoothstep(.32,.79,micro.b)*detail;
+    // Hairline stress splinters taper away from the principal fractures.
+    float splinter=abs(fract(stress.x*1.8+stress.y*.59+fracture.z*2.3+
+                        .12*grain.b+.008*micro.b)-.5);
+    float vein=(1.-smoothstep(.002,.012+px*.63,splinter))*
+               smoothstep(.43,.82,strata.b)*(1.-smoothstep(.02,.23,fracture.z))*detail;
+    float flecks=smoothstep(.72,.85,micro.a)*smoothstep(.57,.84,strata.b)*detail;
     vec3 transmitted=base;
     if(kind<4.5) {
         // The frozen pool still has native translucent depth. Bend the
@@ -791,41 +841,54 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         // pulling any foreground geometry through the ice or over the edge.
         // Distortion is static in world space and stronger at fracture rims.
         float pixels=clamp(1./(1080.*abs(params[4].w)),.45,1.5);
-        vec2 bend=(micro.rg-.5)*1.25+(grain.rg-.5)*.52+
-                  (fracture.xy-.5)*edgeGlint*1.7;
-        bend+=vec2(dot(v,tangent),dot(v,bitangent))*.36;
-        vec2 offset=bend*params[4].zw*4.2*pixels;
+        vec2 bend=(fracture.xy-.5)*(.36+edgeGlint*1.45)+(grain.rg-.5)*.24;
+        bend+=vec2(dot(v,tangent),dot(v,bitangent))*.32;
+        vec2 offset=bend*params[4].zw*3.2*pixels;
         offset.y*=sign(params[5].w);
-        transmitted=mix(base,surfaceRefraction(uv,offset,d,base),.74);
+        transmitted=mix(base,surfaceRefraction(uv,offset,d,base),.67);
     }
     float luminance=dot(transmitted,vec3(.2126,.7152,.0722));
-    vec3 transmission=mix(transmitted,vec3(luminance,luminance,luminance),.11)*vec3(.75,.83,.88);
-    transmission*=1.-darkCrack*.22;
-
-    // A near-flat normal makes real reflections recognizable instead of
-    // rippled like water. Reflection misses smoothly return to transmission
-    // and a narrow, neutral environment highlight.
-    vec3 normal=normalize(n+tangent*((micro.r-.5)*.014+(grain.r-.5)*.020)+
-                          bitangent*(micro.g-.5)*.016);
+    vec3 transmission=mix(transmitted,vec3(luminance,luminance,luminance),kind<4.5 ? .46 : .13);
+    transmission*=vec3(.74,.85,.93);
+    transmission+=vec3(.58,.87,1.)*glacial*(.75+.25*light);
+    // Slightly different fixed normals per plate. Keep a broad sky lobe
+    // even at steep camera angles where reflected geometry leaves the view.
+    vec2 tilt=(fracture.xy-.5)*.024+(grain.rg-.5)*.015;
+    vec3 normal=normalize(n+tangent*tilt.x+bitangent*tilt.y);
     vec3 reflected=reflect(-v,normal);
-    float fresnel=.12+.85*pow(1.-clamp(dot(normal,v),0.,1.),2.5);
-    vec3 ambient=mix(vec3(.39,.42,.44),params[6].rgb,.30);
+    float fresnel=.21+.71*pow(1.-clamp(dot(normal,v),0.,1.),2.);
+    vec3 ambient=mix(vec3(.46,.57,.65),params[6].rgb,.36);
     float skyFacing=smoothstep(-.12,.92,reflected.z);
-    vec3 environment=ambient*mix(.55,1.15,skyFacing)*light;
-    vec3 color=mix(transmission,environment,.045+.24*fresnel);
+    vec3 environment=ambient*mix(.65,1.12,skyFacing)*light;
+    // A steep lake reflection often sees sky outside the captured view.
+    // Vary the sky by world direction, independent of the scrolling strata.
+    float lakeSky=kind<4.5 ? smoothstep(.12,.76,reflected.z) : 0.;
+    if(lakeSky>0.) {
+        vec2 dome=reflected.xy/(1.+reflected.z);
+        vec4 cloud=waveAtLevel0(dome*.83+vec2(.39,.17));
+        float haze=waveAtLevel0(dome*2.19+cloud.rg*.036).b;
+        float cover=smoothstep(.32,.69,.74*cloud.b+.26*haze);
+        environment*=mix(1.,.74+.62*cover,lakeSky);
+    }
+    float plate=.45*fracture.y+.35*strata.b+.20*grain.b;
+    float film=(kind<4.5 ? .24 : .095)+.24*fresnel+.16*(plate-.5);
+    film+=lakeSky*(.12+.06*(plate-.5));
+    vec3 color=mix(transmission,environment,film);
     // Only ice snapshots request a full scene copy; falls/spray still use
     // local bounds. The shared reflection routine rejects hits below the
     // receiver plane and fades at screen edges. No extra render target.
     float reflectionReach=1.-smoothstep(20.,42.,d);
     if(reflectionReach>.001) {
         vec4 hit=wetReflection(uv,world,reflected,n,d,.105);
-        float reflectWeight=(.72+.26*fresnel)*hit.a*reflectionReach;
+        float reflectWeight=(.34+.46*fresnel+.11*lakeSky)*hit.a*reflectionReach;
         color=mix(color,hit.rgb*mix(.87,1.,light),reflectWeight);
     }
     vec3 halfV=normalize(v+normalize(vec3(-.34,.63,.70)));
     float shine=pow(clamp(dot(normal,halfV),0.,1.),148.);
     float gloss=pow(clamp(dot(normal,halfV),0.,1.),48.);
-    color+=vec3(.74,.80,.83)*(edgeGlint*.19+gloss*.055+shine*.46)*light;
+    // Draw fracture detail after reflection so a hit cannot erase the ice.
+    color*=1.-.52*darkCrack;
+    color+=vec3(.65,.85,.97)*(edgeGlint*.49+trapped*.125+vein*.24+flecks*.10+gloss*.13+shine*.48)*light;
     color+=waterLocalGlint(world,normal,v)*.93;
     // Keep native colored highlights without flooding the surrounding ice.
     float red=smoothstep(.075,.29,base.r-max(base.g,base.b));
@@ -863,6 +926,14 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
 )water";
     s += Surface;
     s += WetSurface;
+    s += dx ? R"ice(
+Texture2D<float2> iceTex : register(t3);
+float2 iceAt(float2 q) { return iceTex.Sample(waveSampler,q); }
+)ice"
+            : R"ice(
+uniform sampler2D iceTex;
+vec2 iceAt(vec2 q) { return texture(iceTex,q).rg; }
+)ice";
     s += IceCascade;
     s += RainOverlay;
     s +=

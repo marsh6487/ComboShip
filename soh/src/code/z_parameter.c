@@ -6224,6 +6224,7 @@ void Interface_Draw(PlayState* play) {
     }
 
     OotUiDrawScope uiScope = OotUi_BeginDraw(play->state.gfxCtx);
+    const bool showShoppingWallet = uiScope.hidden && PickupCounter_IsShopping(play);
     OPEN_DISPS(play->state.gfxCtx);
 
     gSPSegment(OVERLAY_DISP++, 0x02, interfaceCtx->parameterSegment);
@@ -6261,6 +6262,13 @@ void Interface_Draw(PlayState* play) {
         if (fullUi) {
             s16 PosX_RC;
             s16 PosY_RC;
+            // Retain only wallet commands while the rest of Hidden UI is discarded.
+            if (showShoppingWallet) {
+                OotUi_EndDraw(play->state.gfxCtx, uiScope);
+                gSPSegment(OVERLAY_DISP++, 0x02, interfaceCtx->parameterSegment);
+                func_8008A994(interfaceCtx);
+                Gfx_SetupDL_39Overlay(play->state.gfxCtx);
+            }
             if (GameInteractor_Should(VB_RENDER_RUPEE_COUNTER, true)) {
                 // Rupee Icon
                 if (CVarGetInteger(CVAR_ENHANCEMENT("DynamicWalletIcon"), 0)) {
@@ -6348,6 +6356,10 @@ void Interface_Draw(PlayState* play) {
                     OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gRupeeCounterIconTex, 16, 16, PosX_RC, PosY_RC, 16, 16,
                                                   1 << 10, 1 << 10);
                 }
+            }
+
+            if (showShoppingWallet) {
+                uiScope = OotUi_BeginDraw(play->state.gfxCtx);
             }
 
             if (GameInteractor_Should(VB_RENDER_KEY_COUNTER, true)) {
@@ -6476,6 +6488,10 @@ void Interface_Draw(PlayState* play) {
                 }
             }
 
+            if (showShoppingWallet) {
+                OotUi_EndDraw(play->state.gfxCtx, uiScope);
+                Gfx_SetupDL_39Overlay(play->state.gfxCtx);
+            }
             if (GameInteractor_Should(VB_RENDER_RUPEE_COUNTER, true)) {
                 // Rupee Counter
                 gDPPipeSync(OVERLAY_DISP++);
@@ -6504,6 +6520,9 @@ void Interface_Draw(PlayState* play) {
                                                      PosX_RC + x, PosY_RC, 8, 16, 1 << 10, 1 << 10);
                     }
                 }
+            }
+            if (showShoppingWallet) {
+                uiScope = OotUi_BeginDraw(play->state.gfxCtx);
             }
         } else {
             // Make sure item counts have black backgrounds

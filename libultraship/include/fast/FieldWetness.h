@@ -10,6 +10,7 @@ namespace Fast::FieldWetness {
 // Material identities 10/11 are also shader receiver classes. 12 is
 // capture-only: an opaque, unnamed MM outdoor texture stays porous on the
 // ground, but can receive architecture film on a steep face.
+inline constexpr unsigned ScytheAtlas = 16; // Capture only. The atlas also covers walls and ceiling.
 inline constexpr unsigned WallFilm = 10, RoofFilm = 11, OutdoorUnknown = 12, BuildingUnknown = 15;
 // The host brackets static opaque scene/room draws only. Resource identity,
 // slope and floor-height restrict which of those polygons can receive a film.
@@ -42,8 +43,13 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
                                     path.starts_with("scenes/nonmq/Z2_35TAKI_scene/"));
         if (!domain && !zora) return 0;
         if (FieldWater::Role(path)!=FieldWater::WaterRole::Unknown) return 0;
-        if (mode == 6 && extendedBuildings && Material(path, 2, true) == RoofFilm)
-            return RoofFilm;
+        // Rain-exposed MM coast rooms can have damp floors and architecture
+        // enabled together. Keep both named wall and roof classes intact.
+        if (mode == 6 && extendedBuildings) {
+            const auto exterior = Material(path, 2, true);
+            if (exterior == RoofFilm || exterior == WallFilm)
+                return exterior;
+        }
         // POC3's authored Domain room materials: these are exact stone,
         // paving and stair textures. Unlike the generic nearby-floor
         // selector, their film is scene-anchored, including upper tiers.
@@ -74,6 +80,8 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
         constexpr std::string_view prefix="scenes/nonmq/ice_doukutu_scene/";
         if (!path.starts_with(prefix)) return 0;
         path.remove_prefix(prefix.size());
+        if (path == "ice_doukutu_cor_room_3_baked_ice")
+            return ScytheAtlas;
         // Preserve the authored crystal-floor resource, including its exact
         // canonical alias. The independent addon supplies both identities.
         constexpr std::string_view ice[]={
@@ -107,21 +115,33 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
         return std::search(leaf.begin(), leaf.end(), word.begin(), word.end(),
                            [&](char a, char b) { return lower(a) == b; }) != leaf.end();
     };
-    for (auto word : { "water",    "kawa",     "foam", "caustic", "snow",   "ice_",   "object_", "banner",  "fence",
-                       "saku",     "_ki_",     "tuta", "foliage", "leaves", "canopy", "sky",     "cloud",   "ceiling",
-                       "interior", "indoor",   "door", "window",  "glass",  "sign",   "cloth",   "curtain", "fabric",
-                       "metal",    "emissive", "lamp", "flower",  "plant",  "vine" })
+    // Kawara (roof tiles) shares a prefix with kawa (river).
+    const bool roofTile = extendedBuildings && named("kawara");
+    if (named("kawa") && !roofTile)
+        return 0;
+    for (auto word : { "water",   "foam",     "caustic", "snow",     "ice_",   "object_", "banner", "fence",
+                       "saku",    "_ki_",     "tuta",    "foliage",  "leaves", "canopy",  "sky",    "cloud",
+                       "ceiling", "interior", "indoor",  "door",     "window", "glass",   "sign",   "cloth",
+                       "curtain", "fabric",   "metal",   "emissive", "lamp",   "flower",  "plant",  "vine" })
         if (named(word))
             return 0;
-    const bool roof = named("roof") || named("yane") || named("shingle") || named("thatch");
-    const bool wall = named("wall") || named("kabe") || named("plaster");
+    if (extendedBuildings &&
+        (contains("/actors/") || contains("/props/") || named("billboard") || named("backdrop") || named("awning")))
+        return 0;
+    const bool roof = named("roof") || named("yane") || named("shingle") || named("thatch") || roofTile ||
+                      (extendedBuildings && named("eaves"));
+    const bool wall = named("wall") || named("kabe") || named("plaster") ||
+                      (extendedBuildings &&
+                       (named("facade") || named("stucco") || named("siding") || named("rampart") || named("parapet")));
     // Wood is wettable on identified architecture, not on arbitrary foliage
     // or decorative props. Preserve the exact ground texture allowlist.
     const bool woodOnly = named("wood") && !wall && !roof;
     const bool nativeScene = mm ? (path.starts_with("scenes/nonmq/Z2_") || path.starts_with("scenes/Z2_"))
                                 : (path.starts_with("scenes/shared/") || path.starts_with("scenes/nonmq/") ||
                                    path.starts_with("scenes/mq/") || path.starts_with("custom/prelude/spot"));
-    const bool authoredArchitecture = path.starts_with("custom/") && (roof || wall) && !contains("/actors/");
+    const bool masonry = named("brick") || named("masonry") || named("stonework");
+    const bool authoredArchitecture =
+        path.starts_with("custom/") && (roof || wall || masonry) && !contains("/actors/") && !contains("/props/");
     // Called only inside an explicitly rain-exposed opaque room bracket.
     // Unknown numeric textures may be walls or roofs, never new ground
     // puddles. Named ground/vegetation/backdrops remain excluded.
@@ -335,12 +355,18 @@ struct Capture {
         if (!valid(a) || !valid(b) || !valid(c)) return false;
         float lo = std::min({a.wy,b.wy,c.wy}), hi = std::max({a.wy,b.wy,c.wy});
         if (materialMode==4) {
-            if (material!=6u) return false;
+            // R2 replaces the scrolling arena (room_3DL_0030E0) with a shared
+            // atlas. The sheet is at -4, with a narrow crossing and rim at 0.
+            if (material == ScytheAtlas) {
+                if (!((lo >= -4.25f && hi <= -3.75f) || (lo >= -.25f && hi <= .25f)))
+                    return false;
+            } else if (material != 6u)
+                return false;
             const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
             const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
             const float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
             const float area=nx*nx+ny*ny+nz*nz;
-            return std::isfinite(area) && area>.0001f;
+            return std::isfinite(area) && area > .0001f && (material != ScytheAtlas || ny * ny >= .999f * area);
         }
         if (materialMode==5 && material==8u) {
             // Scene-scoped and explicitly named: no player-height band.
@@ -496,6 +522,8 @@ struct Capture {
                 material = 9u;
             }
         }
+        if (materialMode == 4 && material == ScytheAtlas)
+            material = 6u;
         auto& target = explicitReceivers && IsBuilding(material) ? buildings : batch;
         if (target.vertices.size()+3 > (IsBuilding(material) && explicitReceivers ? MaxBuildingTriangles :
                                          FieldWater::MaxWetTriangles)*3) return;

@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_iceblock.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "objects/object_ice_block/object_ice_block.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
@@ -1559,6 +1560,10 @@ void ObjIceblock_Draw(Actor* thisx, PlayState* play) {
     ObjIceblock* this = (ObjIceblock*)thisx;
 
     AnimatedMat_Draw(play, sCubeSublimatingAirTexMat);
+    Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+    const int iceMaterial = MMFieldSurface_BeginActor(play, cursor, FIELD_SURFACE_ICE);
     this->extendedDrawFunc(this, play);
+    if (iceMaterial)
+        MMFieldWater_End(cursor);
     func_80A24AA8(this, play);
 }

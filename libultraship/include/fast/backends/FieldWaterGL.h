@@ -5,7 +5,8 @@
 // keep water independent of Fast3D's prepared shader and index caches.
 namespace Fast::FieldWater {
 struct GLPass {
-    GLuint program = 0, fogProgram = 0, vao = 0, buffer = 0, fbo = 0, images[4]{};
+    GLuint program = 0, fogProgram = 0, vao = 0, buffer = 0, fbo = 0, images[5]{};
+    std::shared_ptr<const IceLayers> loadedIce{};
     GLint params = -1, fogParams = -1;
     int width = 0, height = 0;
     bool failed = false, fogFailed = false, fogAllocated = false;
@@ -16,7 +17,8 @@ struct GLPass {
         if (vao) glDeleteVertexArrays(1,&vao);
         if (buffer) glDeleteBuffers(1,&buffer);
         if (fbo) glDeleteFramebuffers(1,&fbo);
-        if (images[0]) glDeleteTextures(4,images);
+        if (images[0])
+            glDeleteTextures(5, images);
         *this = {};
     }
     static GLuint Program(bool fog, GLint& uniforms) {
@@ -49,7 +51,7 @@ struct GLPass {
         glUniform1i(glGetUniformLocation(prog,"sceneTex"),0);
         glUniform1i(glGetUniformLocation(prog,"depthTex"),1);
         glUniform1i(glGetUniformLocation(prog,"waveTex"),2);
-        if (fog) glUniform1i(glGetUniformLocation(prog,"fogTex"),3);
+        glUniform1i(glGetUniformLocation(prog, fog ? "fogTex" : "iceTex"), 3);
         if (uniforms<0) { glDeleteProgram(prog); return 0; }
         return prog;
     }
@@ -62,7 +64,8 @@ struct GLPass {
         glVertexAttribPointer(0,4,GL_FLOAT,GL_FALSE,sizeof(Vertex),nullptr);
         glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,world)));
         glVertexAttribPointer(2,1,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,material)));
-        glGenFramebuffers(1,&fbo); glGenTextures(4,images);
+        glGenFramebuffers(1, &fbo);
+        glGenTextures(5, images);
         for (int i=0;i<4;++i) {
             glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,images[i]);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,i==2?GL_LINEAR_MIPMAP_LINEAR:i==1?GL_NEAREST:GL_LINEAR);
@@ -137,6 +140,18 @@ struct GLPass {
                 glTexSubImage2D(GL_TEXTURE_2D,0,0,0,FogTile,FogTile,GL_RGBA,GL_FLOAT,b.fogGrid.data());
             }
         }
+        if (!fog && b.iceLayers) {
+            glActiveTexture(GL_TEXTURE0 + 3);
+            glBindTexture(GL_TEXTURE_2D, images[4]);
+            if (loadedIce != b.iceLayers) {
+                const auto& ice = *b.iceLayers;
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, ice.size, ice.size, 0, GL_RG, GL_UNSIGNED_BYTE, ice.rg.data());
+                glGenerateMipmap(GL_TEXTURE_2D);
+                loadedIce = b.iceLayers;
+            }
+        }
         const auto lensCopies=LensSnapshotRects(b,w,h,false);
         const bool lens=lensCopies.count!=0;
         if (!b.lightMode || lens) {
@@ -172,6 +187,8 @@ struct GLPass {
         State::Set(GL_DEPTH_TEST,!fog); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
         glUseProgram(fog?fogProgram:program);
         auto u=b.params;
+        if (!fog && b.iceLayers)
+            u.wetness[2] = 2.f;
         if (b.LensMode() && !lens) u.fog[3]=-1.f;
         // Inverted GL targets flip clip Y but keep the viewport origin.
         u.Target(float(w),float(h),false);

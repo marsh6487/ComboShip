@@ -50,7 +50,8 @@ vec4 mistSurface(vec2 uv) {
     const int STEPS=24;
     for(int step=0;step<STEPS;++step) {
         float f=float(step+1)/float(STEPS);
-        float next=farT*f*(.34+.66*f);
+        // Resolve the thin layer next to the depth hit in the cavern.
+        float next=farT*f*(cavern ? 1.72-.72*f : .34+.66*f);
         float sampleT=mix(previous,next,.31+.38*jitter);
         float ds=next-previous;
         previous=next;
@@ -68,9 +69,18 @@ vec4 mistSurface(vec2 uv) {
         // the recorded live water level when the visible depth is farther
         // away; do not scatter mist from underneath the lake.
         if(water>.75 && ray.z<0. && above<-.07 && eye.z>ground.r*inv) break;
-        if(above<-.055 || above>1.9) continue;
+        // Profile 5 reserves the dry shore channel for the reach of
+        // actual Ice Cavern walls. Respect the same depth and tile bounds.
+        float wallRise=cavern ? max(0.,-moisture) : 0.;
+        if(above<-.055 || above>max(1.9,wallRise)) continue;
         vec2 wind=(cold ? vec2(-.025,.012) : vec2(-.0105,.0054))*timeSec;
         vec2 q=p.xy*.057+wind;
+        float wall=smoothstep(.0,.92,wallRise);
+        if(cavern) {
+            // Gravity pulls filaments down the stone before they roll out
+            // over the floor. Reuse the same four noise reads per sample.
+            q=q*.68+wall*vec2(-.018,.038)*p.z;
+        }
         float coarse=fogNoiseAt(q*.52+vec2(.13,.71)).b;
         float ribbons=fogNoiseAt(vec2(q.x*.83+q.y*.15,q.y*1.27)-wind*.22).a;
         float fine=fogNoiseAt(q*1.91+vec2(.31,.43)).b;
@@ -82,15 +92,19 @@ vec4 mistSurface(vec2 uv) {
                           vec2(.39,-.16)-wind*.52).b;
             pocket=smoothstep(.22,.74,coarse*.36+ribbons*.37+roll*.22+fine*.05);
         }
-        float damp=max(water,clamp(-moisture,0.,1.)*.6);
+        float damp=cavern ? water : max(water,clamp(-moisture,0.,1.)*.6);
         // The close layer is still volumetric, not a camera-facing sprite:
         // reinforce real receiver-adjacent wisps where rays cross less fog.
         // Winter outdoors has a lower, lighter profile than cavern mist.
         float nearField=1.-smoothstep(2.,10.,sampleT);
         float thickness=mix(.41,.64,damp)*mix(.62,1.35,pocket)+.10*rain+.14*nearField;
-        if(cold) thickness=(cavern ? mix(.30,.71,pocket) : mix(.22,.56,pocket))+.08*nearField;
+        if(cold) thickness=(cavern ? mix(.30,.78,pocket) : mix(.22,.56,pocket))+.08*nearField;
         float vertical=smoothstep(-.055,.035,above)*exp(-max(0.,above)/(thickness*.78));
         vertical*=1.-smoothstep(thickness*.8,thickness*2.1+.12,above);
+        if(cavern) {
+            float veil=wall*(1.-smoothstep(wallRise*.52,max(.01,wallRise),above));
+            vertical=max(vertical,veil*(.22+.46*pocket));
+        }
         float density=mix(.115,1.13,pow(pocket,1.30))*(1.+.22*damp+.20*rain);
         density*=1.+.25*nearField;
         // Thinner over the middle of water bodies, stronger at damp shores.
@@ -103,7 +117,7 @@ vec4 mistSurface(vec2 uv) {
             // Low wisps part around moving feet and gather into a faint
             // rolling fringe. The larger CPU wake remains world anchored.
             float lifted=smoothstep(.08,.42,wake)*(1.-smoothstep(.42,.72,wake));
-            density*=(cavern ? 1.06 : .78)*max(.15,1.-.89*wake+.24*rim);
+            density*=(cavern ? 1.17 : .78)*max(.15,1.-.89*wake+.24*rim);
             density+=lifted*vertical*.09;
         } else density*=max(.15,1.-.87*wake+.14*rim);
         density*=amount*.82*vertical*smoothstep(.025,.72,ground.b)*smoothstep(.0,.045,min(edge.x,edge.y));

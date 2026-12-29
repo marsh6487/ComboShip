@@ -237,7 +237,6 @@ void BgIceObjects_Draw(Actor* thisx, PlayState* play) {
 
     Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
     const int iceMaterial =
-        play->sceneNum == SCENE_ICE_CAVERN &&
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
                                 play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
                                 play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);

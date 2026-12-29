@@ -1,4 +1,5 @@
 #include "z_bg_ice_shelter.h"
+#include "render/FieldSurfaceHost.h"
 #include "objects/object_ice_objects/object_ice_objects.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/OTRGlobals.h"
@@ -569,6 +570,11 @@ void BgIceShelter_Draw(Actor* thisx, PlayState* play2) {
         gDPSetEnvColor(POLY_XLU_DISP++, 255, 0, 0, this->alpha);
     }
 
+    Gfx** cursor = &POLY_XLU_DISP;
+    const int iceMaterial =
+        FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     switch ((this->dyna.actor.params >> 8) & 7) {
         case 0:
         case 1:
@@ -595,6 +601,7 @@ void BgIceShelter_Draw(Actor* thisx, PlayState* play2) {
             gSPDisplayList(POLY_XLU_DISP++, gRedIceWallDL);
             break;
     }
+    FieldSurface_EndActor(cursor, iceMaterial);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

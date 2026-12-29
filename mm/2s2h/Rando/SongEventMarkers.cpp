@@ -37,6 +37,10 @@ bool RoomReady(const PlayState* play) {
     return MmSceneEntry::RoomReady(play);
 }
 
+bool AllowsWorldMarkerMessage(const PlayState* play) {
+    return play->msgCtx.msgMode == MSGMODE_NONE || MmSceneEntry::IsPassiveLocationTitle(play);
+}
+
 bool IsEntranceWalk(const PlayState* play, const Player* player) {
     return MmSceneEntry::IsWalkingIn(play, player);
 }

@@ -1789,7 +1789,8 @@ static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
     Environment_NearbyLights(play, lamps);
     if (!cavernIce && !(OotSurfaceWetness_Packet(&sSurfaceWetness) & 255) && !lamps[0])
         return false;
-    gSPFieldGrass((*cursor)++, 13, cavernIce ? 255 : OotSurfaceWetness_Packet(&sSurfaceWetness), sSurfaceWetness.tick);
+    gSPFieldGrass((*cursor)++, 13, cavernIce ? 255 : OotSurfaceWetness_Packet(&sSurfaceWetness),
+                  cavernIce ? play->gameplayFrames : sSurfaceWetness.tick);
     const u16 mode = cavernIce                              ? 4
                      : SurfaceWetness_Damp(play->sceneNum)  ? 5
                      : SurfaceWetness_Urban(play->sceneNum) ? 3
@@ -1994,7 +1995,7 @@ static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
         return begun;
     s32 count = 0;
     if (header != NULL && header->waterBoxes != NULL && header->waterBoxes != PHYSICAL_TO_VIRTUAL(gSegments[0])) {
-        for (s32 i = 0; i < header->numWaterBoxes && count < 32; ++i) {
+        for (s32 i = 0; i < header->numWaterBoxes && (ice || count < 32); ++i) {
             const WaterBox* box = &header->waterBoxes[i];
             const bool adjacent = joined && box->room == 1 - room;
             if ((box->room != -1 && box->room != room && !adjacent) || box->ySurface <= -32000 || box->xLength <= 0 ||
@@ -2011,7 +2012,7 @@ static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
             gSPFieldGrass((*cursor)++, 12, box->zLength, box->zMin);
         }
     }
-    if (!begun && !ice && play->sceneNum == SCENE_HYRULE_FIELD && (!header || !header->numWaterBoxes)) {
+    if (!begun && play->sceneNum == SCENE_HYRULE_FIELD && (!header || !header->numWaterBoxes)) {
         // Retain the original, exact Field mesh route for collision-free replacements.
         SceneWater_Begin(play, (*cursor)++, false, SceneWater_IceEnabled(play) ? FIELD_SURFACE_ICE : 0);
         return true;

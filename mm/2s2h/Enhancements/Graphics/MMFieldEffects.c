@@ -199,8 +199,9 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
     if (!header || !header->waterBoxes) {
         return false;
     }
+    const int ice = IceEnabled(play);
     int count = 0;
-    for (int i = 0; i < header->numWaterBoxes && count < 32; ++i) {
+    for (int i = 0; i < header->numWaterBoxes && (ice || count < 32); ++i) {
         const WaterBox* box = &header->waterBoxes[i];
         const int boxRoom = WATERBOX_ROOM(box->properties);
         if ((boxRoom != room && boxRoom != WATERBOX_ROOM_ALL) || (box->properties & WATERBOX_FLAG_19) ||

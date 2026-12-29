@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_gnd_iceblock.h"
+#include "render/FieldSurfaceHost.h"
 #include "objects/object_demo_kekkai/object_demo_kekkai.h"
 #include <assert.h>
 
@@ -356,5 +357,11 @@ void BgGndIceblock_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     BgGndIceblock* this = (BgGndIceblock*)thisx;
 
+    Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
+    const int iceMaterial =
+        FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     Gfx_DrawDListOpa(play, gWaterTrialIceBlockDL);
+    FieldSurface_EndActor(cursor, iceMaterial);
 }

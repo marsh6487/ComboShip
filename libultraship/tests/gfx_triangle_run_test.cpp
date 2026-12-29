@@ -223,6 +223,11 @@ static ForestManagerFixture* ActiveResMgr() {
     static ForestManagerFixture manager;
     return &manager;
 }
+// The recording backend runs without archives. Test actual channel decoding
+// and geometry eligibility separately below.
+static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
+    return {};
+}
 // Archive traversal and read-only Zora logging are outside the triangle/vertex
 // fixtures. Production submission, sampler state and metadata classification run.
 static void TraceZoraCosmeticDraw(const RawTexMetadata&, const RDP&, bool, uint64_t, uint64_t, uint32_t) {
@@ -2257,6 +2262,19 @@ static void fieldWaterTest() {
                 w.Material(outside,P{660,0,600},P{600,0,660},false,true,"other room",false)<0.f &&
                 w.Material(a,b,flat,false,true,"opaque bank",true)<0.f,
                 "seasonal ice is restricted to actual horizontal pool bounds");
+        w.Begin(205 | FIELD_SURFACE_ICE, 0, 0);
+        for (int i = 0; i < 40; ++i) {
+            w.Bounds(10, 0, 0);
+            w.Bounds(11, 100, i == 39 ? -5 : 2000);
+            w.Bounds(12, 100, -5);
+        }
+        require(w.Material(a, b, flat, false, true, "water", false) == 4.f &&
+                    w.Material(a, b, flat, false, true, "objects/object_spot07_object/object_spot07_object_Tex_005530",
+                               true) == 6.f &&
+                    w.Material(a, b, flat, false, true, "opaque bank", true) < 0.f,
+                "winter retains late water boxes and only identified opaque ice");
+        w.Begin(205 | FIELD_SURFACE_ICE, 0, 0);
+        require(w.Material(a, b, flat, false, true, "water", false) < 0.f, "previous room winter bounds cannot leak");
         w.Begin(205|FIELD_SURFACE_FALL,0,0);
         require(w.Material(a,b,steep,false,true,"unscoped wall",false)<0.f,
                 "no arbitrary waterfall walls");
@@ -2512,6 +2530,21 @@ static void fieldWetnessTest() {
         ice.Begin(255,0); ice.Floor(4,0);
         struct V { float wx,wy,wz,x=0,y=0,z=0,w=1; };
         V a{0,0,0}, b{60,0,0}, c{0,60,0};
+        const auto atlas = Material("@oot:alt/scenes/nonmq/ice_doukutu_scene/ice_doukutu_cor_room_3_baked_ice", 4);
+        V d{ 0, 0, 60 };
+        require(ice.Eligible(a, b, d, atlas) && !ice.Eligible(a, b, c, atlas), "scythe rim only, no atlas walls");
+        a.wy = b.wy = d.wy = -4;
+        require(ice.Eligible(a, b, d, atlas), "scythe glacial floor");
+        a.wy = b.wy = d.wy = 789;
+        require(!ice.Eligible(a, b, d, atlas), "no atlas ceiling");
+        a.wy = b.wy = d.wy = 0;
+        FieldWater::IceLayers layers;
+        const uint8_t raw[16] = { 0, 115, 0, 255 };
+        const uint8_t packed[8] = { 7, 192 };
+        require(layers.Set(0, raw, sizeof(raw), 2, 2, true) && layers.Set(1, packed, sizeof(packed), 2, 2, false) &&
+                    layers.rg[0] == 115 && layers.rg[1] == 255 && !layers.Set(0, raw, 15, 2, 2, true) &&
+                    !layers.Set(1, packed, 8, 4, 4, false),
+                "raw and native cavern texture channels, short/unequal pair");
         require(ice.Eligible(a,b,c,6) && !ice.Eligible(a,b,c,2) && !ice.Eligible(a,b,a,6),
                 "opaque glacial room includes walls and excludes unrelated or degenerate geometry");
     }
@@ -2542,6 +2575,20 @@ static void fieldWetnessTest() {
                 !Material("scenes/nonmq/Z2_TOWN/roof_glass", 1) && !Material("scenes/nonmq/Z2_TOWN/wall_banner", 1) &&
                 !Material("scenes/shared/spot04_scene/roof_foliage", 0),
             "both game architecture namespaces remain scoped, nonwettable materials excluded");
+    for (unsigned mode : { 0u, 1u, 2u, 3u }) {
+        require(Material("custom/exterior/stone_facade", mode, true) == FieldWetness::WallFilm &&
+                    Material("custom/exterior/kawara", mode, true) == FieldWetness::RoofFilm &&
+                    Material("custom/exterior/masonry", mode, true) == FieldWetness::BuildingUnknown &&
+                    !Material("custom/props/stone_facade", mode, true) &&
+                    !Material("scenes/shared/spot04_scene/s04_kawa_01", mode, true) &&
+                    !Material("custom/exterior/awning", mode, true) &&
+                    !Material("custom/exterior/stone_facade", mode, false),
+                "architecture-only exterior materials in both hosts");
+    }
+    require(Material("scenes/nonmq/Z2_31MISAKI/stone_wall", 6, true) == FieldWetness::WallFilm &&
+                Material("scenes/nonmq/Z2_31MISAKI/stone_wall", 6, false) == 7u &&
+                Material("scenes/nonmq/Z2_31MISAKI/roof_tile", 6, true) == FieldWetness::RoofFilm,
+            "damp MM coast retains independent rain film on walls and roofs");
     {
         FieldWetness::Capture capture;
         struct V {

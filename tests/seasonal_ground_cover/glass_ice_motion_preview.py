@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Original optical demonstration scene. Render actual production GLSL from
-two revisions over the same native-like color and depth buffers, using the
-user's approved ice base texture. Scene geometry is diagnostic, not gameplay.
+two revisions over the same native-like color and depth buffers, using plain
+water for seasonal lakes and the approved base texture only for opaque ice. Scene geometry is diagnostic, not gameplay.
 """
 from pathlib import Path
 import ctypes as C
@@ -21,7 +21,7 @@ def scene(w,h,t,ice,opaque=False):
     # pool. Same camera/geometry for both production revisions.
     pan=math.sin(t*math.pi*2)*.52
     eye=np.array([pan,-4.7+.25*math.cos(t*math.pi*2),1.68+.15*math.sin(t*math.pi*2)],np.float32)
-    target=np.array([-.35*pan,2.7,-.2],np.float32)
+    target=np.array([-.35*pan,2.7,-.2-3.4*(1-math.cos(t*math.pi*2))],np.float32)
     forward=target-eye; forward/=np.linalg.norm(forward)
     right=np.cross(forward,np.array([0,0,1],np.float32)); right/=np.linalg.norm(right)
     up=np.cross(right,forward)
@@ -52,18 +52,18 @@ def scene(w,h,t,ice,opaque=False):
     plane=eye+ray*surface[...,None]
     ix,iy=plane[...,0],plane[...,1]
     mask=(abs(ix)<5.9)&(iy>-5.8)&(iy<6.15)&(surface<depths)
-    th,tw=ice.shape[:2]
-    u=ix*.23*tw; v=iy*.23*th
-    i=np.floor(u).astype(np.int32); j=np.floor(v).astype(np.int32)
-    fx=(u-i)[...,None];fy=(v-j)[...,None]
-    tex=(ice[j%th,i%tw]*(1-fx)*(1-fy)+ice[j%th,(i+1)%tw]*fx*(1-fy)+ice[(j+1)%th,i%tw]*(1-fx)*fy+ice[(j+1)%th,(i+1)%tw]*fx*fy)
     if opaque:
+        th,tw=ice.shape[:2]
+        u=ix*.23*tw; v=iy*.23*th
+        i=np.floor(u).astype(np.int32); j=np.floor(v).astype(np.int32)
+        fx=(u-i)[...,None];fy=(v-j)[...,None]
+        tex=(ice[j%th,i%tw]*(1-fx)*(1-fy)+ice[j%th,(i+1)%tw]*fx*(1-fy)+ice[(j+1)%th,i%tw]*(1-fx)*fy+ice[(j+1)%th,(i+1)%tw]*fx*fy)
         rgb[mask]=tex[mask]*.78
         depths[mask]=surface[mask]
     else:
-        # The optical diagnostic explicitly carries visible stone beneath
-        # the native composite. The overlay shader does not fabricate it.
-        rgb[mask]=rgb[mask]*np.array([.83,1.07,1.23])*.59+tex[mask]*.41
+        # No imported ice or baked cracks. The native pool is dark blue
+        # with faint bed detail, so all ice structure must come from GLSL.
+        rgb[mask]=rgb[mask]*.20+np.array([8.,15.,32.])
     def box(lo,hi,color,style='stone'):
         nonlocal rgb,depths,mask
         a=(np.array(lo,np.float32)-eye)/safe
@@ -173,11 +173,10 @@ def render(g,prog,waves,ice,w,h,times,frames=None,opaque=False):
     g("DeleteFramebuffers",None,I,P)(1,C.byref(fbo));g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(5,tex)
     return result
 
-def main(archive,output,previous):
+def main(archive,output,previous,count=48):
     with zipfile.ZipFile(archive) as z:b=z.read("alt/scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00AB30_cor_clear_ice")
     ice=np.asarray(Image.frombytes("RGBA",(256,512),b[92:]),dtype=np.float32)[...,:3]
     output.mkdir(parents=True,exist_ok=True)
-    frames=output/"frames";frames.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
         t=Path(td);old=t/"old.h";old.write_bytes(subprocess.check_output(["git","show",previous+":libultraship/include/fast/FieldWaterShader.h"],cwd=ROOT))
         source=t/"emit.cpp";images=[]
@@ -189,17 +188,19 @@ def main(archive,output,previous):
             def callback(g,prog,waves,*unused):
                 im=render(g,prog,waves,ice,1280,720,[0.])
                 im.save(output/f"version_{i}.png")
+                if count:
+                    frames=output/f"frames_{i}";frames.mkdir(exist_ok=True)
+                    render(g,prog,waves,None,768,432,np.arange(count)/count,frames)
                 if i:
-                    render(g,prog,waves,ice,960,540,np.arange(48)/48,frames)
                     render(g,prog,waves,ice,1280,720,[0.],opaque=True).save(output/"opaque.png")
                 return im
             shader.ice_cascade_fixture=callback
             images.append(shader.compile_gl((t/"v").read_bytes(),(t/"f").read_bytes(),(t/"w").read_bytes()))
         font=ImageFont.truetype("DejaVuSans.ttf",26);small=ImageFont.truetype("DejaVuSans.ttf",18)
         sheet=Image.new("RGB",(1932,625),(15,23,29));d=ImageDraw.Draw(sheet)
-        for i,label in enumerate(("R32 — prior glossy ice","R33 — clearer glass ice")):
+        for i,label in enumerate(("Before  /  seasonal lake","After  /  seasonal lake")):
             x=6+i*960;d.text((x+8,8),label,font=font,fill="#edf6fb")
             sheet.paste(images[i].resize((960,540),Image.Resampling.LANCZOS),(x,44))
-        d.text((18,595),"Actual production shader over original depth/color fixture • same native translucent composite and approved ice texture • not gameplay",font=small,fill="#d3e3ee")
+        d.text((18,595),"Production GLSL  /  Identical dark water and scene depth  /  Diagnostic render",font=small,fill="#d3e3ee")
         sheet.save(output/"comparison.png")
-if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
+if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3],int(sys.argv[4]) if len(sys.argv)>4 else 48)

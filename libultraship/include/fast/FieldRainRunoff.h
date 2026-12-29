@@ -117,7 +117,10 @@ struct Eaves {
             for (unsigned n = 0; n < count && out.vertices.size() / 6 < MaxDrops; ++n) {
                 const uint32_t id = Hash(seed + n * 8191u);
                 const float t = (n + .18f + .64f * Random(id)) / count;
-                const float phase = Fract(u.eyeTime[3] * (.65f + .6f * rain) + Random(id + 1));
+                // Different collection intervals, with a fixed acceleration after release.
+                // Rain varies the volume without moving the clock or teleporting a drop.
+                const float rate = .75f + .05f * float(Hash(id + 4) % 10u);
+                const float phase = Fract(u.eyeTime[3] * rate + Random(id + 1));
                 if (phase > .84f || Random(id + 2) > .22f + .78f * rain)
                     continue;
                 Point p{};
@@ -127,10 +130,14 @@ struct Eaves {
                 const float depth = Dot(delta, u.forwardLight);
                 if (depth < .4f || depth > 42.f)
                     continue;
-                const float age = phase / .84f;
-                p[2] -= .025f + age * age * (1.6f + 1.2f * rain);
-                const float halfWidth = .012f + .016f * rain, dropLength = .075f + .23f * age * rain;
-                const float fade = std::min(1.f, (1.f - age) * 5.f) * std::min(1.f, age * 18.f) * wet * rain;
+                const float flight = .41f;
+                const float age = std::max(0.f, (phase - .84f) / rate + flight) / flight;
+                const float fill = std::min(1.f, phase / (.84f - flight * rate));
+                const float size = (.62f + .38f * Random(id + 3)) * (.55f + .45f * rain);
+                p[2] -= .009f + age * age * 2.8f;
+                const float halfWidth = size * (.012f + .031f * fill) * (1.f - .54f * age);
+                const float dropLength = size * (.018f + .097f * fill * fill + .18f * age);
+                const float fade = std::min(1.f, (1.f - age) * 5.f) * fill * wet * rain;
                 Point right{ u.rightX[0], u.rightX[1], 0.f };
                 const float l = std::hypot(right[0], right[1]);
                 if (l < .001f)

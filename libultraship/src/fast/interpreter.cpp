@@ -5820,6 +5820,38 @@ void Interpreter::DrawFieldGrass() {
     if (started) mFieldProbe.grass = true;
 }
 
+// The two authored slots may be identical, but replacements can supply
+// different patterns. Cache the pair per OoT resource manager, never per triangle.
+static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
+    auto rm = Ship::CrossRMRegistry::Get("@oot");
+    if (!rm && Ship::Context::GetRawInstance())
+        rm = ActiveResMgr();
+    if (!rm)
+        return {};
+    static thread_local std::weak_ptr<Ship::ResourceManager> owner;
+    static thread_local std::shared_ptr<FieldWater::IceLayers> pair;
+    if (owner.lock() == rm)
+        return pair;
+    owner = rm;
+    pair.reset();
+    auto load = [&](const char* path) {
+        return std::dynamic_pointer_cast<Fast::Texture>(rm->LoadResourceProcess(path));
+    };
+    const auto a = load("__OTR__scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_009110");
+    const auto b = load("__OTR__scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00BD30");
+    auto layers = std::make_shared<FieldWater::IceLayers>();
+    auto set = [&](unsigned index, const auto& t) {
+        if (!t || (t->Flags & TEX_FLAG_LOAD_AS_IMG))
+            return false;
+        const bool raw = t->Type == TextureType::RGBA32bpp || (t->Flags & TEX_FLAG_LOAD_AS_RAW);
+        return (raw || t->Type == TextureType::RGBA16bpp) &&
+               layers->Set(index, t->ImageData, t->ImageDataSize, t->Width, t->Height, raw);
+    };
+    if (set(0, a) && set(1, b))
+        pair = std::move(layers);
+    return pair;
+}
+
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w=(*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
@@ -5889,6 +5921,8 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
                 gfx->Flush();
                 const bool measuring=gfx->mFieldProbe.Measuring();
                 const uint64_t start=measuring ? RenderCostNow() : 0;
+                if (wet.materialMode == 4)
+                    wet.batch.iceLayers = CavernIceLayers();
                 gfx->mRapi->DrawFieldWater(wet.batch);
                 if (measuring) gfx->mFieldProbe.Note(2,RenderCostNow()-start,wet.batch.vertices.size()/3);
             }
@@ -5916,6 +5950,8 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
             gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
             gfx->mFieldFog.CopyLights(gfx->mFieldWater.params);
             gfx->mFieldWetness.CopyRain(gfx->mFieldWater);
+            if (gfx->mFieldWater.ice)
+                gfx->mFieldWater.iceLayers = CavernIceLayers();
         } else gfx->mFieldWater.Reset();
         return false;
     }

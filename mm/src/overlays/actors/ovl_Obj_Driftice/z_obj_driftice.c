@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_driftice.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "objects/object_driftice/object_driftice.h"
 
 #define FLAGS 0x00000000
@@ -452,5 +453,9 @@ void ObjDriftice_Update(Actor* thisx, PlayState* play) {
 void ObjDriftice_Draw(Actor* thisx, PlayState* play) {
     ObjDriftice* this = (ObjDriftice*)thisx;
 
+    Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
+    const int iceMaterial = MMFieldSurface_BeginActor(play, cursor, FIELD_SURFACE_ICE);
     Gfx_DrawDListOpa(play, object_driftice_DL_0016A0);
+    if (iceMaterial)
+        MMFieldWater_End(cursor);
 }

@@ -169,6 +169,23 @@ float4 NativePS(Input i) : SV_TARGET {
     ctx->UpdateSubresource(wave.Get(), 0, nullptr, waves.data(), 4 * Fast::FieldWater::Tile, 0);
     ctx->GenerateMips(waveSRV.Get());
 
+    // Match the GL layered-ice fixture without requiring a game archive.
+    ComPtr<ID3D11Texture2D> iceTile;
+    ComPtr<ID3D11ShaderResourceView> iceSRV;
+    td.Width = td.Height = 32;
+    td.Format = DXGI_FORMAT_R8G8_UNORM;
+    Check(device->CreateTexture2D(&td, nullptr, iceTile.GetAddressOf()), "ice layer tile");
+    Check(device->CreateShaderResourceView(iceTile.Get(), nullptr, iceSRV.GetAddressOf()), "ice layer SRV");
+    std::vector<unsigned char> layers;
+    for (int y = 0; y < 32; ++y) {
+        for (int x = 0; x < 32; ++x) {
+            layers.push_back(x < 16 ? 102 : 122);
+            layers.push_back(y < 16 ? 101 : 123);
+        }
+    }
+    ctx->UpdateSubresource(iceTile.Get(), 0, nullptr, layers.data(), 64, 0);
+    ctx->GenerateMips(iceSRV.Get());
+
     D3D11_SAMPLER_DESC sampler{};
     sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -220,8 +237,8 @@ float4 NativePS(Input i) : SV_TARGET {
         ctx->Draw(UINT(verts.size()), 0);
     };
     auto unbind = [&] {
-        ID3D11ShaderResourceView* empty[3]{};
-        ctx->PSSetShaderResources(0, 3, empty);
+        ID3D11ShaderResourceView* empty[4]{};
+        ctx->PSSetShaderResources(0, 4, empty);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
     };
     auto read = [&](ID3D11Texture2D* src, ID3D11Texture2D* staging, std::vector<unsigned char>& bytes) {
@@ -251,6 +268,11 @@ float4 NativePS(Input i) : SV_TARGET {
             // deferred modes simulate a later actor narrowing it by 29%.
             const bool deferred = material != 4.f;
             auto& batch = fixture.receiver;
+            const bool layered = material == 4.f || material == 6.f;
+            if (layered) {
+                batch.params.wetness[2] = 2.f;
+                batch.params.eyeTime[3] = 0.f;
+            }
             const Fast::FieldWater::ReceiverScissor full{ viewX, targetHeight - viewTop - Height, Width, Height };
             if (deferred) {
                 // On the first pose, pad the captured geometry past 8192 with
@@ -305,8 +327,8 @@ float4 NativePS(Input i) : SV_TARGET {
                 ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), readDSV.Get());
                 ctx->OMSetDepthStencilState(depthRead.Get(), 0);
                 ctx->PSSetShader(ps.Get(), nullptr, 0);
-                ID3D11ShaderResourceView* views[] = { sceneSRV.Get(), depthSRV.Get(), waveSRV.Get() };
-                ctx->PSSetShaderResources(0, 3, views);
+                ID3D11ShaderResourceView* views[] = { sceneSRV.Get(), depthSRV.Get(), waveSRV.Get(), iceSRV.Get() };
+                ctx->PSSetShaderResources(0, 4, views);
                 const auto& active = deferred ? stale : scissor;
                 ctx->RSSetScissorRects(1, &active);
                 if (!Fast::FieldWater::EnsureReceiverBuffer(device.Get(), vb, batch.vertices.size()))
@@ -326,6 +348,16 @@ float4 NativePS(Input i) : SV_TARGET {
                     throw std::runtime_error("receiver changed native depth/stencil");
             };
             replay(after);
+            if (layered && pose.name == Poses[0].name) {
+                std::vector<unsigned char> moved(after.size()), loop(after.size());
+                batch.params.eyeTime[3] = 1.6f;
+                replay(moved);
+                batch.params.eyeTime[3] = 6.4f;
+                replay(loop);
+                if (moved == after || loop != after)
+                    throw std::runtime_error("ice layer motion or 128-frame return failed");
+                batch.params.eyeTime[3] = 0.f;
+            }
             if (deferred && !architecture && pose.name == Poses[0].name) {
                 D3D11_BUFFER_DESC grown{};
                 vb->GetDesc(&grown);

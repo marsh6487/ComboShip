@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 // Outdoor fog is an optional deferred effect. Build a small, bounded receiver
 // height field from actual scoped room draws and water boxes. The field is
@@ -32,6 +33,12 @@ struct Capture {
         uint32_t tick = 0;
         float strength = 0;
     };
+    // Cavern-only scratch. The uploaded tile still has four channels.
+    struct WallColumn {
+        float low = 1100.f, high = -1100.f, weight = 0.f;
+    };
+    std::vector<WallColumn> walls;
+    unsigned wallCells = 0;
     FieldWater::Batch batch;
     bool open = false, closed = false, scoped = false, playerReady = false, hasCamera = false;
     bool historyValid = false, cold = false, cavern = false;
@@ -65,6 +72,8 @@ struct Capture {
         batch.Reset();
         batch.params = {};
         batch.fogGrid.clear();
+        walls.clear();
+        wallCells = 0;
     }
 
     void FrameReset() {
@@ -140,6 +149,8 @@ struct Capture {
         batch.params.wetness[2]=origin.x;
         batch.params.wetness[3]=origin.y;
         batch.fogGrid.assign(Size*Size,{0.f,0.f,0.f,0.f});
+        if (cavern)
+            walls.resize(Size * Size);
     }
 
     bool Capturing() const { return open && scoped; }
@@ -206,6 +217,13 @@ struct Capture {
 
     void SetCell(unsigned x,unsigned y,float h,bool water) {
         auto& c=batch.fogGrid[y*Size+x];
+        // An indoor ceiling can cover the entire floor in a top-down map.
+        // Prefer terrain near the player's level when the two overlap.
+        if (cavern && c[2] > 0.f && h != c[0] && std::max(h, c[0]) > player.z + 2.f) {
+            if (std::abs(h - player.z) < std::abs(c[0] - player.z))
+                c = { h, water ? 1.f : 0.f, 1.f, 0.f };
+            return;
+        }
         if (c[2]==0.f || h>c[0] || (h==c[0] && water)) {
             c={h,water?1.f:0.f,1.f,0.f};
         }
@@ -258,6 +276,69 @@ struct Capture {
         }
     }
 
+    // Near-vertical faces have almost zero projected area. Follow both
+    // sides of each projected edge so the real base and top bound the vapor.
+    // Cap this work independently and charge it to the shared raster budget.
+    void AddWall(Point a, Point b, Point c) {
+        constexpr float radius = 1.1f;
+        constexpr unsigned limit = MaxRasterCells / 6;
+        if (wallCells >= limit)
+            return;
+        const Bounds box = GridBounds(std::min({ a.x, b.x, c.x }) - radius, std::min({ a.y, b.y, c.y }) - radius,
+                                      std::max({ a.x, b.x, c.x }) + radius, std::max({ a.y, b.y, c.y }) + radius);
+        if (box.x0 > box.x1 || box.y0 > box.y1)
+            return;
+        const unsigned cost = unsigned(box.x1 - box.x0 + 1) * unsigned(box.y1 - box.y0 + 1);
+        if (cost > limit - wallCells || !Spend(box))
+            return;
+        wallCells += cost;
+        ++triangles;
+        auto edge = [&](Point start, Point end) {
+            const float dx = end.x - start.x, dy = end.y - start.y;
+            const float inverse = 1.f / std::max(.000001f, dx * dx + dy * dy);
+            for (int y = box.y0; y <= box.y1; ++y) {
+                const float py = origin.y + (float(y) + .5f) * Cell - start.y;
+                for (int x = box.x0; x <= box.x1; ++x) {
+                    const float px = origin.x + (float(x) + .5f) * Cell - start.x;
+                    const float t = std::clamp((px * dx + py * dy) * inverse, 0.f, 1.f);
+                    const float u = px - t * dx, v = py - t * dy;
+                    const float strength = 1.f - (u * u + v * v) / (radius * radius);
+                    if (strength <= 0.f)
+                        continue;
+                    const float z = start.z + t * (end.z - start.z);
+                    auto& wall = walls[unsigned(y) * Size + unsigned(x)];
+                    wall.low = std::min(wall.low, z);
+                    wall.high = std::max(wall.high, z);
+                    wall.weight = std::max(wall.weight, strength);
+                }
+            }
+        };
+        edge(a, b);
+        edge(b, c);
+        edge(c, a);
+    }
+
+    void FinishWalls() {
+        // In profile 5 only, negative green encodes the wall's vertical
+        // reach above the floor. Positive green still marks open water.
+        for (size_t i = 0; i < walls.size(); ++i) {
+            const auto& wall = walls[i];
+            auto& cell = batch.fogGrid[i];
+            if (wall.weight <= 0.f || cell[1] > 0.f)
+                continue;
+            const bool floor = cell[2] > 0.f;
+            const float base = floor ? cell[0] / cell[2] : wall.low;
+            const float rise = std::min(6.f, wall.high - base);
+            if (wall.low > base + .65f || rise < .25f)
+                continue;
+            if (!floor) {
+                cell[0] = base * wall.weight;
+                cell[2] = wall.weight;
+            }
+            cell[1] = -rise * wall.weight * cell[2];
+        }
+    }
+
     template <typename V> static Point World(const V& v) { return {v.wx/60.f,-v.wz/60.f,v.wy/60.f}; }
 
     template <typename V> void Add(const V& a,const V& b,const V& c,bool nearOnly=false) {
@@ -272,6 +353,10 @@ struct Capture {
         const float ux=q.x-p.x,uy=q.y-p.y,uz=q.z-p.z;
         const float vx=r.x-p.x,vy=r.y-p.y,vz=r.z-p.z;
         const float nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+        if (cavern && !nearOnly && nx * nx + ny * ny > std::max(.00001f, 3.f * nz * nz)) {
+            AddWall(p, q, r);
+            return;
+        }
         if (!(nz*nz>.00001f && nx*nx+ny*ny<=1.25f*nz*nz)) return;
         Bounds g=GridBounds(std::min({p.x,q.x,r.x}),std::min({p.y,q.y,r.y}),
                             std::max({p.x,q.x,r.x}),std::max({p.y,q.y,r.y}));
@@ -369,18 +454,21 @@ struct Capture {
             }
             c[1]=1.f-.78f*float(banks)/8.f;
         }
-        for (unsigned y=0;y<Size;++y) for (unsigned x=0;x<Size;++x) {
-            auto& c=batch.fogGrid[y*Size+x];
-            if (c[2]<=0.f || c[1]!=0.f) continue;
-            unsigned neighbors=0;
-            for (const auto& offset:d) {
-                const int xx=int(x)+offset[0], yy=int(y)+offset[1];
-                if (xx<0 || yy<0 || xx>=int(Size) || yy>=int(Size)) continue;
-                const auto& other=batch.fogGrid[unsigned(yy)*Size+unsigned(xx)];
-                neighbors+=other[1]>0.f;
+        for (unsigned y = 0; !cavern && y < Size; ++y)
+            for (unsigned x = 0; x < Size; ++x) {
+                auto& c = batch.fogGrid[y * Size + x];
+                if (c[2] <= 0.f || c[1] != 0.f)
+                    continue;
+                unsigned neighbors = 0;
+                for (const auto& offset : d) {
+                    const int xx = int(x) + offset[0], yy = int(y) + offset[1];
+                    if (xx < 0 || yy < 0 || xx >= int(Size) || yy >= int(Size))
+                        continue;
+                    const auto& other = batch.fogGrid[unsigned(yy) * Size + unsigned(xx)];
+                    neighbors += other[1] > 0.f;
+                }
+                c[1] = -float(neighbors) / 8.f;
             }
-            c[1]=-float(neighbors)/8.f;
-        }
         for (unsigned i=0;i<sampleCount;++i) {
             const float age=float(tick-trail[i].tick)*.05f;
             const float strength=.80f*std::exp(-age*2.15f)*(1.f-age/2.4f);
@@ -398,6 +486,8 @@ struct Capture {
             Disturb(pulse.p,ring+1.f,pulse.strength*(1.f-age/2.4f),ring+.01f);
         }
         StitchNearReceiver();
+        if (cavern)
+            FinishWalls();
     }
 
     template <typename M,typename R,typename C>

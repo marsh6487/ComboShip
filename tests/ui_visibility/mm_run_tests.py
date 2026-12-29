@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 for name in ['mm_input_test.py','mm_draw_test.py','mm_interface_test.py','mm_buttons_test.py','mm_shops_test.py','mm_menu_test.py',
              'mm_autosave_test.py',
              'mm_title_card_test.py',
+             'mm_title_world_wallet_test.py',
              'mm_daytelop_test.py',
              'mm_modal_test.py',
              'mm_diagnostics_test.py',

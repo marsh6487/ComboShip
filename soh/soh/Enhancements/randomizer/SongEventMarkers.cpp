@@ -38,6 +38,10 @@ bool RoomReady(const PlayState* play) {
     return play->roomCtx.curRoom.num >= 0;
 }
 
+bool AllowsWorldMarkerMessage(const PlayState* play) {
+    return play->msgCtx.msgMode == MSGMODE_NONE;
+}
+
 bool IsEntranceWalk(const PlayState*, const Player*) {
     return false;
 }

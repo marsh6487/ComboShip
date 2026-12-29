@@ -3,7 +3,6 @@
 #include "SongEventGlyphAtlas.h"
 #include "WorldCardRange.h"
 #include "WorldHudViewport.h"
-#include "gui/UiVisibility.h"
 #include "rando/SongEventDisplay.h"
 #include "rando/SongEvents.h"
 #include <ship/window/gui/GuiWindow.h>
@@ -27,9 +26,9 @@ static_assert(std::size(Atlas::kGlintRegions) == std::size(Songs::SongLabels));
 bool sSongMarkerRegistered = false;
 
 bool CanDrawWorldMarkers(const PlayState* play) {
-    return !UiVisibility_IsHidden() && SongMarkerHost::RoomReady(play) && play->pauseCtx.state == 0 &&
-           play->csCtx.state == CS_STATE_IDLE &&
-           play->gameOverCtx.state == GAMEOVER_INACTIVE && play->msgCtx.msgMode == MSGMODE_NONE;
+    // These world-space hints are navigation, not passive equipment HUD.
+    return SongMarkerHost::RoomReady(play) && play->pauseCtx.state == 0 && play->csCtx.state == CS_STATE_IDLE &&
+           play->gameOverCtx.state == GAMEOVER_INACTIVE && SongMarkerHost::AllowsWorldMarkerMessage(play);
 }
 
 bool PlaceWorldMarker(PlayState* play, const Player* player, const WorldHud::Viewport& viewport, Vec3f position,
