@@ -453,7 +453,9 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
         float rim=pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
         color+=wet*rim*mix(base,params[6].xyz,.22)*.15;
     }
-    float pool=0.;
+)wet";
+// MSVC limits each source literal. Join at runtime without changing shader whitespace.
+inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
     float rings=0.;
     vec4 drop=vec4(0.,0.,0.,0.);
     if(floorReceiver && wet>0. && rain>0. && d<24.) drop=rainImpacts(p,timeSec,rain,d);
@@ -613,6 +615,8 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     return vec4(clamp(color,0.,1.),1.);
 }
 )wet";
+static_assert(sizeof(WetSurface) <= 16000 && sizeof(WetPuddles) <= 16000,
+              "Split large wetness shader fragments before reaching the MSVC literal limit.");
 inline constexpr char RainOverlay[] = R"rain(
 vec4 rainOverlay(vec2 uv,vec3 p,float material) {
     if(material<13.5) {
@@ -926,6 +930,7 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
 )water";
     s += Surface;
     s += WetSurface;
+    s += WetPuddles;
     s += dx ? R"ice(
 Texture2D<float2> iceTex : register(t3);
 float2 iceAt(float2 q) { return iceTex.Sample(waveSampler,q); }
