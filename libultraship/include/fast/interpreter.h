@@ -313,7 +313,7 @@ struct RawTexMetadata {
     bool playerEyeSegment = false;
     std::shared_ptr<Fast::Texture> shadowOriginal = {};
     uint8_t wetSurfaceMaterial = 0; // Canonical render-tile identity, including redirected HD replacements.
-    uint8_t wetSurfaceFamily = 0; // Material mode + 1; zero means unknown.
+    uint8_t wetSurfaceFamily = 0;   // Material mode + 1 and optional building scope bit; zero means unknown.
     uint8_t fieldGrassFamily = 0; // 1=OoT, 2=MM, 0=unknown.
     bool fieldGrassRoad = false; // exact authored receiver, never a generic road heuristic.
 };

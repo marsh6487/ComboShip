@@ -1702,7 +1702,7 @@
     "suite": "render",
     "origin": "gate",
     "name": "Dynamic surface wetness native weather, light and draw-packet guards",
-    "run": "python3 -B scripts/diagnostics/run_soh_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_mm_wet_surface_host_test.py"
+    "run": "python3 -B scripts/diagnostics/run_soh_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_mm_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_market_domain_weather_test.py\npython3 -B scripts/diagnostics/run_building_scope_test.py"
   },
   {
     "suite": "render",

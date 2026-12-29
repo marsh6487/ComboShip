@@ -118,7 +118,7 @@ void SkelAnime_DrawFlexOpaWithNpcSkin(PlayState* play, void** skeleton, Vec3s* j
         assert(joints == sNativeActor->skelAnime.jointTable && count == sRig.sh.limbCount);
         assert(override == NULL && post == NULL && strcmp(skeletonPath, sNayruBombchuSkel) == 0);
         assert(sMatrixDepth == 1);
-        assert(sModelScale > 0.014174f && sModelScale < 0.014176f);
+        assert(sModelScale > 0.011549f && sModelScale < 0.011551f);
         assert(sModelZ > -21.001f && sModelZ < -20.999f);
         sDrawnTorso = joints[3].x;
         sDrawnLastJoint = joints[count].z;
@@ -300,7 +300,8 @@ static void CheckNayruNativeMotion(void) {
     sNativeActor = NULL;
     printf("PASS Nayru consumes all %d native loop frames and %d joint channels, binds each blink atlas\n",
            frameCount, limbCount);
-    puts("PASS Nayru private draw 135% and 21-unit setback, balanced matrix, stock body and shop UI unaffected");
+    puts("PASS Nayru private draw 110% and 21-unit setback, balanced matrix, "
+         "stock body and shop UI unaffected");
 }
 
 static void CheckNayruBlink(void) {

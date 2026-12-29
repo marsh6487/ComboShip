@@ -105,7 +105,7 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
     return surface_scene
 
 
-def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=None,resolution=None,pitch=None):
+def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=None,resolution=None,pitch=None,check_ice_reflections=True):
     """Render the production ice/fall shader on original geometric receivers.
     A simple analytic color/depth snapshot stands in for the native scene.
     Test depth preservation, static frozen detail and moving falling water.
@@ -282,6 +282,8 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=N
     verts[:6,7]=4.
     g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
     translucent_normal=draw(.5)
+    assert np.max(abs(translucent_normal-draw(1.35))[clear_ice])<=1, "translucent ice refraction must stay still"
+    print("PASS translucent ice is time invariant at fixed camera (no liquid flow)")
     params[0,:3]-=forward*.24
     translucent=draw(.5)
     assert np.count_nonzero((np.max(abs(translucent-base),axis=-1)>4)&clear_ice)>int(clear_ice.sum()*.70)
@@ -290,6 +292,49 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=N
     verts[:6,7]=6.
     g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
     print("PASS ice replay uses raster depth despite camera reconstruction drift; foreground occlusion unchanged")
+    if check_ice_reflections:
+        # Recolor only depth-valid geometry above the ice, never the ice
+        # or the foreground marker. A purely ambient sheen cannot pass.
+        source=clear_fall | (wall & (abs(depth-back)<1.e-4))
+        changed=rgb.copy()
+        changed[source,:3]=(224,42,133)
+        def upload_scene(pixels):
+            g("ActiveTexture",None,U)(0x84C0)
+            g("BindTexture",None,U,U)(0x0DE1,textures[0])
+            g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,w,h,0x1908,0x1401,pixels.ctypes.data)
+        for material,original in ((6.,a),(4.,translucent_normal)):
+            verts[:6,7]=material
+            g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+            upload_scene(changed)
+            reflected=draw(.5)
+            response=np.count_nonzero((np.max(abs(reflected-original),axis=-1)>10)&clear_ice)
+            assert response>max(30,int(clear_ice.sum()*.025)), ("missing real scene reflection",material,response)
+            assert np.max(abs(reflected-original)[occluder])<=1
+            print("PASS ice material",material,":",response,"receiver pixels reflect changed scene geometry")
+        # Use linear scene sampling (as in the renderer) to detect small
+        # subpixel transmission shifts in high-frequency underlying detail.
+        pattern=rgb.copy()
+        checker=(np.indices((h,w)).sum(axis=0)%2)==0
+        pattern[clear_ice & checker,:3]=(164,194,211)
+        pattern[clear_ice & ~checker,:3]=(24,42,56)
+        upload_scene(pattern)
+        for key in (0x2800,0x2801):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2601)
+        optics=[]
+        for material in (6.,4.):
+            verts[:6,7]=material
+            g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+            optics.append(draw(.5))
+        bent=np.count_nonzero((np.max(abs(optics[1]-optics[0]),axis=-1)>8)&clear_ice)
+        assert bent>max(25,int(clear_ice.sum()*.025)),("no translucent optical distortion",bent)
+        assert np.max(abs(optics[1]-optics[0])[occluder])<=1
+        print("PASS translucent ice optics:",bent,"receiver pixels differ from opaque optics; foreground untouched")
+        upload_scene(rgb)
+        for key in (0x2800,0x2801):
+            g("TexParameteri",None,U,U,I)(0x0DE1,key,0x2600)
+        verts[:6,7]=6.
+        g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+
 
     # Same projection and hardware depth, 10x world scale. The far cliff
     # now sits ~5,400 units from camera, where an ordinary fall faded out.
@@ -837,7 +882,7 @@ def architecture_fixture(g,prog,waves,preview=None):
         small=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",13)
         sheet=Image.new("RGB",(w*2,h*4+160),(22,26,31))
         draw=ImageDraw.Draw(sheet)
-        draw.text((8,8),"R26 | Actual production wetness shader — dry vs rain",font=font,fill=(241,244,247))
+        draw.text((8,8),"Actual production wetness shader — dry vs rain",font=font,fill=(241,244,247))
         draw.text((8,32),"Dry baseline",font=small,fill=(200,211,220))
         draw.text((w+8,32),"Full wetness + rainfall",font=small,fill=(200,211,220))
         for i,(name,dry,rain) in enumerate(panels):

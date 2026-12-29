@@ -26,6 +26,7 @@ enum {
     SCENE_MARKET_ENTRANCE_DAY, SCENE_MARKET_ENTRANCE_NIGHT,
     SCENE_MARKET_DAY, SCENE_MARKET_NIGHT, SCENE_BACK_ALLEY_DAY, SCENE_BACK_ALLEY_NIGHT,
     SCENE_MARKET_ENTRANCE_RUINS, SCENE_MARKET_RUINS, SCENE_ZORAS_DOMAIN, SHOP,
+    SCENE_GERUDO_FORTRESS, SCENE_DEATH_MOUNTAIN_TRAIL, SCENE_DESERT_COLOSSUS,
     GAMEMODE_NORMAL
 };
 struct PlayState {
@@ -117,7 +118,20 @@ int main(){
     assert(BuildingWetness_Enabled(&city) && !SurfaceWetness_Enabled(&city));
     assert((OotSurfaceWetness_Packet(&sSurfaceWetness)&255)>0);
     PlayState shop{SHOP}; assert(!BuildingWetness_Enabled(&shop));
-    puts("PASS building-only rain accumulation and shop exclusion");
+    for (int scene : {SCENE_GERUDO_FORTRESS, SCENE_DEATH_MOUNTAIN_TRAIL, SCENE_DESERT_COLOSSUS}) {
+        GlobalOutdoorRain_Reset();
+        PlayState outdoor{scene};
+        outdoor.envCtx.indoors=0;
+        assert(BuildingWetness_Enabled(&outdoor) && !SurfaceWetness_Enabled(&outdoor));
+        for(unsigned i=1;i<=180;i++){ outdoor.state.frames=i; outdoor.envCtx.unk_EE[1]=25; SurfaceWetness_Update(&outdoor); }
+        assert((OotSurfaceWetness_Packet(&sSurfaceWetness)&255)>0);
+        outdoor.envCtx.indoors=1; assert(!BuildingWetness_Enabled(&outdoor));
+        outdoor.envCtx.indoors=0; buildings=false; assert(!BuildingWetness_Enabled(&outdoor)); buildings=true;
+    }
+    for(int scene=SCENE_MARKET_ENTRANCE_DAY;scene<=SCENE_BACK_ALLEY_NIGHT;scene++){
+        PlayState market{scene}; assert(BuildingWetness_Enabled(&market));
+    }
+    puts("PASS building-only rain accumulation beyond grass list; six Market variants, indoor and toggle exclusion");
     puts("PASS six indoor-lit Market weather modes; shops and ruins excluded; constant Domain film, rain, freeze and off");
 }
 '''

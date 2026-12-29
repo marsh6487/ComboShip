@@ -288,7 +288,7 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
 // submits after opaque scene and actors. Sample that completed scene once:
 // puddles can reflect visible geometry, not just a generic sky texture.
 inline constexpr char WetSurface[] = R"wet(
-vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
+vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d,float edgeFade) {
     vec4 vp=params[5];
     // Finite ray segment supports upward, grazing and camera-facing rays.
     // Reciprocal depth is linear over the resulting projected segment.
@@ -343,7 +343,7 @@ vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d) {
             float gap=abs(rayD-testD);
             float thickness=.09+.021*rayD;
             vec2 border=edge-abs(q-vp.xy);
-            float confidence=smoothstep(.0,.035,min(border.x,border.y))*
+            float confidence=smoothstep(.0,edgeFade,min(border.x,border.y))*
                 (1.-smoothstep(thickness,thickness*3.5,gap));
             confidence*=smoothstep(.025,.10,planeOrigin+testD*(planeStart+k*planeStep));
             if(confidence>.001) return vec4(sceneAt(q),confidence);
@@ -544,7 +544,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
             // Fade its contribution into the existing subdued ambient film.
             vec4 refl=vec4(0.,0.,0.,0.);
             if(weight>.018) {
-                refl=wetReflection(uv,worldPos,ray,n,d);
+                refl=wetReflection(uv,worldPos,ray,n,d,.035);
                 refl.a*=smoothstep(.018,.05,weight);
             }
             if(domain) {
@@ -645,8 +645,7 @@ vec2 crystalHash(vec2 p) {
     return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);
 }
 // Nearest crystal nucleus and bisector distance. Return a fixed per-cell
-// facet seed rather than a scrolling noise field. Two differently rotated
-// scales suggest internal glacial fractures beneath the polished face.
+// facet seed rather than a scrolling noise field.
 vec4 crystalFacet(vec2 p) {
     vec2 cell=floor(p), rel=fract(p), seed=vec2(0.,0.);
     float first=10., second=10.;
@@ -761,71 +760,77 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         color+=waterLocalGlint(world,normal,v)*.15;
         return vec4(clamp(mix(base,color,fade),0.,1.),1.);
     }
-    // Clear blue ice: most of the native composite remains visible.
-    // Angular fractures sit inside a polished surface, rather than
-    // painting large opaque frosty polygons across the floor. Opaque
-    // native ice keeps its existing depth and texture; translucent ice
-    // keeps the already-composited view of the material beneath it.
+    // Polished ice: transmit the native composite and reflect actual visible
+    // geometry. The material is clear, not a diffuse blue/frosted coating.
+    // Opaque native ice still owns its depth; the translucent variant retains
+    // the already-composited view of the substrate.
     vec2 p=abs(n.z)>.68 ? world.xy : vec2(dot(world.xy,axis),world.z);
     vec3 tangent=normalize(vec3(axis,0.));
     vec3 bitangent=normalize(cross(n,tangent));
-    vec4 cloud=waveAt(p*.033+vec2(.17,.39));
-    vec4 depthCloud=waveAt(p*.076+vec2(.31,.63));
+    vec4 grain=waveAt(p*.076+vec2(.31,.63));
     vec4 micro=waveAt(p*.56+vec2(.21,.37));
-    // Sparse, uneven large fractures and a finer, discontinuous layer at
-    // another angle. Offset the internal layer as the viewer moves, like
-    // inclusions below the surface. No time-driven noise on frozen ice.
-    vec2 p0=p*vec2(.255,.47)+(depthCloud.rg-.5)*.125;
+    // Only a sparse stationary fracture layer. The authored ice texture
+    // already includes larger veins; do not paint a second white lattice.
+    vec2 p0=p*vec2(.255,.47)+(grain.rg-.5)*.125;
     vec4 fracture=crystalFacet(p0);
-    vec2 rot=vec2(dot(p,vec2(.82,.57)),dot(p,vec2(-.57,.82)));
-    vec2 parallax=vec2(dot(v,tangent),dot(v,bitangent))*.045;
-    vec4 branch=crystalFacet((rot+parallax)*vec2(.91,1.36)+vec2(4.2,1.9)+(cloud.rg-.5)*.14);
     float px=max(.003,min(.08,length(dFdx(p0))+length(dFdy(p0))));
-    // Keep derivative helper lanes live until after the crack footprint.
     if(hiddenIce) return vec4(base,1.);
-    float split=1.-smoothstep(.002,.007+px*.45,fracture.z);
-    float bevel=smoothstep(.002,.006+px*.10,fracture.z)*
-                (1.-smoothstep(.008,.017+px*.17,fracture.z));
-    float hairline=1.-smoothstep(.001,.007+px*.31,branch.z);
-    float breakup=smoothstep(.37,.69,depthCloud.b*.56+micro.b*.23+fracture.x*.21);
-    // Suppress whole sections and light only the favored side of a
-    // fracture; a uniform outline around every cell looks like tiling.
-    float faceLight=.14+.86*smoothstep(.30,.73,fracture.y);
-    float fineBreak=smoothstep(.35,.73,cloud.b*.54+micro.b*.46);
-    float whiteCrack=(bevel*.76*faceLight+split*.17)*breakup+hairline*.29*fineBreak;
-    float darkCrack=split*breakup*.58;
-    // Transmit most of the local scene/texture. The small static volume
-    // tint provides blue depth without replacing the underlying texture.
-    float cloudy=smoothstep(.30,.79,cloud.b*.55+depthCloud.b*.45);
-    vec3 transmission=base*vec3(.79,.94,1.025);
-    vec3 clearTint=mix(vec3(.09,.23,.32),vec3(.27,.43,.51),cloudy);
-    vec3 ice=mix(transmission,clearTint,kind>5.5 ? .19 : .095);
-    ice*=1.-darkCrack*.29;
-    // Microfacet normals are varied only modestly. Avoid tile-shaped
-    // facets; stronger reflection is reserved for the fracture bevel.
-    vec3 normal=normalize(n+tangent*((micro.r-.5)*.065+(depthCloud.r-.5)*.085)+
-                          bitangent*(micro.g-.5)*.075);
-    vec3 reflected=reflect(-v,normal);
-    float fresnel=.13+.74*pow(1.-facing,3.);
-    vec3 ambient=mix(vec3(.35,.46,.54),params[6].rgb,.38);
-    float reflectedSky=smoothstep(-.12,.92,reflected.z);
-    vec3 environment=mix(ambient*.56,ambient*1.28,reflectedSky);
-    // An environment sheen remains even at steep camera angles. Do not
-    // sample arbitrary screen pixels here: the ice replay intentionally
-    // has a local snapshot, and foreground actors must never smear into it.
-    vec3 halfV=normalize(v+normalize(vec3(-.34,.63,.70)));
-    float shine=pow(clamp(dot(normal,halfV),0.,1.),76.);
-    float gloss=pow(clamp(dot(normal,halfV),0.,1.),18.);
-    float edgeLight=.46+.54*fracture.y;
-    vec3 color=mix(ice,environment,fresnel*.48*light);
-    color+=vec3(.43,.58,.65)*whiteCrack*edgeLight*(.55+.45*light);
-    color+=vec3(.47,.60,.66)*(gloss*.12+shine*.40)*light;
-    color+=waterLocalGlint(world,normal,v)*.86;
-    // Preserve differently colored native ice (including warm magic lights).
-    float red=smoothstep(.075,.29,base.r-max(base.g,base.b));
-    color=mix(color,base+vec3(.39,.23,.28)*(whiteCrack+shine*.50),red*.96);
-    color=mix(base,color,fade*.94);
+    float split=1.-smoothstep(.001,.004+px*.35,fracture.z);
+    float bevel=smoothstep(.001,.004+px*.10,fracture.z)*
+                (1.-smoothstep(.005,.010+px*.17,fracture.z));
+    float breakup=smoothstep(.43,.76,grain.b*.53+micro.b*.24+fracture.x*.23);
+    float darkCrack=split*breakup;
+    float edgeGlint=bevel*breakup*(.15+.85*fracture.y);
 
+    // Preserve the detail below the surface. Neutral absorption, without
+    // adding any milky scattering or opaque blue volume color.
+    vec3 transmitted=base;
+    if(kind<4.5) {
+        // The frozen pool still has native translucent depth. Bend the
+        // already-composited view below it by a few display pixels, without
+        // pulling any foreground geometry through the ice or over the edge.
+        // Distortion is static in world space and stronger at fracture rims.
+        float pixels=clamp(1./(1080.*abs(params[4].w)),.45,1.5);
+        vec2 bend=(micro.rg-.5)*1.25+(grain.rg-.5)*.52+
+                  (fracture.xy-.5)*edgeGlint*1.7;
+        bend+=vec2(dot(v,tangent),dot(v,bitangent))*.36;
+        vec2 offset=bend*params[4].zw*4.2*pixels;
+        offset.y*=sign(params[5].w);
+        transmitted=mix(base,surfaceRefraction(uv,offset,d,base),.74);
+    }
+    float luminance=dot(transmitted,vec3(.2126,.7152,.0722));
+    vec3 transmission=mix(transmitted,vec3(luminance,luminance,luminance),.11)*vec3(.75,.83,.88);
+    transmission*=1.-darkCrack*.22;
+
+    // A near-flat normal makes real reflections recognizable instead of
+    // rippled like water. Reflection misses smoothly return to transmission
+    // and a narrow, neutral environment highlight.
+    vec3 normal=normalize(n+tangent*((micro.r-.5)*.014+(grain.r-.5)*.020)+
+                          bitangent*(micro.g-.5)*.016);
+    vec3 reflected=reflect(-v,normal);
+    float fresnel=.12+.85*pow(1.-clamp(dot(normal,v),0.,1.),2.5);
+    vec3 ambient=mix(vec3(.39,.42,.44),params[6].rgb,.30);
+    float skyFacing=smoothstep(-.12,.92,reflected.z);
+    vec3 environment=ambient*mix(.55,1.15,skyFacing)*light;
+    vec3 color=mix(transmission,environment,.045+.24*fresnel);
+    // Only ice snapshots request a full scene copy; falls/spray still use
+    // local bounds. The shared reflection routine rejects hits below the
+    // receiver plane and fades at screen edges. No extra render target.
+    float reflectionReach=1.-smoothstep(20.,42.,d);
+    if(reflectionReach>.001) {
+        vec4 hit=wetReflection(uv,world,reflected,n,d,.105);
+        float reflectWeight=(.72+.26*fresnel)*hit.a*reflectionReach;
+        color=mix(color,hit.rgb*mix(.87,1.,light),reflectWeight);
+    }
+    vec3 halfV=normalize(v+normalize(vec3(-.34,.63,.70)));
+    float shine=pow(clamp(dot(normal,halfV),0.,1.),148.);
+    float gloss=pow(clamp(dot(normal,halfV),0.,1.),48.);
+    color+=vec3(.74,.80,.83)*(edgeGlint*.19+gloss*.055+shine*.46)*light;
+    color+=waterLocalGlint(world,normal,v)*.93;
+    // Keep native colored highlights without flooding the surrounding ice.
+    float red=smoothstep(.075,.29,base.r-max(base.g,base.b));
+    color=mix(color,base*.96+vec3(.39,.23,.28)*(edgeGlint*.12+shine*.35),red*.94);
+    color=mix(base,color,fade*.96);
     return vec4(clamp(color,0.,1.),1.);
 }
 )surface";

@@ -96,10 +96,8 @@ static bool SurfaceWetness_Damp(s32 scene) {
 
 static bool BuildingWetness_Enabled(PlayState* play) {
     return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && !SurfaceWetness_Damp(play->sceneNum) &&
-           (MarketWeather_IsExterior(play) ||
-            (!play->envCtx.indoors && (FieldGrass_InScene(play->sceneNum) || SurfaceWetness_Urban(play->sceneNum)))) &&
-           gSaveContext.gameMode == GAMEMODE_NORMAL && GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL &&
-           !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+           (MarketWeather_IsExterior(play) || !play->envCtx.indoors) && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+           GET_PLAYER(play) != NULL && GET_ACTIVE_CAM(play) != NULL && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
 }
 
 static bool SurfaceWetness_Enabled(PlayState* play) {

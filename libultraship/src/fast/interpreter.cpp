@@ -2423,10 +2423,12 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             (mode & (G_ZS_PRIM|CVG_X_ALPHA)) || (mode & (3U<<G_MDSFT_ALPHACOMPARE)) ||
             (mode & ZMODE_DEC)==ZMODE_DEC) return;
         auto& meta=mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index].raw_tex_metadata;
-        const unsigned family=mFieldWetness.materialMode+1;
+        const unsigned family = mFieldWetness.MaterialFamily();
         if (meta.wetSurfaceFamily!=family) {
             const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
-            meta.wetSurfaceMaterial=init ? FieldWetness::Material(init->Path,mFieldWetness.materialMode) : 0;
+            meta.wetSurfaceMaterial =
+                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
+                     : 0;
             meta.wetSurfaceFamily=family;
         }
         const auto material=meta.wetSurfaceMaterial;
@@ -3002,10 +3004,12 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
         (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC && usedTextures[0] && primaryTexture) {
         auto& meta = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
-        const unsigned family = mFieldWetness.materialMode + 1;
+        const unsigned family = mFieldWetness.MaterialFamily();
         if (meta.wetSurfaceFamily!=family) {
             const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
-            meta.wetSurfaceMaterial=init ? FieldWetness::Material(init->Path,mFieldWetness.materialMode) : 0;
+            meta.wetSurfaceMaterial =
+                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
+                     : 0;
             meta.wetSurfaceFamily=family;
         }
         const unsigned material=meta.wetSurfaceMaterial;
@@ -3601,10 +3605,12 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
         rawTexMetdata.fieldGrassRoad=FieldGrass::IsKokiriRoad(texPath) ||
                                      (init && FieldGrass::IsKokiriRoad(init->Path));
     }
-    rawTexMetdata.wetSurfaceFamily = (mFieldWetness.open && rawTexMetdata.resource && texPath) ?
-                                   (mFieldWetness.materialMode + 1) : 0;
-    rawTexMetdata.wetSurfaceMaterial = rawTexMetdata.wetSurfaceFamily ?
-                                     FieldWetness::Material(texPath,mFieldWetness.materialMode) : 0;
+    rawTexMetdata.wetSurfaceFamily =
+        (mFieldWetness.open && rawTexMetdata.resource && texPath) ? (mFieldWetness.MaterialFamily()) : 0;
+    rawTexMetdata.wetSurfaceMaterial =
+        rawTexMetdata.wetSurfaceFamily
+            ? FieldWetness::Material(texPath, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
+            : 0;
     rawTexMetdata.autumnForestLayer = rawTexMetdata.resource && texPath ? AutumnForestLayer(texPath) : 0;
     rawTexMetdata.zoraCosmeticLayer = rawTexMetdata.resource && texPath ? ZoraCosmeticLayer(texPath) : 0;
     mRdp->texture_to_load.raw_tex_metadata = rawTexMetdata;

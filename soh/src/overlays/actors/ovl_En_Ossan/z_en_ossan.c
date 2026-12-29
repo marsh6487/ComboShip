@@ -2828,13 +2828,12 @@ static void EnOssan_DrawBombchuShopkeeperModel(EnOssan* this, PlayState* play, c
 
     gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)SEGMENTED_TO_VIRTUAL(eyeTextures[this->eyeTextureIdx]));
     if (skinPath) {
-        // The private Nayru model is slightly undersized behind the stock counter.
-        // At the Bombchu keeper's native .0105 scale the 2000-unit local
-        // setback is 21 world units, leaving clearance for the larger idle.
-        // Fit only the model; do not move the actor, interaction or shop UI.
+        // The earlier 135% private draw was too large for the Bombchu Shop camera.
+        // Reduce the visual fit while retaining the native .0105 actor scale
+        // and 21-world-unit setback; interaction and shop UI stay unchanged.
         Matrix_Push();
         Matrix_Translate(0.0f, 0.0f, -2000.0f, MTXMODE_APPLY);
-        Matrix_Scale(1.35f, 1.35f, 1.35f, MTXMODE_APPLY);
+        Matrix_Scale(1.10f, 1.10f, 1.10f, MTXMODE_APPLY);
         SkelAnime_DrawFlexOpaWithNpcSkin(play, this->skelAnime.skeleton, this->skelAnime.jointTable,
                                          this->skelAnime.dListCount, NULL, NULL, &this->actor, skinPath);
         Matrix_Pop();

@@ -14,7 +14,7 @@ inline constexpr unsigned WallFilm = 10, RoofFilm = 11, OutdoorUnknown = 12, Bui
 // The host brackets static opaque scene/room draws only. Resource identity,
 // slope and floor-height restrict which of those polygons can receive a film.
 // No generic actor, object, water or UI texture can enter this pass.
-inline unsigned Material(std::string_view path, unsigned mode) {
+inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuildings = false) {
     const bool mm=mode==1 || mode==2 || mode==6;
     const bool urban=mode==1 || mode==3;
     if (mode>6) return 0;
@@ -42,6 +42,8 @@ inline unsigned Material(std::string_view path, unsigned mode) {
                                     path.starts_with("scenes/nonmq/Z2_35TAKI_scene/"));
         if (!domain && !zora) return 0;
         if (FieldWater::Role(path)!=FieldWater::WaterRole::Unknown) return 0;
+        if (mode == 6 && extendedBuildings && Material(path, 2, true) == RoofFilm)
+            return RoofFilm;
         // POC3's authored Domain room materials: these are exact stone,
         // paving and stair textures. Unlike the generic nearby-floor
         // selector, their film is scene-anchored, including upper tiers.
@@ -116,7 +118,22 @@ inline unsigned Material(std::string_view path, unsigned mode) {
     // Wood is wettable on identified architecture, not on arbitrary foliage
     // or decorative props. Preserve the exact ground texture allowlist.
     const bool woodOnly = named("wood") && !wall && !roof;
-    if (woodOnly && !urban) return 0;
+    const bool nativeScene = mm ? (path.starts_with("scenes/nonmq/Z2_") || path.starts_with("scenes/Z2_"))
+                                : (path.starts_with("scenes/shared/") || path.starts_with("scenes/nonmq/") ||
+                                   path.starts_with("scenes/mq/") || path.starts_with("custom/prelude/spot"));
+    const bool authoredArchitecture = path.starts_with("custom/") && (roof || wall) && !contains("/actors/");
+    // Called only inside an explicitly rain-exposed opaque room bracket.
+    // Unknown numeric textures may be walls or roofs, never new ground
+    // puddles. Named ground/vegetation/backdrops remain excluded.
+    auto buildingFallback = [&]() -> unsigned {
+        if (!extendedBuildings || (!nativeScene && !authoredArchitecture) || named("background") || named("grass") ||
+            named("turf") || named("dirt") || named("soil") || named("sand") || named("floor") || named("yuka") ||
+            named("road") || FieldWater::Role(path) != FieldWater::WaterRole::Unknown)
+            return 0;
+        return roof ? RoofFilm : wall ? WallFilm : BuildingUnknown;
+    };
+    if (woodOnly && !urban)
+        return buildingFallback();
     if (FieldGrass::IsGround(path,mm)) return 1;
     if (named("grass") || named("turf"))
         return 0;
@@ -127,20 +144,22 @@ inline unsigned Material(std::string_view path, unsigned mode) {
     if (!mm && urban && named("background"))
         return 0;
     if (!mm && !urban) {
-        if (!path.starts_with("scenes/shared/spot") && !path.starts_with("custom/prelude/spot")) return 0;
+        if (!path.starts_with("scenes/shared/spot") && !path.starts_with("custom/prelude/spot"))
+            return buildingFallback();
         if (const auto kind = architecture())
             return kind;
         if (path.ends_with("/s06_yuka_02_6B780") || path.ends_with("/s06_hatake_01_15D00") || dirt) return 3;
         if (tile || named("stone") || named("rock") || named("brick"))
             return 2;
-        return 0;
+        return buildingFallback();
     }
     if (!mm) {
         const bool market=namedScene && (contains("/market_day_scene/") || contains("/market_night_scene/") ||
             contains("/market_ruins_scene/") || contains("/market_alley_scene/") || contains("/market_alley_n_scene/") ||
             contains("/entra_scene/") || contains("/entra_n_scene/") || contains("/enrui_scene/") ||
             contains("/skiejer_market_oot/"));
-        if (!market) return 0;
+        if (!market)
+            return buildingFallback();
         if (const auto kind = architecture())
             return kind;
         return woodOnly ? BuildingUnknown : dirt ? 3 : 2;
@@ -154,7 +173,7 @@ inline unsigned Material(std::string_view path, unsigned mode) {
             contains("/Z2_TOWN_scene/") || contains("/Z2_ICHIBA_scene/") || contains("/Z2_BACKTOWN_scene/") ||
             contains("/Z2_CLOCKTOWER_scene/") || contains("/Z2_ALLEY_scene/"));
         if (!town && !(path.starts_with("custom/") && (tile || contains("_yuka_")) && !architecture()))
-            return 0;
+            return buildingFallback();
         if (const auto kind = architecture())
             return kind;
         return woodOnly ? BuildingUnknown : dirt ? 3 : 2;
@@ -168,7 +187,8 @@ inline unsigned Material(std::string_view path, unsigned mode) {
         if (tile)
             return 2;
     }
-    if (!path.starts_with("scenes/nonmq/Z2_")) return 0;
+    if (!path.starts_with("scenes/nonmq/Z2_"))
+        return buildingFallback();
     constexpr std::string_view outdoors[]={"Z2_00KEIKOKU","Z2_F01","Z2_ROMANYMAE","Z2_20SICHITAI",
         "Z2_20SICHITAI2","Z2_24KEMONOMITI","Z2_26SARUNOMORI","Z2_22DEKUCITY","Z2_10YUKIYAMANOMURA",
         "Z2_10YUKIYAMANOMURA2","Z2_17SETUGEN","Z2_17SETUGEN2","Z2_11GORONNOSATO","Z2_11GORONNOSATO2",
@@ -177,7 +197,7 @@ inline unsigned Material(std::string_view path, unsigned mode) {
     scene=scene.substr(0,scene.find('/'));
     if (scene.ends_with("_scene")) scene.remove_suffix(6);
     if (std::find(std::begin(outdoors), std::end(outdoors), scene) == std::end(outdoors))
-        return 0;
+        return buildingFallback();
     if (const auto kind = architecture())
         return kind;
     if (dirt)
@@ -193,6 +213,12 @@ struct Capture {
     FieldRain::Eaves eaves;
     bool explicitReceivers = false, groundEnabled = true, buildingsEnabled = true;
     static constexpr size_t MaxBuildingTriangles=8192;
+    bool ExtendedBuildings() const {
+        return explicitReceivers && buildingsEnabled;
+    }
+    unsigned MaterialFamily() const {
+        return materialMode + 1u + (ExtendedBuildings() ? 8u : 0u);
+    }
     bool IsBuilding(unsigned material) const { return material==WallFilm || material==RoofFilm; }
     bool EnabledReceiver(unsigned material) const {
         if (!material) return false;
@@ -239,7 +265,7 @@ struct Capture {
     void Floor(unsigned mode, int32_t value) {
         if (!open || hasCamera || (mode & 255u) > 6 || (mode & ~0x7ffu) || value < -32767 || value > 32767) return;
         materialMode = mode & 255u;
-        explicitReceivers = materialMode<4 && (mode & FIELD_WET_EXPLICIT);
+        explicitReceivers = (materialMode < 4 || materialMode == 6) && (mode & FIELD_WET_EXPLICIT);
         groundEnabled = !explicitReceivers || (mode & FIELD_WET_GROUND);
         buildingsEnabled = !explicitReceivers || (mode & FIELD_WET_BUILDINGS);
         clockTown = materialMode == 1 || materialMode == 3;
@@ -327,6 +353,8 @@ struct Capture {
             return std::isfinite(area) && area>.0001f;
         }
         if (materialMode==5 || materialMode==6) {
+            if (materialMode == 6 && ExtendedBuildings() && IsBuilding(material))
+                return EnabledReceiver(ExteriorReceiver(a, b, c, material));
             if (material!=7u || lo > floor+450.f || hi < floor-400.f) return false;
             const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
             const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
@@ -404,9 +432,9 @@ struct Capture {
                batch.params.viewport[2]==view.width && batch.params.viewport[3]==view.height;
     }
     bool WantsEaves() const {
-        return open && explicitReceivers && buildingsEnabled && hasFloor && materialMode<4 &&
-               batch.params.wetness[0]>.09f && batch.params.wetness[1]>.06f &&
-               eaves.edges.size()+3<=FieldRain::Eaves::MaxEdges;
+        return open && explicitReceivers && buildingsEnabled && hasFloor && (materialMode < 4 || materialMode == 6) &&
+               batch.params.wetness[0] > .09f && batch.params.wetness[1] > .06f &&
+               eaves.edges.size() + 3 <= FieldRain::Eaves::MaxEdges;
     }
     template <typename V>
     void RecordEave(const V& a, const V& b, const V& c, unsigned material, bool invertY, bool d3d,
@@ -423,7 +451,7 @@ struct Capture {
              const FieldWater::ReceiverScissor& scissor = {}) {
         if (!hasCamera) return;
         if (!explicitReceivers && batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
-        if (materialMode < 4) {
+        if (materialMode < 4 || (materialMode == 6 && ExtendedBuildings() && IsBuilding(material))) {
             std::array<float, 4> normal{};
             material = ExteriorReceiver(a, b, c, material, &normal);
             if (!EnabledReceiver(material))

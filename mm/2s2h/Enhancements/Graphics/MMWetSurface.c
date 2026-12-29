@@ -45,7 +45,11 @@ static int Eligible(const PlayState* play) {
 }
 
 static int BuildingEligible(const PlayState* play) {
-    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && EligibleForContext(play, 0) && !NaturallyDamp(play->sceneId);
+    // Architecture follows rain exposure, not the ground grass/field list.
+    return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && play && play->activeCamId >= 0 &&
+           play->activeCamId < NUM_CAMS && MMWeather_IsRainExposed(play) && play->roomCtx.curRoom.num >= 0 &&
+           play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
+           !play->soaringCsOrSoTCsPlaying && play->csCtx.state == CS_STATE_IDLE;
 }
 
 static int FogEligible(const PlayState* play) {
@@ -221,7 +225,7 @@ void MMWetSurface_Update(PlayState* play) {
     } else {
         sState.wetness -= dt * 0.028f;
     }
-    sState.wetness = CLAMP(sState.wetness, NaturallyDamp(play->sceneId) ? .70f : 0.f, 1.0f);
+    sState.wetness = CLAMP(sState.wetness, Eligible(play) && NaturallyDamp(play->sceneId) ? .70f : 0.f, 1.0f);
 }
 
 // Animation contact events use native water-walk SFX only in actual
@@ -283,9 +287,11 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         return false;
     }
     gSPFieldGrass((*cursor)++, 13, wet | ((u16)sState.rain << 8), sState.ticks60 / 3);
-    const u16 mode = NaturallyDamp(play->sceneId) ? 6 : MMFieldEffects_IsClockTown(play->sceneId) ? 1 : 2;
+    const u16 mode = ground && NaturallyDamp(play->sceneId) ? 6 : MMFieldEffects_IsClockTown(play->sceneId) ? 1 : 2;
     const u16 receiverFlags =
-        mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) | (buildings ? FIELD_WET_BUILDINGS : 0) : 0;
+        (mode < 4 || (mode == 6 && buildings))
+            ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) | (buildings ? FIELD_WET_BUILDINGS : 0)
+            : 0;
     gSPFieldGrass((*cursor)++, 19, mode | receiverFlags, (u32)floor);
     for (unsigned i = 0; ground && i < 2; ++i) {
         const FieldWetImpact* impact = &sWetContact.impact[i];

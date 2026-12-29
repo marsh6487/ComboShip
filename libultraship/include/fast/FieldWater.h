@@ -329,10 +329,10 @@ struct Batch {
                             {v.wx/60.f, -v.wz/60.f, v.wy/60.f}, material});
     }
 };
-// Local material overlays (ice, cascade, spray) read only the pixel they
-// are shading. Copy their conservative raster bounds, not the whole target
-// for every native Fast3D flush. Reflective/refractive water, wet SSR and
-// fog are deliberately excluded because they sample arbitrary screen pixels.
+// Local waterfall and spray overlays read only the pixel they shade. Copy
+// their conservative raster bounds, not the whole target for every native
+// Fast3D flush. Ice, reflective/refractive water, wet SSR and fog require
+// a full snapshot because their rays can sample arbitrary screen pixels.
 struct SnapshotRect {
     int x0, y0, x1, y1;
     bool Full(int w,int h) const { return x0==0 && y0==0 && x1==w && y1==h; }
@@ -395,7 +395,10 @@ inline SnapshotRect LocalSnapshotBounds(const Batch& b,int width,int height,bool
     float xmin=float(width), ymin=float(height), xmax=0.f, ymax=0.f;
     const bool dryFilm=b.params.fog[3]>1.5f && b.params.fog[3]<2.5f && b.params.wetness[0]<=.27f;
     for (const auto& v:b.vertices) {
-        if (!(v.material>3.5f && v.material<6.5f) && !dryFilm) return full;
+        if ((v.material > 3.5f && v.material < 4.5f) || (v.material > 5.5f && v.material < 6.5f))
+            return full;
+        if (!(v.material > 4.5f && v.material < 5.5f) && !dryFilm)
+            return full;
         // A perspective clip crossing may produce viewport-edge vertices;
         // on ambiguous data retain the original full snapshot.
         if (!(v.clip[3]>.001f) || !std::isfinite(v.clip[0]+v.clip[1]+v.clip[2]+v.clip[3])) return full;

@@ -31,7 +31,7 @@ def render(archive, out, previous):
             shader.pixel_fixture=lambda *a,**k:None
             shader.architecture_fixture=lambda *a,**k:None
             actual=shader.ice_cascade_fixture
-            shader.ice_cascade_fixture=lambda g,p,w,*a:actual(g,p,w,material_texture=original,resolution=(960,540),pitch=.35)
+            shader.ice_cascade_fixture=lambda g,p,w,*a:actual(g,p,w,material_texture=original,resolution=(960,540),pitch=.35,check_ice_reflections=(n==1))
             data.append(shader.compile_gl((t/'v').read_bytes(),(t/'f').read_bytes(),(t/'w').read_bytes()))
             shader.ice_cascade_fixture=actual
     # Match geometry, depth, material and camera between shader revisions.
@@ -42,13 +42,13 @@ def render(archive, out, previous):
     pen=ImageDraw.Draw(sheet)
     title=ImageFont.truetype('DejaVuSans.ttf',25)
     small=ImageFont.truetype('DejaVuSans.ttf',19)
-    for i,(a,label) in enumerate(((old['base'],'Previous R29 ice'),(new['base'],'Revised R30 crystalline ice'))):
+    for i,(a,label) in enumerate(((old['base'],'R31 — current ice'),(new['base'],'R32 — clear reflective ice'))):
         x=4+i*968
         pen.text((x+8,9),label,font=title,fill=(238,244,249))
         sheet.paste(image(a),(x,45))
     sheet.paste(tex.resize((128,128),Image.Resampling.LANCZOS).convert('RGB'),(12,600))
     pen.text((157,616),'Exact approved Ice Cavern crystal texture used as the base on both receivers.',font=small,fill=(225,234,242))
-    pen.text((157,649),'Original pitched-camera shader fixture; native texture remains visible, with finer fractures and view-dependent sheen.',font=small,fill=(190,207,220))
+    pen.text((157,649),'Identical pitched-camera fixture; clearer ice shows reflected scene geometry, with no cloudy blue overlay.',font=small,fill=(190,207,220))
     pen.text((157,682),'Not an in-game render. No new archive or resource replacement is required for the shader.',font=small,fill=(190,207,220))
     sheet.save(out)
     # Direct view with no frame captions: the translucent and opaque class
@@ -58,7 +58,7 @@ def render(archive, out, previous):
     for i,(a,label) in enumerate(((new['translucent'],'Translucent ice replay'),(new['base'],'Opaque ice replay'))):
         x=4+i*968
         pen.text((x+8,9),label,font=title,fill=(238,244,249));sheet.paste(image(a),(x,45))
-    pen.text((12,592),'Production R30 GLSL / same geometry, camera and material input / depth and foreground occlusion preserved',font=small,fill=(190,207,220))
+    pen.text((12,592),'Production R32 GLSL / same geometry, camera and material input / depth and foreground occlusion preserved',font=small,fill=(190,207,220))
     sheet.save(path)
     print('Wrote',out,path)
 if __name__=='__main__':

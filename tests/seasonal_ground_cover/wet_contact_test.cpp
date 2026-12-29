@@ -158,6 +158,16 @@ int main() {
     const auto dx=Fast::FieldWater::LocalSnapshotBounds(local,200,100,true);
     assert(gl.x0==43 && gl.x1==72 && gl.y0==23 && gl.y1==42);
     assert(dx.x0==43 && dx.x1==72 && dx.y0==58 && dx.y1==77);
+    for (float ice : {4.f, 6.f}) {
+      for (auto &v : local.vertices)
+        v.material = ice;
+      assert(Fast::FieldWater::LocalSnapshotBounds(local, 200, 100, false)
+                 .Full(200, 100));
+      assert(Fast::FieldWater::LocalSnapshotBounds(local, 200, 100, true)
+                 .Full(200, 100));
+    }
+    for (auto &v : local.vertices)
+      v.material = 5.f;
     local.vertices[0].material=0.f;
     assert(Fast::FieldWater::LocalSnapshotBounds(local,200,100,true).Full(200,100));
     local.params.fog[3]=2;local.params.wetness[0]=.2f;

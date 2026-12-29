@@ -40,6 +40,13 @@ int32_t CVarGetInteger(const char* name, int32_t fallback) {
         return fogDensity;
     return fallback;
 }
+// The separate scope fixture exercises the actual weather policy; this
+// native wire-packet fixture supplies its independent rain exposure result.
+int MMWeather_IsRainExposed(const PlayState* p) {
+    return p && p->sceneId != SCENE_SONCHONOIE && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+           p->gameOverCtx.state == GAMEOVER_INACTIVE && (p->skyboxId == SKYBOX_NORMAL_SKY || p->skyboxId == SKYBOX_3) &&
+           !p->envCtx.skyboxDisabled && GET_ACTIVE_CAM(p) && !(GET_ACTIVE_CAM(p)->stateFlags & CAM_STATE_UNDERWATER);
+}
 int MMWeather_SeasonForPlay(const PlayState* p) {
     return season;
 }
@@ -115,11 +122,11 @@ static int Draw(void) {
     }
     REQUIRE((commands[0].words.w0 >> 24) == G_FIELD_GRASS);
     REQUIRE(Field(commands[0]) == 13 && Field(commands[1]) == 19 &&
-            (Lo(commands[1]) & 255) ==
-                ((play.sceneId == SCENE_33ZORACITY || play.sceneId == SCENE_31MISAKI || play.sceneId == SCENE_35TAKI)
-                     ? 6
-                 : MMFieldEffects_IsClockTown(play.sceneId) ? 1
-                                                            : 2));
+            (Lo(commands[1]) & 255) == (option && (play.sceneId == SCENE_33ZORACITY || play.sceneId == SCENE_31MISAKI ||
+                                                   play.sceneId == SCENE_35TAKI)
+                                            ? 6
+                                        : MMFieldEffects_IsClockTown(play.sceneId) ? 1
+                                                                                   : 2));
     MMWetSurface_End(&cursor);
     MMWetSurface_Draw(&cursor);
     REQUIRE(Field(cursor[-2]) == 17 && Field(cursor[-1]) == 18);
@@ -422,6 +429,18 @@ int main(void) {
                 (Lo(commands[1]) & FIELD_WET_BUILDINGS) && !(Lo(commands[1]) & FIELD_WET_GROUND));
     }
     puts("PASS independent building wetness packet in all four Clock Town districts and Laundry Pool");
+    for (int i = 0; i < 3; ++i) {
+        const s16 expanded[] = { SCENE_KAIZOKU, SCENE_CASTLE, SCENE_OKUJOU };
+        play.sceneId = expanded[i];
+        Step(100);
+        REQUIRE(!MMFieldEffects_IsOutdoorScene(play.sceneId));
+        REQUIRE(Draw() == 4 && Wet() > 0 && (Lo(commands[1]) & 255) == 2 && (Lo(commands[1]) & FIELD_WET_BUILDINGS) &&
+                !(Lo(commands[1]) & FIELD_WET_GROUND));
+    }
+    puts("PASS separately rain-exposed Pirates' Fortress, Ikana Castle and Clock Tower rooftop packets");
+    // Lens coverage remains within its original context.
+    play.sceneId = SCENE_TOWN;
+    Step(100);
     Gfx* lensCursor = commands;
     MMRainLens_Draw(&play, &lensCursor);
     REQUIRE(lensCursor == commands + 1 && Field(commands[0]) == FIELD_RAIN_LENS);
@@ -434,6 +453,8 @@ int main(void) {
     REQUIRE(Draw() == 0);
     buildings = lens = 1;
     play.sceneId = SCENE_INSIDETOWER;
+    play.skyboxId = SKYBOX_NONE;
+    play.envCtx.skyboxDisabled = true;
     Step(1);
     REQUIRE(Draw() == 0);
     lensCursor = commands;

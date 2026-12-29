@@ -72,6 +72,79 @@ static void ClockTownBuildings() {
     assert(!FieldWetness::Material("@mm:scenes/Z2_TOWN/skybox", 1));
     assert(!FieldWetness::Material("@oot:scenes/Z2_TOWN/stone_wall", 1));
 }
+// Real scene namespaces; numeric suffixes are deliberate fixture identities.
+static void ExpandedBuildings() {
+  struct V {
+    float x, y, z, w, wx, wy, wz;
+  };
+  auto point = [](float x, float y, float z) {
+    return V{x, y, z, 1.f, 60.f * x, 60.f * z, -60.f * y};
+  };
+  const auto a = point(0, 0, 0), b = point(2, 0, 0), c = point(0, 0, 3),
+             floor = point(0, 2, 0);
+  const auto ra = point(0, 2, 3), rb = point(2, 2, 3), rc = point(0, 4, 4);
+  const FieldWater::ReceiverScissor scissor{0, 0, 1920, 1080};
+  const std::pair<const char *, unsigned> scenes[] = {
+      {"@oot:scenes/shared/spot12_scene/spot12Tex_fixture", 0},
+      {"@oot:scenes/shared/spot16_scene/spot16Tex_fixture", 0},
+      {"@oot:scenes/shared/spot11_scene/spot11Tex_fixture", 0},
+      {"@mm:scenes/nonmq/Z2_KAIZOKU/Z2_KAIZOKUTex_fixture", 2},
+      {"@mm:scenes/nonmq/Z2_CASTLE/Z2_CASTLETex_fixture", 2},
+      {"@mm:scenes/nonmq/Z2_OKUJOU/Z2_OKUJOUTex_fixture", 2},
+  };
+  for (auto [path, mode] : scenes) {
+    auto cap = FieldWetness::Capture{};
+    cap.Begin(0xffff, 1);
+    cap.Floor(mode | FIELD_WET_EXPLICIT | FIELD_WET_BUILDINGS, 0);
+    cap.hasCamera = true;
+    cap.batch.params.eyeTime[1] = -8.f;
+    cap.batch.params.eyeTime[2] = 6.f;
+    const auto material =
+        FieldWetness::Material(path, mode, cap.ExtendedBuildings());
+    assert(material == FieldWetness::BuildingUnknown);
+    assert(FieldWetness::Material(path, mode) == 0);
+    assert(cap.MaterialFamily() == mode + 9);
+    assert(!cap.Eligible(a, b, floor, material));
+    assert(cap.Eligible(a, b, c, material) &&
+           cap.Eligible(ra, rb, rc, material));
+    cap.Add(a, b, c, material, false, false, scissor);
+    cap.Add(ra, rb, rc, material, false, false, scissor);
+    assert(cap.eaves.edges.size() == 3 && cap.buildings.vertices.size() == 6 &&
+           cap.batch.vertices.empty());
+    cap.End();
+    assert(cap.Ready() && cap.batch.vertices.size() == 6);
+    assert(cap.batch.vertices[0].material == FieldWetness::WallFilm);
+    assert(cap.batch.vertices[3].material == FieldWetness::RoofFilm);
+    cap.Begin(0xffff, 1);
+    cap.Floor(mode | FIELD_WET_EXPLICIT | FIELD_WET_GROUND, 0);
+    assert(cap.MaterialFamily() == mode + 1 &&
+           !cap.Eligible(a, b, c, material));
+    std::printf("PASS expanded exterior %s: wall, roof, eave, ground/toggle "
+                "isolation\n",
+                path);
+  }
+  for (std::string_view scene :
+       {"market_day_scene", "market_night_scene", "market_alley_scene",
+        "market_alley_n_scene", "entra_scene", "entra_n_scene"}) {
+    const std::string path =
+        "@oot:scenes/shared/" + std::string(scene) + "/hairal_kabe_01_fixture";
+    assert(FieldWetness::Material(path, 3, true) == FieldWetness::WallFilm);
+  }
+  assert(
+      !FieldWetness::Material("@mm:objects/object_door/stone_wall", 2, true));
+  assert(!FieldWetness::Material(
+      "@mm:scenes/nonmq/Z2_KAIZOKU/skybox_background", 2, true));
+  assert(FieldWetness::Material(
+             "@oot:scenes/shared/spot12_scene/s12_yuka_floor", 0, true) == 2);
+  assert(!FieldWetness::Material("@oot:scenes/shared/spot12_scene/stone_wall",
+                                 2, true));
+  assert(FieldWetness::Material("@mm:scenes/nonmq/Z2_31MISAKI/stone_roof", 6,
+                                true) == FieldWetness::RoofFilm);
+  assert(FieldWetness::Material("@mm:scenes/nonmq/Z2_31MISAKI/stone_roof", 6,
+                                false) == 0);
+  puts("PASS six Market wall namespaces, damp outdoor named roof, path "
+       "exclusions");
+}
 static void Emit(const FieldWater::Batch& b) {
     auto count = uint32_t(b.vertices.size());
     std::cout.write(reinterpret_cast<const char*>(&count), sizeof(count));
@@ -95,6 +168,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     ClockTownBuildings();
+    ExpandedBuildings();
     auto cap = FieldWetness::Capture{};
     cap.Begin(0xffff, 1);
     cap.Floor(3 | FIELD_WET_EXPLICIT | FIELD_WET_BUILDINGS, 0);
