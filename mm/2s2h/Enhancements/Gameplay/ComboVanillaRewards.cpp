@@ -578,7 +578,8 @@ bool Transact(const Reward& reward, int slot) {
         ExtEquip_ResyncFromSave();
         Host(RewardAction::Abort, reward, slot);
     } else if (walletAfterPayment < walletBeforePayment) {
-        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0,
+                               gPlayState ? gPlayState->state.frames : UINT32_MAX);
     }
     return success;
 }

@@ -603,7 +603,7 @@ static bool FixedReceiptGrant(PlayState* play, const GetItemEntry& entry) {
         message.LoadIntoFont();
     }
     if (committed && walletAfterPayment < walletBeforePayment) {
-        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0, play->state.frames);
     }
     sDelivered = true; // Native presentation finishes normally even after rollback.
     return true;

@@ -391,7 +391,8 @@ void ReceiveMarketItem(GetItemEntry entry) {
     sStockRefreshPending = true;
     SaveManager::Instance->SaveSection(gSaveContext.fileNum, SECTION_ID_BASE, false);
     if (walletAfterPayment < walletBeforePayment) {
-        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0,
+                               gPlayState ? gPlayState->state.frames : UINT32_MAX);
     }
 }
 bool Purchase() {

@@ -501,7 +501,7 @@ void GiveMarketReceipt(Actor* actor, PlayState* play) {
     sStockRefreshPending = true;
     SaveManager_SaveCurrentForCombo(true);
     if (walletAfterPayment < walletBeforePayment) {
-        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0);
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0, play->state.frames);
     }
     if (CUSTOM_ITEM_FLAGS & CustomItem::GIVE_ITEM_CUTSCENE) {
         CustomMessage::SetActiveCustomMessage(entry.msg, entry);
