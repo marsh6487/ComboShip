@@ -212,6 +212,11 @@ static bool GuiWindowAllowedWhenUiHidden(const std::string& name, bool menuVisib
     if (name == "OoT Current Season Graphic" || name == "MM Current Season Graphic") {
         return true; // The independently enabled season/weather card stays available.
     }
+    if (name == "OoT Song Event Markers" || name == "MM Song Event Markers") {
+        // Shuffled entrance cards and song-event glyphs are world navigation, not passive HUD.
+        // Their shared draw code still enforces gameplay, discovery and visibility rules.
+        return true;
+    }
     if (name == "2ship (MM)") {
         // Legacy standalone FleetShip displays the guest GAME framebuffer here,
         // including its transition fades. Its passive UI is filtered by the host.
