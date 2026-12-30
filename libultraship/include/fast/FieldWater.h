@@ -128,7 +128,29 @@ struct IceLayers {
         return true;
     }
 };
+// Keep the original 16-vector packet ABI for existing water, fog and lens callers.
+struct Shelter {
+    float origin[4]{};
+    float top[52]{};
+    void Begin(int x, int z) {
+        origin[0] = float(x) * 1.5f;
+        origin[1] = float(z) * 1.5f;
+        origin[2] = 1.f;
+        std::fill_n(top, 52, -1000.f);
+    }
+    void Column(unsigned index, int height) {
+        if (index < 49)
+            top[index] = float(height) / 60.f;
+    }
+};
+struct Upload {
+    Uniforms params;
+    Shelter shelter;
+};
+static_assert(sizeof(Upload) == 30 * 16);
 struct Batch {
+    Shelter shelter{};
+    bool rainOverlay = false;
     std::shared_ptr<const IceLayers> iceLayers;
     Uniforms params{};
     std::vector<Vertex> vertices;
@@ -164,12 +186,16 @@ struct Batch {
     uint16_t policy = 0;
     bool hasPolicy = false;
     void Policy(uint16_t flags) {
-        if (!active) return;
-        hasPolicy=true;
-        policy = flags & (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY);
+        if (!active)
+            return;
+        hasPolicy = true;
+        policy = flags &
+                 (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY | FIELD_CAVERN_SHEETS);
     }
     void Reset() {
         iceLayers.reset();
+        shelter = {};
+        rainOverlay = false;
         active = actor = ice = waterfall = surfaceOnly = hasPolicy = false;
         policy = 0;
         slots = count = next = 0;

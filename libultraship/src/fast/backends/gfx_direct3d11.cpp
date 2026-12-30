@@ -848,9 +848,12 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     auto& fb = mFrameBuffers[mCurrentFramebuffer];
     auto& dst = mTextures[fb.texture_id];
     auto& w = mFieldWaterPass;
-    if (!fb.render_target_view || (!batch.lightMode && !fb.depth_stencil_srv) || !fb.depth_stencil_view || !dst.texture ||
-        !mD3dCompile || batch.vertices.empty() ||
-        batch.vertices.size() > (batch.params.fog[3] > 1.5f ? FieldWater::MaxWetTriangles : TRIANGLE_BATCH_MAX_TRIANGLES) * 3)
+    if (!fb.render_target_view || (!batch.lightMode && !fb.depth_stencil_srv) || !fb.depth_stencil_view ||
+        !dst.texture || !mD3dCompile || batch.vertices.empty() ||
+        batch.vertices.size() > (batch.params.fog[3] > 1.5f ? FieldWater::MaxWetTriangles
+                                 : batch.rainOverlay        ? 882u
+                                                            : TRIANGLE_BATCH_MAX_TRIANGLES) *
+                                    3)
         return false;
     const bool ms = fb.msaa_level > 1;
     const bool fog = batch.FogMode();
@@ -889,10 +892,12 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         bd.ByteWidth = sizeof(FieldWater::Vertex) * 3 * FieldWater::InitialWetTriangles;
         bd.Usage = D3D11_USAGE_DYNAMIC;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.vb.GetAddressOf()))) return false;
+        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.vb.GetAddressOf())))
+            return false;
         bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        bd.ByteWidth = sizeof(FieldWater::Uniforms);
-        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.cb.GetAddressOf()))) return false;
+        bd.ByteWidth = sizeof(FieldWater::Upload);
+        if (FAILED(mDevice->CreateBuffer(&bd, nullptr, w.cb.GetAddressOf())))
+            return false;
         D3D11_SAMPLER_DESC sd{};
         sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
         sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -1008,7 +1013,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     if (batch.vertices.size() > FieldWater::InitialWetTriangles * 3 &&
         !FieldWater::EnsureReceiverBuffer(mDevice.Get(), w.vb, batch.vertices.size()))
         return false;
-    auto u = batch.params;
+    FieldWater::Upload constants{ batch.params, batch.shelter };
+    auto& u = constants.params;
     if (!fog && batch.iceLayers) {
         if (w.loadedIce != batch.iceLayers) {
             const auto& ice = *batch.iceLayers;
@@ -1030,10 +1036,12 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         if (w.ice)
             u.wetness[2] = 2.f;
     }
-    if (batch.LensMode() && !lens) u.fog[3]=-1.f;
+    if (batch.LensMode() && !lens)
+        u.fog[3] = -1.f;
     u.Target(float(desc.Width), float(desc.Height), true);
-    if (!upload(w.vb.Get(), batch.vertices.data(), sizeof(FieldWater::Vertex)*batch.vertices.size()) ||
-        !upload(w.cb.Get(), &u, sizeof(u))) return false;
+    if (!upload(w.vb.Get(), batch.vertices.data(), sizeof(FieldWater::Vertex) * batch.vertices.size()) ||
+        !upload(w.cb.Get(), &constants, sizeof(constants)))
+        return false;
 
     // Preserve the actual bindings. The regular path caches them across
     // indexed and non-indexed draws and may skip redundant state changes.

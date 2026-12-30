@@ -227,6 +227,39 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
     return OutdoorUnknown;
 }
 
+// Static Ice Cavern rooms only. Some replacement packs bind an anonymous
+// second texture. Constrain that fallback to the measured R2 floor planes
+// (3DL_0030E0, 7Vtx_000150 and 8Vtx_000170), excluding pits and raised rims.
+template <typename V> inline bool CavernFloor(const V& a, const V& b, const V& c) {
+    auto plane = [](const V& v) {
+        if (std::abs(v.wy + 4.f) < .25f && v.wx >= -51 && v.wx <= 662 && v.wz >= -750 && v.wz <= -21)
+            return 3;
+        if (std::abs(v.wy - 280.f) < .25f && v.wx >= -1624 && v.wx <= -581 && v.wz >= 439 && v.wz <= 1482)
+            return 7;
+        if (std::abs(v.wy - 172.f) < .25f && v.wx >= 444 && v.wx <= 1424 && v.wz >= -1762 && v.wz <= -495)
+            return 8;
+        return 0;
+    };
+    const int room = plane(a);
+    return room && room == plane(b) && room == plane(c) &&
+           std::abs((b.wx - a.wx) * (c.wz - a.wz) - (c.wx - a.wx) * (b.wz - a.wz)) > .01f;
+}
+
+// This selector is only used between the cavern room XLU markers.
+// Reject vertical faces even when the room packs a shared ice atlas.
+template <typename V> inline bool CavernSheet(const V& a, const V& b, const V& c, std::string_view path) {
+    const auto kind = Material(path, 4);
+    if (kind != 6 && kind != ScytheAtlas)
+        return false;
+    const float lo = std::min({ a.wy, b.wy, c.wy }), hi = std::max({ a.wy, b.wy, c.wy });
+    if (kind == ScytheAtlas && (lo < -5.f || hi > 1.f))
+        return false;
+    const float ux = b.wx - a.wx, uy = b.wy - a.wy, uz = b.wz - a.wz;
+    const float vx = c.wx - a.wx, vy = c.wy - a.wy, vz = c.wz - a.wz;
+    const float x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    return y * y > .0001f && x * x + z * z < .08f * y * y;
+}
+
 struct Capture {
     FieldWater::Batch batch;
     FieldWater::Batch buildings, runoff;
@@ -251,15 +284,17 @@ struct Capture {
     unsigned materialMode = 0;
     float floor = 0;
     std::array<uint8_t,4> lightFields{};
-    std::array<float,16> projection{};
+    std::array<float, 16> projection{};
     // The wet pass ends on OPA before the translucent water lists run.
     // Retain only this frame's precipitation, never the player's contacts.
-    float frameRain = 0.f;
+    float frameRain = 0.f, frameRainSeconds = 0.f;
     void CopyRain(FieldWater::Batch& dst) const {
-        if (dst.active && !dst.ice) dst.params.wetness[1] = frameRain;
+        if (dst.active && !dst.ice)
+            dst.params.wetness[1] = frameRain;
     }
     void Reset() {
         frameRain = 0.f;
+        frameRainSeconds = 0.f;
         ResetScope();
     }
     void ResetScope() {
@@ -280,6 +315,7 @@ struct Capture {
         batch.lightMode = false;
         batch.params.wetness[0] = float(amounts & 255) / 255.f;
         frameRain = float(amounts >> 8) / 255.f;
+        frameRainSeconds = batch.seconds;
         batch.params.wetness[1] = frameRain;
     }
     void Floor(unsigned mode, int32_t value) {

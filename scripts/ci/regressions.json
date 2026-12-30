@@ -1707,6 +1707,12 @@
   {
     "suite": "render",
     "origin": "gate",
+    "name": "Dynamic rain, collision shelter and frozen-sheet geometry",
+    "run": "cc -std=c11 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_host_test.c -lm -o \"$RUNNER_TEMP/dynamic_rain_host\"\n\"$RUNNER_TEMP/dynamic_rain_host\"\nc++ -std=c++20 -O2 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_test.cpp -o \"$RUNNER_TEMP/dynamic_rain_geometry\"\n(cd \"$RUNNER_TEMP\" && ./dynamic_rain_geometry)"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
     "name": "Interactive fog native hosts and seasonal grotto exclusions",
     "run": "python3 -B scripts/diagnostics/run_soh_fog_host_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py --sanitize\nLIBGL_ALWAYS_SOFTWARE=1 python3 -B tests/seasonal_ground_cover/wet_shader_check.py"
   },

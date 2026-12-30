@@ -25,6 +25,7 @@
 #include "fast/medallion_eye_flames.h"
 #include "fast/FieldGrass.h"
 #include "fast/FieldWetness.h"
+#include "fast/FieldDynamicRain.h"
 #include "fast/FieldFog.h"
 #include "ship/resource/Resource.h"
 
@@ -637,6 +638,8 @@ class Interpreter {
     FieldWater::FrameProbe mFieldProbe;
     FieldWater::Batch mFieldWater;
     FieldWetness::Capture mFieldWetness;
+    FieldRain::WeatherColumns mDynamicRain;
+    bool mRoomHaze = false;
     FieldFog::Capture mFieldFog;
     FieldGrass::Meadow mFieldGrass;
     void DrawFieldGrass();

@@ -1967,6 +1967,15 @@ void SceneWater_DrawCascade(PlayState* play, const void* displayList, bool setup
 
 // Transmit the live room bounds as values. Summer suppresses water at -32000.
 // Unbound coordinates are signed 32-bit. Do not narrow the world origin.
+static bool CavernSheet_Begin(PlayState* play, Gfx** cursor) {
+    if (play->sceneNum != SCENE_ICE_CAVERN || !CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) ||
+        gSaveContext.gameMode != GAMEMODE_NORMAL || !GET_ACTIVE_CAM(play) || (GET_ACTIVE_CAM(play)->unk_14C & 0x100))
+        return false;
+    SceneWater_Begin(play, (*cursor)++, false, FIELD_SURFACE_ICE);
+    gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, FIELD_CAVERN_SHEETS, 0);
+    return true;
+}
+
 static bool SceneWater_BeginRoom(PlayState* play, Gfx** cursor, s32 room) {
     const CollisionHeader* header = play->colCtx.colHeader;
     // Both river rooms draw across the seam. The well's upper room also
@@ -2273,13 +2282,22 @@ void Play_Draw(PlayState* play) {
                 const bool kokiriRoad = meadow && (roomDrawFlags & 2) && play->sceneNum == SCENE_KOKIRI_FOREST;
                 const bool water = (roomDrawFlags & 2) && SceneWater_Enabled(play);
                 const bool roomWater = (roomDrawFlags & 2) != 0;
+                const bool softenHaze = (play->sceneNum == SCENE_LAKE_HYLIA || play->sceneNum == SCENE_ZORAS_DOMAIN) &&
+                                        (wetSurface || SceneWater_IceEnabled(play)) && play->envCtx.adjFogNear == 0 &&
+                                        play->csCtx.state == CS_STATE_IDLE &&
+                                        CVarGetInteger("gEnhancements.Graphics.RoomHazeDetail", 1);
+                if (softenHaze) {
+                    gSPFieldGrass(POLY_OPA_DISP++, FIELD_ROOM_HAZE, 1, 0);
+                    gSPFieldGrass(POLY_XLU_DISP++, FIELD_ROOM_HAZE, 1, 0);
+                }
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
                     if (kokiriRoad) {
                         gSPFieldGrass(POLY_XLU_DISP++, FIELD_GRASS_ROAD_BEGIN, 0, 0);
                     }
                     const bool waterRoom =
-                        roomWater && SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.curRoom.num);
+                        roomWater && (CavernSheet_Begin(play, &POLY_XLU_DISP) ||
+                                      SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.curRoom.num));
                     if (meadow) {
                         FieldGrass_Begin(play, gfxCtx);
                     }
@@ -2306,7 +2324,8 @@ void Play_Draw(PlayState* play) {
                 {
                     FrameTimingSpan roomSpan = FrameTiming_BeginSpan();
                     const bool waterRoom = roomWater && play->roomCtx.prevRoom.num >= 0 &&
-                                           SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.prevRoom.num);
+                                           (CavernSheet_Begin(play, &POLY_XLU_DISP) ||
+                                            SceneWater_BeginRoom(play, &POLY_XLU_DISP, play->roomCtx.prevRoom.num));
                     Room_Draw(play, &play->roomCtx.prevRoom, roomDrawFlags & 3);
                     if (waterRoom) {
                         gSPFieldGrass(POLY_XLU_DISP++, 8, 0, 0);
@@ -2320,6 +2339,10 @@ void Play_Draw(PlayState* play) {
                         gSPFieldGrass(POLY_OPA_DISP++, 6, 0, 0);
                     }
                     FrameTiming_EndNamedSpan("play_draw_detail", "room_previous", roomSpan);
+                }
+                if (softenHaze) {
+                    gSPFieldGrass(POLY_OPA_DISP++, FIELD_ROOM_HAZE, 0, 0);
+                    gSPFieldGrass(POLY_XLU_DISP++, FIELD_ROOM_HAZE, 0, 0);
                 }
                 if (wetSurface) {
                     gSPFieldGrass(POLY_OPA_DISP++, 17, 0, 0);

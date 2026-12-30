@@ -55,7 +55,7 @@ void main() { gl_Position = position; place = world; surfaceClass = materialClas
 
 inline constexpr char GLPrefix[] = R"water(#version 150
 uniform sampler2D sceneTex, depthTex, waveTex;
-uniform vec4 params[16];
+uniform vec4 params[16], coverData[14];
 in vec3 place;
 flat in float surfaceClass;
 out vec4 outputColor;
@@ -65,7 +65,7 @@ vec4 waveAt(vec2 q) { return texture(waveTex,q); }
 vec4 waveAtLevel0(vec2 q) { return textureLod(waveTex,q,0.); }
 )water";
 inline constexpr char DXPrefix[] = R"water(
-cbuffer Water : register(b0) { float4 params[16]; };
+cbuffer Water : register(b0) { float4 params[16]; float4 coverData[14]; };
 Texture2D<float4> sceneTex : register(t0);
 Texture2D<float4> waveTex : register(t2);
 SamplerState borderSampler : register(s0);
@@ -362,7 +362,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     // Depth equality guards the delayed replay against foreground actors,
     // transparent holes, and tiles that were covered by a later opaque draw.
     // LEQUAL still tests actual raster coverage with the unchanged positions.
-    if(d<=.01 || d>100. || abs(distanceAt(uv)-d)>.026+.006*d)
+    if(d<=.01 || d>=48. || abs(distanceAt(uv)-d)>.026+.006*d)
         return vec4(base,1.);
     float wet=clamp(params[7].x,0.,1.);
     float rain=clamp(params[7].y,0.,1.);
@@ -379,6 +379,17 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     else if(n.z<0.) n=-n;
     vec3 viewDir=-incident/max(.0001,length(incident));
     if(dot(n,viewDir)<=0.) return vec4(base,1.);
+    // Heights are shared with falling rain. Preserve naturally damp stone.
+    if (floorReceiver && !domain && coverData[0].z > .5) {
+        vec2 grid=(vec2(worldPos.x,-worldPos.y)-coverData[0].xy)/1.5;
+        if(min(grid.x,grid.y)>=0. && max(grid.x,grid.y)<7.) {
+            int cell=int(grid.y)*7+int(grid.x);
+            float roof=coverData[1+cell/4][cell%4];
+            float shade=smoothstep(.62,1.28,roof-worldPos.z);
+            wet*=1.-shade;
+            rain*=1.-shade;
+        }
+    }
     float turf=material<1.5?1.:0.;
     float soil=(material>2.5 && material<3.5)?1.:0.;
     vec2 p=worldPos.xy;
@@ -388,7 +399,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     // texture. Depression field is world-anchored and never follows camera.
     float absorb=.14+.10*turf+.14*soil+(wall?.09:0.);
     if(domain) absorb=wall ? .31 : .29;
-    if(architecture) absorb=wall ? .30 : .25;
+    if(architecture) absorb=wall ? .18 : .16;
     vec3 color=base*(1.-wet*absorb);
     vec3 wetNormal=n;
     float coatGloss=0.;
@@ -425,7 +436,7 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
         wetNormal=normalize(n+across*tilt.x+downhill*tilt.y);
         vec3 ray=reflect(-viewDir,wetNormal);
         float fresnel=.16+.84*pow(1.-clamp(dot(wetNormal,viewDir),0.,1.),3.);
-        float coat=wet*(.68+.32*grain)*(.65+.49*smoothFilm);
+        float coat=wet*(.46+.54*grain)*(.42+.63*smoothFilm);
         coatGloss=coat*close;
         vec3 sky=mix(vec3(.53,.58,.62),vec3(.33,.44,.56),clamp(ray.z,0.,1.));
         sky=mix(sky,params[6].xyz,.55)*params[3].w;
@@ -435,17 +446,20 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
         // Let saturated patches pick up the same sky and scene as paving.
         // Keep the grain visible in the gaps between rivulets.
         float polish=smoothstep(.24,.94,smoothFilm);
-        vec3 reflected=mix(base*.58,sky,(wall ? .24 : .15)+.12*skyView+.17*polish);
-        float weight=coat*(.25+.58*fresnel)*(.85+.25*polish);
+        // Use the native luminance as a local exposure estimate in shadow.
+        sky*=.25+.75*smoothstep(.008,.19,albedo);
+        vec3 reflected=mix(base*.86,sky,(wall ? .12 : .14)+.15*skyView+.13*polish);
+        float weight=coat*(.17+.56*fresnel)*(.74+.26*polish);
         float reach=close*smoothstep(.27,.56,wet)*smoothstep(.065,.16,weight);
         if(reach>.001 && dot(ray,n)>.015) {
             vec4 hit=wetReflection(uv,worldPos,ray,n,d,.035);
-            reflected=mix(reflected,hit.rgb,reach*hit.a*(.85+.15*polish));
+            vec3 localHit=hit.rgb/(1.+.65*max(hit.r,max(hit.g,hit.b)));
+            reflected=mix(reflected,localHit,reach*hit.a*(wall ? .46 : .62)*(.62+.38*polish));
         }
-        color*=1.+wet*(.085-.22*film-.085*flow);
+        color*=1.+wet*(.032-.143*film-.089*flow);
         color=mix(color,reflected,min(weight,.72));
         float glint=pow(clamp(dot(ray,normalize(vec3(-.25,.57,.78))),0.,1.),28.);
-        color+=sky*coat*(.15*glint+.044*flow*fresnel);
+        color+=sky*coat*(.08*glint+.038*flow*fresnel);
     }
     if(wall && !architecture) {
         // A damp stone film glances along the wall rather than creating
@@ -530,17 +544,23 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
                 float radius=sqrt(radius2);
                 vec2 dir=r/max(radius,.002);
                 float petals=abs(dir.x*(dir.x*dir.x-3.*dir.y*dir.y));
-                // Fine, uneven concentric ripples travel a few boot widths,
-                // rather than one bright ground-spanning shockwave.
-                float front=radius-(.045+age*.60)+.011*(petals-.5);
-                float life=(1.-smoothstep(.15,.60,age))*sameFloor;
-                float crest=1.-smoothstep(.008,.027,abs(front));
-                float trough=1.-smoothstep(.009,.029,abs(front+.043));
-                float echo=(1.-smoothstep(.007,.022,abs(front+.082)))*smoothstep(.10,.24,age);
-                float kick=(1.-smoothstep(.045,.135,radius))*(1.-smoothstep(.045,.20,age));
-                float splash=smoothstep(.64,.93,petals)*kick;
-                ripple+=dir*(crest-.72*trough+.38*echo)*life*.095;
-                rings+=(crest*.36-trough*.18+echo*.12+kick*.42+splash*.36)*life;
+                // Boot-scale displaced water: an uneven widening front,
+                // a darker trough and two thin wakes. The normal drives
+                // the same scene reflection as the untouched puddle.
+                float front=radius-(.045+age*.69)+.016*(petals-.5);
+                float px=clamp((abs(dFdx(radius))+abs(dFdy(radius)))*.55,.003,.022);
+                float life=(1.-smoothstep(.20,.60,age))*sameFloor;
+                float crest=1.-smoothstep(.006,.014+px,abs(front));
+                float trough=1.-smoothstep(.009,.026+px,abs(front+.033));
+                float echo=(1.-smoothstep(.003,.012+px,abs(front+.070)))*smoothstep(.07,.18,age);
+                float wake=(1.-smoothstep(.003,.010+px,abs(front+.115)))*smoothstep(.16,.30,age);
+                float kick=(1.-smoothstep(.018,.095,radius))*(1.-smoothstep(.035,.18,age));
+                // Short crown bursts travel outward and break into beads.
+                float crown=1.-smoothstep(.005,.018+px,abs(radius-(.028+age*.43)));
+                float splash=crown*smoothstep(.55,.97,petals)*(1.-smoothstep(.09,.27,age));
+                float lightArc=.52+.48*abs(dot(dir,normalize(vec2(-.35,.81))));
+                ripple+=dir*(crest-.82*trough+.48*echo-.22*wake)*life*.19;
+                rings+=(crest*(.70+.62*lightArc)-trough*.36+echo*.41+wake*.21+kick*.54+splash*1.2)*life;
             }
             wetNormal=normalize(n+vec3(micro*max(pool,thinFilm)+ripple*pool,0.));
             float facing=clamp(dot(viewDir,wetNormal),0.,1.);
@@ -577,7 +597,9 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
             }
             vec3 reflected=mix(ambient,refl.rgb,refl.a);
             color=mix(color,reflected,weight);
-            color+=vec3(.15,.17,.18)*rings*pool;
+            // Reflection contrast plus a narrow, exposure-dependent glint.
+            vec3 contactTint=mix(vec3(.25,.31,.36),sky,.36);
+            color+=contactTint*rings*pool*(.55+.45*params[3].w);
             color+=vec3(.74,.86,.94)*(.18*drop.z+.20*drop.w)*pool;
         }
     }
@@ -612,13 +634,40 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
             color+=specColor*lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
         }
     }
-    return vec4(clamp(color,0.,1.),1.);
+    float visibility=1.-smoothstep(architecture ? 10. : 19.,architecture ? 32. : 48.,d);
+    return vec4(mix(base,clamp(color,0.,1.),visibility),1.);
 }
 )wet";
 static_assert(sizeof(WetSurface) <= 16000 && sizeof(WetPuddles) <= 16000,
               "Split large wetness shader fragments before reaching the MSVC literal limit.");
 inline constexpr char RainOverlay[] = R"rain(
 vec4 rainOverlay(vec2 uv,vec3 p,float material) {
+    if(material>16.5) {
+        if(material<17.5) {
+            // Thin refractive core, soft penumbra and a brighter leading bead.
+            float tail=1.-smoothstep(-.66,1.,p.y);
+            float taper=smoothstep(-1.,-.83,p.y)*tail;
+            float x=p.x/(.46+.54*tail);
+            float core=max(0.,1.-x*x);
+            float bead=max(0.,1.-x*x-32.*(p.y+.75)*(p.y+.75));
+            float halo=max(0.,1.-p.x*p.x);
+            float energy=.69*core*core+.22*halo*halo+.48*bead;
+            vec3 tint=mix(vec3(.55,.65,.72),vec3(.95,.98,1.),.57*core+.43*bead);
+            float warmth=(material-17.)/.44;
+            tint+=vec3(.13,-.055,-.36)*max(0.,warmth)+vec3(.24,.09,0.)*min(0.,warmth);
+            return vec4(clamp(tint,0.,1.),min(1.,p.z*taper*energy));
+        }
+        // One expanding quad contains both the short upward spray and
+        // the softer cloud left behind it. Its age is flat per triangle.
+        float age=(material-18.)*2.;
+        vec2 q=vec2(abs(p.x),p.y);
+        float plume=max(0.,1.-dot(q,q));
+        vec2 spray=q-vec2(.36+.26*age,.09+.23*sign(p.x)-age*age*.64);
+        float bead=max(0.,1.-dot(spray*spray,vec2(96.,32.)));
+        float sprayCore=max(0.,1.-dot(q*q,vec2(36.,4.)));
+        float alpha=.22*plume*plume+(.83*bead+.66*sprayCore)*(1.-age);
+        return vec4(.80,.89,.94,p.z*alpha);
+    }
     if(material<13.5) {
         // Rounded hanging cap, thinning neck and directional edge glint.
         float neck=smoothstep(.08,.65,p.y);
@@ -820,7 +869,13 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         vec2 tile=p*vec2(-2276.,2275.)*(60./(800.*1024.))+vec2(455.,4095.)/1024.;
         float deep=iceAt(tile*vec2(4.,2.)-vec2(127./128.-phase,phase)).r;
         float nearLayer=iceAt(tile*vec2(2.,4.)-vec2(phase,phase)).g;
-        glacial=clamp((deep*.54+nearLayer*.46-.44)*2.4,-.24,.26);
+        // The HD pair has low contrast. Keep the motion below a stationary normal.
+        glacial=clamp((deep*.54+nearLayer*.46-.44)*3.65,-.32,.32);
+    } else if(params[7].z==3.) {
+        float phase=fract(params[0].w*(20./128.));
+        float deep=waveAt(p*vec2(.56,.28)+vec2(phase,-phase)).b;
+        float shallow=waveAt(p*vec2(.28,.56)-vec2(phase,phase)).b;
+        glacial=clamp((deep*.54+shallow*.46-.50)*1.48,-.27,.27);
     }
     if(hiddenIce) return vec4(base,1.);
     float lineWidth=.005+px*.31;
@@ -838,8 +893,14 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
     float vein=(1.-smoothstep(.002,.012+px*.63,splinter))*
                smoothstep(.43,.82,strata.b)*(1.-smoothstep(.02,.23,fracture.z))*detail;
     float flecks=smoothstep(.72,.85,micro.a)*smoothstep(.57,.84,strata.b)*detail;
+    // Frozen sheets own their color. Native depth and real reflected
+    // geometry remain usable, but the old frozen diffuse cannot bleed in.
+    bool strataSheet=params[7].z>=2. && (kind<4.5 || abs(n.z)>.68);
     vec3 transmitted=base;
-    if(kind<4.5) {
+    if(strataSheet) {
+        float frostDepth=.65*strata.b+.35*grain.b-.5;
+        transmitted=(vec3(.32,.48,.59)+vec3(.16,.21,.23)*frostDepth)*(.24+.76*light);
+    } else if(kind<4.5) {
         // The frozen pool still has native translucent depth. Bend the
         // already-composited view below it by a few display pixels, without
         // pulling any foreground geometry through the ice or over the edge.
@@ -854,7 +915,7 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
     float luminance=dot(transmitted,vec3(.2126,.7152,.0722));
     vec3 transmission=mix(transmitted,vec3(luminance,luminance,luminance),kind<4.5 ? .46 : .13);
     transmission*=vec3(.74,.85,.93);
-    transmission+=vec3(.58,.87,1.)*glacial*(.75+.25*light);
+    transmission+=vec3(.65,.85,1.)*glacial*(.68+.22*light);
     // Slightly different fixed normals per plate. Keep a broad sky lobe
     // even at steep camera angles where reflected geometry leaves the view.
     vec2 tilt=(fracture.xy-.5)*.024+(grain.rg-.5)*.015;
@@ -891,13 +952,16 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
     float shine=pow(clamp(dot(normal,halfV),0.,1.),148.);
     float gloss=pow(clamp(dot(normal,halfV),0.,1.),48.);
     // Draw fracture detail after reflection so a hit cannot erase the ice.
-    color*=1.-.52*darkCrack;
-    color+=vec3(.65,.85,.97)*(edgeGlint*.49+trapped*.125+vein*.24+flecks*.10+gloss*.13+shine*.48)*light;
+    color*=1.-.068*darkCrack;
+    color+=vec3(.65,.85,.97)*(edgeGlint*.053+trapped*.079+vein*.027+flecks*.068+gloss*.13+shine*.48)*light;
     color+=waterLocalGlint(world,normal,v)*.93;
     // Keep native colored highlights without flooding the surrounding ice.
-    float red=smoothstep(.075,.29,base.r-max(base.g,base.b));
-    color=mix(color,base*.96+vec3(.39,.23,.28)*(edgeGlint*.12+shine*.35),red*.94);
-    color=mix(base,color,fade*.96);
+    float red=strataSheet ? 0. : smoothstep(.075,.29,base.r-max(base.g,base.b));
+    color=mix(color,base*.96+vec3(.39,.23,.28)*(edgeGlint*.019+shine*.35),red*.94);
+    if(strataSheet) {
+        // Fade into atmospheric color, never back into the legacy texture.
+        color=mix(params[6].rgb,color,fade);
+    } else color=mix(base,color,fade*.96);
     return vec4(clamp(color,0.,1.),1.);
 }
 )surface";

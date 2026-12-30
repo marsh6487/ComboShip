@@ -159,7 +159,7 @@ struct Eaves {
     }
 };
 inline FieldWater::Batch Lens(const FieldWater::ReceiverScissor& viewport, float rain, float seconds, bool flip,
-                              bool d3d) {
+                              bool d3d, float cutoff = -1.f) {
     FieldWater::Batch b;
     b.lightMode = true;
     b.params.fog[3] = -2.f;
@@ -193,6 +193,9 @@ inline FieldWater::Batch Lens(const FieldWater::ReceiverScissor& viewport, float
         const float cycle =
             seconds * (speck ? .28f + .13f * Random(n + 19) : .15f + .10f * Random(n + 19)) + Random(n + 31);
         const float phase = Fract(cycle);
+        const float rate = speck ? .28f + .13f * Random(n + 19) : .15f + .10f * Random(n + 19);
+        if (cutoff >= 0.f && seconds - phase / rate > cutoff)
+            continue;
         const uint32_t seed = Hash(n * 2137u + uint32_t(std::floor(cycle)) * 8191u);
         const float hold = .75f + .14f * Random(seed + 7);
         if (phase > hold || Random(seed + 5) > .12f + .88f * rain)

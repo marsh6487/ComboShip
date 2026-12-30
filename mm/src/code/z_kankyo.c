@@ -30,6 +30,7 @@ typedef struct {
 #include "BenPort.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
+#include "fast/DynamicRainHost.h"
 
 u8 D_801F4E30;
 u8 sInitSkyboxConfig;
@@ -2127,6 +2128,10 @@ f32 Environment_RandCentered(void) {
 }
 
 void Environment_DrawRainImpl(PlayState* play, View* view, GraphicsContext* gfxCtx) {
+    if (CVarGetInteger(FIELD_DYNAMIC_RAIN_CVAR, 1) && ((GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER) ||
+                                                       play->envCtx.precipitation[PRECIP_SNOW_CUR] != 0)) {
+        return;
+    }
     Player* player = GET_PLAYER(play);
     s32 i;
     u8 precip;
@@ -2164,6 +2169,17 @@ void Environment_DrawRainImpl(PlayState* play, View* view, GraphicsContext* gfxC
         }
     }
 
+    int dynamicRain;
+    OPEN_DISPS(gfxCtx);
+    dynamicRain = DynamicRain_Pack(play, view, &POLY_XLU_DISP, precip, play->envCtx.windDirection.x,
+                                   play->envCtx.windDirection.z);
+    if (dynamicRain) {
+        DynamicRain_Cover(&POLY_OPA_DISP);
+    }
+    CLOSE_DISPS(gfxCtx);
+    if (dynamicRain) {
+        return;
+    }
     OPEN_DISPS(gfxCtx);
 
     temp.x = view->at.x - view->eye.x;

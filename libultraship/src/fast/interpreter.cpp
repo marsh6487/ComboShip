@@ -12,6 +12,7 @@
 #endif
 
 #include "fast/MedallionField.h"
+#include "fast/FieldIceStrata.h"
 #include <any>
 #include <array>
 #include <map>
@@ -2212,6 +2213,10 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
 
             float fog_z = z * winv * mRsp->fog_mul + mRsp->fog_offset;
             fog_z = Ship::Math::clamp(fog_z, 0.0f, 255.0f);
+            // Preserve a fraction of distant native texture contrast where
+            // the legacy fog ramp saturates before the far shoreline.
+            if (mRoomHaze && fog_z > 140.f)
+                fog_z = 140.f + (fog_z - 140.f) * .51f;
             d->color.a = fog_z; // Use alpha variable to store fog factor
         } else {
             d->color.a = v->cn[3];
@@ -2997,11 +3002,10 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
 
     // Capture only static, real-depth opaque terrain. Draw normal material first;
     // the later private pass samples the completed opaque frame, including actors.
-    if (mFieldWetness.open && !mFbActive && !is_rect && !use_alpha && !useModelOpacity &&
-        !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
+    if (mFieldWetness.open && !mFbActive && !is_rect && (!use_alpha || mFieldWetness.materialMode == 4) &&
+        !useModelOpacity && !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
         (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
-        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
-        !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
+        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) && !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
         (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC && usedTextures[0] && primaryTexture) {
         auto& meta = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
         const unsigned family = mFieldWetness.MaterialFamily();
@@ -3010,11 +3014,20 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             meta.wetSurfaceMaterial =
                 init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
                      : 0;
-            meta.wetSurfaceFamily=family;
+            meta.wetSurfaceFamily = family;
         }
-        const unsigned material=meta.wetSurfaceMaterial;
-        if (mFieldWetness.Eligible(*v1,*v2,*v3,material) &&
-            mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
+        unsigned material = meta.wetSurfaceMaterial;
+        if (!material && mFieldWetness.materialMode == 4 && usedTextures[1]) {
+            const auto& second = mRdp->texture_tile[effective_tile[1]];
+            const auto& tex = mRdp->loaded_texture[second.tmem_index].raw_tex_metadata.resource;
+            const auto resource = tex ? tex->GetInitData() : nullptr;
+            if (resource)
+                material = FieldWetness::Material(resource->Path, 4);
+        }
+        if (!material && mFieldWetness.materialMode == 4 && FieldWetness::CavernFloor(*v1, *v2, *v3))
+            material = 6;
+        if (mFieldWetness.Eligible(*v1, *v2, *v3, material) &&
+            mFieldWetness.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
             auto& batch = mFieldWetness.batch;
             const size_t first = batch.vertices.size();
             const auto& scissor=mRenderingState.scissor;
@@ -3077,10 +3090,30 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         // Keep the stock records in the same batch for unsupported backends,
         // changed packs, invalid camera state and views from underneath.
         const auto init = primaryTexture ? primaryTexture->GetInitData() : nullptr;
-        float material = !is_rect && mRsp->modelview_matrix_stack_size ?
-            mFieldWater.Material(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
-                                 usedTextures[0] || usedTextures[1],
-                                 init ? std::string_view(init->Path) : std::string_view{}, !use_alpha) : -1.f;
+        float material =
+            !is_rect && mRsp->modelview_matrix_stack_size
+                ? mFieldWater.Material(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
+                                       usedTextures[0] || usedTextures[1],
+                                       init ? std::string_view(init->Path) : std::string_view{}, !use_alpha)
+                : -1.f;
+        if (mFieldWater.policy & FIELD_CAVERN_SHEETS) {
+            material = -1.f;
+            if (!is_rect && mRsp->modelview_matrix_stack_size && mFieldWater.ice) {
+                if ((usedTextures[0] || usedTextures[1]) && FieldWetness::CavernFloor(*v1, *v2, *v3))
+                    material = (mRdp->other_mode_l & Z_UPD) ? 6.f : 4.f;
+                for (int slot = 0; slot < 2 && material < 0.f; ++slot) {
+                    if (!usedTextures[slot])
+                        continue;
+                    const auto& tile = mRdp->texture_tile[effective_tile[slot]];
+                    const auto& texture = mRdp->loaded_texture[tile.tmem_index].raw_tex_metadata.resource;
+                    const auto info = texture ? texture->GetInitData() : nullptr;
+                    if (info && FieldWetness::CavernSheet(*v1, *v2, *v3, info->Path)) {
+                        material = (mRdp->other_mode_l & Z_UPD) ? 6.f : 4.f;
+                        break;
+                    }
+                }
+            }
+        }
         // Seasonal omission is independent of enhanced rendering support.
         // Do not suppress unrelated framebuffer, UI, or non-room triangles.
         if (material == -2.f) {
@@ -5817,51 +5850,71 @@ void Interpreter::DrawFieldGrass() {
     });
     submit();
     if (measuring) mFieldProbe.Note(0,RenderCostNow()-grassStart,generated);
-    if (started) mFieldProbe.grass = true;
+    if (started)
+        mFieldProbe.grass = true;
 }
 
-// The two authored slots may be identical, but replacements can supply
-// different patterns. Cache the pair per OoT resource manager, never per triangle.
+// Preserve the recording backend's injection point without depending on
+// whichever game currently owns the resource manager.
 static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
-    auto rm = Ship::CrossRMRegistry::Get("@oot");
-    if (!rm && Ship::Context::GetRawInstance())
-        rm = ActiveResMgr();
-    if (!rm)
-        return {};
-    static thread_local std::weak_ptr<Ship::ResourceManager> owner;
-    static thread_local std::shared_ptr<FieldWater::IceLayers> pair;
-    if (owner.lock() == rm)
-        return pair;
-    owner = rm;
-    pair.reset();
-    auto load = [&](const char* path) {
-        return std::dynamic_pointer_cast<Fast::Texture>(rm->LoadResourceProcess(path));
-    };
-    const auto a = load("__OTR__scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_009110");
-    const auto b = load("__OTR__scenes/nonmq/ice_doukutu_scene/ice_doukutu_room_1Tex_00BD30");
-    auto layers = std::make_shared<FieldWater::IceLayers>();
-    auto set = [&](unsigned index, const auto& t) {
-        if (!t || (t->Flags & TEX_FLAG_LOAD_AS_IMG))
-            return false;
-        const bool raw = t->Type == TextureType::RGBA32bpp || (t->Flags & TEX_FLAG_LOAD_AS_RAW);
-        return (raw || t->Type == TextureType::RGBA16bpp) &&
-               layers->Set(index, t->ImageData, t->ImageDataSize, t->Width, t->Height, raw);
-    };
-    if (set(0, a) && set(1, b))
-        pair = std::move(layers);
-    return pair;
+    return FieldWater::PreviewStrata();
 }
 
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
-    const auto& w=(*cmd0)->words;
+    const auto& w = (*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field >= FIELD_DYNAMIC_RAIN_BEGIN && field <= FIELD_DYNAMIC_RAIN_DRAW) {
+        auto& rain = gfx->mDynamicRain;
+        if (field == FIELD_DYNAMIC_RAIN_BEGIN)
+            rain.Begin(uint16_t(w.w0), uint32_t(w.w1));
+        else if (field == FIELD_DYNAMIC_RAIN_COLUMN)
+            rain.Add(uint16_t(w.w0), uint32_t(w.w1));
+        else if (!gfx->mFbActive && rain.active) {
+            auto& b = rain.batch;
+            b.lightMode = true;
+            b.rainOverlay = true;
+            b.seconds = (float(rain.tick % 240000u) + std::clamp(gfx->mInterpolationT, 0.f, 1.f)) * .05f;
+            if (gfx->mFieldWetness.frameRain > 0.f) {
+                b.seconds = gfx->mFieldWetness.frameRainSeconds;
+                rain.rain = gfx->mFieldWetness.frameRain;
+            }
+            const auto& v = gfx->mRdp->viewport;
+            const auto& r = gfx->mRdp->scissor;
+            if (b.Camera(gfx->mRsp->P_matrix, gfx->AdjXForAspectRatio(1.f), v, gfx->mRdp->fog_color)) {
+                const auto clip = gfx->mRapi->GetClipParameters();
+                rain.Build(float(int16_t(w.w1 >> 16)), float(int16_t(w.w1)), clip.invertY, clip.z_is_from_0_to_1,
+                           { int(r.x), int(r.y), int(r.width), int(r.height) });
+                if (!b.vertices.empty()) {
+                    gfx->Flush();
+                    gfx->mRapi->DrawFieldWater(b);
+                }
+            }
+        }
+        return false;
+    }
+    if (field == FIELD_ROOM_HAZE) {
+        gfx->mRoomHaze = (w.w0 & 1u) != 0;
+        return false;
+    }
+    if (field == FIELD_COVER_GRID || field == FIELD_COVER_HEIGHT) {
+        auto& wet = gfx->mFieldWetness;
+        if (wet.closed && wet.materialMode != 4) {
+            if (field == FIELD_COVER_GRID)
+                wet.batch.shelter.Begin(int16_t(w.w1 >> 16), int16_t(w.w1));
+            else
+                wet.batch.shelter.Column(uint16_t(w.w0), int16_t(w.w1));
+        }
+        return false;
+    }
     if (field == FIELD_RAIN_LENS) {
         if (!gfx->mFbActive && (w.w0 & 255u)) {
-            const auto& r=gfx->mRenderingState.viewport;
-            const auto clip=gfx->mRapi->GetClipParameters();
-            auto batch=FieldRain::Lens({int(r.x),int(r.y),int(r.width),int(r.height)},float(w.w0&255u)/255.f,
-                                       float(uint32_t(w.w1)%240000u)*.05f,clip.invertY,clip.z_is_from_0_to_1);
-            if(!batch.vertices.empty()) {
+            const auto& r = gfx->mRenderingState.viewport;
+            const auto clip = gfx->mRapi->GetClipParameters();
+            auto batch = FieldRain::Lens({ int(r.x), int(r.y), int(r.width), int(r.height) },
+                                         gfx->mDynamicRain.LensRain(uint32_t(w.w1), float(w.w0 & 255u) / 255.f),
+                                         float(uint32_t(w.w1) % 240000u) * .05f, clip.invertY, clip.z_is_from_0_to_1,
+                                         gfx->mDynamicRain.LensCutoff(uint32_t(w.w1)));
+            if (!batch.vertices.empty()) {
                 gfx->Flush();
                 gfx->mRapi->DrawFieldWater(batch);
             }
@@ -5910,27 +5963,40 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     }
     if (field >= 13 && field <= 19) {
         auto& wet = gfx->mFieldWetness;
-        if (field == 13) wet.Begin(uint16_t(w.w0),uint32_t(w.w1));
-        else if (field >= 14 && field <= 16) wet.Light(field,uint16_t(w.w0),uint32_t(w.w1));
-        else if (field == 17) wet.End();
-        else if (field == 19) wet.Floor(uint16_t(w.w0),int32_t(w.w1));
+        if (field == 13) {
+            wet.Begin(uint16_t(w.w0), uint32_t(w.w1));
+            // Integrate once for both the opaque rings and subsequent rain.
+            if (wet.frameRain > 0.f) {
+                wet.batch.seconds += std::clamp(gfx->mInterpolationT, 0.f, 1.f) * .05f;
+                wet.frameRainSeconds = wet.batch.seconds;
+            }
+        } else if (field >= 14 && field <= 16)
+            wet.Light(field, uint16_t(w.w0), uint32_t(w.w1));
+        else if (field == 17)
+            wet.End();
+        else if (field == 19)
+            wet.Floor(uint16_t(w.w0), int32_t(w.w1));
         else if (field == 18) {
             // Flush pending opaque actor triangles before taking the one snapshot.
             if (wet.Ready() && !gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) &&
                 wet.Viewport(gfx->mRenderingState.viewport)) {
                 gfx->Flush();
-                const bool measuring=gfx->mFieldProbe.Measuring();
-                const uint64_t start=measuring ? RenderCostNow() : 0;
-                if (wet.materialMode == 4)
+                const bool measuring = gfx->mFieldProbe.Measuring();
+                const uint64_t start = measuring ? RenderCostNow() : 0;
+                if (wet.materialMode == 4) {
                     wet.batch.iceLayers = CavernIceLayers();
+                    wet.batch.params.wetness[2] = 3.f;
+                }
                 gfx->mRapi->DrawFieldWater(wet.batch);
-                if (measuring) gfx->mFieldProbe.Note(2,RenderCostNow()-start,wet.batch.vertices.size()/3);
+                if (measuring)
+                    gfx->mFieldProbe.Note(2, RenderCostNow() - start, wet.batch.vertices.size() / 3);
             }
             if (!gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) && wet.Viewport(gfx->mRenderingState.viewport) &&
                 wet.RunoffReady()) {
                 gfx->Flush();
                 gfx->mRapi->DrawFieldWater(wet.runoff);
             }
+            gfx->mDynamicRain.Lamps(wet.batch.params, wet.lightFields);
             wet.ResetScope(); // Keep frame rain for subsequent translucent water.
         }
         return false;
@@ -5950,9 +6016,12 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
             gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
             gfx->mFieldFog.CopyLights(gfx->mFieldWater.params);
             gfx->mFieldWetness.CopyRain(gfx->mFieldWater);
-            if (gfx->mFieldWater.ice)
+            if (gfx->mFieldWater.ice) {
                 gfx->mFieldWater.iceLayers = CavernIceLayers();
-        } else gfx->mFieldWater.Reset();
+                gfx->mFieldWater.params.wetness[2] = 3.f;
+            }
+        } else
+            gfx->mFieldWater.Reset();
         return false;
     }
     if (gfx->mFieldGrass.Command(uint32_t(w.w0),uint32_t(w.w1))) gfx->DrawFieldGrass();
@@ -7604,6 +7673,8 @@ static void gfx_step(Interpreter* gfx) {
 }
 
 void Interpreter::SpReset() {
+    mRoomHaze = false;
+    mDynamicRain.ClearLamps();
     mFieldGrass.ResetScope();
     mFieldWater.Reset();
     mFieldWetness.Reset();

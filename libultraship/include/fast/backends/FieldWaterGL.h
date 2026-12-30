@@ -7,7 +7,7 @@ namespace Fast::FieldWater {
 struct GLPass {
     GLuint program = 0, fogProgram = 0, vao = 0, buffer = 0, fbo = 0, images[5]{};
     std::shared_ptr<const IceLayers> loadedIce{};
-    GLint params = -1, fogParams = -1;
+    GLint params = -1, fogParams = -1, coverLocation = -2;
     int width = 0, height = 0;
     bool failed = false, fogFailed = false, fogAllocated = false;
 
@@ -191,11 +191,18 @@ struct GLPass {
             u.wetness[2] = 2.f;
         if (b.LensMode() && !lens) u.fog[3]=-1.f;
         // Inverted GL targets flip clip Y but keep the viewport origin.
-        u.Target(float(w),float(h),false);
-        if (invertY) u.viewport[3]*=-1;
-        glUniform4fv(fog?fogParams:params,UniformCount,u.eyeTime);
-        glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER,buffer);
-        glBufferData(GL_ARRAY_BUFFER,b.vertices.size()*sizeof(Vertex),b.vertices.data(),GL_STREAM_DRAW);
+        u.Target(float(w), float(h), false);
+        if (invertY)
+            u.viewport[3] *= -1;
+        glUniform4fv(fog ? fogParams : params, UniformCount, u.eyeTime);
+        if (!fog) {
+            if (coverLocation == -2)
+                coverLocation = glGetUniformLocation(program, "coverData[0]");
+            glUniform4fv(coverLocation, b.shelter.origin[2] > 0.f ? 14 : 1, b.shelter.origin);
+        }
+        glBindVertexArray(vao);
+        glBindBuffer(GL_ARRAY_BUFFER, buffer);
+        glBufferData(GL_ARRAY_BUFFER, b.vertices.size() * sizeof(Vertex), b.vertices.data(), GL_STREAM_DRAW);
         if (b.receiverRanges.empty()) {
             glDrawArrays(GL_TRIANGLES, 0, GLsizei(b.vertices.size()));
         } else {

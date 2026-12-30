@@ -16,7 +16,7 @@
 #include "fast/backends/FieldWaterReplayDX11.h"
 
 namespace FieldWaterWarp {
-using Fast::FieldWater::Uniforms;
+using Fast::FieldWater::Upload;
 using Fast::FieldWater::Vertex;
 using Microsoft::WRL::ComPtr;
 using ThirdPersonReceiver::Height;
@@ -105,7 +105,7 @@ float4 NativePS(Input i) : SV_TARGET {
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     Check(device->CreateBuffer(&bd, nullptr, vb.GetAddressOf()), "vertex buffer");
     bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    bd.ByteWidth = sizeof(Uniforms);
+    bd.ByteWidth = sizeof(Upload);
     Check(device->CreateBuffer(&bd, nullptr, cb.GetAddressOf()), "constant buffer");
     auto upload = [&](ID3D11Buffer* dst, const void* data, size_t bytes) {
         D3D11_MAPPED_SUBRESOURCE m{};
@@ -321,9 +321,9 @@ float4 NativePS(Input i) : SV_TARGET {
                     D3D11_BOX rect{ UINT(box.x0), UINT(box.y0), 0, UINT(box.x1), UINT(box.y1), 1 };
                     ctx->CopySubresourceRegion(scene.Get(), 0, rect.left, rect.top, 0, color.Get(), 0, &rect);
                 }
-                auto u = fixture.receiver.params;
-                u.Target(float(targetWidth), float(targetHeight), true);
-                upload(cb.Get(), &u, sizeof(u));
+                Upload constants{ fixture.receiver.params, fixture.receiver.shelter };
+                constants.params.Target(float(targetWidth), float(targetHeight), true);
+                upload(cb.Get(), &constants, sizeof(constants));
                 ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), readDSV.Get());
                 ctx->OMSetDepthStencilState(depthRead.Get(), 0);
                 ctx->PSSetShader(ps.Get(), nullptr, 0);

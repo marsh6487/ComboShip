@@ -1,0 +1,208 @@
+#pragma once
+
+#include "fast/FieldRainRunoff.h"
+
+namespace Fast::FieldRain {
+inline constexpr float Streak = 17.f, Mist = 18.f;
+struct WeatherColumns {
+    static constexpr unsigned MaxColumns = 49, Sites = 9, MaxQuads = MaxColumns * Sites;
+    struct Column {
+        int16_t x, y, z;
+    };
+    std::array<Column, MaxColumns> columns{};
+    unsigned count = 0;
+    uint32_t tick = 0;
+    float rain = 0.f, lensRain = 0.f;
+    uint32_t shelterStart = 0;
+    bool sheltered = false, active = false;
+    FieldWater::Batch batch;
+    void Begin(unsigned flags, uint32_t now) {
+        const bool covered = (flags & 256u) != 0;
+        if (!active || now < tick || now - tick > 3) {
+            sheltered = false;
+            lensRain = 0.f;
+        }
+        rain = float(flags & 255u) / 255.f;
+        if (!covered)
+            lensRain = rain;
+        if (covered && !sheltered)
+            shelterStart = now;
+        if (covered && !active)
+            lensRain = 0.f;
+        sheltered = covered;
+        tick = now;
+        active = true;
+        count = 0;
+    }
+    float LensRain(uint32_t now, float native) const {
+        if (!active || now < tick || now - tick > 3 || !sheltered)
+            return native;
+        return lensRain;
+    }
+    float LensCutoff(uint32_t now) const {
+        if (!active || now < tick || now - tick > 3 || !sheltered)
+            return -1.f;
+        return float(shelterStart % 240000u) * .05f;
+    }
+    void Add(uint16_t height, uint32_t position) {
+        for (unsigned i = 0; i < count; ++i) {
+            if (columns[i].x == int16_t(position >> 16) && columns[i].z == int16_t(position)) {
+                columns[i].y = int16_t(height);
+                return;
+            }
+        }
+        if (count < MaxColumns)
+            columns[count++] = { int16_t(position >> 16), int16_t(height), int16_t(position) };
+    }
+    // The wet pass closes before translucent rain. Keep only complete lamps
+    // for one draw, never foot contacts or a previous room's lighting.
+    void Lamps(const FieldWater::Uniforms& wet, const std::array<uint8_t, 4>& fields) {
+        for (unsigned i = 0; i < 4; ++i) {
+            auto& dst = batch.params;
+            std::copy_n(wet.lightPosition[i], 4, dst.lightPosition[i]);
+            std::copy_n(wet.lightColor[i], 3, dst.lightColor[i]);
+            if (fields[i] != 7)
+                dst.lightPosition[i][3] = 0.f;
+        }
+    }
+    void ClearLamps() {
+        for (auto& lamp : batch.params.lightPosition)
+            lamp[3] = 0.f;
+    }
+    // Same hash and clock as the primary wetness shader rainStrike().
+    static float DropHash(float x, float y) {
+        float a = Fract(x * .1031f), b = Fract(y * .1030f), c = Fract(x * .0973f);
+        const float d = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
+        return Fract(((a + d) + (b + d)) * (c + d));
+    }
+    void Build(float wx, float wz, bool flip, bool d3d, FieldWater::ReceiverScissor scissor) {
+        auto& b = batch;
+        b.vertices.clear();
+        b.receiverRanges.clear();
+        if (rain < .025f || !count)
+            return;
+        const auto& u = b.params;
+        const float t = u.eyeTime[3];
+        b.vertices.reserve(MaxQuads * 6);
+        const Point right{ u.rightX[0], u.rightX[1], u.rightX[2] };
+        const Point up{ u.upY[0], u.upY[1], u.upY[2] };
+        // The two impact lattices are the ones in rainImpacts. Visit the
+        // primary lattice first so heavy weather never crowds it out.
+        auto ease = [](float x) {
+            x = std::clamp(x, 0.f, 1.f);
+            return x * x * (3.f - 2.f * x);
+        };
+        const float gust = .24f * std::sin(.87f * t) + .12f * std::sin(1.83f * t);
+        const float windX = std::clamp(wx * .011f, -1.7f, 1.7f) + gust;
+        const float windY = std::clamp(-wz * .011f, -1.7f, 1.7f) - gust * .36f;
+        for (int layer = 0; layer < (rain > .38f ? 2 : 1); ++layer) {
+            const bool fine = layer != 0;
+            const float strength = fine ? .76f * ease((rain - .38f) / .56f) : 1.f;
+            const float rate = fine ? 1.19f : 1.f;
+            const float now = t * rate * .91f;
+            for (unsigned i = 0; i < count; ++i) {
+                const auto& c = columns[i];
+                const bool receiver = c.y != -32768;
+                const float floor = receiver ? c.y / 60.f : u.eyeTime[2] - 3.f;
+                const float x = c.x / 60.f, y = -c.z / 60.f;
+                const float dx = x - u.eyeTime[0], dy = y - u.eyeTime[1];
+                if (dx * dx + dy * dy > 55.f || floor > u.eyeTime[2] + 5.f)
+                    continue;
+                const float sx = (fine ? (.8f * x - .6f * y) * 1.22f + 13.1f : x) * 1.58f;
+                const float sy = (fine ? (.6f * x + .8f * y) * 1.22f + 4.3f : y) * 1.58f;
+                // Include edge cells, then assign each actual hit to exactly
+                // one column. A rotated secondary cell can span two borders.
+                const float radius = fine ? 2.025f : 1.185f;
+                const int left = int(std::floor(sx - radius + .32f)), rightCell = int(std::floor(sx + radius - .32f));
+                const int low = int(std::floor(sy - radius + .32f)), high = int(std::floor(sy + radius - .32f));
+                for (int j = low; j <= high; ++j)
+                    for (int k = left; k <= rightCell; ++k) {
+                        const float cx = float(k), cy = float(j);
+                        const float clock = now + DropHash(cx + 5.f, cy + 91.f);
+                        const float age = Fract(clock) * 1.48f;
+                        const bool mist = age < .31f;
+                        if (mist && !receiver)
+                            continue;
+                        const float target = std::floor(clock) + (mist ? 0.f : 1.f);
+                        const float cycle = target - 256.f * std::floor(target / 256.f);
+                        const float kx = cx + cycle * 7.f, ky = cy + cycle * 19.f;
+                        const float seed = DropHash(kx + 19.f, ky + 24.f);
+                        const float live = ease((rain - seed + .12f) / .18f) * ease(rain / .14f);
+                        if (live <= .001f)
+                            continue;
+                        const float a = (cx + .32f + .36f * DropHash(kx, ky)) / 1.58f;
+                        const float b0 = (cy + .32f + .36f * DropHash(kx + 53.f, ky + 9.f)) / 1.58f;
+                        const float px = fine ? (.8f * (a - 13.1f) + .6f * (b0 - 4.3f)) / 1.22f : a;
+                        const float py = fine ? (-.6f * (a - 13.1f) + .8f * (b0 - 4.3f)) / 1.22f : b0;
+                        if (px < x - .75f || px >= x + .75f || py < y - .75f || py >= y + .75f)
+                            continue;
+                        const float size = DropHash(kx + 3.f, ky + 61.f);
+                        const float flight = (1.f - Fract(clock)) / (.91f * rate);
+                        const float speed = fine ? 4.2f + 2.3f * size : 5.4f + 3.5f * size;
+                        const float vx = windX + (.22f * seed - .11f), vy = windY + .14f * (size - .5f);
+                        const float life = age / .31f;
+                        const float rise = (.06f + .065f * size) * life * (2.f - life);
+                        Point p = mist ? Point{ px + vx * .055f * life, py + vy * .055f * life, floor + .018f + rise }
+                                       : Point{ px - vx * flight, py - vy * flight, floor + speed * flight };
+                        Point delta{ p[0] - u.eyeTime[0], p[1] - u.eyeTime[1], p[2] - u.eyeTime[2] };
+                        const float depth = Dot(delta, u.forwardLight);
+                        if (depth < .48f || depth > 13.f ||
+                            std::abs(Dot(delta, u.rightX) * u.rightX[3]) > depth + .55f ||
+                            std::abs(Dot(delta, u.upY) * u.upY[3]) > depth + .55f)
+                            continue;
+                        const float nearFade = ease((depth - .48f) / .76f);
+                        const float fade = nearFade * ease((10.f - depth) / 5.5f) * strength * live;
+                        // A short exposure integrates along velocity. Limit the
+                        // screen footprint of defocused drops close to the eye.
+                        const float blur = 1.f - ease((depth - .6f) / 1.6f);
+                        const float width = mist ? .044f + life * (.11f + .06f * size)
+                                                 : (.0026f + .0028f * size + .00185f * depth) * (1.f + .78f * blur);
+                        const float length = mist ? .038f + .085f * life : speed * (.023f + .015f * size);
+                        const float flash = .5f + .5f * std::sin(seed * 31.f + 2.8f * p[2] + t * 2.3f);
+                        // Resolve nearby point lighting once per visible drop.
+                        // Fractional class carries warmth without an extra stream.
+                        float illumination = 0.f, warmth = 0.f;
+                        for (unsigned l = 0; l < 4; ++l) {
+                            const auto& pos = u.lightPosition[l];
+                            if (pos[3] <= 0.f)
+                                continue;
+                            const float rx = p[0] - pos[0], ry = p[1] - pos[1], rz = p[2] - pos[2];
+                            const float atten = std::max(0.f, 1.f - (rx * rx + ry * ry + rz * rz) / (pos[3] * pos[3]));
+                            const auto& rgb = u.lightColor[l];
+                            illumination += atten * atten * (.3f * rgb[0] + .6f * rgb[1] + .1f * rgb[2]);
+                            warmth += atten * atten * (rgb[0] - rgb[2]);
+                        }
+                        const float tint = std::clamp(warmth, -1.f, 1.f);
+                        const float opacity = fade * (1.f + .58f * std::min(illumination, 1.f)) *
+                                              (mist ? (.49f + .23f * size) * (1.f - ease(life))
+                                                    : (.24f + .23f * size + .21f * flash) * (1.f - .56f * blur) *
+                                                          ease((age - .31f) / .14f));
+                        if (opacity < .006f)
+                            continue;
+                        if (b.vertices.size() >= MaxQuads * 6)
+                            return;
+                        std::array<FieldWater::Vertex, 4> quad;
+                        for (unsigned corner = 0; corner < 4; ++corner) {
+                            const float side = (corner == 0 || corner == 3) ? -1.f : 1.f, h = corner < 2 ? -1.f : 1.f;
+                            Point q = p;
+                            for (unsigned m = 0; m < 3; ++m)
+                                q[m] += side * width * right[m];
+                            if (mist) {
+                                for (unsigned m = 0; m < 3; ++m)
+                                    q[m] += h * length * up[m];
+                            } else {
+                                const float trail = (h + 1.f) * .5f * length;
+                                q[0] -= trail * vx / speed;
+                                q[1] -= trail * vy / speed;
+                                q[2] += trail;
+                            }
+                            quad[corner] = Project(u, q, { side, h, opacity }, flip, d3d);
+                            quad[corner].material = mist ? Mist + .5f * life : Streak + .44f * tint;
+                        }
+                        Quad(b, quad, scissor);
+                    }
+            }
+        }
+    }
+};
+} // namespace Fast::FieldRain

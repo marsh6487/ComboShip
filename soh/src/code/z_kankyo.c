@@ -16,6 +16,7 @@
 #include "soh/Enhancements/audio/SeasonWeather.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "fast/DynamicRainHost.h"
 
 // SOH [Unbound] World-unit fog / draw distance (extent.md). A lighting entry without world fog resolves to its
 // vanilla equivalent so mixed setups (day world-fog, night legacy) blend without reading unset fields.
@@ -1774,6 +1775,18 @@ void Environment_DrawRain(PlayState* play, View* view, GraphicsContext* gfxCtx) 
     GlobalOutdoorRain_RecordDraw(play, (play->cameraPtrs[0]->unk_14C & 0x100) != 0, play->envCtx.unk_EE[2],
                                  play->cameraPtrs[0]->eye.y, play->cameraPtrs[0]->waterYPos, view->eye.y);
     if (!(play->cameraPtrs[0]->unk_14C & 0x100) && (play->envCtx.unk_EE[2] == 0)) {
+        int dynamicRain;
+        OPEN_DISPS(gfxCtx);
+        dynamicRain = DynamicRain_Pack(play, view, &POLY_XLU_DISP, play->envCtx.unk_EE[1], play->envCtx.windDirection.x,
+                                       play->envCtx.windDirection.z);
+        if (dynamicRain) {
+            DynamicRain_Cover(&POLY_OPA_DISP);
+        }
+        CLOSE_DISPS(gfxCtx);
+        if (dynamicRain) {
+            FrameTiming_EndNamedSpan("weather", "rain_total", rainSpan);
+            return;
+        }
         OPEN_DISPS(gfxCtx);
 
         vec.x = view->lookAt.x - view->eye.x;

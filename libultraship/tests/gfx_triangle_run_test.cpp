@@ -2774,12 +2774,18 @@ static void fieldWetnessTest() {
                                  : test == 16 ? FieldWetness::OutdoorUnknown
                                               : 2),
                         "late-bound material identity cached for repeated terrain triangles");
+            float expectedWetTime = 6.f;
+#ifdef GFX_HAS_DYNAMIC_RAIN
+            // Rain and wet rings now share the interpolated frame clock.
+            if (test != 1 && test != 15)
+                expectedWetTime += std::clamp(g.mInterpolationT, 0.f, 1.f) * .05f;
+#endif
             require(f.backend.opaqueBeforeWet == 2 &&
                         f.backend.wetMaterial == (test == 14   ? 1.f
                                                   : test == 16 ? 3.f
                                                   : test == 5  ? 11.f
                                                                : 2.f) &&
-                        f.backend.wetParams.eyeTime[3] == 6.f,
+                        std::abs(f.backend.wetParams.eyeTime[3] - expectedWetTime) < 1e-6f,
                     "late pass after actor and original terrain");
             if(test==1 || test==11 || test==15)
                 require(f.backend.wetParams.lightPosition[0][0]==-1.f &&

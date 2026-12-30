@@ -35,3 +35,13 @@
 #define FIELD_WET_BUILDINGS_CVAR "gEnhancements.Graphics.DynamicBuildingWetness"
 #define FIELD_RAIN_LENS_CVAR "gEnhancements.Graphics.RainCameraDrops"
 #define FIELD_RAIN_LENS 46u
+
+// Shared dynamic rain column stream. No pointer payload or new display-list opcode.
+#define FIELD_ROOM_HAZE 52u
+#define FIELD_COVER_GRID 50u
+#define FIELD_COVER_HEIGHT 51u
+#define FIELD_CAVERN_SHEETS 16u
+#define FIELD_DYNAMIC_RAIN_BEGIN 47u
+#define FIELD_DYNAMIC_RAIN_COLUMN 48u
+#define FIELD_DYNAMIC_RAIN_DRAW 49u
+#define FIELD_DYNAMIC_RAIN_CVAR "gEnhancements.Graphics.DynamicRain"
