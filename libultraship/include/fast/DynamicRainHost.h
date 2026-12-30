@@ -42,7 +42,9 @@ static inline void DynamicRain_Cover(Gfx** cursor) {
     }
 }
 
-static int DynamicRain_Pack(PlayState* play, View* view, Gfx** cursor, unsigned density, float wx, float wz) {
+// Native hosts supply their scene ID; OoT and MM use different PlayState field names.
+static int DynamicRain_Pack(PlayState* play, int scene, View* view, Gfx** cursor, unsigned density, float wx,
+                            float wz) {
     if (!density || !CVarGetInteger(FIELD_DYNAMIC_RAIN_CVAR, 1))
         return 0;
     const float x = view->eye.x, z = view->eye.z, y = view->eye.y;
@@ -50,13 +52,13 @@ static int DynamicRain_Pack(PlayState* play, View* view, Gfx** cursor, unsigned 
         return 0;
     const int gx = (int)floorf(x / RAIN_CELL), gz = (int)floorf(z / RAIN_CELL);
     const u32 frame = play->state.frames;
-    const int reset = sDynamicRain.play != play || sDynamicRain.scene != play->sceneNum ||
+    const int reset = sDynamicRain.play != play || sDynamicRain.scene != scene ||
                       sDynamicRain.room != play->roomCtx.curRoom.num || frame < sDynamicRain.frame ||
                       frame - sDynamicRain.frame > 3 || abs(gx - sDynamicRain.x) >= RAIN_GRID ||
                       abs(gz - sDynamicRain.z) >= RAIN_GRID;
     if (reset) {
         sDynamicRain.play = play;
-        sDynamicRain.scene = play->sceneNum;
+        sDynamicRain.scene = scene;
         sDynamicRain.room = play->roomCtx.curRoom.num;
         sDynamicRain.row = 0;
         for (int i = 0; i < RAIN_GRID * RAIN_GRID; ++i)

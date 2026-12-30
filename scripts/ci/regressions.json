@@ -1708,7 +1708,7 @@
     "suite": "render",
     "origin": "gate",
     "name": "Dynamic rain, collision shelter and frozen-sheet geometry",
-    "run": "cc -std=c11 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_host_test.c -lm -o \"$RUNNER_TEMP/dynamic_rain_host\"\n\"$RUNNER_TEMP/dynamic_rain_host\"\nc++ -std=c++20 -O2 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_test.cpp -o \"$RUNNER_TEMP/dynamic_rain_geometry\"\n(cd \"$RUNNER_TEMP\" && ./dynamic_rain_geometry)"
+    "run": "cc -std=c11 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_host_test.c -lm -o \"$RUNNER_TEMP/dynamic_rain_host\"\n\"$RUNNER_TEMP/dynamic_rain_host\"\ncc -std=c11 -DDYNAMIC_RAIN_TEST_MM -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_host_test.c -lm -o \"$RUNNER_TEMP/dynamic_rain_host_mm\"\n\"$RUNNER_TEMP/dynamic_rain_host_mm\"\nc++ -std=c++20 -O2 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_test.cpp -o \"$RUNNER_TEMP/dynamic_rain_geometry\"\n(cd \"$RUNNER_TEMP\" && ./dynamic_rain_geometry)"
   },
   {
     "suite": "render",

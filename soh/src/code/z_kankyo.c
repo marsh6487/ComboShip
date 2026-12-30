@@ -1777,8 +1777,8 @@ void Environment_DrawRain(PlayState* play, View* view, GraphicsContext* gfxCtx) 
     if (!(play->cameraPtrs[0]->unk_14C & 0x100) && (play->envCtx.unk_EE[2] == 0)) {
         int dynamicRain;
         OPEN_DISPS(gfxCtx);
-        dynamicRain = DynamicRain_Pack(play, view, &POLY_XLU_DISP, play->envCtx.unk_EE[1], play->envCtx.windDirection.x,
-                                       play->envCtx.windDirection.z);
+        dynamicRain = DynamicRain_Pack(play, play->sceneNum, view, &POLY_XLU_DISP, play->envCtx.unk_EE[1],
+                                       play->envCtx.windDirection.x, play->envCtx.windDirection.z);
         if (dynamicRain) {
             DynamicRain_Cover(&POLY_OPA_DISP);
         }

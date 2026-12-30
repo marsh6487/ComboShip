@@ -2171,7 +2171,7 @@ void Environment_DrawRainImpl(PlayState* play, View* view, GraphicsContext* gfxC
 
     int dynamicRain;
     OPEN_DISPS(gfxCtx);
-    dynamicRain = DynamicRain_Pack(play, view, &POLY_XLU_DISP, precip, play->envCtx.windDirection.x,
+    dynamicRain = DynamicRain_Pack(play, play->sceneId, view, &POLY_XLU_DISP, precip, play->envCtx.windDirection.x,
                                    play->envCtx.windDirection.z);
     if (dynamicRain) {
         DynamicRain_Cover(&POLY_OPA_DISP);
