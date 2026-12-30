@@ -18,6 +18,7 @@ typedef struct {
     float wetness;
     u8 rain;
 } WetState;
+extern u16 MmStormLight(const PlayState* play);
 static WetState sState;
 static FieldWetContactState sWetContact;
 static FieldFogHostState sFieldFog;
@@ -272,8 +273,15 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
         gSPFieldGrass((*cursor)++, 9, mode, play->sceneId);
     }
     const int ground = Eligible(play), buildings = BuildingEligible(play);
-    if (!cursor || !*cursor || (!ground && !buildings) || sState.owner != play || sState.scene != play->sceneId ||
-        sState.room != play->roomCtx.curRoom.num) {
+    const int lighting = CVarGetInteger(FIELD_SCENE_LIGHT_CVAR, 0) && play && GET_PLAYER(play) &&
+                         gSaveContext.gameMode == GAMEMODE_NORMAL && play->gameOverCtx.state == GAMEOVER_INACTIVE &&
+                         play->roomCtx.curRoom.num >= 0 && play->transitionTrigger == TRANS_TRIGGER_OFF &&
+                         play->transitionMode == TRANS_MODE_OFF && play->activeCamId >= 0 &&
+                         play->activeCamId < NUM_CAMS && GET_ACTIVE_CAM(play) &&
+                         !(GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER);
+    const int film = ground || buildings;
+    if (!cursor || !*cursor || (!film && !lighting) ||
+        (film && (sState.owner != play || sState.scene != play->sceneId || sState.room != play->roomCtx.curRoom.num))) {
         return false;
     }
     s32 floor = 0;
@@ -282,17 +290,21 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
     }
     ChosenLight lights[MM_WET_SURFACE_LIGHTS];
     NearbyLights(play, lights);
-    const u16 wet = (u16)lroundf(sState.wetness * 255.0f);
-    if (wet == 0 && sState.rain == 0 && !lights[0].point) {
+    const u16 wet = film ? (u16)lroundf(sState.wetness * 255.0f) : 0;
+    const u16 rain = film ? sState.rain : 0;
+    if (wet == 0 && rain == 0 && !lights[0].point) {
         return false;
     }
-    gSPFieldGrass((*cursor)++, 13, wet | ((u16)sState.rain << 8), sState.ticks60 / 3);
+    gSPFieldGrass((*cursor)++, 13, wet | (rain << 8), film ? sState.ticks60 / 3 : play->gameplayFrames);
     const u16 mode = ground && NaturallyDamp(play->sceneId) ? 6 : MMFieldEffects_IsClockTown(play->sceneId) ? 1 : 2;
     const u16 receiverFlags =
         (mode < 4 || (mode == 6 && buildings))
             ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) | (buildings ? FIELD_WET_BUILDINGS : 0)
             : 0;
-    gSPFieldGrass((*cursor)++, 19, mode | receiverFlags, (u32)floor);
+    const u16 strike = mode < 4 ? (u16)(MmStormLight(play) << FIELD_STORM_SHIFT) : 0;
+    gSPFieldGrass((*cursor)++, 19,
+                  mode | receiverFlags | strike | (lighting && lights[0].point && mode < 4 ? FIELD_SCENE_LIGHT : 0),
+                  (u32)floor);
     for (unsigned i = 0; ground && i < 2; ++i) {
         const FieldWetImpact* impact = &sWetContact.impact[i];
         const unsigned age = FieldWetContact_Age(impact, sState.ticks60 / 3);
@@ -344,7 +356,8 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
     const u16 rain = cold ? 0 : Rain(play);
     gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
     gSPFieldGrass((*cursor)++, 27, (u16)(s16)position.x, PackPair((s16)position.y, (s16)position.z));
-    gSPFieldGrass((*cursor)++, 28, cold ? 3 : 1, ((u32)(u16)play->sceneId << 16) | (u16)play->roomCtx.curRoom.num);
+    gSPFieldGrass((*cursor)++, 28, (cold ? 3 : 1) | (MmStormLight(play) << FIELD_STORM_SHIFT),
+                  ((u32)(u16)play->sceneId << 16) | (u16)play->roomCtx.curRoom.num);
     ChosenLight lights[MM_WET_SURFACE_LIGHTS];
     NearbyLights(play, lights);
     for (u16 i = 0; i < MM_WET_SURFACE_LIGHTS; ++i) {

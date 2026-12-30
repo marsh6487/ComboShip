@@ -116,14 +116,16 @@ int main() {
       "Input Viewer Settings", "Item Tracker Settings##MM",
       "Time Splits Settings Window", "Configure Controller",
       "2S2H Input Editor"};
-  const std::vector<std::string> recovery = {"FileBrowser",
-                                             "Modal Window",
-                                             "Modal Window##MM",
-                                             "2ship (MM)",
-                                             "OoT Current Season Graphic",
-                                             "MM Current Season Graphic",
-                                             "OoT Song Event Markers",
-                                             "MM Song Event Markers"};
+  const std::vector<std::string> recovery = { "FileBrowser",
+                                              "Modal Window",
+                                              "Modal Window##MM",
+                                              "2ship (MM)",
+                                              "OoT Current Season Graphic",
+                                              "MM Current Season Graphic",
+                                              "OoT Song Event Markers",
+                                              "MM Song Event Markers",
+                                              "OoT Pickup Counter",
+                                              "MM Pickup Counter" };
   for (const auto &group : {passive, settings, recovery})
     for (const auto &name : group)
       gui->mGuiWindows[name] = std::make_shared<Ship::GuiWindow>();

@@ -156,8 +156,8 @@ struct WeatherColumns {
                         // screen footprint of defocused drops close to the eye.
                         const float blur = 1.f - ease((depth - .6f) / 1.6f);
                         const float width = mist ? .044f + life * (.11f + .06f * size)
-                                                 : (.0026f + .0028f * size + .00185f * depth) * (1.f + .78f * blur);
-                        const float length = mist ? .038f + .085f * life : speed * (.023f + .015f * size);
+                                                 : (.0017f + .0018f * size + .00140f * depth) * (1.f + .42f * blur);
+                        const float length = mist ? .038f + .085f * life : speed * (.031f + .019f * size);
                         const float flash = .5f + .5f * std::sin(seed * 31.f + 2.8f * p[2] + t * 2.3f);
                         // Resolve nearby point lighting once per visible drop.
                         // Fractional class carries warmth without an extra stream.

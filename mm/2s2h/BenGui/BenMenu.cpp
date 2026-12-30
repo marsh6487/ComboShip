@@ -1951,6 +1951,11 @@ void BenMenu::AddEnhancements() {
         .CVar("gEnhancements.Graphics.FieldWater.Light")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Keep animated water and glints. Skips reflections, refraction and shoreline foam for performance."));
+    AddWidget(path, "Dynamic Scene Lighting", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicSceneLighting")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Cast colored light from nearby lamps, torches and moving lights onto supported floors, walls and roofs, "
+            "even in dry weather."));
     AddWidget(path, "Dynamic Surface Wetness", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.DynamicSurfaceWetness")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

@@ -219,6 +219,9 @@ extern "C" f32 BgCheck_EntityRaycastFloor5(CollisionContext*, CollisionPoly**, s
 namespace SongMarkerHost {
 using MmSceneEntry::RoomReady;
 using MmSceneEntry::IsWalkingIn;
+bool AllowsWorldMarkerMessage(const PlayState* play) {
+    return play->msgCtx.msgMode == MSGMODE_NONE || MmSceneEntry::IsPassiveLocationTitle(play);
+}
 bool IsEntranceWalk(const PlayState* state, const Player* link) { return IsWalkingIn(state, link); }
 bool IsEnabled() { return false; }
 bool IsForeground() { return true; }

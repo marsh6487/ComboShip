@@ -2343,7 +2343,24 @@ void Environment_DrawSkyboxFilters(PlayState* play) {
     }
 }
 
+// Capture only strikes the environment actually draws, including the
+// enhanced weather channel. Multiple flashes in a frame share one peak.
+static u8 sVisibleStrike;
+static const PlayState* sStrikeOwner;
+static u32 sStrikeFrame;
+
+u16 MmStormLight(const PlayState* play) {
+    if (play != sStrikeOwner || play->state.frames != sStrikeFrame)
+        return 0;
+    return (u16)((MIN(sVisibleStrike, 200) * 31u + 100u) / 200u);
+}
+
 void Environment_DrawLightningFlash(PlayState* play, u8 red, u8 green, u8 blue, u8 alpha) {
+    if (sStrikeOwner != play || sStrikeFrame != play->state.frames)
+        sVisibleStrike = 0;
+    sStrikeOwner = play;
+    sStrikeFrame = play->state.frames;
+    sVisibleStrike = MAX(sVisibleStrike, alpha);
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL57_Opa(play->state.gfxCtx);
@@ -2354,6 +2371,7 @@ void Environment_DrawLightningFlash(PlayState* play, u8 red, u8 green, u8 blue, 
 }
 
 void Environment_UpdateLightningStrike(PlayState* play) {
+    sVisibleStrike = 0;
     if (play->envCtx.lightningState != LIGHTNING_OFF) {
         switch (gLightningStrike.state) {
             case LIGHTNING_STRIKE_WAIT:

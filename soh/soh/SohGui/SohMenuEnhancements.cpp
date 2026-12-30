@@ -1351,6 +1351,12 @@ void SohMenu::AddMenuEnhancements() {
         .Options(
             CheckboxOptions().DefaultValue(false).Tooltip("Keep animated water and sun glints. Skips reflections, "
                                                           "refraction and shoreline foam for better performance."));
+    AddWidget(path, "Dynamic Scene Lighting", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicSceneLighting")
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Cast colored light from nearby lamps, torches and moving lights onto supported floors, walls and roofs, "
+            "even in dry weather."));
     AddWidget(path, "Dynamic Surface Wetness", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DynamicSurfaceWetness"))
         .RaceDisable(false)

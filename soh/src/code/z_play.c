@@ -75,6 +75,7 @@ UNK_TYPE D_8012D1F4 = 0; // unused
 Input* D_8012D1F8 = NULL;
 
 PlayState* gPlayState;
+extern u16 OotStormLight(const PlayState* play);
 static OotSurfaceWetnessState sSurfaceWetness;
 static FieldWetContactState sWetContact;
 static FieldFogHostState sFieldFog;
@@ -1777,7 +1778,9 @@ static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
                            GET_ACTIVE_CAM(play) != NULL && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
     const bool ground = SurfaceWetness_Enabled(play);
     const bool buildings = BuildingWetness_Enabled(play);
-    if (!cavernIce && !ground && !buildings)
+    const bool lighting = CVarGetInteger(FIELD_SCENE_LIGHT_CVAR, 0) && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+                          GET_PLAYER(play) && GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+    if (!cavernIce && !ground && !buildings && !lighting)
         return false;
     Player* player = GET_PLAYER(play);
     f32 floor = player->actor.floorHeight;
@@ -1787,17 +1790,20 @@ static bool SurfaceWetness_Begin(PlayState* play, Gfx** cursor) {
         return false;
     const LightPoint* lamps[4] = { NULL, NULL, NULL, NULL };
     Environment_NearbyLights(play, lamps);
-    if (!cavernIce && !(OotSurfaceWetness_Packet(&sSurfaceWetness) & 255) && !lamps[0])
+    const u16 film = (ground || buildings) ? OotSurfaceWetness_Packet(&sSurfaceWetness) : 0;
+    if (!cavernIce && !(film & 255) && !lamps[0])
         return false;
-    gSPFieldGrass((*cursor)++, 13, cavernIce ? 255 : OotSurfaceWetness_Packet(&sSurfaceWetness),
-                  cavernIce ? play->gameplayFrames : sSurfaceWetness.tick);
+    gSPFieldGrass((*cursor)++, 13, cavernIce ? 255 : film, cavernIce ? play->gameplayFrames : sSurfaceWetness.tick);
     const u16 mode = cavernIce                              ? 4
                      : SurfaceWetness_Damp(play->sceneNum)  ? 5
                      : SurfaceWetness_Urban(play->sceneNum) ? 3
                                                             : 0;
     const u16 receiverFlags =
         mode < 4 ? FIELD_WET_EXPLICIT | (ground ? FIELD_WET_GROUND : 0) | (buildings ? FIELD_WET_BUILDINGS : 0) : 0;
-    gSPFieldGrass((*cursor)++, 19, mode | receiverFlags, (s32)floor);
+    const u16 strike = mode < 4 ? (u16)(OotStormLight(play) << FIELD_STORM_SHIFT) : 0;
+    gSPFieldGrass((*cursor)++, 19,
+                  mode | receiverFlags | strike | (lighting && lamps[0] && mode < 4 ? FIELD_SCENE_LIGHT : 0),
+                  (s32)floor);
     if (ground && !cavernIce && sWetContact.owner == play && sWetContact.scene == play->sceneNum &&
         sWetContact.room == play->roomCtx.curRoom.num) {
         for (unsigned i = 0; i < 2; ++i) {
@@ -1836,10 +1842,9 @@ static bool DynamicFog_Begin(PlayState* play, Gfx** cursor) {
     const u16 rain = density >= 30 ? 255 : density * 255 / 30;
     gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
     FieldGrass_Point((*cursor)++, 27, position);
-    gSPFieldGrass((*cursor)++, 28,
-                  cavern ? 6
-                  : cold ? 2
-                         : 0,
+    const u16 fogProfile = cavern ? 6 : cold ? 2 : 0;
+    const u16 storm = cavern ? 0 : (u16)(OotStormLight(play) << FIELD_STORM_SHIFT);
+    gSPFieldGrass((*cursor)++, 28, fogProfile | storm,
                   ((u32)(u16)play->sceneNum << 16) | (u16)play->roomCtx.curRoom.num);
     const LightPoint* lamps[4] = { NULL, NULL, NULL, NULL };
     Environment_NearbyLights(play, lamps);

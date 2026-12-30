@@ -1071,12 +1071,33 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
                             }
                         }
 
+                        // Authored outdoor rooms may only supply the four
+                        // clear-weather palettes. Keep the rain sky, but never
+                        // index absent storm lighting presets.
+                        const s32 rainPaletteGuard =
+                            (play->sceneNum == SCENE_LAKE_HYLIA || play->sceneNum == SCENE_GERUDO_VALLEY) &&
+                            GlobalOutdoorRain_HasRainIntent() && envCtx->numLightSettings >= 4 &&
+                            play->csCtx.state == CS_STATE_IDLE;
+                        const u8 clear0 = D_8011FB48[0][i].unk_04;
+                        const u8 clear1 = D_8011FB48[0][i].unk_05;
+                        const u8 idxA0 = rainPaletteGuard && TIME_ENTRY_1F.unk_04 >= envCtx->numLightSettings
+                                             ? clear0
+                                             : TIME_ENTRY_1F.unk_04;
+                        const u8 idxA1 = rainPaletteGuard && TIME_ENTRY_1F.unk_05 >= envCtx->numLightSettings
+                                             ? clear1
+                                             : TIME_ENTRY_1F.unk_05;
+                        const u8 idxB0 = rainPaletteGuard && TIME_ENTRY_20.unk_04 >= envCtx->numLightSettings
+                                             ? clear0
+                                             : TIME_ENTRY_20.unk_04;
+                        const u8 idxB1 = rainPaletteGuard && TIME_ENTRY_20.unk_05 >= envCtx->numLightSettings
+                                             ? clear1
+                                             : TIME_ENTRY_20.unk_05;
                         for (j = 0; j < 3; j++) {
                             // blend ambient color
-                            blend8[0] = LERP(lightSettingsList[TIME_ENTRY_1F.unk_04].ambientColor[j],
-                                             lightSettingsList[TIME_ENTRY_1F.unk_05].ambientColor[j], sp8C);
-                            blend8[1] = LERP(lightSettingsList[TIME_ENTRY_20.unk_04].ambientColor[j],
-                                             lightSettingsList[TIME_ENTRY_20.unk_05].ambientColor[j], sp8C);
+                            blend8[0] = LERP(lightSettingsList[idxA0].ambientColor[j],
+                                             lightSettingsList[idxA1].ambientColor[j], sp8C);
+                            blend8[1] = LERP(lightSettingsList[idxB0].ambientColor[j],
+                                             lightSettingsList[idxB1].ambientColor[j], sp8C);
                             *(envCtx->lightSettings.ambientColor + j) = LERP(blend8[0], blend8[1], sp88);
                         }
 
@@ -1095,49 +1116,47 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
 
                         for (j = 0; j < 3; j++) {
                             // blend light1Color
-                            blend8[0] = LERP(lightSettingsList[TIME_ENTRY_1F.unk_04].light1Color[j],
-                                             lightSettingsList[TIME_ENTRY_1F.unk_05].light1Color[j], sp8C);
-                            blend8[1] = LERP(lightSettingsList[TIME_ENTRY_20.unk_04].light1Color[j],
-                                             lightSettingsList[TIME_ENTRY_20.unk_05].light1Color[j], sp8C);
+                            blend8[0] = LERP(lightSettingsList[idxA0].light1Color[j],
+                                             lightSettingsList[idxA1].light1Color[j], sp8C);
+                            blend8[1] = LERP(lightSettingsList[idxB0].light1Color[j],
+                                             lightSettingsList[idxB1].light1Color[j], sp8C);
                             *(envCtx->lightSettings.light1Color + j) = LERP(blend8[0], blend8[1], sp88);
 
                             // blend light2Color
-                            blend8[0] = LERP(lightSettingsList[TIME_ENTRY_1F.unk_04].light2Color[j],
-                                             lightSettingsList[TIME_ENTRY_1F.unk_05].light2Color[j], sp8C);
-                            blend8[1] = LERP(lightSettingsList[TIME_ENTRY_20.unk_04].light2Color[j],
-                                             lightSettingsList[TIME_ENTRY_20.unk_05].light2Color[j], sp8C);
+                            blend8[0] = LERP(lightSettingsList[idxA0].light2Color[j],
+                                             lightSettingsList[idxA1].light2Color[j], sp8C);
+                            blend8[1] = LERP(lightSettingsList[idxB0].light2Color[j],
+                                             lightSettingsList[idxB1].light2Color[j], sp8C);
                             *(envCtx->lightSettings.light2Color + j) = LERP(blend8[0], blend8[1], sp88);
                         }
 
                         // blend fogColor
                         for (j = 0; j < 3; j++) {
-                            blend8[0] = LERP(lightSettingsList[TIME_ENTRY_1F.unk_04].fogColor[j],
-                                             lightSettingsList[TIME_ENTRY_1F.unk_05].fogColor[j], sp8C);
-                            blend8[1] = LERP(lightSettingsList[TIME_ENTRY_20.unk_04].fogColor[j],
-                                             lightSettingsList[TIME_ENTRY_20.unk_05].fogColor[j], sp8C);
+                            blend8[0] =
+                                LERP(lightSettingsList[idxA0].fogColor[j], lightSettingsList[idxA1].fogColor[j], sp8C);
+                            blend8[1] =
+                                LERP(lightSettingsList[idxB0].fogColor[j], lightSettingsList[idxB1].fogColor[j], sp8C);
                             *(envCtx->lightSettings.fogColor + j) = LERP(blend8[0], blend8[1], sp88);
                         }
 
-                        blend16[0] = LERP16((lightSettingsList[TIME_ENTRY_1F.unk_04].fogNear & 0x3FF),
-                                            (lightSettingsList[TIME_ENTRY_1F.unk_05].fogNear & 0x3FF), sp8C);
-                        blend16[1] = LERP16(lightSettingsList[TIME_ENTRY_20.unk_04].fogNear & 0x3FF,
-                                            lightSettingsList[TIME_ENTRY_20.unk_05].fogNear & 0x3FF, sp8C);
+                        blend16[0] = LERP16((lightSettingsList[idxA0].fogNear & 0x3FF),
+                                            (lightSettingsList[idxA1].fogNear & 0x3FF), sp8C);
+                        blend16[1] = LERP16(lightSettingsList[idxB0].fogNear & 0x3FF,
+                                            lightSettingsList[idxB1].fogNear & 0x3FF, sp8C);
 
                         envCtx->lightSettings.fogNear = LERP16(blend16[0], blend16[1], sp88);
 
-                        blend16[0] = LERP16(lightSettingsList[TIME_ENTRY_1F.unk_04].fogFar,
-                                            lightSettingsList[TIME_ENTRY_1F.unk_05].fogFar, sp8C);
-                        blend16[1] = LERP16(lightSettingsList[TIME_ENTRY_20.unk_04].fogFar,
-                                            lightSettingsList[TIME_ENTRY_20.unk_05].fogFar, sp8C);
+                        blend16[0] = LERP16(lightSettingsList[idxA0].fogFar, lightSettingsList[idxA1].fogFar, sp8C);
+                        blend16[1] = LERP16(lightSettingsList[idxB0].fogFar, lightSettingsList[idxB1].fogFar, sp8C);
 
                         envCtx->lightSettings.fogFar = LERP16(blend16[0], blend16[1], sp88);
 
                         // SOH [Unbound] world-unit fog / draw distance follow the same two-level blend
                         {
-                            const EnvLightSettings* a0 = &lightSettingsList[TIME_ENTRY_1F.unk_04];
-                            const EnvLightSettings* a1 = &lightSettingsList[TIME_ENTRY_1F.unk_05];
-                            const EnvLightSettings* b0 = &lightSettingsList[TIME_ENTRY_20.unk_04];
-                            const EnvLightSettings* b1 = &lightSettingsList[TIME_ENTRY_20.unk_05];
+                            const EnvLightSettings* a0 = &lightSettingsList[idxA0];
+                            const EnvLightSettings* a1 = &lightSettingsList[idxA1];
+                            const EnvLightSettings* b0 = &lightSettingsList[idxB0];
+                            const EnvLightSettings* b1 = &lightSettingsList[idxB1];
                             WorldFogParams a = Environment_LerpWorldFogParams(Environment_ResolveWorldFog(a0),
                                                                               Environment_ResolveWorldFog(a1), sp8C);
                             WorldFogParams b = Environment_LerpWorldFogParams(Environment_ResolveWorldFog(b0),
@@ -1154,6 +1173,21 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
                             // "Palette setting = [] Last palette number = []"
                             osSyncPrintf(VT_COL(RED, WHITE) "\n設定パレット＝[%d] 最後パレット番号＝[%d]\n" VT_RST,
                                          TIME_ENTRY_20.unk_05, envCtx->numLightSettings - 1);
+                        }
+                        if (rainPaletteGuard) {
+                            // Preserve diffuse sky fill, not artificial daytime
+                            // brightness. The reference follows the native clock.
+                            for (j = 0; j < 3; j++) {
+                                u8 clearAmbient = LERP(lightSettingsList[clear0].ambientColor[j],
+                                                       lightSettingsList[clear1].ambientColor[j], sp8C);
+                                u8 clearFog = LERP(lightSettingsList[clear0].fogColor[j],
+                                                   lightSettingsList[clear1].fogColor[j], sp8C);
+                                u8 ambientFloor = (u8)(clearAmbient * 0.68f);
+                                u8 fogFloor = (u8)(clearFog * 0.60f);
+                                envCtx->lightSettings.ambientColor[j] =
+                                    MAX(envCtx->lightSettings.ambientColor[j], ambientFloor);
+                                envCtx->lightSettings.fogColor[j] = MAX(envCtx->lightSettings.fogColor[j], fogFloor);
+                            }
                         }
                         break;
                     }
@@ -1958,7 +1992,24 @@ void Environment_DrawSkyboxFilters(PlayState* play) {
     }
 }
 
+// Capture only strikes the environment actually draws, including the
+// enhanced weather channel. Multiple flashes in a frame share one peak.
+static u8 sVisibleStrike;
+static const PlayState* sStrikeOwner;
+static u32 sStrikeFrame;
+
+u16 OotStormLight(const PlayState* play) {
+    if (play != sStrikeOwner || play->state.frames != sStrikeFrame)
+        return 0;
+    return (u16)((MIN(sVisibleStrike, 200) * 31u + 100u) / 200u);
+}
+
 void Environment_DrawLightningFlash(PlayState* play, u8 red, u8 green, u8 blue, u8 alpha) {
+    if (sStrikeOwner != play || sStrikeFrame != play->state.frames)
+        sVisibleStrike = 0;
+    sStrikeOwner = play;
+    sStrikeFrame = play->state.frames;
+    sVisibleStrike = MAX(sVisibleStrike, alpha);
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_57Opa(play->state.gfxCtx);
@@ -1969,6 +2020,7 @@ void Environment_DrawLightningFlash(PlayState* play, u8 red, u8 green, u8 blue, 
 }
 
 void Environment_UpdateLightningStrike(PlayState* play) {
+    sVisibleStrike = 0;
     if (play->envCtx.lightningMode != LIGHTNING_MODE_OFF) {
         switch (gLightningStrike.state) {
             case LIGHTNING_STRIKE_WAIT: {

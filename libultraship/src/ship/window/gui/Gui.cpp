@@ -217,6 +217,9 @@ static bool GuiWindowAllowedWhenUiHidden(const std::string& name, bool menuVisib
         // Their shared draw code still enforces gameplay, discovery and visibility rules.
         return true;
     }
+    if (name == "OoT Pickup Counter" || name == "MM Pickup Counter") {
+        return true; // Transient consumable receipts, independently enabled.
+    }
     if (name == "2ship (MM)") {
         // Legacy standalone FleetShip displays the guest GAME framebuffer here,
         // including its transition fades. Its passive UI is filtered by the host.

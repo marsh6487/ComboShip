@@ -264,10 +264,11 @@ struct Capture {
     FieldWater::Batch batch;
     FieldWater::Batch buildings, runoff;
     FieldRain::Eaves eaves;
+    bool sceneLighting = false;
     bool explicitReceivers = false, groundEnabled = true, buildingsEnabled = true;
     static constexpr size_t MaxBuildingTriangles=8192;
     bool ExtendedBuildings() const {
-        return explicitReceivers && buildingsEnabled;
+        return explicitReceivers && (buildingsEnabled || sceneLighting);
     }
     unsigned MaterialFamily() const {
         return materialMode + 1u + (ExtendedBuildings() ? 8u : 0u);
@@ -276,9 +277,10 @@ struct Capture {
     bool EnabledReceiver(unsigned material) const {
         if (!material) return false;
         if (!explicitReceivers) return true;
-        return IsBuilding(material) ? buildingsEnabled && batch.params.wetness[0]>0.f &&
-                                      buildings.vertices.size()<MaxBuildingTriangles*3 :
-                                      groundEnabled && batch.vertices.size()<FieldWater::MaxWetTriangles*3;
+        const bool lit = sceneLighting && HasLights();
+        return IsBuilding(material) ? (lit || (buildingsEnabled && batch.params.wetness[0] > 0.f)) &&
+                                          buildings.vertices.size() < MaxBuildingTriangles * 3
+                                    : (lit || groundEnabled) && batch.vertices.size() < FieldWater::MaxWetTriangles * 3;
     }
     bool open = false, closed = false, clockTown = false, hasFloor = false, hasCamera = false;
     unsigned materialMode = 0;
@@ -300,7 +302,9 @@ struct Capture {
     void ResetScope() {
         open = closed = clockTown = hasFloor = hasCamera = false;
         materialMode = 0;
-        explicitReceivers=false; groundEnabled=buildingsEnabled=true;
+        sceneLighting = false;
+        explicitReceivers = false;
+        groundEnabled = buildingsEnabled = true;
         buildings.Reset(); runoff.Reset(); eaves.Reset();
         lightFields.fill(0);
         batch.Reset();
@@ -319,9 +323,14 @@ struct Capture {
         batch.params.wetness[1] = frameRain;
     }
     void Floor(unsigned mode, int32_t value) {
+        const unsigned strike = (mode & FIELD_STORM_MASK) >> FIELD_STORM_SHIFT;
+        const bool lighting = (mode & FIELD_SCENE_LIGHT) != 0;
+        mode &= ~(FIELD_STORM_MASK | FIELD_SCENE_LIGHT);
         if (!open || hasCamera || (mode & 255u) > 6 || (mode & ~0x7ffu) || value < -32767 || value > 32767) return;
         materialMode = mode & 255u;
+        batch.light = 1.f + float(strike) / 31.f;
         explicitReceivers = (materialMode < 4 || materialMode == 6) && (mode & FIELD_WET_EXPLICIT);
+        sceneLighting = lighting && explicitReceivers;
         groundEnabled = !explicitReceivers || (mode & FIELD_WET_GROUND);
         buildingsEnabled = !explicitReceivers || (mode & FIELD_WET_BUILDINGS);
         clockTown = materialMode == 1 || materialMode == 3;
@@ -379,8 +388,8 @@ struct Capture {
     }
     bool WantsSurface() const {
         return open && hasFloor && (batch.params.wetness[0] > 0 || HasLights()) &&
-            (batch.vertices.size() < FieldWater::MaxWetTriangles*3 ||
-             (explicitReceivers && buildingsEnabled && buildings.vertices.size()<MaxBuildingTriangles*3));
+               (batch.vertices.size() < FieldWater::MaxWetTriangles * 3 ||
+                (ExtendedBuildings() && buildings.vertices.size() < MaxBuildingTriangles * 3));
     }
     template <typename V> bool Eligible(const V& a,const V& b,const V& c,unsigned material) const {
         if (!material || !WantsSurface()) return false;
@@ -485,7 +494,11 @@ struct Capture {
         }
         if (!batch.Camera(p,aspect,view,fog)) return false;
         for (unsigned i=0;i<4;++i) for (unsigned j=0;j<4;++j) projection[i*4+j]=p[i][j];
-        batch.params.fog[3]=2.f;
+        // Keep the wet replay tag strictly inside (1.5, 2.5). Exactly
+        // representable fractions carry the independent wet receiver mask.
+        batch.params.fog[3] = sceneLighting && HasLights()
+                                  ? 2.25f + (groundEnabled ? .0625f : 0.f) + (buildingsEnabled ? .125f : 0.f)
+                                  : 2.f;
         hasCamera=true;
         return true;
     }

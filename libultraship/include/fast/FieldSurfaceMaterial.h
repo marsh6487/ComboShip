@@ -29,6 +29,13 @@
 
 // Independent receiver selection in field 19. Low byte retains the original
 // scene/material family. Old packets remain readable by the renderer.
+// Bits 11..15 of wet receiver flags (19) and fog context (28).
+// The same 0..31 strike envelope reaches both snapshots without another draw.
+// Low byte of the receiver mode, independent of ground/building wetness.
+#define FIELD_SCENE_LIGHT 0x80u
+#define FIELD_SCENE_LIGHT_CVAR "gEnhancements.Graphics.DynamicSceneLighting"
+#define FIELD_STORM_SHIFT 11u
+#define FIELD_STORM_MASK 0xF800u
 #define FIELD_WET_EXPLICIT 0x100u
 #define FIELD_WET_GROUND 0x200u
 #define FIELD_WET_BUILDINGS 0x400u

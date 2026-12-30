@@ -112,8 +112,11 @@ struct Capture {
     }
 
     void Context(unsigned sourceGame,uint32_t identity) {
+        const unsigned strike = (sourceGame & FIELD_STORM_MASK) >> FIELD_STORM_SHIFT;
+        sourceGame &= ~FIELD_STORM_MASK;
         // 0/1: ordinary OoT/MM; 2/3: outdoor winter; 6: OoT Ice Cavern.
         if (!open || !playerReady || scoped || (sourceGame > 3u && sourceGame != 6u)) return;
+        batch.light = 1.f + float(strike) / 31.f;
         const bool newCold=(sourceGame & 2u)!=0;
         const bool newCavern=sourceGame==6u;
         sourceGame &= 1u;
@@ -471,17 +474,39 @@ struct Capture {
             }
         for (unsigned i=0;i<sampleCount;++i) {
             const float age=float(tick-trail[i].tick)*.05f;
-            const float strength=.80f*std::exp(-age*2.15f)*(1.f-age/2.4f);
-            if (strength>0.f) Disturb(trail[i].p,cold ? .95f+age*.24f : .85f+age*.20f,strength);
+            if (cold) {
+                const float strength = .80f * std::exp(-age * 2.15f) * (1.f - age / 2.4f);
+                if (strength > 0.f)
+                    Disturb(trail[i].p, .95f + age * .24f, strength);
+                continue;
+            }
+            // Push a broad shallow channel through the bank. Its edges
+            // advect with the breeze while the grass slowly disappears again.
+            const float u = age / 2.4f;
+            const float strength = .99f * (1.f - u * u * (3.f - 2.f * u));
+            Point p = trail[i].p;
+            p.x += .18f * age;
+            p.y -= .09f * age;
+            Disturb(p, 1.12f + .28f * age, strength);
         }
         // A stationary player must not retain a permanent screen-sized hole.
         // The local wake relaxes between footsteps, while the visible trail
         // and attack pulses remain independently world-anchored.
         const float idle=float(tick-motionTick)*.05f;
         const float contact=.62f*std::max(0.f,1.f-idle/1.2f);
-        if (contact>0.f) Disturb(player,cold ? 1.02f : .86f,contact);
+        if (cold && contact > 0.f)
+            Disturb(player, 1.02f, contact);
+        if (!cold && idle < 1.2f)
+            Disturb(player, 1.16f, .96f * (1.f - idle / 1.2f));
         for (const auto& pulse:pulses) if (pulse.strength>0.f && tick>=pulse.tick && tick-pulse.tick<HistoryTicks) {
             const float age=float(tick-pulse.tick)*.05f;
+            if (!cold) {
+                // A swing displaces the intervening air as well as its front.
+                const float travel = 1.f - std::exp(-age * 4.f);
+                const float power = pulse.strength;
+                Disturb(pulse.p, .85f + travel * (.8f + 1.6f * power), (.48f + .52f * power) * (1.f - age / 2.4f));
+                continue;
+            }
             const float ring=age*3.3f;
             Disturb(pulse.p,ring+1.f,pulse.strength*(1.f-age/2.4f),ring+.01f);
         }

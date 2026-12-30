@@ -21,25 +21,20 @@ void RegisterFasterRupeeAccumulator() {
         }
 
         const int before = gSaveContext.save.saveInfo.playerData.rupees;
-        s16 capacity = (s16)CUR_CAPACITY(UPG_WALLET);
-        s16 step = capacity / 50;
-
-        // Gaining rupees - add extra per frame on top of vanilla's 1/frame
-        if (gSaveContext.rupeeAccumulator > 0) {
-            s16 amount = MIN(step, MIN(gSaveContext.rupeeAccumulator,
-                                       (s16)(capacity - gSaveContext.save.saveInfo.playerData.rupees)));
-            if (amount > 0) {
-                gSaveContext.rupeeAccumulator -= amount;
-                gSaveContext.save.saveInfo.playerData.rupees += amount;
-            }
-            // Losing rupees - add extra per frame on top of vanilla's handling
-        } else {
-            s16 amount =
-                MIN(step, MIN((s16)(-gSaveContext.rupeeAccumulator), gSaveContext.save.saveInfo.playerData.rupees));
-            if (amount > 0) {
-                gSaveContext.rupeeAccumulator += amount;
-                gSaveContext.save.saveInfo.playerData.rupees -= amount;
-            }
+        const int capacity = (int)CUR_CAPACITY(UPG_WALLET);
+        const int pending = gSaveContext.rupeeAccumulator;
+        const int magnitude = pending > 0 ? pending : -pending;
+        // Preserve a readable animation, including the last few rupees.
+        // The native interface owns wallet overflow and the terminal cue.
+        const int step = MIN(magnitude, MAX(4, (magnitude + 11) / 12));
+        if (pending > 0 && before < capacity) {
+            const int amount = MIN(step, capacity - before);
+            gSaveContext.rupeeAccumulator -= amount;
+            gSaveContext.save.saveInfo.playerData.rupees += amount;
+        } else if (pending < 0 && before > 0) {
+            const int amount = MIN(step, before);
+            gSaveContext.rupeeAccumulator += amount;
+            gSaveContext.save.saveInfo.playerData.rupees -= amount;
         }
 
         // Accelerated counting can consume the final delta before the native

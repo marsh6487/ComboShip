@@ -637,6 +637,15 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
         return
     base=rgb[...,:3].astype(np.int16)
     dry=draw(0.)
+    if not steep:
+        old=draw(0.,lamp_x=-1.8)
+        params[6,3]=2.25
+        lit=draw(0.,lamp_x=-1.8)
+        assert np.count_nonzero(lit > old+4)>100, "Scene lights must brighten dry ground"
+        assert np.array_equal(lit,draw(1.,1.,lamp_x=-1.8)), "Disabled film must stay dry"
+        assert np.array_equal(dry,draw(0.)), "No lamp must leave dry ground unchanged"
+        assert np.count_nonzero(lit!=draw(0.,lamp_x=1.8))>100, "Light must follow source"
+        params[6,3]=2.
     valid=(floor & (ground<40.) & (pos[...,1]>-4.75))
     assert np.max(abs(dry[valid]-base[valid]))<=1, "Dry tiles must retain scene snapshot"
     if steep:

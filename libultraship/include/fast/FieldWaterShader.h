@@ -352,6 +352,19 @@ vec4 wetReflection(vec2 uv,vec3 world,vec3 ray,vec3 groundNormal,float d,float e
     }
     return vec4(0.,0.,0.,0.);
 }
+// Broad storm light on damp masonry and a more directional sky
+// highlight on rippled paving. The existing reflected-scene sample
+// carries the lit buildings. A low diffuse floor keeps wet brick readable.
+vec3 stormResponse(vec3 base,vec3 normal,vec3 viewDir,float coat,float pool,float flash) {
+    vec3 source=normalize(vec3(-.38,.79,.54));
+    float diffuse=.26+.74*max(0.,dot(normal,source));
+    float sky=clamp(dot(reflect(-viewDir,normal),source),0.,1.);
+    float gloss=pow(sky,8.)*.38+pow(sky,46.)*.56;
+    vec3 silver=vec3(.65,.78,1.);
+    vec3 porous=(.13+.94*sqrt(max(base,vec3(0.,0.,0.))))*diffuse;
+    float fill=(.035+.42*sqrt(max(0.,dot(base,vec3(.25,.64,.11)))))*coat;
+    return silver*flash*(fill+porous*(.72*coat+.38*pool)+(.15*coat+.57*pool)*gloss);
+}
 vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     vec3 n=receiverNormal(worldPos);
     vec3 base=sceneAt(uv);
@@ -373,6 +386,12 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
     float slope=abs(n.z);
     bool domain=material>7.5 && material<9.5;
     bool architecture=material>9.5;
+    bool sceneLighting=params[6].w>=2.25 && params[6].w<2.5;
+    if(sceneLighting) {
+        float mask=floor((params[6].w-2.25)*16.+.5);
+        bool receivesFilm=architecture ? mask>=2. : (mask==1. || mask==3.);
+        if(!receivesFilm) { wet=0.; rain=0.; }
+    }
     bool wall=(material>6.5 && material<7.5) || (material>8.5 && material<10.5);
     bool floorReceiver=!architecture && !wall && slope>=.7;
     if(!floorReceiver) { if(dot(n,-incident)<0.) n=-n; }
@@ -543,11 +562,13 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
                 if(radius2>.25) continue;
                 float radius=sqrt(radius2);
                 vec2 dir=r/max(radius,.002);
-                float petals=abs(dir.x*(dir.x*dir.x-3.*dir.y*dir.y));
+                // Circular, continuously shaded water displacement, with
+                // subtle asymmetric crest brightness rather than six faces.
+                float arc=.5+.5*dot(dir,vec2(.6,.8));
                 // Boot-scale displaced water: an uneven widening front,
                 // a darker trough and two thin wakes. The normal drives
                 // the same scene reflection as the untouched puddle.
-                float front=radius-(.045+age*.69)+.016*(petals-.5);
+                float front=radius-(.045+age*.69);
                 float px=clamp((abs(dFdx(radius))+abs(dFdy(radius)))*.55,.003,.022);
                 float life=(1.-smoothstep(.20,.60,age))*sameFloor;
                 float crest=1.-smoothstep(.006,.014+px,abs(front));
@@ -557,10 +578,10 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
                 float kick=(1.-smoothstep(.018,.095,radius))*(1.-smoothstep(.035,.18,age));
                 // Short crown bursts travel outward and break into beads.
                 float crown=1.-smoothstep(.005,.018+px,abs(radius-(.028+age*.43)));
-                float splash=crown*smoothstep(.55,.97,petals)*(1.-smoothstep(.09,.27,age));
+                float splash=crown*(.32+.28*arc)*(1.-smoothstep(.065,.23,age));
                 float lightArc=.52+.48*abs(dot(dir,normalize(vec2(-.35,.81))));
                 ripple+=dir*(crest-.82*trough+.48*echo-.22*wake)*life*.19;
-                rings+=(crest*(.70+.62*lightArc)-trough*.36+echo*.41+wake*.21+kick*.54+splash*1.2)*life;
+                rings+=(crest*(.70+.62*lightArc)-trough*.36+echo*.41+wake*.21+kick*.54+splash*.65)*life;
             }
             wetNormal=normalize(n+vec3(micro*max(pool,thinFilm)+ripple*pool,0.));
             float facing=clamp(dot(viewDir,wetNormal),0.,1.);
@@ -618,7 +639,11 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
         vec3 lightColor=params[12+i].rgb;
         float falloff=1.-dist/radius;
         float strength=falloff*falloff*clamp(dot(n,lightDir),0.,1.);
-        // Restrained on dry paving (which may already have native lighting).
+        // Preserve the texture in shadow and roll off smoothly at the native radius.
+        if(sceneLighting) {
+            vec3 diffuse=sqrt(max(base,vec3(0.,0.,0.)))*(vec3(1.,1.,1.)-base);
+            color+=diffuse*lightColor*(strength*1.18)*(1.-.25*turf);
+        }
         color+=base*lightColor*strength*(.12+.08*wet)*(1.-.30*turf);
         if(turf<.5) {
             vec3 hv=lightDir+viewDir;
@@ -634,6 +659,11 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
             color+=specColor*lightColor*strength*(drySpec+filmSpec+puddleSpec)*(1.-.47*soil);
         }
     }
+    float strike=clamp(params[3].w-1.,0.,1.);
+    if(strike>0. && wet>0. && !domain) {
+        float coat=architecture ? wet*(.60+.40*coatGloss) : wet*(wall ? .6 : .20);
+        color+=stormResponse(base,wetNormal,viewDir,coat,pool,strike);
+    }
     float visibility=1.-smoothstep(architecture ? 10. : 19.,architecture ? 32. : 48.,d);
     return vec4(mix(base,clamp(color,0.,1.),visibility),1.);
 }
@@ -644,15 +674,16 @@ inline constexpr char RainOverlay[] = R"rain(
 vec4 rainOverlay(vec2 uv,vec3 p,float material) {
     if(material>16.5) {
         if(material<17.5) {
-            // Thin refractive core, soft penumbra and a brighter leading bead.
-            float tail=1.-smoothstep(-.66,1.,p.y);
-            float taper=smoothstep(-1.,-.83,p.y)*tail;
-            float x=p.x/(.46+.54*tail);
-            float core=max(0.,1.-x*x);
-            float bead=max(0.,1.-x*x-32.*(p.y+.75)*(p.y+.75));
-            float halo=max(0.,1.-p.x*p.x);
-            float energy=.69*core*core+.22*halo*halo+.48*bead;
-            vec3 tint=mix(vec3(.55,.65,.72),vec3(.95,.98,1.),.57*core+.43*bead);
+            // Exposure streak, not a bead on a line: a continuously
+            // tapered, feathered exposure with no opaque head.
+            float along=smoothstep(-1.,-.58,p.y)*(1.-smoothstep(.04,1.,p.y));
+            float width=.36+.24*smoothstep(-1.,.45,p.y);
+            float x=p.x/width;
+            float core=exp(-3.8*x*x);
+            float halo=exp(-4.8*p.x*p.x)*(1.-smoothstep(.65,1.,abs(p.x)));
+            float energy=.72*core+.19*halo;
+            float taper=along;
+            vec3 tint=mix(vec3(.49,.60,.69),vec3(.84,.91,.96),.48*core);
             float warmth=(material-17.)/.44;
             tint+=vec3(.13,-.055,-.36)*max(0.,warmth)+vec3(.24,.09,0.)*min(0.,warmth);
             return vec4(clamp(tint,0.,1.),min(1.,p.z*taper*energy));

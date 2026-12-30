@@ -39,6 +39,11 @@ s32 SeasonScene_IsWaterScrollFrozen(const PlayState* current) {
     return frozen;
 }
 
+#include "fast/FieldSurfaceMaterial.h"
+static u16 OotStormLight(const PlayState* play) {
+    (void)play;
+    return 0;
+}
 #include "dynamic_fog_native.inc"
 
 static unsigned Field(Gfx cmd) {

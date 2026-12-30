@@ -41,8 +41,7 @@ class PickupCounterWindow final : public Ship::GuiWindow {
     void InitElement() override {
     }
     void UpdateElement() override {
-        // Gui skips Draw for True Hidden UI; state and receipts must still be
-        // drained, or hiding the HUD could replay old pickups when it returns.
+        // Sample once per frame, including True Hidden UI.
         if (!PickupSessionValid()) {
             ResetPickupCounters();
             positioned = false;
@@ -50,20 +49,17 @@ class PickupCounterWindow final : public Ship::GuiWindow {
         }
         sPickupCounters.Sample(PickupCounterHost::ReadSnapshot(), sPickupReceipts);
         sPickupReceipts = 0;
-        if (UiVisibility_IsHidden()) {
-            sPickupCounters.Advance(ImGui::GetIO().DeltaTime);
-        }
     }
     void DrawElement() override {
     }
     void Draw() override {
         // World icons have their own settings and render below the pickup rows.
-        if (drawSceneIcons) {
+        if (drawSceneIcons && !UiVisibility_IsHidden()) {
             drawSceneIcons();
         }
-        if (!PickupSessionValid() || sPickupCounters.Empty() || UiVisibility_IsHidden() || !gPlayState ||
-            gPlayState->pauseCtx.state != 0 || gPlayState->csCtx.state != CS_STATE_IDLE ||
-            Player_InCsMode(gPlayState) || ImGui::GetCurrentContext() == nullptr) {
+        if (!PickupSessionValid() || sPickupCounters.Empty() || !gPlayState || gPlayState->pauseCtx.state != 0 ||
+            gPlayState->csCtx.state != CS_STATE_IDLE || Player_InCsMode(gPlayState) ||
+            ImGui::GetCurrentContext() == nullptr) {
             positioned = false;
             return;
         }

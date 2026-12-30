@@ -65,6 +65,11 @@ int MMWeather_RainDensity(void) {
 int MMWeather_SeasonClearsRain(void) {
     return suppress;
 }
+u16 MmStormLight(const PlayState* play) {
+    (void)play;
+    return 0;
+}
+
 u32 Environment_GetStormState(PlayState* p) {
     return storm;
 }

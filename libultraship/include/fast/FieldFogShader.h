@@ -13,7 +13,7 @@ vec3 fogLight(vec3 p,vec3 ray) {
     bool cold=params[6].w>3.5;
     bool cavern=params[6].w>4.5;
     vec3 ambient=cold ? mix(cavern ? vec3(.63,.79,.86) : vec3(.54,.68,.75),params[6].xyz,.23)
-                      : mix(vec3(.29,.31,.43),params[6].xyz,.38);
+                      : mix(vec3(.325,.337,.51),params[6].xyz,.38);
     for(int i=0;i<4;++i) {
         vec4 lamp=params[8+i];
         if(lamp.w<=0.) continue;
@@ -24,6 +24,8 @@ vec3 fogLight(vec3 p,vec3 ray) {
         float edge=1.-d2/(lamp.w*lamp.w);
         ambient+=params[12+i].rgb*(phase*edge*edge/(.55+.53*d2))*1.25;
     }
+    float strike=clamp(params[3].w-1.,0.,1.);
+    ambient+=vec3(.44,.56,.82)*strike;
     return min(ambient,vec3(2.1,2.1,2.1));
 }
 vec4 mistSurface(vec2 uv) {
@@ -119,7 +121,17 @@ vec4 mistSurface(vec2 uv) {
             float lifted=smoothstep(.08,.42,wake)*(1.-smoothstep(.42,.72,wake));
             density*=(cavern ? 1.17 : .78)*max(.15,1.-.89*wake+.24*rim);
             density+=lifted*vertical*.09;
-        } else density*=max(.15,1.-.87*wake+.14*rim);
+        } else {
+            // A translucent ankle-high sheet with soft banks at the sides
+            // of a swept path. Reuse the sampled noise and the wake channel.
+            float drift=smoothstep(.21,.77,.65*coarse+.35*ribbons);
+            float gap=smoothstep(.055,.74,wake);
+            float curl=rim*(.55+.45*fine);
+            float top=.37+.29*drift+.12*damp+.07*rain+.13*curl;
+            vertical=smoothstep(-.055,.025,above)*(1.-smoothstep(.01,top,above));
+            density=(.88+1.21*drift+.30*rain)*(1.-.95*gap+.56*curl);
+            density*=mix(1.,mix(.52,.12,clamp(moisture,0.,1.)),water);
+        }
         density*=amount*.82*vertical*smoothstep(.025,.72,ground.b)*smoothstep(.0,.045,min(edge.x,edge.y));
         if(density>.0005) {
             float nextT=exp(-density*ds);

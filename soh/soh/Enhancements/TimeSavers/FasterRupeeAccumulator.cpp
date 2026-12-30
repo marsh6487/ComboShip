@@ -20,28 +20,20 @@ void RegisterFasterRupeeAccumulator() {
         }
 
         const int before = gSaveContext.rupees;
-        // Gaining rupees
-        if (gSaveContext.rupeeAccumulator > 0) {
-            // Wallet is full
-            if (gSaveContext.rupees >= OotWallet_PlayCapacity()) {
-                return;
-            }
-
-            if (gSaveContext.rupeeAccumulator >= 10 && gSaveContext.rupees + 10 < OotWallet_PlayCapacity()) {
-                gSaveContext.rupeeAccumulator -= 10;
-                gSaveContext.rupees += 10;
-            }
-            // Losing rupees
-        } else if (gSaveContext.rupeeAccumulator < 0) {
-            // No rupees to lose
-            if (gSaveContext.rupees == 0) {
-                return;
-            }
-
-            if (gSaveContext.rupeeAccumulator <= -10 && gSaveContext.rupees > 10) {
-                gSaveContext.rupeeAccumulator += 10;
-                gSaveContext.rupees -= 10;
-            }
+        const int capacity = OotWallet_PlayCapacity();
+        const int pending = gSaveContext.rupeeAccumulator;
+        const int magnitude = pending > 0 ? pending : -pending;
+        // Preserve a readable animation, including the last few rupees.
+        // The native interface owns wallet overflow and the terminal cue.
+        const int step = MIN(magnitude, MAX(4, (magnitude + 11) / 12));
+        if (pending > 0 && before < capacity) {
+            const int amount = MIN(step, capacity - before);
+            gSaveContext.rupeeAccumulator -= amount;
+            gSaveContext.rupees += amount;
+        } else if (pending < 0 && before > 0) {
+            const int amount = MIN(step, before);
+            gSaveContext.rupeeAccumulator += amount;
+            gSaveContext.rupees -= amount;
         }
 
         // Accelerated counting can consume the final delta before the native
