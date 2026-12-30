@@ -41,7 +41,7 @@ void RegisterFasterRupeeAccumulator() {
         // interface sees it. Share the wallet voice so its end/max cue is not lost.
         if (gSaveContext.save.saveInfo.playerData.rupees != before) {
             PickupSfx_UpdateWallet(before, gSaveContext.save.saveInfo.playerData.rupees, gSaveContext.rupeeAccumulator,
-                                   capacity);
+                                   capacity, gPlayState->state.frames);
         }
     });
 }

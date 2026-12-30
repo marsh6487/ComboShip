@@ -184,7 +184,7 @@ vec4 rainStrike(vec2 p,float timeSec,float rain,float d) {
     vec2 rel=fract(q)-.32-.36*vec2(dropHash(key),dropHash(key+vec2(53.,9.)));
     float r=length(rel);
     float front=r-(.019+age*(.36-.085*age));
-    float width=.012+.012*age+.010*smoothstep(4.,17.,d);
+    float width=.018+.013*age+.012*smoothstep(4.,17.,d);
     float crest=1.-smoothstep(.0,width,abs(front));
     float echo=(1.-smoothstep(.0,width,abs(front+.054)))*smoothstep(.17,.35,age);
     float life=live*(1.-smoothstep(.34,1.,age))*(1.-smoothstep(9.,24.,d));
@@ -275,7 +275,8 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     color=mix(color,sky*vec3(.98,1.,1.03),fresnel);
     vec3 halfV=normalize(viewDir+normalize(vec3(-.83,.56,.37)));
     float spec=clamp(dot(halfV,n),0.,1.);
-    color+=vec3(1.,.91,.66)*(.14*pow(spec,97.)+2.22*pow(spec,1450.))*(1.-fade*.86)*smoothstep(.52,.98,illumination);
+    if(illumination>.52)
+        color+=vec3(1.,.91,.66)*(.14*pow(spec,97.)+2.22*pow(spec,1450.))*(1.-fade*.86)*smoothstep(.52,.98,illumination);
     float band=max(.006,.024+.075*a.b+.026*sin(timeSec*3.+b.a*6.+p.x*3.));
     float foam=(1.-smoothstep(0.,band,shore))*smoothstep(.46,1.06,b.a+.36*c.a);
     float edging=(1.-smoothstep(.003,.019,abs(shore-band)))*smoothstep(.76,1.14,c.a+b.b);
@@ -392,6 +393,8 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
         bool receivesFilm=architecture ? mask>=2. : (mask==1. || mask==3.);
         if(!receivesFilm) { wet=0.; rain=0.; }
     }
+    if(wet<=0. && params[8].w<=0. && params[9].w<=0. && params[10].w<=0. && params[11].w<=0.)
+        return vec4(base,1.);
     bool wall=(material>6.5 && material<7.5) || (material>8.5 && material<10.5);
     bool floorReceiver=!architecture && !wall && slope>=.7;
     if(!floorReceiver) { if(dot(n,-incident)<0.) n=-n; }
@@ -443,8 +446,11 @@ vec4 wetSurface(vec2 uv,vec3 worldPos,float material,float fragmentDepth) {
         float live=close*rain*smoothstep(.04,.40,grade);
         vec2 track=flowUV+vec2((patches.b-.5)*.19+(pores.b-.5)*.038,(pores.b-.5)*.08);
         float clockPhase=fract(timeSec/1000.);
-        vec4 beads=waveAtLevel0(track*vec2(.46,.205)-vec2(0.,fract(clockPhase*(wall ? 72. : 51.))));
-        vec4 sheet=waveAtLevel0(track*vec2(.17,.048)-vec2(0.,fract(clockPhase*(wall ? 21. : 15.))));
+        vec4 beads=vec4(.5,.5,.5,.5), sheet=beads;
+        if(live>0.) {
+            beads=waveAtLevel0(track*vec2(.46,.205)-vec2(0.,fract(clockPhase*(wall ? 72. : 51.))));
+            sheet=waveAtLevel0(track*vec2(.17,.048)-vec2(0.,fract(clockPhase*(wall ? 21. : 15.))));
+        }
         // Fixed channels collect water. Only the thickness and local normal
         // vary as rain arrives. Never paint bright moving beads on the wall.
         float channel=smoothstep(.30,.72,patches.b*.42+pores.b*.40+grain*.18);
@@ -621,7 +627,11 @@ inline constexpr char WetPuddles[] = R"wet(    float pool=0.;
             // Reflection contrast plus a narrow, exposure-dependent glint.
             vec3 contactTint=mix(vec3(.25,.31,.36),sky,.36);
             color+=contactTint*rings*pool*(.55+.45*params[3].w);
-            color+=vec3(.74,.86,.94)*(.18*drop.z+.20*drop.w)*pool;
+            // Natural impacts must remain readable over reflected buildings,
+            // including at night. Ring crests and the brief crown are
+            // separate from the player's much broader contact wake.
+            float rainGlint=clamp(.48*drop.z+.52*drop.w,0.,.8);
+            color=mix(color,vec3(.73,.84,.90),rainGlint*pool*.70);
         }
     }
     // Four actual, world-space point lights selected by the game. Their
@@ -673,20 +683,68 @@ static_assert(sizeof(WetSurface) <= 16000 && sizeof(WetPuddles) <= 16000,
 inline constexpr char RainOverlay[] = R"rain(
 vec4 rainOverlay(vec2 uv,vec3 p,float material) {
     if(material>16.5) {
-        if(material<17.5) {
-            // Exposure streak, not a bead on a line: a continuously
-            // tapered, feathered exposure with no opaque head.
-            float along=smoothstep(-1.,-.58,p.y)*(1.-smoothstep(.04,1.,p.y));
-            float width=.36+.24*smoothstep(-1.,.45,p.y);
-            float x=p.x/width;
-            float core=exp(-3.8*x*x);
-            float halo=exp(-4.8*p.x*p.x)*(1.-smoothstep(.65,1.,abs(p.x)));
-            float energy=.72*core+.19*halo;
-            float taper=along;
-            vec3 tint=mix(vec3(.49,.60,.69),vec3(.84,.91,.96),.48*core);
-            float warmth=(material-17.)/.44;
-            tint+=vec3(.13,-.055,-.36)*max(0.,warmth)+vec3(.24,.09,0.)*min(0.,warmth);
-            return vec4(clamp(tint,0.,1.),min(1.,p.z*taper*energy));
+        if(material<17.5 || material>=19.) {
+            // Broaden the optical profile by the pixel footprint, conserving
+            // its integrated brightness. This avoids dotted distant streaks.
+            float pixel=clamp(abs(dFdx(p.x))+abs(dFdy(p.x)),.002,2.);
+            float alongPixel=clamp(abs(dFdx(p.y))+abs(dFdy(p.y)),.002,.6);
+            float along=smoothstep(-1.,-.55+alongPixel*.25,p.y)*
+                        (1.-smoothstep(.05-alongPixel*.25,1.,p.y));
+            float sigma=.13+.10*smoothstep(-1.,.65,p.y);
+            float broad=sqrt(sigma*sigma+pixel*pixel*.0833);
+            float x=p.x/broad;
+            float core=exp(-.5*x*x)*sigma/broad;
+            float halo=exp(-4.8*p.x*p.x);
+            float glint=exp(-1.8*(x-.55)*(x-.55))*sigma/broad;
+            float support=1.-smoothstep(.68,1.,abs(p.x));
+            float energy=(.76*core+.14*halo+.10*glint)*support;
+            // Share the wet surface sky tint and light envelope. Local lamps
+            // were resolved per drop, without a scene copy or per-pixel loop.
+            float detail=0.;
+            float lightCode=floor((material-17.)*640.+.5);
+            if(material>=19.) {
+                float code=floor((material-19.)*4096.+.5);
+                detail=floor(code/256.)/7.;
+                lightCode=code-floor(code/256.)*256.;
+            }
+            float lamp=floor(lightCode/16.)/15.;
+            float warmth=(lightCode-floor(lightCode/16.)*16.)/7.5-1.;
+            vec3 sky=mix(vec3(.53,.58,.62),params[6].xyz,.55);
+            sky=mix(vec3(.25,.38,.46),sky,.72);
+            vec3 lampTint=mix(vec3(.62,.83,1.),vec3(1.,.75,.46),.5+.5*warmth);
+            vec3 tint=mix(sky,vec3(.83,.92,.99),.23+.35*glint);
+            tint=mix(tint,lampTint,min(.86,lamp*.86));
+            float sceneLight=clamp(params[3].w,1.,2.);
+            tint=mix(tint,vec3(.69,.82,1.),(sceneLight-1.)*.65);
+            vec4 streak=vec4(clamp(tint,0.,1.),min(.86,p.z*along*energy*sceneLight));
+            if(detail>0.) {
+                // A slender curved, transparent exposure, not an opaque
+                // sphere at the end of a trail. Keep the optical body inside
+                // the original downward flight path.
+                vec2 q=vec2(p.x*1.38,p.y*1.26+.18);
+                float r=length(q);
+                float aa=clamp(.40*(length(dFdx(q))+length(dFdy(q))),.025,.32);
+                float body=1.-smoothstep(1.-aa,1.+aa*.35,r);
+                float rim=smoothstep(.48,.79,r)*(1.-smoothstep(.88,1.10,r));
+                float arc=(1.-smoothstep(.04,.21+aa*.3,abs(r-.78)))*
+                          smoothstep(.08,.68,-.66*q.x+.75*q.y);
+                float glint=.45*arc+.30*rim*smoothstep(.18,.80,q.x-.3*q.y);
+                vec3 color=mix(tint,vec3(.88,.96,1.),.35);
+                float alpha=body*p.z*(.045+glint+.12*rim);
+                if(params[6].w< -1.5) {
+                    // At most 2.5 pixels of distortion, within the existing
+                    // padded local color snapshot. No depth copy or SSR.
+                    vec2 shift=clamp(-q*(1.1+1.4*rim),-2.5,2.5);
+                    shift.y*=sign(dFdy(p.y));
+                    vec2 low=params[5].xy-abs(params[5].zw)+params[4].zw*.5;
+                    vec2 high=params[5].xy+abs(params[5].zw)-params[4].zw*.5;
+                    vec3 through=sceneAt(clamp(uv+shift*params[4].zw,low,high));
+                    color=mix(through*(1.-.14*rim),color,clamp(glint+.08*rim,0.,1.));
+                    alpha=body*p.z*(.62+.18*rim);
+                }
+                return mix(streak,vec4(color,alpha),detail);
+            }
+            return streak;
         }
         // One expanding quad contains both the short upward spray and
         // the softer cloud left behind it. Its age is flat per triangle.
@@ -859,7 +917,11 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         vec2 flow=p+vec2((broad.r-.5)*.07,0.);
         vec4 curtain=waveAt(flow*vec2(.75,.059)+vec2(broad.r*.012,t*.065));
         vec4 strands=waveAt(flow*vec2(1.55,.105)+vec2(curtain.r*.018,t*.1125));
-        vec4 pearls=waveAt(flow*vec2(2.35,.155)+vec2(0.,t*.165));
+        // High-frequency pearls are subpixel at distant falls. Fade to
+        // the tile mean before dropping that fourth fetch.
+        float pearlDetail=1.-smoothstep(28.,65.,d);
+        vec4 pearls=vec4(.5,.5,.5,.5);
+        if(pearlDetail>0.) pearls=mix(pearls,waveAt(flow*vec2(2.35,.155)+vec2(0.,t*.165)),pearlDetail);
         float luma=dot(base,vec3(.2126,.7152,.0722));
         float ribbon=(curtain.b-.5)*.62+(strands.b-.5)*.30+(pearls.b-.5)*.08;
         float rim=pow(1.-facing,2.4);
@@ -875,6 +937,7 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         color+=waterLocalGlint(world,normal,v)*.15;
         return vec4(clamp(mix(base,color,fade),0.,1.),1.);
     }
+    if(hiddenIce) return vec4(base,1.);
     // Polished ice: transmit the native composite and reflect actual visible
     // geometry through a stationary fractured surface.
     // Opaque native ice still owns its depth; the translucent variant retains
@@ -908,7 +971,6 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         float shallow=waveAt(p*vec2(.28,.56)-vec2(phase,phase)).b;
         glacial=clamp((deep*.54+shallow*.46-.50)*1.48,-.27,.27);
     }
-    if(hiddenIce) return vec4(base,1.);
     float lineWidth=.005+px*.31;
     float split=1.-smoothstep(.0001,lineWidth,fracture.z);
     float bevel=1.-smoothstep(lineWidth*.62,.012+px*.48,fracture.z);

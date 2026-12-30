@@ -7771,7 +7771,8 @@ static bool Interface_UpdateRupees(void) {
         }
     }
     const int after = gSaveContext.rupees;
-    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, OotWallet_PlayCapacity()) &&
+    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, OotWallet_PlayCapacity(),
+                                gPlayState ? gPlayState->state.frames : UINT32_MAX) &&
         after != before) {
         Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                              &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);

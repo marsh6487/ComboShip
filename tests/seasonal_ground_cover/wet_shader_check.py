@@ -998,12 +998,13 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     low=ground<43.
     clear=low&~wall
     base=rgb[...,:3].astype(np.int16)
-    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None, profile=None):
+    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None, profile=None, height_map=None):
         terrain.fill(0.)
         terrain[...,2]=1. if valid else 0.
         terrain[...,1]=1. if water else 0.
         if wake: terrain[...,3]=np.clip(1.2-np.hypot(gx*.4,gy*.18),0.,1.)
         if wake_map is not None: terrain[...,3]=wake_map
+        if height_map is not None: terrain[...,0]=height_map
         if scene is not None:
             terrain[...,2]=((abs(gx)<3.8)&(gy>-3.7)&(gy<4.1)).astype(np.float32)
         g("ActiveTexture",None,U)(0x84C3);g("BindTexture",None,U,U)(0x0DE1,textures[3])
@@ -1102,6 +1103,40 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     cavern=draw(profile=5.)
     assert np.abs(cavern-base)[clear].mean()>np.abs(cold-base)[clear].mean()*1.25
     assert np.max(abs(cavern[wall]-base[wall]))<=3
+    if os.environ.get("FOG_BAND_BENCHMARK"):
+        import time
+        for name, light in (("ambient", None), ("point lit", 2.4)):
+            draw(light=light)
+            samples=[]
+            for _ in range(11):
+                begin=time.perf_counter()
+                draw(light=light)
+                samples.append((time.perf_counter()-begin)*1000.)
+            print(f"Fog {name} software draw+upload+readback median: {np.median(samples):.3f} ms")
+    # A continuous sweep of opaque depth along nearly identical grazing
+    # rays isolates phase changes caused by the far endpoint. A stepped
+    # heightfield is representative of irregular terrain beside a wall.
+    # With fixed rays positive optical depth must not decrease as the
+    # occluder recedes. The previous depth-scaled march violates this.
+    eye=np.array([0.,-12.,.52])
+    forward=np.array([0.,1.,0.]);right=np.array([1.,0.,0.]);up=np.array([0.,0.,1.])
+    sx=sy=10000.
+    sweep=np.broadcast_to(np.linspace(2.,39.,h)[:,None],(h,w))
+    swept=np.ascontiguousarray((A+Bz/sweep+1)*.5,dtype=np.float32)
+    constant=np.empty_like(rgb);constant[:]=(18,19,23,255)
+    for i,arr,fmt,ty in ((0,constant,0x1908,0x1401),(1,swept,0x1903,0x1406)):
+        g("ActiveTexture",None,U)(0x84C0+i);g("BindTexture",None,U,U)(0x0DE1,textures[i])
+        g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,w,h,fmt,ty,arr.ctypes.data)
+    height_map=np.where(np.cos(gy*1.23)>.0,.27,-.22).astype(np.float32)
+    band=draw(amount=.35,height_map=height_map)
+    curve=band[...,2].mean(axis=1)
+    negative=float(np.maximum(0.,-np.diff(curve)-.1).sum())
+    print(f"Fog occluder depth sweep: cumulative negative luminance steps {negative:.3f}")
+    if os.environ.get("FOG_BAND_OUTPUT"):
+        from PIL import Image
+        Image.fromarray(band.astype(np.uint8)[::-1]).save(os.environ["FOG_BAND_OUTPUT"])
+    if not os.environ.get("FOG_BAND_BASELINE"):
+        assert negative<1.5, "Opaque depth sweep reveals coherent fog bands"
     print(f"PASS fog pixel fixture: {np.sum(delta[clear]>10)} affected ground pixels, depth cap, no-receiver/off exact, wake, thinner open water, moving lights and advection")
     g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
 

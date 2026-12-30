@@ -10689,7 +10689,8 @@ static void Interface_UpdateRupees(void) {
         }
     }
     const int after = gSaveContext.save.saveInfo.playerData.rupees;
-    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, CUR_CAPACITY(UPG_WALLET)) &&
+    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, CUR_CAPACITY(UPG_WALLET),
+                                gPlayState ? gPlayState->state.frames : UINT32_MAX) &&
         after != before) {
         Audio_PlaySfx(NA_SE_SY_RUPY_COUNT);
     }

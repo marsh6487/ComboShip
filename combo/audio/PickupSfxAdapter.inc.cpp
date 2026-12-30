@@ -24,9 +24,9 @@ constexpr std::array<const char*, kPickupCueCount + ComboWalletSfx::CueCount> kP
 };
 constexpr size_t kFirstRupeeVoice = 3;
 constexpr size_t kRupeeVoices = 3;
-constexpr size_t kWalletVoice = kFirstRupeeVoice + kRupeeVoices;
-using PickupMixer = ComboOptionalSfx::Mixer<kPickupPaths.size(), kWalletVoice + 1>;
+using PickupMixer = ComboOptionalSfx::Mixer<kPickupCueCount, kFirstRupeeVoice + kRupeeVoices>;
 PickupMixer sPickupMixer;
+ComboWalletSfx::Player sWalletPlayer;
 size_t sNextRupeeVoice = 0;
 
 #ifdef MM_BUILD_DLL
@@ -39,6 +39,7 @@ constexpr const char* kPickupGame = "oot";
 void PickupSfx_Init() {
     const auto archives = ComboOptionalSfx::OwnArchives(kPickupGame);
     PickupMixer::Bank bank{};
+    ComboWalletSfx::Player::Bank wallet{};
     if (archives) {
         for (size_t cue = 0; cue < kPickupPaths.size(); ++cue) {
             try {
@@ -47,8 +48,12 @@ void PickupSfx_Init() {
                     const auto file = archives->LoadFile(path);
                     if (file && file->Buffer) {
                         const auto& bytes = *file->Buffer;
-                        bank[cue] = ComboPcm16Wav::Decode(
+                        auto decoded = ComboPcm16Wav::Decode(
                             std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+                        if (cue < kPickupCueCount)
+                            bank[cue] = std::move(decoded);
+                        else
+                            wallet[cue - kPickupCueCount] = std::move(decoded);
                     }
                 }
             } catch (const std::exception&) {
@@ -58,11 +63,12 @@ void PickupSfx_Init() {
     }
     const auto loaded = std::count_if(bank.begin(), bank.end(), [](const auto& clip) { return !clip.empty(); });
     const auto walletLoaded =
-        std::count_if(bank.begin() + kPickupCueCount, bank.end(), [](const auto& clip) { return !clip.empty(); });
-    SPDLOG_INFO("[PickupSfx] {} loaded {}/{} cues (ammo: {}, magic jar: {}, wallet: {}/{})", kPickupGame, loaded,
-                kPickupPaths.size(), !bank[PICKUP_SFX_AMMO].empty(), !bank[PICKUP_SFX_MAGIC_REFILL].empty(),
-                walletLoaded, static_cast<int>(ComboWalletSfx::CueCount));
+        std::count_if(wallet.begin(), wallet.end(), [](const auto& clip) { return !clip.empty(); });
+    SPDLOG_INFO("[PickupSfx] {} loaded {}/{} cues (ammo: {}, magic jar: {}, wallet: {}/{})", kPickupGame,
+                loaded + walletLoaded, kPickupPaths.size(), !bank[PICKUP_SFX_AMMO].empty(),
+                !bank[PICKUP_SFX_MAGIC_REFILL].empty(), walletLoaded, static_cast<int>(ComboWalletSfx::CueCount));
     sPickupMixer.SetBank(std::move(bank));
+    sWalletPlayer.SetBank(std::move(wallet));
     sNextRupeeVoice = 0;
 }
 
@@ -93,8 +99,8 @@ extern "C" bool PickupSfx_TryPlay(PickupSfxCue cue) {
     return true;
 }
 
-extern "C" bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity) {
-    return ComboWalletSfx::Update(sPickupMixer, kPickupCueCount, kWalletVoice, before, after, remaining, capacity);
+extern "C" bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame) {
+    return sWalletPlayer.Update(before, after, remaining, capacity, frame);
 }
 
 void PickupSfx_Mix(int16_t* output, size_t frames) {
@@ -109,8 +115,10 @@ void PickupSfx_Mix(int16_t* output, size_t frames) {
                            ? std::clamp(master, 0.0f, 1.0f) * std::clamp(sfx, 0.0f, 1.0f)
                            : 0.0f;
     sPickupMixer.Mix(output, frames, gain);
+    sWalletPlayer.Mix(output, frames, gain);
 }
 
 void PickupSfx_Reset() {
     sPickupMixer.Reset();
+    sWalletPlayer.Reset();
 }

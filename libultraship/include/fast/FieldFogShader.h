@@ -8,12 +8,16 @@ inline constexpr char Body[] = R"fog(
 float fogSceneDistance(vec2 uv) {
     return -params[4].y/max(.000001,params[4].x+1.-2.*readZ(uv));
 }
-vec3 fogLight(vec3 p,vec3 ray) {
+vec3 fogAmbient() {
     // Keep a cool muted night tint, while adapting to native sky/fog color.
     bool cold=params[6].w>3.5;
     bool cavern=params[6].w>4.5;
     vec3 ambient=cold ? mix(cavern ? vec3(.63,.79,.86) : vec3(.54,.68,.75),params[6].xyz,.23)
                       : mix(vec3(.325,.337,.51),params[6].xyz,.38);
+    float strike=clamp(params[3].w-1.,0.,1.);
+    return ambient+vec3(.44,.56,.82)*strike;
+}
+vec3 fogLight(vec3 p,vec3 ray,vec3 ambient) {
     for(int i=0;i<4;++i) {
         vec4 lamp=params[8+i];
         if(lamp.w<=0.) continue;
@@ -24,9 +28,20 @@ vec3 fogLight(vec3 p,vec3 ray) {
         float edge=1.-d2/(lamp.w*lamp.w);
         ambient+=params[12+i].rgb*(phase*edge*edge/(.55+.53*d2))*1.25;
     }
-    float strike=clamp(params[3].w-1.,0.,1.);
-    ambient+=vec3(.44,.56,.82)*strike;
     return min(ambient,vec3(2.1,2.1,2.1));
+}
+// Integral of a smooth ramp, used to average the outdoor fog layer
+// across each march interval. Prevents thin fog disappearing between steps.
+float rampIntegral(float x,float a,float b) {
+    float width=max(.0001,b-a);
+    float u=clamp((x-a)/width,0.,1.);
+    return width*u*u*u*(1.-.5*u)+max(0.,x-b);
+}
+float layerAverage(float h,float halfSpan,float top) {
+    float low=h-halfSpan, high=h+halfSpan;
+    if(halfSpan<.0002) return smoothstep(-.055,.025,h)-smoothstep(.025,top,h);
+    return clamp((rampIntegral(high,-.055,.025)-rampIntegral(low,-.055,.025)
+                -rampIntegral(high,.025,top)+rampIntegral(low,.025,top))/(2.*halfSpan),0.,1.);
 }
 vec4 mistSurface(vec2 uv) {
     vec3 original=sceneAt(uv);
@@ -40,9 +55,13 @@ vec4 mistSurface(vec2 uv) {
     vec3 eye=params[0].xyz;
     float timeSec=params[0].w;
     float amount=clamp(params[7].x,0.,1.);
+    if(amount<=0. || farT<=.0001) return vec4(original,1.);
     float rain=clamp(params[7].y,0.,1.);
     bool cold=params[6].w>3.5;
     bool cavern=params[6].w>4.5;
+    vec3 ambient=fogAmbient();
+    bool lit=params[8].w>0. || params[9].w>0. || params[10].w>0. || params[11].w>0.;
+    float opticalDepth=0.;
     float transmittance=1.;
     vec3 scatter=vec3(0.,0.,0.);
     // Small deterministic, screen-anchored offset avoids hard marching bands
@@ -53,8 +72,14 @@ vec4 mistSurface(vec2 uv) {
     for(int step=0;step<STEPS;++step) {
         float f=float(step+1)/float(STEPS);
         // Resolve the thin layer next to the depth hit in the cavern.
-        float next=farT*f*(cavern ? 1.72-.72*f : .34+.66*f);
-        float sampleT=mix(previous,next,.31+.38*jitter);
+        // Outdoor step boundaries are anchored to the camera, not the
+        // depth hit. A curved object can no longer rephase the entire ray.
+        // Close samples are short; the far interval grows smoothly.
+        float boundary=cold ? farT*f*(cavern ? 1.72-.72*f : .34+.66*f)
+                            : 43.*f*(.30+.70*f);
+        float next=min(farT,boundary);
+        if(next<=previous+.00001) break;
+        float sampleT=cold ? mix(previous,next,.31+.38*jitter) : previous;
         float ds=next-previous;
         previous=next;
         vec3 p=eye+ray*sampleT;
@@ -74,7 +99,9 @@ vec4 mistSurface(vec2 uv) {
         // Profile 5 reserves the dry shore channel for the reach of
         // actual Ice Cavern walls. Respect the same depth and tile bounds.
         float wallRise=cavern ? max(0.,-moisture) : 0.;
-        if(above<-.055 || above>max(1.9,wallRise)) continue;
+        float halfSpan=.5*ds*abs(ray.z);
+        float pad=cold ? 0. : 2.*halfSpan;
+        if(above+pad<-.055 || above-pad>(cold ? max(1.9,wallRise) : .98)) continue;
         vec2 wind=(cold ? vec2(-.025,.012) : vec2(-.0105,.0054))*timeSec;
         vec2 q=p.xy*.057+wind;
         float wall=smoothstep(.0,.92,wallRise);
@@ -85,8 +112,12 @@ vec4 mistSurface(vec2 uv) {
         }
         float coarse=fogNoiseAt(q*.52+vec2(.13,.71)).b;
         float ribbons=fogNoiseAt(vec2(q.x*.83+q.y*.15,q.y*1.27)-wind*.22).a;
-        float fine=fogNoiseAt(q*1.91+vec2(.31,.43)).b;
-        float pocket=smoothstep(.27,.74,coarse*.59+ribbons*.30+fine*.11);
+        // Fine detail is only visible in nearby mist. Fade to its mean
+        // before skipping the high-frequency texture fetch at distance.
+        float fineWeight=1.-smoothstep(8.,15.,sampleT);
+        float fine=.5;
+        if(cold || fineWeight>.001) fine=mix(.5,fogNoiseAt(q*1.91+vec2(.31,.43)).b,cold?1.:fineWeight);
+        float pocket=0.;
         if(cold) {
             // Wisps stretch over the frozen ground. A disjoint second
             // flow field makes rolling banks, rather than uniform haze.
@@ -99,18 +130,22 @@ vec4 mistSurface(vec2 uv) {
         // reinforce real receiver-adjacent wisps where rays cross less fog.
         // Winter outdoors has a lower, lighter profile than cavern mist.
         float nearField=1.-smoothstep(2.,10.,sampleT);
-        float thickness=mix(.41,.64,damp)*mix(.62,1.35,pocket)+.10*rain+.14*nearField;
-        if(cold) thickness=(cavern ? mix(.30,.78,pocket) : mix(.22,.56,pocket))+.08*nearField;
-        float vertical=smoothstep(-.055,.035,above)*exp(-max(0.,above)/(thickness*.78));
-        vertical*=1.-smoothstep(thickness*.8,thickness*2.1+.12,above);
-        if(cavern) {
-            float veil=wall*(1.-smoothstep(wallRise*.52,max(.01,wallRise),above));
-            vertical=max(vertical,veil*(.22+.46*pocket));
+        float vertical=0.;
+        float density=0.;
+        // Cold profiles alone use exponential vertical wisps. Outdoor
+        // fog instead integrates its finite layer across the segment.
+        if(cold) {
+            float thickness=(cavern ? mix(.30,.78,pocket) : mix(.22,.56,pocket))+.08*nearField;
+            vertical=smoothstep(-.055,.035,above)*exp(-max(0.,above)/(thickness*.78));
+            vertical*=1.-smoothstep(thickness*.8,thickness*2.1+.12,above);
+            if(cavern) {
+                float veil=wall*(1.-smoothstep(wallRise*.52,max(.01,wallRise),above));
+                vertical=max(vertical,veil*(.22+.46*pocket));
+            }
+            density=mix(.115,1.13,pow(pocket,1.30))*(1.+.22*damp+.20*rain);
+            density*=1.+.25*nearField;
+            density*=mix(1.,mix(.52,.12,clamp(moisture,0.,1.)),water);
         }
-        float density=mix(.115,1.13,pow(pocket,1.30))*(1.+.22*damp+.20*rain);
-        density*=1.+.25*nearField;
-        // Thinner over the middle of water bodies, stronger at damp shores.
-        density*=mix(1.,mix(.52,.12,clamp(moisture,0.,1.)),water);
         float wake=clamp(ground.a,0.,1.);
         // The carved wake has a subtle thicker outer rim and decays in world
         // space; the player does not carry a permanent screen-space hole.
@@ -128,17 +163,25 @@ vec4 mistSurface(vec2 uv) {
             float gap=smoothstep(.055,.74,wake);
             float curl=rim*(.55+.45*fine);
             float top=.37+.29*drift+.12*damp+.07*rain+.13*curl;
-            vertical=smoothstep(-.055,.025,above)*(1.-smoothstep(.01,top,above));
+            vertical=layerAverage(above+.5*ds*ray.z,halfSpan,top);
             density=(.88+1.21*drift+.30*rain)*(1.-.95*gap+.56*curl);
             density*=mix(1.,mix(.52,.12,clamp(moisture,0.,1.)),water);
         }
         density*=amount*.82*vertical*smoothstep(.025,.72,ground.b)*smoothstep(.0,.045,min(edge.x,edge.y));
         if(density>.0005) {
-            float nextT=exp(-density*ds);
-            scatter+=transmittance*(1.-nextT)*fogLight(p,ray);
-            transmittance*=nextT;
+            if(lit) {
+                float nextT=exp(-density*ds);
+                scatter+=transmittance*(1.-nextT)*fogLight(p,ray,ambient);
+                transmittance*=nextT;
+            } else {
+                opticalDepth+=density*ds;
+            }
         }
-        if(transmittance<.009) break;
+        if(transmittance<.009 || opticalDepth>4.72) break;
+    }
+    if(!lit) {
+        transmittance=exp(-opticalDepth);
+        scatter=(1.-transmittance)*ambient;
     }
     return vec4(clamp(original*transmittance+scatter,0.,1.),1.);
 }

@@ -3,9 +3,9 @@
 #include "fast/FieldRainRunoff.h"
 
 namespace Fast::FieldRain {
-inline constexpr float Streak = 17.f, Mist = 18.f;
+inline constexpr float Streak = 17.f, Mist = 18.f, Foreground = 19.f;
 struct WeatherColumns {
-    static constexpr unsigned MaxColumns = 49, Sites = 9, MaxQuads = MaxColumns * Sites;
+    static constexpr unsigned MaxColumns = 49, Sites = 9, MaxQuads = MaxColumns * Sites, MaxForeground = 12;
     struct Column {
         int16_t x, y, z;
     };
@@ -56,7 +56,8 @@ struct WeatherColumns {
     }
     // The wet pass closes before translucent rain. Keep only complete lamps
     // for one draw, never foot contacts or a previous room's lighting.
-    void Lamps(const FieldWater::Uniforms& wet, const std::array<uint8_t, 4>& fields) {
+    void Lamps(const FieldWater::Uniforms& wet, const std::array<uint8_t, 4>& fields, float sceneLight = 1.f) {
+        batch.light = std::clamp(sceneLight, 1.f, 2.f);
         for (unsigned i = 0; i < 4; ++i) {
             auto& dst = batch.params;
             std::copy_n(wet.lightPosition[i], 4, dst.lightPosition[i]);
@@ -66,8 +67,18 @@ struct WeatherColumns {
         }
     }
     void ClearLamps() {
+        batch.light = 1.f;
         for (auto& lamp : batch.params.lightPosition)
             lamp[3] = 0.f;
+    }
+    // Pack a small light level and spectral bias in the flat material class.
+    // The zero-light class stays exactly 17, and mist keeps its own class.
+    static float StreakMaterial(float illumination, float warmth) {
+        const int power = int(std::clamp(illumination, 0.f, 1.f) * 15.f + .5f);
+        if (!power)
+            return Streak;
+        const int tint = int((std::clamp(warmth / std::max(illumination, .001f), -1.f, 1.f) + 1.f) * 7.5f + .5f);
+        return Streak + float(power * 16 + tint) / 640.f;
     }
     // Same hash and clock as the primary wetness shader rainStrike().
     static float DropHash(float x, float y) {
@@ -79,6 +90,9 @@ struct WeatherColumns {
         auto& b = batch;
         b.vertices.clear();
         b.receiverRanges.clear();
+        b.rainOverlay = true;
+        b.params.fog[3] = -1.f;
+        unsigned foregroundCount = 0;
         if (rain < .025f || !count)
             return;
         const auto& u = b.params;
@@ -146,21 +160,38 @@ struct WeatherColumns {
                                        : Point{ px - vx * flight, py - vy * flight, floor + speed * flight };
                         Point delta{ p[0] - u.eyeTime[0], p[1] - u.eyeTime[1], p[2] - u.eyeTime[2] };
                         const float depth = Dot(delta, u.forwardLight);
-                        if (depth < .48f || depth > 13.f ||
+                        if (depth < .48f || depth >= 10.f ||
                             std::abs(Dot(delta, u.rightX) * u.rightX[3]) > depth + .55f ||
                             std::abs(Dot(delta, u.upY) * u.upY[3]) > depth + .55f)
                             continue;
                         const float nearFade = ease((depth - .48f) / .76f);
                         const float fade = nearFade * ease((10.f - depth) / 5.5f) * strength * live;
+                        // Maximum possible light multiplier is 1.58, and
+                        // neither opacity profile can exceed 0.72. Reject
+                        // invisible candidates before quad/lighting work.
+                        if (fade * 1.58f * .72f < .006f)
+                            continue;
                         // A short exposure integrates along velocity. Limit the
                         // screen footprint of defocused drops close to the eye.
                         const float blur = 1.f - ease((depth - .6f) / 1.6f);
-                        const float width = mist ? .044f + life * (.11f + .06f * size)
-                                                 : (.0017f + .0018f * size + .00140f * depth) * (1.f + .42f * blur);
-                        const float length = mist ? .038f + .085f * life : speed * (.031f + .019f * size);
+                        const float opticalWidth =
+                            mist ? .044f + life * (.11f + .06f * size)
+                                 : (.00135f + .00175f * size + .00140f * depth) * (1.f + .32f * blur);
+                        // Pad only the streak footprint to cover subpixel centers. Scale
+                        // its opacity inversely so padding does not add rain energy.
+                        const float pixelSupport = 3.2f * depth / std::max(1.f, u.viewport[2] * u.rightX[3]);
+                        // Upgrade only a bounded set of existing close drops. No new
+                        // sites, draw calls, flight timing or splash receivers.
+                        const unsigned detail = !mist && foregroundCount < MaxForeground && size > .40f
+                                                    ? unsigned(7.f * ease((2.6f - depth) / 1.35f) + .5f)
+                                                    : 0;
+                        const float nearDetail = float(detail) / 7.f;
+                        const float wide = opticalWidth + nearDetail * (.009f + .008f * size);
+                        const float width = mist ? opticalWidth : std::max(wide, pixelSupport);
+                        const float length = mist ? .038f + .085f * life : speed * (.021f + .028f * size + .010f * blur);
                         const float flash = .5f + .5f * std::sin(seed * 31.f + 2.8f * p[2] + t * 2.3f);
                         // Resolve nearby point lighting once per visible drop.
-                        // Fractional class carries warmth without an extra stream.
+                        // Fractional class carries illumination and warmth without an extra stream.
                         float illumination = 0.f, warmth = 0.f;
                         for (unsigned l = 0; l < 4; ++l) {
                             const auto& pos = u.lightPosition[l];
@@ -172,7 +203,6 @@ struct WeatherColumns {
                             illumination += atten * atten * (.3f * rgb[0] + .6f * rgb[1] + .1f * rgb[2]);
                             warmth += atten * atten * (rgb[0] - rgb[2]);
                         }
-                        const float tint = std::clamp(warmth, -1.f, 1.f);
                         const float opacity = fade * (1.f + .58f * std::min(illumination, 1.f)) *
                                               (mist ? (.49f + .23f * size) * (1.f - ease(life))
                                                     : (.24f + .23f * size + .21f * flash) * (1.f - .56f * blur) *
@@ -181,6 +211,14 @@ struct WeatherColumns {
                             continue;
                         if (b.vertices.size() >= MaxQuads * 6)
                             return;
+                        const float alpha = mist ? opacity : opacity * wide / width;
+                        float material = mist ? Mist + .5f * life : StreakMaterial(illumination, warmth);
+                        if (detail) {
+                            const unsigned lightCode = unsigned((material - Streak) * 640.f + .5f);
+                            material = Foreground + float(detail * 256 + lightCode) / 4096.f;
+                            ++foregroundCount;
+                            b.params.fog[3] = -2.f; // Reuse bounded, color-only lens copies.
+                        }
                         std::array<FieldWater::Vertex, 4> quad;
                         for (unsigned corner = 0; corner < 4; ++corner) {
                             const float side = (corner == 0 || corner == 3) ? -1.f : 1.f, h = corner < 2 ? -1.f : 1.f;
@@ -196,8 +234,8 @@ struct WeatherColumns {
                                 q[1] -= trail * vy / speed;
                                 q[2] += trail;
                             }
-                            quad[corner] = Project(u, q, { side, h, opacity }, flip, d3d);
-                            quad[corner].material = mist ? Mist + .5f * life : Streak + .44f * tint;
+                            quad[corner] = Project(u, q, { side, h, alpha }, flip, d3d);
+                            quad[corner].material = material;
                         }
                         Quad(b, quad, scissor);
                     }

@@ -180,6 +180,7 @@ def main():
             structs + "\nLightningBolt sLightningBolts[3];\n"
             "static LightningBolt sMMWeatherLightningBolt = { .state = LIGHTNING_BOLT_INACTIVE };\n" +
             "s16 sLightningFlashAlpha;\n" +
+            re.search(r"static u8 sVisibleStrike[^;]*;", environment)[0] + "\n" +
             re.sub(r"\bgEffLightning\dTex\b", r"(TexturePtr)\g<0>",
                    array_declaration(environment, "sLightningTextures")) + "\n" +
             "\n".join(functions))

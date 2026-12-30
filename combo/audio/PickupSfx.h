@@ -53,8 +53,8 @@ extern "C" {
 #endif
 
 bool PickupSfx_TryPlay(PickupSfxCue cue);
-// Called once per interface update, including idle frames. False permits native audio fallback.
-bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity);
+// Native and accelerated steps share a game frame token. False permits native audio fallback.
+bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame);
 PickupSfxCue PickupSfx_ItemCue(int item);
 bool PickupSfx_GiveRecoveryHeart(struct PlayState* play);
 bool PickupSfx_UsingMagicRefill(const struct PlayState* play);
@@ -90,11 +90,12 @@ static inline bool PickupSfx_TryPlay(PickupSfxCue cue) {
     (void)cue;
     return false;
 }
-static inline bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity) {
+static inline bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame) {
     (void)before;
     (void)after;
     (void)remaining;
     (void)capacity;
+    (void)frame;
     return false;
 }
 static inline bool PickupSfx_UsingMagicRefill(const struct PlayState* play) {

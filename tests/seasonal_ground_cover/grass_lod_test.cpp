@@ -14,6 +14,7 @@ struct Result {
     unsigned triangles = 0;
     unsigned closeTriangles = 0;
     unsigned coveredTiles = 0;
+    unsigned aheadTriangles = 0;
     double checksum = 0;
 };
 
@@ -51,6 +52,7 @@ static Result DrawField(int tier, int season, int distant, bool near, bool mm = 
         if (x >= 0 && x < 40 && z >= 0 && z < 30)
             hit[z * 40 + x] = true;
         result.closeTriangles += Sq(p - g.input.eye) < 4.f;
+        result.aheadTriangles += p.z>9.f && p.z<15.f && std::abs(p.x)<3.f;
         result.checksum += a.p.x * .1 + b.p.z * .2 + c.color.y;
     });
     assert(unsigned(reported) == result.triangles);
@@ -145,14 +147,19 @@ static void KokiriRoadTest() {
 
 int main() {
     KokiriRoadTest();
+    assert(IsGroundCover("scenes/shared/spot00_scene/stone_paver",false));
+    assert(IsGroundCover("@mm:scenes/nonmq/Z2_F01/Z2_F01Tex_ABCDEFG",true));
+    assert(!IsGroundCover("@oot:scenes/shared/spot00_scene/s00_yuka_04_85D00",false));
+    assert(!IsGroundCover("objects/object_foo/stone",false));
+    assert(!IsGroundCover("@mm:scenes/nonmq/Z2_F01/Z2_F01Tex_00A540",true));
     using LOD = Meadow::BloomLOD;
     assert(Meadow::FlowerLOD(2.f, 9.f) == LOD::Detailed);
     assert(Meadow::FlowerLOD(6.f, .5f) == LOD::Detailed);
     assert(Meadow::FlowerLOD(4.f, 9.f) == LOD::Medium);
     assert(Meadow::FlowerLOD(7.f, 9.f) == LOD::Distant);
     assert(Meadow::FlowerTriangles(LOD::Detailed) == 40);
-    assert(Meadow::FlowerTriangles(LOD::Medium) == 16);
-    assert(Meadow::FlowerTriangles(LOD::Distant) == 10);
+    assert(Meadow::FlowerTriangles(LOD::Medium) == 14);
+    assert(Meadow::FlowerTriangles(LOD::Distant) == 8);
     for (int blade = 0; blade < 7; ++blade)
         assert(Meadow::BladeCoverage(7, blade, 0.f, 42) == 1.f);
     for (int blade = 0; blade < 3; ++blade)
@@ -166,9 +173,14 @@ int main() {
     const Result summer = DrawField(3, 0, 0, false);
     const Result spring = DrawField(3, 3, 0, false);
     const Result springDistant = DrawField(3, 3, 1, false);
+    std::printf("Forward corridor: %u summer, %u spring, %u spring+far triangles\n",summer.aheadTriangles,spring.aheadTriangles,springDistant.aheadTriangles);
+    // Previous candidate forward counts: 328 summer, 147 spring,
+    // 172 spring with distant cover, on this exact camera and fixture.
+    assert(summer.aheadTriangles >= 600 && spring.aheadTriangles >= 320);
+    assert(springDistant.aheadTriangles >= 420);
     assert(summer.triangles < 23500 && summer.coveredTiles >= 125);
-    assert(spring.triangles < 18000 && spring.coveredTiles >= 120);
-    assert(springDistant.triangles > spring.triangles && springDistant.triangles < 21500);
+    assert(spring.triangles < 15500 && spring.coveredTiles >= 120);
+    assert(springDistant.triangles > spring.triangles && springDistant.triangles < 19500);
     const Result mmSpring = DrawField(3, 3, 1, false, true);
     assert(mmSpring.triangles == springDistant.triangles && mmSpring.checksum == springDistant.checksum);
     const Result repeat = DrawField(3, 3, 1, false);

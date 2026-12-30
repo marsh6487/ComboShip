@@ -425,13 +425,18 @@ inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool top
     // GLSL/HLSL lens displacement is capped to this amount plus filtering.
     const float pad=std::ceil(std::clamp(float(height)*.008f,.5f,8.f))+2.f;
     for(size_t first=0;first<b.vertices.size();first+=6) {
-        if (b.vertices[first].material!=14.f) continue; // trails need no snapshot
+        const float material=b.vertices[first].material;
+        // World-space foreground rain shares the lens's bounded color copy.
+        // All other rain, mist, and lens trails remain optically lightweight.
+        const bool foreground=b.rainOverlay && material>=19.f && material<19.5f;
+        if (!foreground && (b.rainOverlay || material!=14.f)) continue;
         float xmin=float(width),ymin=float(height),xmax=0.f,ymax=0.f;
         for(size_t i=first;i<first+6;++i) {
             const auto& v=b.vertices[i];
-            if(v.material!=14.f || v.clip[3]!=1.f || !std::isfinite(v.clip[0]+v.clip[1])) return {};
-            const float x=vp[0]+(.5f+.5f*v.clip[0])*vp[2];
-            const float y0=vp[1]+(.5f+.5f*v.clip[1])*vp[3];
+            if(v.material!=material || !(v.clip[3]>.001f) ||
+               (!foreground && v.clip[3]!=1.f) || !std::isfinite(v.clip[0]+v.clip[1]+v.clip[3])) return {};
+            const float x=vp[0]+(.5f+.5f*v.clip[0]/v.clip[3])*vp[2];
+            const float y0=vp[1]+(.5f+.5f*v.clip[1]/v.clip[3])*vp[3];
             const float y=topLeft?float(height)-y0:y0;
             xmin=std::min(xmin,x);xmax=std::max(xmax,x);
             ymin=std::min(ymin,y);ymax=std::max(ymax,y);
@@ -456,7 +461,7 @@ inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool top
         const auto& r=out.rects[i];
         out.pixels+=int64_t(r.x1-r.x0)*(r.y1-r.y0);
     }
-    if(out.pixels*10>int64_t(width)*height) return {}; // bounded budget, no full snapshot fallback
+    if(out.pixels*(b.rainOverlay ? 32 : 10)>int64_t(width)*height) return {}; // bounded budget, no full snapshot fallback
     return out;
 }
 inline SnapshotRect LocalSnapshotBounds(const Batch& b,int width,int height,bool topLeft) {
@@ -503,7 +508,7 @@ struct FrameProbe {
     struct Work {
         uint64_t nanos=0, calls=0, triangles=0;
     };
-    std::array<Work,3> frameWork{}, totalWork{}; // grass, water/ice/cascade, wet
+    std::array<Work,6> frameWork{}, totalWork{}; // grass, water/ice/cascade, wet/light, fog, rain, lens/runoff
     bool Measuring() const { return mode != 0 || previous != 0; }
     void Note(unsigned pass,uint64_t elapsed,uint64_t triangles) {
         if (pass>=frameWork.size()) return;

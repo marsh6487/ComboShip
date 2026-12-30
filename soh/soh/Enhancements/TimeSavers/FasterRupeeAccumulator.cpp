@@ -39,8 +39,8 @@ void RegisterFasterRupeeAccumulator() {
         // Accelerated counting can consume the final delta before the native
         // interface sees it. Share the wallet voice so its end/max cue is not lost.
         if (gSaveContext.rupees != before) {
-            PickupSfx_UpdateWallet(before, gSaveContext.rupees, gSaveContext.rupeeAccumulator,
-                                   OotWallet_PlayCapacity());
+            PickupSfx_UpdateWallet(before, gSaveContext.rupees, gSaveContext.rupeeAccumulator, OotWallet_PlayCapacity(),
+                                   gPlayState ? gPlayState->state.frames : UINT32_MAX);
         }
     });
 }

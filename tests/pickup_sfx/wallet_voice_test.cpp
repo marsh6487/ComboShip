@@ -2,94 +2,77 @@
 #include "combo/audio/WalletSfx.h"
 #include "tests/test_require.h"
 
-#include <array>
 #include <cstdio>
 
 using namespace ComboWalletSfx;
-constexpr size_t kBase = 7; // leave existing pickup cue IDs untouched
-constexpr size_t kWallet = 1;
-using Mixer = ComboOptionalSfx::Mixer<kBase + CueCount, 2>;
 
-static Mixer::Bank Bank() {
-    Mixer::Bank bank{};
-    bank[0] = { 10, 20, 30 }; // independent pickup voice
-    bank[kBase + CountUp] = { 100, 101, 102 };
-    bank[kBase + CountUpEnd] = { 200, 201, 202 };
-    bank[kBase + CountDown] = { 300, 301, 302 };
-    bank[kBase + CountDownEnd] = { 400, 401, 402 };
-    bank[kBase + Max] = { 500, 501, 502 };
+static Player::Bank Bank() {
+    Player::Bank bank;
+    for (unsigned cue = 0; cue < CueCount; ++cue) {
+        bank[cue].assign(2000, 10);
+        bank[cue][0] = (cue + 1) * 1000;
+    }
     return bank;
 }
 
-static void Frame(Mixer& mixer, int value) {
-    std::array<int16_t, 2> out{};
-    mixer.Mix(out.data(), 1, 1.0f);
-    REQUIRE(out[0] == value && out[1] == value);
+static void CheckSteps(Player& player, std::initializer_list<Cue> expected) {
+    const size_t frames = Player::CoalesceSamples + expected.size() * Player::StepSamples + 2000;
+    std::vector<int16_t> out(frames * 2, 10); // independent pickup already in output
+    player.Mix(out.data(), frames, 1.0f);
+    auto it = expected.begin();
+    for (size_t i = 0; i < frames; ++i) {
+        REQUIRE(out[2 * i] == out[2 * i + 1]);
+        if (i >= Player::CoalesceSamples && (i - Player::CoalesceSamples) % Player::StepSamples == 0 &&
+            it != expected.end()) {
+            const int onset = (*it + 1) * 1000;
+            REQUIRE(out[2 * i] > onset * 0.59 && out[2 * i] <= onset + 30);
+            ++it;
+        } else {
+            REQUIRE(out[2 * i] < 100);
+        }
+    }
+    REQUIRE(it == expected.end());
+    REQUIRE(out.back() == 10);
 }
 
 int main() {
-    Mixer mixer;
-    mixer.SetBank(Bank());
-    auto update = [&](int before, int after, int remaining, int cap = 99) {
-        return Update(mixer, kBase, kWallet, before, after, remaining, cap);
-    };
-    REQUIRE(mixer.Play(0, 0));
-    REQUIRE(update(0, 1, 10));
-    Frame(mixer, 110);
-    REQUIRE(update(1, 2, 9));
-    Frame(mixer, 121); // no restart: the second sample, plus independent pickup
-    REQUIRE(update(2, 3, 8));
-    Frame(mixer, 132);
-    REQUIRE(update(3, 4, 7));
-    Frame(mixer, 100); // repeat after the clip actually finishes
-    REQUIRE(update(4, 5, 0));
-    Frame(mixer, 200); // exact final step replaces the count with the end cue
-    REQUIRE(!update(5, 5, 0));
-    Frame(mixer, 201); // an idle tick does not interrupt the ending
-    Frame(mixer, 202);
-    Frame(mixer, 0);
+    Player player;
+    player.SetBank(Bank());
+    REQUIRE(player.Update(10, 14, 10, 99, 1));
+    REQUIRE(player.Update(14, 15, 9, 99, 1)); // accelerated + native, same visible step
+    REQUIRE(player.Update(15, 20, 4, 99, 2));
+    REQUIRE(player.Update(20, 23, 1, 99, 3));
+    REQUIRE(player.Update(23, 24, 0, 99, 3)); // terminal supersedes same-frame count
+    REQUIRE(!player.Update(24, 24, 0, 99, 4));
+    CheckSteps(player, { CountUp, CountUp, CountUpEnd });
 
-    REQUIRE(update(50, 40, -30));
-    Frame(mixer, 300);
-    REQUIRE(update(40, 39, -29));
-    Frame(mixer, 301);
-    REQUIRE(update(39, 38, 3));
-    Frame(mixer, 400);
-    REQUIRE(update(38, 39, 5)); // new actual direction replaces old terminal
-    Frame(mixer, 100);
-    REQUIRE(update(39, 38, -5));
-    Frame(mixer, 300);
-    REQUIRE(update(1, 0, -100)); // overdraw clamps early; end, not repeat
-    Frame(mixer, 400);
-    REQUIRE(update(98, 99, 50)); // cap achieved with pending excess
-    Frame(mixer, 500);
-    REQUIRE(!update(99, 99, 50));
-    Frame(mixer, 501);
-    REQUIRE(!update(99, 99, 0));
-    Frame(mixer, 502);
-    Frame(mixer, 0);
+    player.Reset();
+    REQUIRE(player.Update(80, 70, -45, 99, 10));
+    REQUIRE(player.Update(70, 66, -41, 99, 10));
+    REQUIRE(player.Update(66, 30, -5, 99, 11));
+    REQUIRE(player.Update(30, 25, 0, 99, 12));
+    REQUIRE(!player.Update(25, 25, 0, 99, 13));
+    CheckSteps(player, { CountDown, CountDown, CountDownEnd });
 
-    REQUIRE(update(30, 31, 9));
-    Frame(mixer, 100);
-    REQUIRE(!update(31, 31, 0)); // canceled/netted transaction stops running cue
-    Frame(mixer, 0);
-    REQUIRE(update(30, 31, 9));
-    mixer.Reset(); // inactive host, teardown or audio reset
-    Frame(mixer, 0);
-    REQUIRE(update(31, 32, 8));
-    Frame(mixer, 100);
+    player.Reset();
+    REQUIRE(player.Update(1, 0, -100, 99, 20));
+    REQUIRE(player.Update(90, 99, 50, 99, 21));
+    REQUIRE(!player.Update(99, 99, 50, 99, 22));
+    CheckSteps(player, { CountDownEnd, Max });
 
     auto bank = Bank();
-    bank[kBase + CountDown].clear();
-    bank[kBase + Max].clear();
-    mixer.SetBank(std::move(bank));
-    REQUIRE(update(20, 21, 5));
-    Frame(mixer, 100);
-    REQUIRE(!update(21, 20, -5)); // native fallback should not leave old voice running
-    Frame(mixer, 0);
-    REQUIRE(update(20, 19, 0)); // available end despite missing continuing cue
-    Frame(mixer, 400);
-    REQUIRE(!update(98, 99, 0)); // missing max requests fallback instead
-    Frame(mixer, 0);
-    puts("PASS wallet voice: direction, sample continuity/repeat, terminal cues, full/empty/cancel/reset, pickup overlap and absent-cue fallback");
+    bank[CountDown].clear();
+    bank[Max].clear();
+    player.SetBank(std::move(bank));
+    REQUIRE(player.Update(20, 21, 5, 99, 30));
+    REQUIRE(!player.Update(21, 20, -5, 99, 31));
+    CheckSteps(player, {});
+    REQUIRE(player.Update(20, 19, 0, 99, 32));
+    CheckSteps(player, { CountDownEnd });
+    REQUIRE(!player.Update(98, 99, 0, 99, 33));
+    CheckSteps(player, {});
+    REQUIRE(player.Update(30, 31, 9, 99, 34));
+    player.Reset();
+    CheckSteps(player, {});
+    puts("PASS wallet cadence: both directions, same-frame coalescing, endings, max, pickup overlap, fallback and reset");
 }

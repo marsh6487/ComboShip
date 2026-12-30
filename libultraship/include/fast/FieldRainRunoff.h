@@ -102,6 +102,13 @@ struct Eaves {
         const float rain = u.wetness[1], wet = u.wetness[0];
         if (rain < .06f || wet < .09f || edges.empty() || edges.size() >= MaxEdges - 2)
             return;
+        // Right-facing billboard axis is camera-constant, not per-drop.
+        Point right{ u.rightX[0], u.rightX[1], 0.f };
+        const float l = std::hypot(right[0], right[1]);
+        if (l < .001f)
+            return;
+        right[0] /= l;
+        right[1] /= l;
         std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.key < b.key; });
         for (size_t i = 0, j = 0; i < edges.size() && out.vertices.size() / 6 < MaxDrops; i = j) {
             j = i + 1;
@@ -138,12 +145,6 @@ struct Eaves {
                 const float halfWidth = size * (.012f + .031f * fill) * (1.f - .54f * age);
                 const float dropLength = size * (.018f + .097f * fill * fill + .18f * age);
                 const float fade = std::min(1.f, (1.f - age) * 5.f) * fill * wet * rain;
-                Point right{ u.rightX[0], u.rightX[1], 0.f };
-                const float l = std::hypot(right[0], right[1]);
-                if (l < .001f)
-                    continue;
-                right[0] /= l;
-                right[1] /= l;
                 std::array<FieldWater::Vertex, 4> v;
                 for (int k = 0; k < 4; ++k) {
                     const float x = (k == 0 || k == 3) ? -1.f : 1.f, y = k < 2 ? 0.f : 1.f;
@@ -169,6 +170,7 @@ inline FieldWater::Batch Lens(const FieldWater::ReceiverScissor& viewport, float
     b.params.viewport[3] = float(viewport.height);
     if (rain < .06f || viewport.width <= 0 || viewport.height <= 0)
         return b;
+    b.vertices.reserve((LensSites + LensSpecks) * 6);
     const float aspect = float(viewport.width) / viewport.height;
     // Rain adheres to the lens. Randomized arrival/clearing times, but
     // the center, shape and size of each bead remain pinned throughout
@@ -190,10 +192,9 @@ inline FieldWater::Batch Lens(const FieldWater::ReceiverScissor& viewport, float
     };
     for (unsigned n = 0; n < LensSites + LensSpecks; ++n) {
         const bool speck = n >= LensSites;
-        const float cycle =
-            seconds * (speck ? .28f + .13f * Random(n + 19) : .15f + .10f * Random(n + 19)) + Random(n + 31);
-        const float phase = Fract(cycle);
         const float rate = speck ? .28f + .13f * Random(n + 19) : .15f + .10f * Random(n + 19);
+        const float cycle = seconds * rate + Random(n + 31);
+        const float phase = Fract(cycle);
         if (cutoff >= 0.f && seconds - phase / rate > cutoff)
             continue;
         const uint32_t seed = Hash(n * 2137u + uint32_t(std::floor(cycle)) * 8191u);

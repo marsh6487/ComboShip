@@ -334,6 +334,7 @@ static void reset() {
     sCustomHeartPickup = nullptr;
 #endif
     gPlayState=&play;play.actorCtx.actorLists[ACTORCAT_PLAYER].first=&player.actor;
+    play.state.running = true; // Actual Play state is running during the simulated arrival.
     gSaveContext.save.playerForm=PLAYER_FORM_HUMAN;
     Rando::MiscBehavior::CheckQueueReset();
     Rando::StaticData::Checks={{firstCheck,{}},{secondCheck,{}}};

@@ -19,14 +19,16 @@ u16 gUpgradeCapacities[8][4] = { [UPG_WALLET] = { 99, 200, 500, 999 } };
 static bool sAvailable;
 static unsigned sUpdates, sStock;
 static int sBefore, sAfter, sRemaining, sCapacity;
+static uint32_t sFrame;
 
 #ifdef COMBO_BUILD
-bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity) {
+bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame) {
     ++sUpdates;
     sBefore = before;
     sAfter = after;
     sRemaining = remaining;
     sCapacity = capacity;
+    sFrame = frame;
     return sAvailable && before != after;
 }
 #endif
@@ -73,10 +75,12 @@ static void Reset(int balance, int remaining, bool available) {
 
 static void Tick(int before, int after, int remaining, bool stock) {
     sUpdates = sStock = 0;
+    ++sPlay.state.frames;
     Interface_UpdateRupees();
     REQUIRE(BALANCE == after && gSaveContext.rupeeAccumulator == remaining);
 #ifdef COMBO_BUILD
-    REQUIRE(sUpdates == 1 && sBefore == before && sAfter == after && sRemaining == remaining && sCapacity == 99);
+    REQUIRE(sUpdates == 1 && sBefore == before && sAfter == after && sRemaining == remaining && sCapacity == 99 &&
+            sFrame == sPlay.state.frames);
 #endif
     REQUIRE(sStock == (unsigned)stock);
 }
@@ -105,8 +109,8 @@ int main(void) {
     // Accelerated hooks may consume the last delta before/after the native tick.
     Reset(10, 10, true);
     AccelerateWallet();
-#ifdef MM_BUILD_DLL
-    REQUIRE(BALANCE == 11 && gSaveContext.rupeeAccumulator == 9);
+    REQUIRE(BALANCE == 14 && gSaveContext.rupeeAccumulator == 6);
+    REQUIRE(sUpdates == 1 && sBefore == 10 && sAfter == 14 && sFrame == sPlay.state.frames);
     Reset(10, 1, true);
     AccelerateWallet();
     REQUIRE(BALANCE == 11 && gSaveContext.rupeeAccumulator == 0);
@@ -115,19 +119,15 @@ int main(void) {
     AccelerateWallet();
     REQUIRE(BALANCE == 99 && gSaveContext.rupeeAccumulator == 9);
     REQUIRE(sUpdates == 1 && sAfter == 99 && sCapacity == 99);
+    Reset(21, -10, true);
+    AccelerateWallet();
+    REQUIRE(BALANCE == 17 && gSaveContext.rupeeAccumulator == -6);
+    REQUIRE(sUpdates == 1 && sBefore == 21 && sAfter == 17 && sRemaining == -6 &&
+            sFrame == sPlay.state.frames);
     Reset(20, -1, true);
     AccelerateWallet();
     REQUIRE(BALANCE == 19 && gSaveContext.rupeeAccumulator == 0);
     REQUIRE(sUpdates == 1 && sBefore == 20 && sAfter == 19 && sRemaining == 0);
-#else
-    REQUIRE(BALANCE == 20 && gSaveContext.rupeeAccumulator == 0);
-    REQUIRE(sUpdates == 1 && sBefore == 10 && sAfter == 20 && sRemaining == 0);
-    REQUIRE(!Interface_UpdateRupees());
-    Reset(21, -10, true);
-    AccelerateWallet();
-    REQUIRE(BALANCE == 11 && gSaveContext.rupeeAccumulator == 0);
-    REQUIRE(sUpdates == 1 && sBefore == 21 && sAfter == 11 && sRemaining == 0);
-#endif
 
 #ifdef MM_BUILD_DLL
     Reset(30, -50, true);

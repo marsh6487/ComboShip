@@ -445,7 +445,7 @@ struct Capture {
         // Compute openness only for water cells. Fixed offsets avoid a
         // flood-fill and keep wider water thinner than banks.
         constexpr int d[8][2]={{-3,0},{3,0},{0,-3},{0,3},{-2,-2},{2,-2},{-2,2},{2,2}};
-        for (unsigned y=0;y<Size;++y) for (unsigned x=0;x<Size;++x) {
+        for (unsigned y=0;waterBoxes && y<Size;++y) for (unsigned x=0;x<Size;++x) {
             auto& c=batch.fogGrid[y*Size+x];
             if (c[1]<=0.f) continue;
             unsigned banks=0;
@@ -457,7 +457,7 @@ struct Capture {
             }
             c[1]=1.f-.78f*float(banks)/8.f;
         }
-        for (unsigned y = 0; !cavern && y < Size; ++y)
+        for (unsigned y = 0; waterBoxes && !cavern && y < Size; ++y)
             for (unsigned x = 0; x < Size; ++x) {
                 auto& c = batch.fogGrid[y * Size + x];
                 if (c[2] <= 0.f || c[1] != 0.f)

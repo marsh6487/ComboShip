@@ -74,23 +74,41 @@ int main() {
     assert(u.lightPosition[0][3] == 0.f);
     rain.Lamps(lamps, { 7, 0, 0, 0 });
     assert(u.lightPosition[0][3] == 9.f);
+    rain.Lamps(lamps, { 7, 0, 0, 0 }, 1.6f);
+    assert(rain.batch.light == 1.6f);
+    assert(FieldRain::WeatherColumns::StreakMaterial(0.f, 0.f) == FieldRain::Streak);
+    const float warm = FieldRain::WeatherColumns::StreakMaterial(.8f, .8f);
+    const float cool = FieldRain::WeatherColumns::StreakMaterial(.8f, -.8f);
+    assert(warm > cool && cool > FieldRain::Streak && warm < 17.5f);
     rain.ClearLamps();
-    assert(u.lightPosition[0][3] == 0.f);
-    unsigned maxVerts = 0, streaks = 0, mist = 0;
+    assert(u.lightPosition[0][3] == 0.f && rain.batch.light == 1.f);
+    unsigned maxVerts = 0, streaks = 0, mist = 0, nearDrops = 0, copies = 0;
     auto start = std::chrono::steady_clock::now();
     for (unsigned i = 0; i < 1000; ++i) {
         u.eyeTime[3] = i * .05f;
         rain.Build(40, 18, false, true, { 0, 0, 1920, 1080 });
         maxVerts = std::max(maxVerts, unsigned(rain.batch.vertices.size()));
         assert(rain.batch.receiverRanges.size() <= 1);
+        unsigned nearVertices = 0;
         for (auto& v : rain.batch.vertices) {
             assert(std::isfinite(v.clip[0] + v.clip[1] + v.clip[2] + v.clip[3]));
             assert(v.clip[3] > 0);
             streaks += v.material == FieldRain::Streak;
-            mist += v.material >= FieldRain::Mist;
+            mist += v.material >= FieldRain::Mist && v.material < FieldRain::Foreground;
+            nearVertices += v.material >= FieldRain::Foreground;
+        }
+        assert(nearVertices % 6 == 0 && nearVertices / 6 <= rain.MaxForeground);
+        nearDrops += nearVertices;
+        assert(rain.batch.LensMode() == (nearVertices != 0));
+        const auto regions = FieldWater::LensSnapshotRects(rain.batch, 1920, 1080, false);
+        assert(regions.count <= rain.MaxForeground && regions.pixels * 32 <= 1920LL * 1080);
+        copies += regions.count;
+        if (nearVertices == 0) {
+            assert(regions.count == 0);
         }
     }
-    assert(streaks && mist && maxVerts <= rain.MaxQuads * 6);
+    assert(streaks && mist && nearDrops && copies && maxVerts <= rain.MaxQuads * 6);
+    std::cout << "PASS foreground rain: capped optical quads and bounded local color copies\n";
     auto micros = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count() / 1000;
     std::cout << "max vertices " << maxVerts << " / " << rain.MaxQuads * 6 << ", CPU build+checks mean " << micros
               << " us\n";

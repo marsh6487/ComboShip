@@ -125,6 +125,24 @@ inline bool IsKokiriRoad(std::string_view path) {
            path == "spot04_room_1Tex_007D78";
 }
 
+// Opaque non-turf room surfaces can cover a grass underlay. This is
+// only consulted inside the native room bracket, with real depth writes.
+// Numeric texture IDs are valid here: geometry determines the footprint.
+inline bool IsGroundCover(std::string_view path, bool mm) {
+    if (path.starts_with("__OTR__")) path.remove_prefix(7);
+    if (path.starts_with("@oot:")) {
+        if (mm) return false;
+        path.remove_prefix(5);
+    } else if (path.starts_with("@mm:")) {
+        if (!mm) return false;
+        path.remove_prefix(4);
+    }
+    if (path.starts_with("alt/")) path.remove_prefix(4);
+    if (IsGround(path, mm)) return false;
+    return mm ? path.starts_with("scenes/nonmq/Z2_") :
+        (path.starts_with("scenes/shared/spot") || path.starts_with("custom/prelude/spot"));
+}
+
 // World axes are unchanged. One local unit is 60 game units, as in the preview.
 struct V {
     float x = 0, y = 0, z = 0;
@@ -382,7 +400,7 @@ struct Meadow {
         return false;
     }
 
-    int DistantRange() const { return settings.distance * 2; }
+    int DistantRange() const { return std::min(46, settings.distance * 2 + 4); }
     void BeginGround(V eye) {
         grottoCount=0;
         hasKokiriRoad=false;
@@ -491,7 +509,7 @@ struct Meadow {
         // outer silhouettes. Bound exceptional wide field submissions
         // without touching the player's density setting or autumn litter.
         if (settings.season==1) return settings.density==2 ? 30000 : 60000;
-        if (settings.season==3) return settings.density==2 ? 24000 : 42000;
+        if (settings.season==3) return settings.density==2 ? 22000 : 36000;
         return settings.density==2 ? 27000 : 48000;
     }
 
@@ -502,10 +520,10 @@ struct Meadow {
     enum class BloomLOD { Detailed, Medium, Distant };
     static BloomLOD FlowerLOD(float distance, float playerRange) {
         if (distance < 2.65f || playerRange < .81f) return BloomLOD::Detailed;
-        return distance < 5.5f ? BloomLOD::Medium : BloomLOD::Distant;
+        return distance < 4.25f ? BloomLOD::Medium : BloomLOD::Distant;
     }
     static int FlowerTriangles(BloomLOD lod) {
-        return lod == BloomLOD::Detailed ? 40 : lod == BloomLOD::Medium ? 16 : 10;
+        return lod == BloomLOD::Detailed ? 40 : lod == BloomLOD::Medium ? 14 : 8;
     }
 
     // Keep a spatially stable subset of ordinary silhouettes at middle/far
@@ -528,7 +546,7 @@ struct Meadow {
     template<class Emit> int DrawDistant(const Camera& camera,const Sample& s,float t,Emit& emit) const {
         const int cap=DistantBudget();
         if (!cap) return 0;
-        const float inner=settings.distance*.72f, outer=float(DistantRange());
+        const float inner=settings.distance*.54f, outer=float(DistantRange());
         const bool winter=settings.season==2;
         const V low=winter ? V{.46f,.59f,.60f} : settings.season==1 ? V{.46f,.32f,.12f} : V{.16f,.47f,.24f};
         const V high=winter ? V{.96f,.97f,1.f} : settings.season==1 ? V{.98f,.73f,.26f} : V{.77f,.85f,.22f};
@@ -562,7 +580,7 @@ struct Meadow {
                 const float dist=std::sqrt(Sq(e));
                 const float playerRange=Square(x-s.player.x)+Square(z-s.player.z);
                 if (playerRange<16.f) continue;
-                const float fade=Smooth((dist-inner)/(settings.distance*.28f))*
+                const float fade=Smooth((dist-inner)/(settings.distance*.31f))*
                                  Smooth((outer-dist)/(outer*.18f))*Smooth((playerRange-16.f)/9.f)*
                                  Smooth(amount-i);
                 if (fade<=0.f) continue;
@@ -725,6 +743,31 @@ struct Meadow {
             // silhouettes take over from the curved near blades.
             float lod=Smooth((range-1.5f)/falloff);
             float amount=clumps*(.062f/(load*load)+.938f*Square(1-lod));
+            const V ahead=Unit(V{camera.forward.x,0,camera.forward.z});
+            const V offset{ix+.5f-s.player.x,0,iz+.5f-s.player.z};
+            const float forward=Dot(offset,ahead);
+            const float lateral2=std::max(0.f,Sq(offset)-forward*forward);
+            // Reserve a continuous corridor of grass along visible ground
+            // ahead of the player, without increasing density at the feet.
+            const float lead=Smooth((forward-2.f)*.42f)*
+                (1.f-Smooth((std::sqrt(lateral2)-2.2f)/5.f))*
+                (1.f-Smooth((range-radius*.76f)/(radius*.24f)));
+            amount=std::max(amount,clumps*(spring ? .16f : .11f)*lead/load);
+            if (hasKokiriRoad && range>2.f) {
+                // Give the verge a modest floor of samples wherever this
+                // tile straddles actual paving. Root checks below still
+                // reject every sample whose footprint intersects the stone.
+                const float cx=ix+.5f, cz=iz+.5f;
+                if (const auto* p=ground.At(head,cx,cz)) {
+                    const V center{cx,p->Y(cx,cz),cz};
+                    bool covered=KokiriRoadExcluded(center), verge=false;
+                    for (V o : {V{.72f,0,0},V{-.72f,0,0},V{0,0,.72f},V{0,0,-.72f}}) {
+                        o.y=p->slopeX*o.x+p->slopeZ*o.z;
+                        verge |= KokiriRoadExcluded(center+o)!=covered;
+                    }
+                    if (verge) amount=std::max(amount,clumps*.23f*(1.f-Smooth((range-radius*.72f)/(radius*.28f)))/load);
+                }
+            }
             uint32_t seed=Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 331u);
             bool nearTrail=false;
             for (int j=0;j<trail.count;++j) {
@@ -786,10 +829,11 @@ struct Meadow {
                               Smooth((px*px + pz*pz - 4.f) * .2f);
                 if (force.x != 0.f || force.z != 0.f || press != 0.f) cover = 0.f;
                 for (int j=0;j<blades;++j) {
-                    bool bloom=flower && j<2 && distance<9;
+                    bool bloom=flower && j<2 && distance<9 &&
+                        (!spring || j==0 || distance<3.45f || px*px+pz*pz<2.25f);
                     bool curve=distance<curveLimit;
                     const auto flowerLOD=FlowerLOD(distance,px*px+pz*pz);
-                    const int discVertices=flowerLOD==BloomLOD::Detailed?10:flowerLOD==BloomLOD::Medium?6:5;
+                    const int discVertices=flowerLOD==BloomLOD::Detailed?10:flowerLOD==BloomLOD::Medium?4:3;
                     int cost=(curve?3:1)+(bloom?(spring?FlowerTriangles(flowerLOD):5):0);
                     V dir{dx,0,dz};
                     // Golden angle, without trigonometry in the blade loop.
@@ -916,8 +960,8 @@ struct Meadow {
                             axis=rotate(axis,.3090169944f,.9510565163f);
                         }
                         const V disc=top+V{0,size*.18f,0};
-                        const float c=discVertices==10?.8090169944f:discVertices==6?.5f:.3090169944f;
-                        const float sn=discVertices==10?.5877852523f:discVertices==6?.8660254038f:.9510565163f;
+                        const float c=discVertices==10?.8090169944f:discVertices==4?0.f:-.5f;
+                        const float sn=discVertices==10?.5877852523f:discVertices==4?1.f:.8660254038f;
                         axis=firstAxis;
                         for (int k2=0;k2<discVertices;++k2) {
                             const V next=(k2+1==discVertices)?firstAxis:rotate(axis,c,sn);

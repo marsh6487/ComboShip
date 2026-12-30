@@ -51,7 +51,11 @@ def main():
         for path, signature in (("mm/2s2h/Enhancements/Gameplay/BlackMarket.cpp", "void Transition("),
                                 ("mm/2s2h/Enhancements/Gameplay/ComboSoloForest.cpp", "void ForestTransition("))))
     fixture = fixture.replace("/* ENTRANCE_POLICY */", function(demo, "void Cutscene_HandleEntranceTriggers("))
-    fixture = fixture.replace("/* NATIVE_MESSAGE_TITLE */", function(message, "void Message_DisplaySceneTitleCard("))
+    passive_state = message[message.index("static struct {", message.index("// A location banner borrows")):
+                            message.index("static s32 Message_HasPassiveLocationTitle(")]
+    fixture = fixture.replace("/* NATIVE_MESSAGE_TITLE */", passive_state + "\n" +
+                              function(message, "static void Message_StorePassiveLocationTitle(") + "\n" +
+                              function(message, "void Message_DisplaySceneTitleCard("))
     scene_table = table[table.index("// 2S2H Added columns"):table.index("static EntranceTableEntry")]
     fixture = fixture.replace("/* SCENE_TABLE */", scene_table)
     entries = "\n".join(re.search(r"static EntranceTableEntry " + name + r"\[\] = \{.*?\n\};", table, re.S)[0]

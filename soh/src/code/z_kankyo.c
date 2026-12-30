@@ -1278,6 +1278,36 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
             s16 ambient = envCtx->lightSettings.ambientColor[i] + envCtx->adjAmbientColor[i] + seasonalAmbient;
             s16 light1 = envCtx->lightSettings.light1Color[i] + envCtx->adjLight1Color[i] + seasonalLight;
             s16 light2 = envCtx->lightSettings.light2Color[i] + envCtx->adjLight1Color[i] + seasonalLight;
+            // Authored lake/valley night palettes can be effectively black,
+            // even when the storm preset index is valid. Add a small native
+            // moonlight floor to the base (not mutable lightning fields).
+            // Blend through twilight, preserving day palettes and cutscenes.
+            const s32 readableOutdoor = (play->sceneNum == SCENE_LAKE_HYLIA || play->sceneNum == SCENE_GERUDO_VALLEY) &&
+                                        !envCtx->indoors && envCtx->unk_BF == 0xFF &&
+                                        play->csCtx.state == CS_STATE_IDLE && gSaveContext.gameMode == GAMEMODE_NORMAL;
+            f32 readability = 0.0f;
+            if (readableOutdoor) {
+                const s32 timeOfDay = gSaveContext.dayTime;
+                f32 night = 0.0f;
+                if (timeOfDay >= 0xC000 || timeOfDay <= 0x3555) {
+                    night = 1.0f;
+                } else if (timeOfDay > 0xB000) {
+                    night = (timeOfDay - 0xB000) / 4096.0f;
+                } else if (timeOfDay < 0x4555) {
+                    night = (0x4555 - timeOfDay) / 4096.0f;
+                }
+                night = night * night * (3.0f - 2.0f * night);
+                readability = GlobalOutdoorRain_HasRainIntent() ? 1.0f : night;
+                const s16 ambientFloor[3] = { 35, 40, 51 };
+                const s16 moonFloor[3] = { 14, 19, 28 };
+                if (envCtx->lightSettings.ambientColor[i] < ambientFloor[i]) {
+                    ambient += (s16)((ambientFloor[i] - envCtx->lightSettings.ambientColor[i]) * readability);
+                }
+                if (envCtx->lightSettings.light2Color[i] < moonFloor[i]) {
+                    light2 += (s16)((moonFloor[i] - envCtx->lightSettings.light2Color[i]) * night);
+                }
+            }
+
             if (ambient > 255) {
                 lightCtx->ambientColor[i] = 255;
             } else if (ambient < 0) {
@@ -1308,6 +1338,12 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
                 lightCtx->fogColor[i] = 0;
             } else {
                 lightCtx->fogColor[i] = (s16)(envCtx->lightSettings.fogColor[i] + envCtx->adjFogColor[i]);
+            }
+            if (readability > 0.0f) {
+                const u8 fogFloor[3] = { 20, 25, 36 };
+                if (lightCtx->fogColor[i] < fogFloor[i]) {
+                    lightCtx->fogColor[i] += (u8)((fogFloor[i] - lightCtx->fogColor[i]) * readability);
+                }
             }
         }
 
