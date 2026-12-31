@@ -36,7 +36,8 @@ for p, appended, end in [
  ('soh/soh/Enhancements/randomizer/randomizerEnums/RandomizerGet.h',
   ['RG_RITO_MASK', 'RG_ZFG_WALLET', 'RG_BANJO_MASK'], 'RG_MAX'),
  ('soh/soh/Enhancements/randomizer/randomizerEnums/RandomizerSettingKey.h',
-  ['RSK_SHUFFLE_RITO_MASK', 'RSK_INCLUDE_ZFG_WALLET', 'RSK_ZFG_WALLET_MODE', 'RSK_CROSSOVER_BANJO_MASK'], 'RSK_MAX'),
+  ['RSK_SHUFFLE_RITO_MASK', 'RSK_INCLUDE_ZFG_WALLET', 'RSK_ZFG_WALLET_MODE', 'RSK_CROSSOVER_BANJO_MASK',
+   'RSK_MAGIC_STAT_MAX_CAPACITY', 'RSK_MAGIC_STAT_INCLUDE_NATIVE'], 'RSK_MAX'),
  ('mm/2s2h/Rando/Types.h', ['RI_OOT_NEI_RITO_MASK', 'RI_WALLET_ZFG', 'RI_BANJO_MASK'], 'RI_MAX'),
  ('mm/2s2h/Rando/Types.h', [name for _, name in MM_OPTION_APPEND_IDS], 'RO_MAX')]:
  current=read(p)
