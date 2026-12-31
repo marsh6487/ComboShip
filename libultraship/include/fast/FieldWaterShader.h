@@ -69,6 +69,7 @@ float readZ(vec2 q) { return textureLod(depthTex,q,0.).r; }
 vec3 sceneAt(vec2 q) { return textureLod(sceneTex,q,0.).rgb; }
 vec4 waveAt(vec2 q) { return texture(waveTex,q); }
 vec4 waveAtLevel0(vec2 q) { return textureLod(waveTex,q,0.); }
+vec4 waveAtGrad(vec2 q,vec2 dx,vec2 dy) { return textureGrad(waveTex,q,dx,dy); }
 )water";
 inline constexpr char DXPrefix[] = R"water(
 cbuffer Water : register(b0) { float4 params[16]; float4 coverData[14]; };
@@ -86,6 +87,7 @@ float readZ(float2 q) { return depthTex.Load(int3(q/params[4].zw,0)); }
 float3 sceneAt(float2 q) { return sceneTex.SampleLevel(borderSampler,q,0).rgb; }
 float4 waveAt(float2 q) { return waveTex.Sample(waveSampler,q); }
 float4 waveAtLevel0(float2 q) { return waveTex.SampleLevel(waveSampler,q,0.); }
+float4 waveAtGrad(float2 q,float2 dx,float2 dy) { return waveTex.SampleGrad(waveSampler,q,dx,dy); }
 struct Stream { float4 pos : SV_POSITION; float3 pointWS : TEXCOORD0; nointerpolation float surfaceClass : TEXCOORD1; float fallCoverage : TEXCOORD2; };
 Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0, float materialClass : TEXCOORD1) {
     Stream o; o.pos = position; o.pointWS = world; o.surfaceClass = materialClass;
@@ -879,7 +881,11 @@ vec3 surfaceRefraction(vec2 uv,vec2 shift,float d,vec3 base) {
     return sceneAt(q);
 }
 vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth,float coverage) {
-    vec3 n=receiverNormal(world);
+    // Capture the triangle's world gradients before any per-pixel depth test.
+    // Odd viewport origins can place helper lanes outside the native receiver.
+    vec3 worldDx=dFdx(world), worldDy=dFdy(world);
+    vec3 area=cross(worldDx,worldDy);
+    vec3 n=dot(area,area)>0. ? normalize(area) : vec3(0.,0.,0.);
     vec3 base=sceneAt(uv);
     vec3 eye=params[0].xyz-world;
     // Replay exactly the raster depth of the visible native receiver. Reconstructing
@@ -895,8 +901,8 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth,float c
     // Opaque native ice is replayed only at equal scene depth; translucent
     // native sheets use hardware LEQUAL and a foreground rejection.
     // A viewport with an odd origin can share a 2x2 derivative quad with
-    // cleared depth outside the view. Keep ice helper lanes alive through
-    // the mip samples and crack footprint, even when depth differs there.
+    // cleared depth outside the view. Ice uses explicit world gradients below
+    // so no surviving lane differentiates a depth-rejected helper's result.
     bool hiddenIce=captured<d-.025-.004*d || (kind>5.5 && abs(captured-d)>.026+.006*d);
     if(kind>4.5 && kind<5.5 && hiddenIce) return vec4(base,1.);
     vec3 v=eye/max(.0001,length(eye));
@@ -1019,38 +1025,49 @@ inline constexpr char IceCascadeFinish[] =
         color+=waterLocalGlint(world,normal,v)*.15;
         return vec4(clamp(mix(base,color,fade),0.,1.),1.);
     }
-    if(hiddenIce) return vec4(base,1.);
     // Polished ice: transmit the native composite and reflect actual visible
     // geometry through a stationary fractured surface.
     // Opaque native ice still owns its depth; the translucent variant retains
     // the already-composited view of the substrate.
-    vec2 p=abs(n.z)>.68 ? world.xy : vec2(dot(world.xy,axis),world.z);
+    bool flatIce=abs(n.z)>.68;
+    vec2 p=flatIce ? world.xy : vec2(dot(world.xy,axis),world.z);
+    vec2 pDx=flatIce ? worldDx.xy : vec2(dot(worldDx.xy,axis),worldDx.z);
+    vec2 pDy=flatIce ? worldDy.xy : vec2(dot(worldDy.xy,axis),worldDy.z);
     vec3 tangent=normalize(vec3(axis,0.));
     vec3 bitangent=normalize(cross(n,tangent));
-    vec4 grain=waveAt(p*.076+vec2(.31,.63));
-    vec4 micro=waveAt(p*.56+vec2(.21,.37));
+    vec4 grain=waveAtGrad(p*.076+vec2(.31,.63),pDx*.076,pDy*.076);
+    vec4 micro=waveAtGrad(p*.56+vec2(.21,.37),pDx*.56,pDy*.56);
     // Seasonal lakes supply native water, not the cavern's authored ice.
     // Generate static clear plates with a buried vein and a beveled edge.
     vec2 stress=vec2(.67*p.x+.742*p.y,.67*p.y-.742*p.x);
     vec2 p0=stress*vec2(.36,.68)+(grain.rg-.5)*.068+(micro.rg-.5)*.008;
     vec4 fracture=crystalFacet(p0);
-    float px=clamp(length(dFdx(p0))+length(dFdy(p0)),.002,.095);
-    vec4 strata=waveAt(stress*vec2(.034,.113)+vec2(.39,.71));
+    vec2 stressDx=vec2(.67*pDx.x+.742*pDx.y,.67*pDx.y-.742*pDx.x);
+    vec2 stressDy=vec2(.67*pDy.x+.742*pDy.y,.67*pDy.y-.742*pDy.x);
+    // Analytic crystal footprint: do not differentiate sampled noise across
+    // a depth discontinuity. Keep stationary detail and mip filtering.
+    float px=clamp(length(stressDx*vec2(.36,.68))+length(stressDy*vec2(.36,.68)),.002,.095);
+    vec4 strata=waveAtGrad(stress*vec2(.034,.113)+vec2(.39,.71),
+                           stressDx*vec2(.034,.113),stressDy*vec2(.034,.113));
     // SDC_ICE_CAVERN segments 09/0A. Tile offsets are quarter texels,
     // 32x32 tiles, S/T shifts (14,15) and (15,14). Project the first
     // room's UV gradient onto other sheets. Only buried detail scrolls.
     float glacial=0.;
     if(params[7].z==2.) {
         float phase=fract(params[0].w*(20./128.));
-        vec2 tile=p*vec2(-2276.,2275.)*(60./(800.*1024.))+vec2(455.,4095.)/1024.;
-        float deep=iceAt(tile*vec2(4.,2.)-vec2(127./128.-phase,phase)).r;
-        float nearLayer=iceAt(tile*vec2(2.,4.)-vec2(phase,phase)).g;
+        vec2 tileScale=vec2(-2276.,2275.)*(60./(800.*1024.));
+        vec2 tile=p*tileScale+vec2(455.,4095.)/1024.;
+        vec2 tileDx=pDx*tileScale, tileDy=pDy*tileScale;
+        float deep=iceAtGrad(tile*vec2(4.,2.)-vec2(127./128.-phase,phase),
+                             tileDx*vec2(4.,2.),tileDy*vec2(4.,2.)).r;
+        float nearLayer=iceAtGrad(tile*vec2(2.,4.)-vec2(phase,phase),
+                                  tileDx*vec2(2.,4.),tileDy*vec2(2.,4.)).g;
         // The HD pair has low contrast. Keep the motion below a stationary normal.
         glacial=clamp((deep*.54+nearLayer*.46-.44)*3.65,-.32,.32);
     } else if(params[7].z==3.) {
         float phase=fract(params[0].w*(20./128.));
-        float deep=waveAt(p*vec2(.56,.28)+vec2(phase,-phase)).b;
-        float shallow=waveAt(p*vec2(.28,.56)-vec2(phase,phase)).b;
+        float deep=waveAtGrad(p*vec2(.56,.28)+vec2(phase,-phase),pDx*vec2(.56,.28),pDy*vec2(.56,.28)).b;
+        float shallow=waveAtGrad(p*vec2(.28,.56)-vec2(phase,phase),pDx*vec2(.28,.56),pDy*vec2(.28,.56)).b;
         glacial=clamp((deep*.54+shallow*.46-.50)*1.48,-.27,.27);
     }
     float lineWidth=.005+px*.31;
@@ -1137,7 +1154,7 @@ inline constexpr char IceCascadeFinish[] =
         // Fade into atmospheric color, never back into the legacy texture.
         color=mix(params[6].rgb,color,fade);
     } else color=mix(base,color,fade*.96);
-    return vec4(clamp(color,0.,1.),1.);
+    return vec4(hiddenIce ? base : clamp(color,0.,1.),1.);
 }
 )surface";
 inline std::string Source(bool dx, bool msaa = false, bool fog = false) {
@@ -1175,10 +1192,12 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
     s += dx ? R"ice(
 Texture2D<float2> iceTex : register(t3);
 float2 iceAt(float2 q) { return iceTex.Sample(waveSampler,q); }
+float2 iceAtGrad(float2 q,float2 dx,float2 dy) { return iceTex.SampleGrad(waveSampler,q,dx,dy); }
 )ice"
             : R"ice(
 uniform sampler2D iceTex;
 vec2 iceAt(vec2 q) { return texture(iceTex,q).rg; }
+vec2 iceAtGrad(vec2 q,vec2 dx,vec2 dy) { return textureGrad(iceTex,q,dx,dy).rg; }
 )ice";
     s += IceCascade;
     s += IceCascadeFinish;
