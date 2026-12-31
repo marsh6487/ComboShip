@@ -3,7 +3,9 @@
 #include "2s2h/BenGui/HudEditor.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 #include "mods/combo_rpg.h"
+#include "mods/extended_equipment.h"
 #include "../../combo/hud/MagicMeterGeometry.h"
+#include "../../combo/hud/MagicMeterNotchesDraw.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "tests/test_require.h"
 #include <string.h>
@@ -17,8 +19,12 @@ static PlayState play;
 static s16 sMagicMeterOutlinePrimRed = 255, sMagicMeterOutlinePrimGreen = 255, sMagicMeterOutlinePrimBlue = 255;
 void TestSetHudColor(const char* id, u8 r, u8 g, u8 b, int changed);
 void TestResetHudColors(void);
+void TestSetHudOption(const char* id, int value);
 NeiSaveData* Nei_Save(void) {
     return &gSaveContext.save.shipSaveInfo.nei;
+}
+u8 ExtEquip_CapeOwned(void) {
+    return Nei_Save()->capeOwned;
 }
 void FrameInterpolation_RecordOpenChild(const void* source, int line) {
 }
@@ -41,6 +47,10 @@ void HudEditor_SetActiveElement(HudEditorElementID id) {
     hudEditorActiveElement = id;
 }
 void HudEditor_RecordLayoutRect(HudLayoutId id, f32 x, f32 y, f32 width, f32 height) {
+}
+static bool sMagicHidden;
+bool HudEditor_IsActiveElementHidden(void) {
+    return sMagicHidden;
 }
 bool HudEditor_ShouldOverrideDraw(void) {
     return false;
@@ -165,4 +175,31 @@ void TestHudDrawColors(void) {
         TestResetHudColors();
     }
     puts("PASS: Chateau hex works in idle/consumption HUD draws, preserves normal magic/fade, and resets");
+
+    // The native meter now emits the real notch packets. Verify the toggle,
+    // Cape-adjusted costs, and Chateau bypass rather than mocking the helper.
+    gSaveContext.magicState = MAGIC_STATE_IDLE;
+    gSaveContext.save.saveInfo.weekEventReg[14] &= ~8;
+    TestSetHudOption(MAGIC_METER_NOTCHES_CVAR, 0);
+    drawMagic();
+    const int withoutNotches = countDrawCommands(G_FILLRECT);
+    TestSetHudOption(MAGIC_METER_NOTCHES_CVAR, 1);
+    drawMagic();
+    REQUIRE(countDrawCommands(G_FILLRECT) == withoutNotches + 22);
+    REQUIRE(hasColor(G_SETPRIMCOLOR, 0x0C171444) == 1);
+    REQUIRE(hasColor(G_SETPRIMCOLOR, 0xDAEBE044) == 1);
+    Nei_Save()->capeOwned = 1;
+    drawMagic();
+    REQUIRE(countDrawCommands(G_FILLRECT) == withoutNotches + 14);
+    gSaveContext.save.saveInfo.weekEventReg[14] |= 8;
+    drawMagic();
+    REQUIRE(countDrawCommands(G_FILLRECT) == withoutNotches);
+    Nei_Save()->capeOwned = 0;
+    gSaveContext.save.saveInfo.weekEventReg[14] &= ~8;
+    sMagicHidden = true;
+    drawMagic();
+    REQUIRE(countDrawCommands(G_FILLRECT) == withoutNotches);
+    sMagicHidden = false;
+    TestResetHudColors();
+    puts("PASS: native magic ticks honor the option, passive Cape costs, native alpha and Chateau bypass");
 }

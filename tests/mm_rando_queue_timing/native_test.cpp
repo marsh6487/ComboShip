@@ -22,6 +22,9 @@
 #include <utility>
 #include <vector>
 
+#include "combo/actors/DinPickup.h"
+#include "mods/pak_loader/pak_loader.h"
+
 SaveContext gSaveContext{};
 PlayState* gPlayState;
 s32 gTransitionTileState;
@@ -58,6 +61,9 @@ struct Options {const char* itemIcon=nullptr; std::string message,suffix;};
 void Emit(Options) { ++notifications; }
 }
 extern "C" {
+// Queue timing has no mounted seasonal avatar archive. The real fit helper
+// still compiles here; the seasonal pose is covered in the receipt fixture.
+const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
 u16 gEquipNegMasks[]={0xFFF0,0xFF0F,0xF0FF,0x0FFF};
 u8 gEquipShifts[]={0,4,8,12};
 void Flags_SetWeekEventReg(s32 flag) {gSaveContext.save.saveInfo.weekEventReg[flag >> 8] |= flag & 0xFF;}

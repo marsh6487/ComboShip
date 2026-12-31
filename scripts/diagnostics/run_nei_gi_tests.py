@@ -338,11 +338,13 @@ Gfx* MM_DrawForeignMagicJarDList(Gfx*,const char*,const uint8_t*) {assert(false)
             receipt_enums=re.search(r'typedef enum PlayerBodyPart \{.*?\} PlayerBodyPart;',mm_player_header,re.S)[0]
             receipt_enums+='\n'+re.search(r'typedef enum CustomFormId \{.*?\} CustomFormId;',
                                        (ROOT/'mm/mods/forms/custom_forms.h').read_text(),re.S)[0]
+            receipt_state = re.search(r'^#define PLAYER_STATE1_400\s+(.+)$', mm_player_header, re.M)[1]
+            receipt_enums += '\nconstexpr u32 PLAYER_STATE1_400 = ' + receipt_state + ';'
             (Path(tmp)/'nei_mm_receipt_enums.inc').write_text(receipt_enums)
             adult_functions=functions((ROOT/'mm/mods/items/logic/adult_link_render.cpp').read_text().replace('extern "C" ',''))
             receipt_production='\n'.join(adult_functions[name] for name in
                                        ('AdultLink_UsesAdultPresentation','AdultLink_UsesAdultItemPresentation'))
-            receipt_production+='\nvoid Pose(Actor* actor,Player* player,int form) {\n'+pose_body+'\n}\n'
+            receipt_production+='\nvoid Pose(Actor* actor,Player* player,LocalPlay* play,int form) {\n'+pose_body+'\n}\n'
             (Path(tmp)/'nei_mm_receipt_production.inc').write_text(receipt_production)
             form_enum=re.search(r'typedef enum PlayerTransformation \{.*?\} PlayerTransformation;',
                                 (ROOT/'mm/include/z64player.h').read_text(),re.S)[0]
@@ -377,7 +379,7 @@ std::pair<float,float> FixtureMmReceiptPose(int form=PLAYER_FORM_HUMAN) {
  player->transformation=form;
  Actor* actor=&MmReceiptFixture::receipt;
  *actor={};
- MmReceiptFixture::Pose(actor,player,form);
+ MmReceiptFixture::Pose(actor,player,&MmReceiptFixture::localPlay,form);
  Fixture::matrix=actor->scale.x;
  Fixture::matrixY=actor->world.pos.y+actor->shape.yOffset*actor->scale.y;
 '''+queue_scale+'''\n return {Fixture::matrix,Fixture::matrixY};
