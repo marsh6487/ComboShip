@@ -117,12 +117,32 @@ static void ExpandedBuildings() {
     assert(cap.batch.vertices[3].material == FieldWetness::RoofFilm);
     cap.Begin(0xffff, 1);
     cap.Floor(mode | FIELD_WET_EXPLICIT | FIELD_WET_GROUND, 0);
-    assert(cap.MaterialFamily() == mode + 1 &&
+    assert(cap.MaterialFamily() == mode + 17 && cap.ExposedGround() &&
            !cap.Eligible(a, b, c, material));
+    const auto exposed = FieldWetness::Material(
+        path, mode, cap.ExtendedBuildings(), cap.ExposedGround());
+    assert(exposed == FieldWetness::OutdoorUnknown);
+    assert(cap.ExteriorReceiver(a, b, floor, exposed) == 3);
+    assert(cap.Eligible(a, b, floor, exposed));
+    assert(!cap.Eligible(a, b, c, exposed));
+    assert(!cap.Eligible(ra, rb, rc, exposed));
     std::printf("PASS expanded exterior %s: wall, roof, eave, ground/toggle "
                 "isolation\n",
                 path);
   }
+  assert(FieldWetness::Material("@mm:scenes/nonmq/Z2_CASTLE/stone_floor", 2,
+                                false, true) == 2);
+  assert(FieldWetness::Material("@mm:scenes/Z2_KAIZOKU/texture_road", 2, false,
+                                true) == 3);
+  assert(FieldWetness::Material("@oot:scenes/shared/ganon_tou_scene/yuka", 0,
+                                false, true) == 2);
+  for (auto name : {"actors/stone_floor", "wall_water", "skybox", "props/brick",
+                    "background", "flower_banner"}) {
+    assert(!FieldWetness::Material(
+        std::string("@mm:scenes/nonmq/Z2_CASTLE/") + name, 2, false, true));
+  }
+  assert(!FieldWetness::Material("@mm:objects/obj_castle/stone_floor", 2, true,
+                                 true));
   for (std::string_view scene :
        {"market_day_scene", "market_night_scene", "market_alley_scene",
         "market_alley_n_scene", "entra_scene", "entra_n_scene"}) {

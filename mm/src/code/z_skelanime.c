@@ -6,13 +6,22 @@
 #include "z64malloc.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "mods/actors/anju_rig.h"
+#include "mods/extended_player.h"
 
 #include "../../../combo/actors/LinkLocomotion.h"
 
 #define ANIM_INTERP 1
 
 #define PLAYER_FLEX_SKIN_STORE(matrix) Matrix_ToMtx(matrix)
+#define DIN_TWO_HAND_SWORD PLAYER_IA_SWORD_TWO_HANDED
+#define DIN_TWO_HAND_LIMB(ptr) Lib_SegmentedToVirtual(ptr)
+#define DIN_TWO_HAND_HUMAN(player) \
+    ((player)->transformation == PLAYER_FORM_HUMAN && !((player)->stateFlags1 & PLAYER_STATE1_100000))
 #include "../../../combo/actors/PlayerFlexSkinDraw.inc"
+#include "../../../combo/actors/DinTwoHandDraw.inc"
+#undef DIN_TWO_HAND_HUMAN
+#undef DIN_TWO_HAND_LIMB
+#undef DIN_TWO_HAND_SWORD
 #include "../../../combo/actors/NpcFlexSkinDraw.inc"
 #undef PLAYER_FLEX_SKIN_STORE
 
@@ -164,7 +173,7 @@ void SkelAnime_DrawFlexLimbLod(PlayState* play, s32 limbIndex, void** skeleton, 
     limbIndex++;
 
     rot = jointTable[limbIndex];
-    PlayerFlexSkin_AddIdleArmRotation(limbIndex, &rot);
+    PlayerFlexSkin_ApplyArmPose(limbIndex, &rot);
 
     pos.x = limb->jointPos.x;
     pos.y = limb->jointPos.y;
@@ -242,6 +251,7 @@ static void SkelAnime_DrawFlexLodImpl(PlayState* play, void** skeleton, Vec3s* j
         skinFrame.skeleton = skeleton;
         skinFrame.joints = jointTable;
         PlayerFlexSkin_LoadSeasonalIdle(play, actor, skeleton, jointTable, &skinFrame.idle);
+        DinTwoHand_Prepare(play, actor, skeleton, jointTable, &skinFrame.twoHand);
         skinFrame.seasonalRootActive =
             PlayerFlexSkin_LoadSeasonalRoot(play, actor, skeleton, jointTable, &skinFrame.seasonalRoot);
     }

@@ -5574,7 +5574,8 @@ extern "C" COMBO_EXPORT void Combo_MM_Rando_SetOwnedItems(const char* itemNamesJ
             // frozen RPG rules after native grants so fixed/starting magic is
             // retained regardless of input ordering. This is not a pickup.
             auto& player = gSaveContext.save.saveInfo.playerData;
-            rpgMagic.nativeMagicLevel = player.isMagicAcquired + player.isDoubleMagicAcquired;
+            rpgMagic.nativeMagicLevel =
+                std::max<int>(rpgMagic.nativeMagicLevel, player.isMagicAcquired + player.isDoubleMagicAcquired);
             Nei_Save()->comboRpg = rpgMagic;
             const int16_t capacity = ComboRpg_MagicCapacity(0);
             player.isMagicAcquired = capacity > 0;

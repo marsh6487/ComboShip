@@ -324,9 +324,11 @@ static void CheckYawOnlyPoses(PlayState *play, GraphicsContext empty, const Vec3
     } frames[] = {
         {0x04000440, 0x72, 1.f}, // Running
         {0x00000443, 0xBC, 1.f}, // Skid into the reversal
-        {0x00000443, 0xBD, 1.f}, // Turn clip begins before the movement yaw changes
+        {0x00000443, 0xBD,
+         1.f}, // Turn clip begins before the movement yaw changes
         {0x00000444, 0xBD, -1.f}, // Turn finishes with a graphics half-turn
-        {0x04000440, 0xBD, -1.f}, // Action changes before the last turn pose is drawn
+        {0x04000440, 0xBD,
+         -1.f}, // Action changes before the last turn pose is drawn
         {0x04000440, 0x72, 1.f}, // Running resumes with the new facing
         {0x04000445, 0x0F, 1.f}, // Brake when the stick is released
         {0x0C00023D, 0x10, 1.f}, // Finish the skid into idle
@@ -339,15 +341,15 @@ static void CheckYawOnlyPoses(PlayState *play, GraphicsContext empty, const Vec3
         {0x04000473, 0xBE, -1.f}, // Side-flip landing
         {0x0C000233, 0xBE, -1.f}, // Come to a stop from the side flip
         {0x0C400201, 0xBE, -1.f}, // Last side-flip frame in idle
-        {0x0C400201, 0xC5, 1.f}, // Return to the ordinary facing
-        {0x03000886, 0xCB, 1.f}, // Wall kick
-        {0x01000883, 0x04, 1.f}, // Backflip
-        {0x0400047A, 0xC0, 1.f}, // Backflip landing
-        {0x0800022F, 0xC0, 1.f}, // Backflip landing stop
-        {0x03000888, 0x13, 1.f}, // Long jump
-        {0x03000888, 0x14, 1.f}, // Slow long jump
-        {0x00000479, 0x11, 1.f}, // Long-jump landing
-        {0x0800023B, 0x11, 1.f}, // Long-jump landing stop
+        {0x0C400201, 0xC5, 1.f},  // Return to the ordinary facing
+        {0x03000886, 0xCB, 1.f},  // Wall kick
+        {0x01000883, 0x04, 1.f},  // Backflip
+        {0x0400047A, 0xC0, 1.f},  // Backflip landing
+        {0x0800022F, 0xC0, 1.f},  // Backflip landing stop
+        {0x03000888, 0x13, 1.f},  // Long jump
+        {0x03000888, 0x14, 1.f},  // Slow long jump
+        {0x00000479, 0x11, 1.f},  // Long-jump landing
+        {0x0800023B, 0x11, 1.f},  // Long-jump landing stop
 
         {0x0C008221, 0x97, 1.f}, // Begin crouching
         {0x0C008220, 0x98, 1.f}, // Crouch
@@ -369,6 +371,15 @@ static void CheckYawOnlyPoses(PlayState *play, GraphicsContext empty, const Vec3
         {0x018008AC, 0x4F, 1.f}, // Jump kick
         {0x0C400209, 0x7E, 1.f}, // Stand against a wall
         {0x010208B0, 0x02, 1.f}, // Air knockback
+        {0x010208B2, 0x02, 1.f}, // Hard air knockback
+        {0x010208B3, 0x02, 1.f},
+        {0x00020460, 0x02, 1.f}, // Hard ground knockback
+        {0x00020461, 0x02, 1.f},
+        {0x00020464, 0x02, 1.f}, // Soft ground knockback
+        {0x00020465, 0x02, 1.f},
+        {0x00020449, 0x02, 1.f}, // Environmental burning action
+        {0x010208B4, 0x02, 1.f},
+        {0x010208B5, 0x02, 1.f},
         {0x0800034B, 0x33, 1.f}, // Grab a ledge
         {0x0000054F, 0x34, 1.f}, // Climb a ledge
         {0x08100340, 0x0D, 1.f}, // Hang on a pole

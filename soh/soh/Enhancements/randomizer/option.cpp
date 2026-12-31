@@ -320,7 +320,16 @@ void Option::AddWidget(WidgetPath& path) {
                               if (this->GetOptionIndex() > maxIndex) {
                                   CVarSetInteger(cvarName.c_str(), static_cast<int32_t>(maxIndex));
                               }
-                              sliderOpts->Format(this->GetOptionText(this->GetOptionIndex()).c_str());
+                              if (this->GetKey() == RSK_MAGIC_STAT_MAX_CAPACITY && this->GetOptionIndex() == 0) {
+                                  const bool adjustable =
+                                      CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatUpgradeAdjustable"), 0);
+                                  const bool native =
+                                      CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatIncludeNative"), 0);
+                                  sliderOpts->Format(native ? (adjustable ? "148 (Auto)" : "144 (Auto)")
+                                                            : (adjustable ? "100 (Auto)" : "96 (Auto)"));
+                              } else {
+                                  sliderOpts->Format(this->GetOptionText(this->GetOptionIndex()).c_str());
+                              }
                           }
                       })
                       .CVar(cvarName.c_str())

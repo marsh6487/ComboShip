@@ -138,13 +138,15 @@ void BgSpot03Taki_Draw(Actor* thisx, PlayState* play) {
                                   64, 0, 5, 0, 5));
 
     Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
-    const int flowing = !SeasonScene_IsWaterScrollFrozen(play);
+    const int flowing = gSaveContext.gameMode == GAMEMODE_NORMAL && !SeasonScene_IsWaterScrollFrozen(play);
     // The switch-controlled opening curtain must keep its native alpha.
     const int fallMaterial =
         flowing && (this->state == WATERFALL_CLOSED || this->openingAlpha >= 255.0f) &&
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_FALL,
                                 play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
                                 gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
+    if (fallMaterial)
+        gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, FIELD_RIVER_CURTAIN, 0);
     gSPDisplayList(POLY_XLU_DISP++, object_spot03_object_DL_000B20);
 
     if (this->bufferIndex == 0) {
@@ -167,10 +169,12 @@ void BgSpot03Taki_Draw(Actor* thisx, PlayState* play) {
         FieldSurface_BeginActor(cursor, FIELD_SURFACE_FALL,
                                 play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
                                 gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
+    if (streamMaterial)
+        gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, FIELD_RIVER_STREAM, 0);
     gSPDisplayList(POLY_XLU_DISP++, object_spot03_object_DL_001580);
     FieldSurface_EndActor(cursor, streamMaterial);
 
-    if (streamMaterial && gSaveContext.gameMode == GAMEMODE_NORMAL) {
+    if (streamMaterial) {
         // Use the native actor's actual contact band, not the offline preview's
         // illustrative placement. Preserve gate collision and the 5 fading vertices.
         ZoraCascadeBounds bounds;

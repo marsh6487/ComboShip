@@ -33,7 +33,9 @@ scene = src.index("Scene_Draw(play);", begin)
 room = src.index("Room_Draw(play, &play->roomCtx.prevRoom", scene)
 end = src.index("gSPFieldGrass(POLY_OPA_DISP++, 29", room)
 actor = src.index("Actor_DrawAll(play, &play->actorCtx);", end)
-draw = src.index("gSPFieldGrass(POLY_XLU_DISP++, 30", actor)
-assert begin < scene < room < end < actor < draw
+draw = src.index("gSPFieldGrass(POLY_XLU_DISP++, 30", end)
+lens = src.index("gSPFieldGrass(POLY_XLU_DISP++, FIELD_RAIN_LENS", actor)
+assert begin < scene < room < end < draw < actor < lens
+assert src.count("gSPFieldGrass(POLY_XLU_DISP++, 30") == 1
 assert src.count("FieldFogHost_Reset(&sFieldFog);") == 3
-print("PASS OoT fog OPA receiver and XLU scene-only draw scopes")
+print("PASS OoT room fog before translucent actors and lens")

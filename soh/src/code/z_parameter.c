@@ -59,6 +59,8 @@ u8 MasterCycle_IsRiding(void);
 #include "../../../combo/hud/HudLayoutNative.h"
 #include "../../../combo/hud/PickupCounterWallet.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
+#include "../../../combo/hud/MagicMeterNotchesDraw.h"
+#include "../../../combo/hud/MagicMeterFrameShadow.h"
 #include "../../../combo/hud/RupeeCounterDigits.h"
 Color_RGB8 Randomizer_GetDungeonHudKeyColor(s16 scene, Color_RGB8 fallback);
 extern MessageTableEntry* sNesMessageEntryTablePtr;
@@ -4021,21 +4023,21 @@ void Interface_DrawMagicBar(PlayState* play) {
 
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
 
-        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b, interfaceCtx->magicAlpha);
         gDPSetEnvColor(OVERLAY_DISP++, 100, 50, 50, 255);
 
-        OVERLAY_DISP =
-            Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterEndTex, 8, 16, PosX_Start, magicBarY, 8, 16, 1 << 10, 1 << 10);
-
-        OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterMidTex, 24, 16, PosX_MidEnd, magicBarY, barWidth, 16,
-                                      1 << 10, 1 << 10);
-
-        gDPLoadTextureBlock(OVERLAY_DISP++, gMagicMeterEndTex, G_IM_FMT_IA, G_IM_SIZ_8b, 8, 16, 0,
-                            G_TX_MIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, 3, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-
-        gSPWideTextureRectangle(OVERLAY_DISP++, (rMagicBarX + barWidth + 8) << 2, magicBarY << 2,
-                                (rMagicBarX + barWidth + 16) << 2, (magicBarY + 16) << 2, G_TX_RENDERTILE, 256, 0,
-                                1 << 10, 1 << 10);
+        // Match 2Ship's texture-shaped, bottom-right shadow beneath all three
+        // frame pieces. The original fill and cost ruler retain their bounds.
+        if (CVarGetInteger(CVAR_COSMETIC("HUD.MagicBar.PosType"), 0) != HIDDEN) {
+            MagicMeterFrameShadow_DrawPiece(&OVERLAY_DISP, gMagicMeterEndTex, 8, 16, PosX_Start, magicBarY, 8, 16,
+                                            false, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b,
+                                            interfaceCtx->magicAlpha);
+            MagicMeterFrameShadow_DrawPiece(&OVERLAY_DISP, gMagicMeterMidTex, 24, 16, PosX_MidEnd, magicBarY, barWidth,
+                                            16, false, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b,
+                                            interfaceCtx->magicAlpha);
+            MagicMeterFrameShadow_DrawPiece(&OVERLAY_DISP, gMagicMeterEndTex, 8, 16, rMagicBarX + barWidth + 8,
+                                            magicBarY, 8, 16, true, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b,
+                                            interfaceCtx->magicAlpha);
+        }
 
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, 0, 0, 0, PRIMITIVE, PRIMITIVE,
@@ -4090,6 +4092,13 @@ void Interface_DrawMagicBar(PlayState* play) {
             gSPWideTextureRectangle(OVERLAY_DISP++, rMagicFillX << 2, (magicBarY + 3) << 2,
                                     (rMagicFillX + fillWidth) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0,
                                     1 << 10, 1 << 10);
+        }
+        if (CVarGetInteger(MAGIC_METER_NOTCHES_CVAR, 1) &&
+            CVarGetInteger(CVAR_COSMETIC("HUD.MagicBar.PosType"), 0) != HIDDEN &&
+            !Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MAGIC_METER)) {
+            MagicMeterNotches_Draw(&OVERLAY_DISP, capacity, barWidth, rMagicFillX, magicBarY + 3, 7, 1.0f, true,
+                                   interfaceCtx->magicAlpha, MAGIC_REQ(MAGIC_METER_COST_BASIC),
+                                   MAGIC_REQ(MAGIC_METER_COST_STANDARD), MAGIC_REQ(MAGIC_METER_COST_HEAVY));
         }
     }
 

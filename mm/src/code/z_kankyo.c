@@ -32,6 +32,8 @@ typedef struct {
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
 #include "fast/DynamicRainHost.h"
 
+extern u16 MmStormLight(const PlayState* play);
+
 u8 D_801F4E30;
 u8 sInitSkyboxConfig;
 u8 gCustomLensFlare1On;
@@ -2172,7 +2174,7 @@ void Environment_DrawRainImpl(PlayState* play, View* view, GraphicsContext* gfxC
     int dynamicRain;
     OPEN_DISPS(gfxCtx);
     dynamicRain = DynamicRain_Pack(play, play->sceneId, view, &POLY_XLU_DISP, precip, play->envCtx.windDirection.x,
-                                   play->envCtx.windDirection.z);
+                                   play->envCtx.windDirection.z, MmStormLight(play));
     if (dynamicRain) {
         DynamicRain_Cover(&POLY_OPA_DISP);
     }

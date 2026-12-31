@@ -1,9 +1,11 @@
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
+#include "../../../combo/gui/EnvironmentLightingMenu.h"
 #include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "mods/pak_loader/pak_loader.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
 #include "../../../combo/hud/CurrentSeasonHud.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/MagicMeterNotches.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/actors/SeasonalOutfits.h"
@@ -1596,6 +1598,12 @@ void BenMenu::AddEnhancements() {
             "An optional HD pack adds smooth higher-resolution versions. "
             "Day announcements, boss names and custom cards keep their existing presentation. "
             "Changes apply to the next location card."));
+    AddWidget(path, "Magic Gauge Notches", WIDGET_CVAR_CHECKBOX)
+        .CVar(MAGIC_METER_NOTCHES_CVAR)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Mark spell costs on the magic meter. Short ticks indicate 4-unit arrow/form costs; medium and long "
+            "ticks indicate 12- and 24-unit spells. Magic Cape halves the spacing. Finer marks are omitted "
+            "when the meter is too small or compressed, and infinite magic has no cost ticks."));
     AddWidget(path, "Pickup Counters", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.PickupCounter")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -1989,6 +1997,30 @@ void BenMenu::AddEnhancements() {
         .CVar("gEnhancements.Graphics.DynamicFogDensity")
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(85).Format("%d").Tooltip(
             "Mist density as a percentage; lower values retain more of the water and terrain."));
+    AddWidget(path, "Outdoor Fog Height", WIDGET_CVAR_SLIDER_INT)
+        .CVar(EnvironmentLightingMenu::FogHeight)
+        .Options(IntSliderOptions().Min(35).Max(100).DefaultValue(65).Format("%d%%").Tooltip(
+            EnvironmentLightingMenu::FogHeightTooltip));
+    AddWidget(path, "Light and Atmosphere", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Environment Lighting Effects", WIDGET_CVAR_CHECKBOX)
+        .CVar(EnvironmentLightingMenu::Enabled)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Enable outdoor atmosphere and let projectiles, fairies and medallion forms light nearby surfaces "
+            "indoors and outdoors. Works independently of Interactive Fog."));
+    const auto showEnvironmentSettings = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(EnvironmentLightingMenu::Enabled, 0);
+    };
+    AddWidget(path, "Effect Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(EnvironmentLightingMenu::Strength)
+        .PreFunc(showEnvironmentSettings)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+            "Adjust the selected effects indoors and outdoors. Set to zero to compare with the original lighting."));
+    for (const auto& effect : EnvironmentLightingMenu::Effects) {
+        AddWidget(path, effect.label, WIDGET_CVAR_CHECKBOX)
+            .CVar(effect.cvar)
+            .PreFunc(showEnvironmentSettings)
+            .Options(CheckboxOptions().DefaultValue(true).Tooltip(effect.tooltip));
+    }
     AddWidget(path, "Motion Blur", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Motion Blur Mode", WIDGET_CVAR_COMBOBOX)
         .CVar("gEnhancements.Graphics.MotionBlur.Mode")

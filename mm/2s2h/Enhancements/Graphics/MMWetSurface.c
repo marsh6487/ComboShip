@@ -2,6 +2,7 @@
 #include "fast/FieldSurfaceMaterial.h"
 #include "global.h"
 #include "MMFieldEffects.h"
+#include "../../../../combo/render/FieldEnvironmentHost.h"
 #include "../../../../combo/render/FieldFogHost.h"
 #include "../../../../combo/render/FieldWetContactHost.h"
 #include "mods/extended_inventory.h"
@@ -28,17 +29,16 @@ static int NaturallyDamp(int scene) {
 }
 
 static int EligibleForContext(const PlayState* play, int damp) {
-    if (!play || (!MMFieldEffects_IsOutdoorScene(play->sceneId) && !(damp && NaturallyDamp(play->sceneId))) ||
-        gSaveContext.gameMode != GAMEMODE_NORMAL || play->gameOverCtx.state != GAMEOVER_INACTIVE ||
+    if (!play || gSaveContext.gameMode != GAMEMODE_NORMAL || play->gameOverCtx.state != GAMEOVER_INACTIVE ||
         play->roomCtx.curRoom.num < 0 || play->transitionTrigger != TRANS_TRIGGER_OFF ||
         play->transitionMode != TRANS_MODE_OFF || play->soaringCsOrSoTCsPlaying || play->csCtx.state != CS_STATE_IDLE ||
-        (!(damp && NaturallyDamp(play->sceneId)) &&
-         ((play->skyboxId != SKYBOX_NORMAL_SKY && play->skyboxId != SKYBOX_3) || play->envCtx.skyboxDisabled)) ||
         play->activeCamId < 0 || play->activeCamId >= NUM_CAMS || !GET_ACTIVE_CAM(play) ||
         (GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER)) {
         return false;
     }
-    return true;
+    // Native exposure includes special outdoor skies such as the playable opening forest.
+    return (damp && NaturallyDamp(play->sceneId)) ||
+           (play->sceneId != SCENE_INSIDETOWER && MMWeather_IsRainExposed(play));
 }
 
 static int Eligible(const PlayState* play) {
@@ -48,15 +48,27 @@ static int Eligible(const PlayState* play) {
 static int BuildingEligible(const PlayState* play) {
     // Architecture follows rain exposure, not the ground grass/field list.
     return CVarGetInteger(FIELD_WET_BUILDINGS_CVAR, 0) && play && play->activeCamId >= 0 &&
-           play->activeCamId < NUM_CAMS && MMWeather_IsRainExposed(play) && play->roomCtx.curRoom.num >= 0 &&
-           play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
-           !play->soaringCsOrSoTCsPlaying && play->csCtx.state == CS_STATE_IDLE;
+           play->activeCamId < NUM_CAMS && play->sceneId != SCENE_INSIDETOWER && MMWeather_IsRainExposed(play) &&
+           play->roomCtx.curRoom.num >= 0 && play->transitionTrigger == TRANS_TRIGGER_OFF &&
+           play->transitionMode == TRANS_MODE_OFF && !play->soaringCsOrSoTCsPlaying &&
+           play->csCtx.state == CS_STATE_IDLE;
 }
 
-static int FogEligible(const PlayState* play) {
-    return CVarGetInteger(MM_DYNAMIC_FOG_CVAR, 0) &&
-           FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85)) != 0 && EligibleForContext(play, 0) &&
-           GET_PLAYER(play) != NULL;
+static unsigned FogEligible(const PlayState* play) {
+    const bool mist = CVarGetInteger(MM_DYNAMIC_FOG_CVAR, 0) &&
+                      FieldFogHost_Density(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85)) != 0;
+    const bool environment = FieldEnvironmentHost_Enabled();
+    if ((!mist && !environment) || !play || !GET_PLAYER(play))
+        return 0;
+    const bool exposed = mist && EligibleForContext(play, 0);
+    // Enclosed rooms still receive their own lamps, actors and contact shading.
+    const bool actors = environment && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+                        play->gameOverCtx.state == GAMEOVER_INACTIVE && play->roomCtx.curRoom.num >= 0 &&
+                        play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
+                        !play->soaringCsOrSoTCsPlaying && play->csCtx.state == CS_STATE_IDLE &&
+                        play->activeCamId >= 0 && play->activeCamId < NUM_CAMS && GET_ACTIVE_CAM(play) &&
+                        !(GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER);
+    return (exposed ? FIELD_CAPTURE_MIST : 0) | (actors ? FIELD_CAPTURE_ENVIRONMENT | FIELD_CAPTURE_ACTORS : 0);
 }
 
 // Mirror the native rain presentation order, not just its underlying maximum:
@@ -326,12 +338,12 @@ int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
 }
 
 void MMRainLens_Draw(PlayState* play, Gfx** cursor) {
-    if (!cursor || !*cursor || !CVarGetInteger(FIELD_RAIN_LENS_CVAR, 0) || !EligibleForContext(play, 1) ||
+    if (!cursor || !*cursor || !CVarGetInteger(FIELD_RAIN_LENS_CVAR, 0) || !EligibleForContext(play, 0) ||
         IS_PAUSED(&play->pauseCtx) || IREG(72) != 0 || MMWeather_SeasonForPlay(play) == SEASON_WINTER)
         return;
     const u8 rain = Rain(play);
     if (rain)
-        gSPFieldGrass((*cursor)++, FIELD_RAIN_LENS, rain, play->gameplayFrames);
+        gSPFieldGrass((*cursor)++, FIELD_RAIN_LENS, rain, play->state.frames);
 }
 
 void MMWetSurface_End(Gfx** cursor) {
@@ -343,21 +355,44 @@ void MMWetSurface_Draw(Gfx** cursor) {
 }
 
 int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
-    if (!cursor || !*cursor || !FogEligible(play) || !sFieldFog.valid || sFieldFog.owner != play ||
+    const unsigned capture = FogEligible(play);
+    if (!cursor || !*cursor || !capture || !sFieldFog.valid || sFieldFog.owner != play ||
         sFieldFog.scene != play->sceneId || sFieldFog.room != play->roomCtx.curRoom.num) {
         return false;
     }
     const Vec3f position = GET_PLAYER(play)->actor.world.pos;
     if (!FieldFogHost_PointValid(position.x, position.y, position.z))
         return false;
+    const int season = MMWeather_SeasonForPlay(play);
+    const bool cold = season == SEASON_WINTER;
+    const bool frozen = (cold || (capture & FIELD_CAPTURE_ENVIRONMENT)) && MMWeather_IsWinterWater(play);
+    const int scene = play->sceneId;
+    const bool wooded = scene == SCENE_LOST_WOODS || scene == SCENE_24KEMONOMITI || scene == SCENE_26SARUNOMORI;
+    const bool hot = scene == SCENE_00KEIKOKU || scene == SCENE_IKANA || scene == SCENE_IKANAMAE;
+    const bool exterior = EligibleForContext(play, 0);
+    const u16 weather = FieldEnvironmentHost_Weather(capture, exterior, MmStormLight(play));
+    FieldEnvironmentPacket env = FieldEnvironmentHost_Packet(capture, gSaveContext.save.time, season, exterior, wooded,
+                                                             hot, !frozen && scene != SCENE_20SICHITAI);
+    // The renderer can fill empty lamp slots at the Mayor's courtyard without
+    // displacing any native point lights or changing actor-owned lighting.
+    if (scene == SCENE_TOWN && (env.flags & 1u))
+        env.flags |= 2048u;
+    if ((weather & FIELD_FOG_STORM) && !(capture & FIELD_CAPTURE_MIST))
+        env.flags |= FIELD_ENV_WITHOUT_MIST;
+    if (!(capture & FIELD_CAPTURE_MIST) && !env.flags)
+        return false;
     const u16 amount =
-        FieldFogHost_DensityAtTime(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85), gSaveContext.save.time, false);
-    const bool cold = MMWeather_SeasonForPlay(play) == SEASON_WINTER;
-    const u16 rain = cold ? 0 : Rain(play);
+        (capture & FIELD_CAPTURE_MIST)
+            ? FieldFogHost_DensityAtTime(CVarGetInteger(MM_DYNAMIC_FOG_DENSITY_CVAR, 85), gSaveContext.save.time, false)
+            : 1;
+    const u16 rain = !exterior || cold ? 0 : Rain(play);
     gSPFieldGrass((*cursor)++, 26, amount | (rain << 8), sFieldFog.ticks60 / 3);
     gSPFieldGrass((*cursor)++, 27, (u16)(s16)position.x, PackPair((s16)position.y, (s16)position.z));
-    gSPFieldGrass((*cursor)++, 28, (cold ? 3 : 1) | (MmStormLight(play) << FIELD_STORM_SHIFT),
+    gSPFieldGrass((*cursor)++, 28, (cold ? 3 : 1) | weather,
                   ((u32)(u16)play->sceneId << 16) | (u16)play->roomCtx.curRoom.num);
+    if (env.flags || (weather & FIELD_FOG_STORM)) {
+        gSPFieldGrass((*cursor)++, FIELD_ENVIRONMENT, env.flags, env.value);
+    }
     ChosenLight lights[MM_WET_SURFACE_LIGHTS];
     NearbyLights(play, lights);
     for (u16 i = 0; i < MM_WET_SURFACE_LIGHTS; ++i) {
@@ -374,7 +409,6 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
 
     // Water is an independent receiver even when the dynamic water option is off.
     const CollisionHeader* header = play->colCtx.colHeader;
-    const bool frozen = cold && MMWeather_IsWinterWater(play);
     if (header && header->waterBoxes) {
         unsigned count = 0;
         for (int i = 0; i < header->numWaterBoxes && count < 32; ++i) {

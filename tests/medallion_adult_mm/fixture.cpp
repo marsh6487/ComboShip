@@ -59,7 +59,7 @@ using OverrideLimbDrawFlex = s32 (*)(PlayState*, s32, Gfx**, Vec3f*, Vec3s*, Act
 
 static unsigned active, ready, appearance, cosmeticFlags;
 static int transformed, mario, customForm, nightPhase, soulOpacity = 87, echoValid = 1;
-static int calls[6], localBodySeen[6];
+static int calls[7], localBodySeen[7];
 static struct { u8 medallionCosmeticFlags; } save;
 static auto Nei_Save() { save.medallionCosmeticFlags = cosmeticFlags; return &save; }
 static int CustomForms_ActiveForm() { return customForm; }
@@ -89,6 +89,7 @@ DRAW(Soulweaver, 2)
 DRAW(Zephyr, 3)
 DRAW(Nightstalker, 4)
 DRAW(Pyreborn, 5)
+DRAW(MedallionLighting_, 6)
 
 static MtxF matrix;
 static int pushDepth, records, draws, seasonalRootCalls, rootTransformCalls, soulPoseCalls;
@@ -198,7 +199,8 @@ int main() {
             assert(opaBuf[3]==(opaTag|materials[appearance]) && opaBuf[4]==opaTag);
             assert(xluBuf[3]==(xluTag|materials[appearance]) && xluBuf[4]==xluTag);
         } else assert(gfx.polyOpa.p==opaBuf && gfx.polyXlu.p==xluBuf);
-        for(int i=0;i<6;++i) assert(calls[i]==1 && localBodySeen[i]==1);
+        for (int i = 0; i < 7; ++i)
+          assert(calls[i] == 1 && localBodySeen[i] == 1);
     }
     Player_AdultMedallionResolve(&play,&remote,1,&scope); assert(!scope.eligible);
     customForm=1; Player_AdultMedallionResolve(&play,&local,1,&scope); assert(!scope.eligible); customForm=0;
@@ -224,7 +226,8 @@ int main() {
     Player_AdultMedallionPush(&play,&scope);
     Player_AdultMedallionFinish(&play,&local,&scope);
     assert(gfx.polyOpa.p==opaBuf && gfx.polyXlu.p==xluBuf);
-    for(int i=0;i<6;++i) assert(calls[i]==1 && !localBodySeen[i]);
+    for (int i = 0; i < 7; ++i)
+      assert(calls[i] == 1 && !localBodySeen[i]);
 
     // Stone caustic scope does not replace the active form. Hidden and first-person bodies cannot draw it.
     stoneEnabled=1;

@@ -25,6 +25,51 @@ static float MaxWake(const Capture& c) {
 
 int main() {
     Capture c;
+    // A diagonal bridge crosses a water box. The rail is 15 units wide
+    // and 36 above the deck. Reversing room DL order must not lift mist.
+    for (unsigned profile : {0u, 1u, 2u, 3u}) {
+      for (bool railFirst : {true, false}) {
+        Start(c, 1, profile);
+        c.WaterBounds(34, 0, -60);
+        c.WaterBounds(35, 600, -300);
+        c.WaterBounds(36, 600, -300);
+        auto deck = [&] {
+          c.Add(Vertex{-300, 0, -300}, Vertex{300, 0, -300},
+                Vertex{300, 0, 300});
+          c.Add(Vertex{-300, 0, -300}, Vertex{-300, 0, 300},
+                Vertex{300, 0, 300});
+        };
+        auto rail = [&] {
+          const Vertex a{-104, 36, 96}, b{96, 36, -104}, d{-94, 36, 106},
+              e{106, 36, -94};
+          c.Add(a, b, d);
+          c.Add(d, b, e);
+        };
+        if (railFirst) {
+          rail();
+          assert(c.batch.fogGrid[64 * Size + 64][0] > .5f);
+          deck();
+        } else {
+          deck();
+          rail();
+        }
+        c.Close();
+        for (int i = 61; i <= 66; ++i) {
+          const auto &cell = c.batch.fogGrid[i * Size + i];
+          assert(cell[2] == 1.f && cell[0] == 0.f && cell[1] <= 0.f);
+        }
+      }
+    }
+    Start(c, 2, 0);
+    c.SetCell(64, 64, 0.f, false);
+    c.SetCell(64, 64, 3.f, false, true);
+    assert(c.batch.fogGrid[64 * Size + 64][0] == 3.f); // distinct upper floor
+    c.SetCell(63, 63, 0.f, true);
+    c.SetCell(63, 63, .6f, false, true);
+    assert(c.batch.fogGrid[63 * Size + 63][0] ==
+           .6f); // narrow crossing above open water
+    std::cout << "PASS diagonal rail over deck, reverse submission, open water "
+                 "and separate floors\n";
     Start(c,10,6);
     assert(c.cold && c.cavern && c.game==0u);
     float p[4][4]{};

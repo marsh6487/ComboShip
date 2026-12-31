@@ -8,6 +8,8 @@
 #include "z64.h"
 #include "../custom_items.h"
 #include "../helpers/equip_helper.h"
+#include "mods/pak_loader/pak_loader.h"
+#include "../../../../combo/actors/DinHeld.h"
 #include "extended_inventory.h" // Wand_GetMode / WAND_MODE_*
 #include "macros.h"
 #include "functions.h"
@@ -44,9 +46,12 @@ void CustomItems_DrawElementalWand(Player* player, PlayState* play) {
     const char* opa;
     const char* xlu;
     QuestHeld_Select(model, &opa, &xlu);
+    ItemHandPose pose = sWandPose;
+    if (player == GET_PLAYER(play))
+        DinHeld_Wand(PakLoader_GetSeasonalSkeletonPath(), player->actor.scale.x, &pose);
     if (opa != NULL) {
-        ItemEquip_DrawHeldModel(player, play, opa, xlu, &sWandPose);
-    } else if (xlu != NULL && ItemEquip_ApplyHandPose(player, &sWandPose)) {
+        ItemEquip_DrawHeldModel(player, play, opa, xlu, &pose);
+    } else if (xlu != NULL && ItemEquip_ApplyHandPose(player, &pose)) {
         // An XLU-only resource-pack pass stays visible even when its pristine
         // opaque counterpart is unavailable. Keep the same calibrated wrist pose.
         OPEN_DISPS(play->state.gfxCtx);

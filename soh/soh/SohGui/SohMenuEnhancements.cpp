@@ -2,9 +2,11 @@
 #include "../../../combo/actors/PlayerFlexSkin.h"
 #include "../../../combo/hud/CurrentSeasonHud.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/MagicMeterNotches.h"
 #include "../../../combo/render/EnemyDeathEffects.h"
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
+#include "../../../combo/gui/EnvironmentLightingMenu.h"
 #include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
@@ -1128,6 +1130,13 @@ void SohMenu::AddMenuEnhancements() {
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "UI", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Magic Gauge Notches", WIDGET_CVAR_CHECKBOX)
+        .CVar(MAGIC_METER_NOTCHES_CVAR)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Mark spell costs on the magic meter. Short ticks indicate 4-unit arrow/form costs; medium and long "
+            "ticks indicate 12- and 24-unit spells. Magic Cape halves the spacing. Finer marks are omitted "
+            "when the meter is too small or compressed, and infinite magic has no cost ticks."));
     AddWidget(path, "Pickup Counters", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("PickupCounter"))
         .RaceDisable(false)
@@ -1385,8 +1394,8 @@ void SohMenu::AddMenuEnhancements() {
         .CVar("gEnhancements.Graphics.DynamicWaterfalls")
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Add directional flowing water and foam to supported native waterfall surfaces. "
-            "Preserves existing geometry and collision."));
+            "Animate supported waterfalls and spray. Also shows the custom Lake Hylia falls and splash when installed. "
+            "Lake water and collision are independent."));
     AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DynamicFog"))
         .RaceDisable(false)
@@ -1398,13 +1407,49 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(85).Format("%d").Tooltip(
             "Mist density as a percentage; lower values retain more of the water and terrain."));
+    AddWidget(path, "Outdoor Fog Height", WIDGET_CVAR_SLIDER_INT)
+        .CVar(EnvironmentLightingMenu::FogHeight)
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(35).Max(100).DefaultValue(65).Format("%d%%").Tooltip(
+            EnvironmentLightingMenu::FogHeightTooltip));
     AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Measure"))
         .RaceDisable(false)
         .Options(
             CheckboxOptions().DefaultValue(false).Tooltip("Write [FieldPerf] FPS, median and 95th percentile frame "
                                                           "times to the log every 180 frames in the current scene."));
+    AddWidget(path, "Light and Atmosphere", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
+    AddWidget(path, "Environment Lighting Effects", WIDGET_CVAR_CHECKBOX)
+        .CVar(EnvironmentLightingMenu::Enabled)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Enable outdoor atmosphere and let projectiles, fairies and medallion forms light nearby surfaces "
+            "indoors and outdoors. Works independently of Interactive Fog."));
+    const auto showEnvironmentSettings = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(EnvironmentLightingMenu::Enabled, 0);
+    };
+    AddWidget(path, "Effect Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(EnvironmentLightingMenu::Strength)
+        .RaceDisable(false)
+        .PreFunc(showEnvironmentSettings)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+            "Adjust the selected effects indoors and outdoors. Set to zero to compare with the original lighting."));
+    for (const auto& effect : EnvironmentLightingMenu::Effects) {
+        AddWidget(path, effect.label, WIDGET_CVAR_CHECKBOX)
+            .CVar(effect.cvar)
+            .RaceDisable(false)
+            .PreFunc(showEnvironmentSettings)
+            .Options(CheckboxOptions().DefaultValue(true).Tooltip(effect.tooltip));
+    }
     AddWidget(path, "Draw Distance", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
+#ifdef COMBO_BUILD
+    AddWidget(path, "Meadow Scrub Occlusion", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MeadowScrubOcclusion"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Skip drawing distant resting Mad Scrubs fully hidden by the maze walls in child Sacred Forest Meadow. "
+            "Requires Alt Assets. Leave off with altered walls or oversized scrub models."));
+#endif
     AddWidget(path, "Increase Actor Draw Distance: %dx", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("DisableDrawDistance"))
         .RaceDisable(false)

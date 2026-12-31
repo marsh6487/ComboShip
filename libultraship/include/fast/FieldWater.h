@@ -29,7 +29,7 @@ struct Vertex {
 struct Uniforms {
     float eyeTime[4], rightX[4], upY[4], forwardLight[4];
     float depthMode[4], viewport[4], fog[4];
-    float wetness[4]; // wet mode: amount, rain, foot X/Y; water mode: rain in Y, cove flag in Z
+    float wetness[4];          // wet mode: amount, rain, foot X/Y; water: rain Y, cove Z, poison W
     float lightPosition[4][4]; // east, north, up, radius in 60-unit lengths (0=disabled)
     float lightColor[4][4]; // normalized RGB, reserved
     void Target(float width, float height, bool flip) {
@@ -58,10 +58,14 @@ struct Pool {
 // native water lists. Do not use name substrings (e.g. waterfall rock, wet
 // cliff, or an unrelated mod's pool). Flow includes lips and impact foam.
 enum class WaterRole { Unknown, Pool, Mixed, Fall, PerimeterFall, Foam, Ice };
-inline WaterRole Role(std::string_view p) {
+inline std::string_view WaterPath(std::string_view p) {
     if (p.starts_with("__OTR__")) p.remove_prefix(7);
     if (p.starts_with("@oot:")) p.remove_prefix(5);
     if (p.starts_with("alt/")) p.remove_prefix(4);
+    return p;
+}
+inline WaterRole Role(std::string_view p) {
+    p = WaterPath(p);
     using R=WaterRole;
     // December continuous cliff/waterfall add-on; distinct from the bridge curtain.
     if (p=="custom/cor/lake_hylia_continuous_cliff/waterfall_tex") return R::PerimeterFall;
@@ -190,7 +194,8 @@ struct Batch {
             return;
         hasPolicy = true;
         policy = flags &
-                 (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY | FIELD_CAVERN_SHEETS);
+                 (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY | FIELD_CAVERN_SHEETS |
+                  FIELD_HIDE_LAKE_FALLS | FIELD_RIVER_CURTAIN | FIELD_RIVER_STREAM | FIELD_DOMAIN_CURTAIN);
     }
     void Reset() {
         iceLayers.reset();
@@ -219,6 +224,7 @@ struct Batch {
         Pool& p = count < pools.size() ? pools[count] : winterOverflow[count - pools.size()];
         if (field == 10) {
             p.y = float(value);
+            params.wetness[3] = !ice && extent == FIELD_WATER_POISON ? 1.f : 0.f;
             next = 11;
         } else if (field == next && field == 11 && extent) {
             p.x = float(value);
@@ -289,12 +295,35 @@ struct Batch {
             const bool steep=lateral>4.f*ny*ny;
             const bool horizontal=lateral<=.16f*ny*ny;
             const bool pool=(role==WaterRole::Pool || role==WaterRole::Mixed) && horizontal;
+            // Valley E160 wraps both 48-unit waterfall lips and the submerged
+            // sides of the river (109+ units). Leave those deep skirts native.
+            if (!actor && steep && role == WaterRole::Mixed &&
+                WaterPath(texture) == "scenes/shared/spot09_scene/spot09_sceneTex_00E160" &&
+                std::max({ std::abs(uy), std::abs(vy), std::abs(uy - vy) }) > 64.f)
+                return -1.f;
             const bool fall=role==WaterRole::Fall || role==WaterRole::PerimeterFall || (role==WaterRole::Mixed && steep);
+            // Require both the exact allowlisted material and Lake namespace.
+            // Canopy, water, banks and other scenes keep their native paths.
+            if ((policy & FIELD_HIDE_LAKE_FALLS) && (fall || role == WaterRole::Foam) &&
+                WaterPath(texture).starts_with("custom/cor/lake_hylia_"))
+                return -2.f;
+            if (actor && waterfall && surfaceOnly && (policy & FIELD_DOMAIN_CURTAIN))
+                return textured && !opaque ? 5.f : -1.f;
+            if (actor && waterfall && surfaceOnly && (policy & (FIELD_RIVER_CURTAIN | FIELD_RIVER_STREAM))) {
+                if (opaque || !textured)
+                    return -1.f;
+                // The standalone stream also has a horizontal contact fan.
+                return (policy & FIELD_RIVER_STREAM) && horizontal ? 5.25f : 5.125f;
+            }
             if ((policy & FIELD_ROOM_DRY) && (pool || original)) return -2.f;
             // Only the scoped liquid actor list in the Domain uses this bit.
             // Retain the flat pool even when only Dynamic Waterfalls is on.
             // The independent generated curtain and impact follow this draw.
             if (actor && (policy & FIELD_DOMAIN_POOL_ONLY)) {
+                // The lower list's mixed texture includes a separate spillway
+                // well outside the generated sheet. Keep its sloped lip too.
+                if (role == WaterRole::Mixed && !horizontal && (policy & FIELD_ROOM_FALL))
+                    return opaque ? -1.f : 5.f;
                 if (role == WaterRole::Foam || role == WaterRole::Fall || (role == WaterRole::Mixed && !horizontal))
                     return -2.f;
                 return pool && !opaque && (policy & FIELD_ROOM_WATER) ? 0.f : -1.f;
@@ -338,6 +367,14 @@ struct Batch {
         // snapshot, so it cannot refract the cove bed. Keep reflections off
         // when lightweight was requested, but retain the requested refraction.
         lightMode=false;
+    }
+    // Fall classes are spaced at least 1/16 apart. Use the low 1/64 for
+    // inverse vertex alpha, preserving the eight-float upload on GL and D3D.
+    // Compare only the class when batching triangles with varying coverage.
+    bool SameMaterial(float material) const {
+        const float first = vertices.front().material;
+        return first == material ||
+               (material >= 5.f && material <= 5.25f && first >= material && first <= material + 1.f / 64.f);
     }
     bool OverlayMode() const { return !vertices.empty() && vertices.front().material > 3.5f; }
     void Begin(uint32_t flags, uint32_t tick, float interpolation) {
@@ -417,13 +454,16 @@ struct LensCopies {
     unsigned count=0;
     int64_t pixels=0;
 };
+// Falling rain uses at most 2.5 pixels of displacement plus bilinear filtering.
+// Camera beads use a separate, resolution-dependent optical radius.
+inline constexpr float RainCopyPadding = 4.f;
 inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool topLeft) {
     LensCopies out;
     if (!b.LensMode() || width<=0 || height<=0 || b.vertices.size()%6!=0) return out;
     const auto& vp=b.params.viewport;
     if (!(vp[2]>0.f && vp[3]>0.f && std::isfinite(vp[0]+vp[1]+vp[2]+vp[3]))) return out;
     // GLSL/HLSL lens displacement is capped to this amount plus filtering.
-    const float pad=std::ceil(std::clamp(float(height)*.008f,.5f,8.f))+2.f;
+    const float pad = b.rainOverlay ? RainCopyPadding : std::ceil(std::clamp(float(height) * .008f, .5f, 8.f)) + 2.f;
     for(size_t first=0;first<b.vertices.size();first+=6) {
         const float material=b.vertices[first].material;
         // World-space foreground rain shares the lens's bounded color copy.
@@ -450,7 +490,16 @@ inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool top
         for(unsigned j=0;j<out.count;) {
             const auto& r=out.rects[j];
             if(box.x0<=r.x1 && box.x1>=r.x0 && box.y0<=r.y1 && box.y1>=r.y0) {
-                box={std::min(box.x0,r.x0),std::min(box.y0,r.y0),std::max(box.x1,r.x1),std::max(box.y1,r.y1)};
+                const SnapshotRect merged{ std::min(box.x0, r.x0), std::min(box.y0, r.y0), std::max(box.x1, r.x1),
+                                           std::max(box.y1, r.y1) };
+                // Intersecting thin streaks can enclose a much larger empty
+                // region. Never exceed their individual reservations.
+                auto area = [](const SnapshotRect& v) { return int64_t(v.x1 - v.x0) * (v.y1 - v.y0); };
+                if (b.rainOverlay && area(merged) > area(box) + area(r)) {
+                    ++j;
+                    continue;
+                }
+                box = merged;
                 out.rects[j]=out.rects[--out.count]; j=0;
             } else ++j;
         }

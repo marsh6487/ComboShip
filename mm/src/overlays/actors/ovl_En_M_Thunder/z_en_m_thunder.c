@@ -5,6 +5,7 @@
  */
 
 #include "z_en_m_thunder.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "z64rumble.h"
 #include "overlays/actors/ovl_Eff_Dust/z_eff_dust.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -657,6 +658,9 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
 
         case ENMTHUNDER_SUBTYPE_SWORDBEAM_GREAT:
         case ENMTHUNDER_SUBTYPE_SWORDBEAM_REGULAR:
+            FieldEmitter_Actor(play, thisx, FIELD_EMITTER_MAGIC,
+                               this->type == ENMTHUNDER_TYPE_SHADOW_BEAM ? FIELD_CRIMSON : FIELD_FROST, 205,
+                               this->alphaFrac);
             gSPSegment(POLY_XLU_DISP++, 0x08,
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, 0, 16, 64, 1, 0,
                                           0x1FF - ((u16)(s32)(this->scroll * 10.0f) & 0x1FF), 32, 128, 0, 0, 0, -10));

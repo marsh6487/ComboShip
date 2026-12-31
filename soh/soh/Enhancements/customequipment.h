@@ -9,8 +9,8 @@ extern "C" {
 // Compose the selected alternate Master Sword with the current age's hand.
 // Does not read or change the equipped sword; returns false if no custom asset exists.
 s32 CustomEquipment_OverrideMasterSwordHand(PlayState* play, Gfx** dList);
-// Weapon-only source shared by the custom pedestal and its handoff animation.
-Gfx* CustomEquipment_GetTimePedestalSwordDL(void);
+// Pass NULL for a hand. The planted model can also request its local blade axis.
+Gfx* CustomEquipment_GetTimePedestalSwordDL(Vec3f* plantedAxis);
 
 #ifdef __cplusplus
 }

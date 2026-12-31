@@ -1,6 +1,8 @@
 /* Matching quest wand in MM's captured right wrist. World effects stay in Wand_Draw. */
 #include "z64.h"
 #include "../helpers/equip_helper.h"
+#include "mods/pak_loader/pak_loader.h"
+#include "../../../../combo/actors/DinHeld.h"
 #include "../logic/adult_link_render.h"
 #include "mods/extended_inventory.h"
 #include "2s2h/Rando/NeiHeldPresentation.h"
@@ -43,6 +45,8 @@ void CustomItems_DrawElementalWand(Player* player, PlayState* play) {
         -90.0f,
         .12f,
     };
+    if (player == GET_PLAYER(play))
+        DinHeld_Wand(PakLoader_GetSeasonalSkeletonPath(), player->actor.scale.x, &pose);
     Matrix_Push();
     if (ItemEquip_ApplyHandPose(player, &pose)) {
         // NeiHeld_DrawModel routes these original override points through OoT

@@ -7,6 +7,7 @@
 #include "../../../combo/render/sword_element_aura_identity.h"
 #include "../../../combo/render/ItemGetLightShaftBridge.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/actors/DinPickup.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
 #include "objects/object_link_boy/object_link_boy.h"
@@ -2695,6 +2696,8 @@ void func_800906D4(PlayState* play, Player* this, Vec3f* newTipPos) {
 }
 
 void Player_DrawGetItemIceTrap(PlayState* play, Player* this, Vec3f* refPos, s32 drawIdPlusOne, f32 height) {
+    (void)refPos;
+    (void)height;
     OPEN_DISPS(play->state.gfxCtx);
 
     if (CVarGetInteger(CVAR_GENERAL("LetItSnow"), 0)) {
@@ -2722,19 +2725,14 @@ void Player_DrawGetItemIceTrap(PlayState* play, Player* this, Vec3f* refPos, s32
                        Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, (0 - play->gameplayFrames) % 128, 32, 32, 1, 0,
                                           (play->gameplayFrames * -2) % 128, 32, 32, 0, -1, 0, -2));
 
+            Matrix_Push();
             Matrix_Translate(0.0f, -40.0f, 0.0f, MTXMODE_APPLY);
             Matrix_Scale(iceTrapScale, iceTrapScale, iceTrapScale, MTXMODE_APPLY);
             gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
             gDPSetEnvColor(POLY_XLU_DISP++, 0, 50, 100, 255);
             gSPDisplayList(POLY_XLU_DISP++, gEffIceFragment3DL);
 
-            // Reset matrix for the fake item model because we're animating the size of the ice block around it before
-            // this.
-            Matrix_Translate(refPos->x + (3.3f * Math_SinS(this->actor.shape.rot.y)), refPos->y + height,
-                             refPos->z + ((3.3f + (IREG(90) / 10.0f)) * Math_CosS(this->actor.shape.rot.y)),
-                             MTXMODE_NEW);
-            Matrix_RotateZYX(0, play->gameplayFrames * 1000, 0, MTXMODE_APPLY);
-            Matrix_Scale(0.2f, 0.2f, 0.2f, MTXMODE_APPLY);
+            Matrix_Pop();
         }
 
         // Draw fake item model.
@@ -2758,10 +2756,18 @@ void Player_DrawGetItemImpl(PlayState* play, Player* this, Vec3f* refPos, s32 dr
     gSPSegment(POLY_OPA_DISP++, 0x06, this->giObjectSegment);
     gSPSegment(POLY_XLU_DISP++, 0x06, this->giObjectSegment);
 
-    Matrix_Translate(refPos->x + (3.3f * Math_SinS(this->actor.shape.rot.y)), refPos->y + height,
-                     refPos->z + ((3.3f + (IREG(90) / 10.0f)) * Math_CosS(this->actor.shape.rot.y)), MTXMODE_NEW);
+    const f32 x = refPos->x + 3.3f * Math_SinS(this->actor.shape.rot.y);
+    const f32 z = refPos->z + (3.3f + (IREG(90) / 10.0f)) * Math_CosS(this->actor.shape.rot.y);
+    f32 scale = 0.2f;
+    if (this == GET_PLAYER(play) && height == 14.0f && (this->stateFlags1 & PLAYER_STATE1_GETTING_ITEM) &&
+        DinPresentation_Seasonal(PakLoader_GetSeasonalSkeletonPath())) {
+        const DinPickupFit fit = DinPickup_Fit(&play->viewProjectionMtxF, x, refPos->y + height, z);
+        height -= fit.lower;
+        scale *= fit.scale;
+    }
+    Matrix_Translate(x, refPos->y + height, z, MTXMODE_NEW);
     Matrix_RotateZYX(0, play->gameplayFrames * 1000, 0, MTXMODE_APPLY);
-    Matrix_Scale(0.2f, 0.2f, 0.2f, MTXMODE_APPLY);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
 
     if (this->getItemEntry.modIndex == MOD_RANDOMIZER && this->getItemEntry.getItemId == RG_ICE_TRAP) {
         Player_DrawGetItemIceTrap(play, this, refPos, drawIdPlusOne, height);

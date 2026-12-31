@@ -138,7 +138,7 @@ void Matrix_Push(void) {}
 void Matrix_Pop(void) {}
 void Matrix_TranslateRotateZYX(Vec3f* translation, Vec3s* rotation) { wristX = translation->x; }
 Mtx* Matrix_ToMtx(Mtx* dest, char* file, s32 line) { return dest; }
-static void PlayerFlexSkin_AddIdleArmRotation(s32 limb, Vec3s* rotation) {}
+static void PlayerFlexSkin_ApplyArmPose(s32 limb, Vec3s *rotation) {}
 static Gfx* PlayerFlexSkin_SelectDraw(s32 limb, Gfx* selected, Gfx* original, Gfx** rigid) {
     *rigid = selected;
     return selected;

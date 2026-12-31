@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include "../../../../combo/rando/RpgStats.h"
+#include "../../../../combo/rando/RpgMagicConfig.h"
 #include "SeedContext.h"
 #include "randomizerEnums/RandomizerGet.h"
 #include "randomizerEnums/RandomizerSettingKey.h"
@@ -20,7 +21,8 @@ static constexpr std::array<RandomizerGet, 7> STAT_UPGRADE_ITEMS = { RG_DEFENSE_
 inline bool IsStatUpgrade(RandomizerGet rg) {
     if (std::find(STAT_UPGRADE_ITEMS.begin(), STAT_UPGRADE_ITEMS.end(), rg) != STAT_UPGRADE_ITEMS.end())
         return true;
-    if (rg == RG_PROGRESSIVE_MAGIC_METER && Rando::Context::GetInstance()->GetOption(RSK_MAGIC_STAT_UPGRADE))
+    if ((rg == RG_PROGRESSIVE_MAGIC_METER || rg == RG_MAGIC_SINGLE) &&
+        Rando::Context::GetInstance()->GetOption(RSK_MAGIC_STAT_UPGRADE))
         return true;
     return false;
 }
@@ -39,19 +41,48 @@ inline uint8_t StatUpgradeRequired(uint8_t nonAdjDefault, RandomizerSettingKey a
     return (uint8_t)std::max(1, (int)std::ceil(total * pct / 100.0));
 }
 
-// Returns the number of magic stat upgrade items needed to count as having
-// magic in logic (i.e. enough units to fill at least half of a normal magic bar).
+inline uint8_t MagicStatTotalCapacity() {
+    const auto ctx = Rando::Context::GetInstance();
+    return ComboRpgMagic_StatTotal(ctx->GetOption(RSK_MAGIC_STAT_MAX_CAPACITY).Get(),
+                                   static_cast<bool>(ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE)),
+                                   static_cast<bool>(ctx->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE)));
+}
+
+inline uint8_t MagicStatRequired() {
+    const auto ctx = Rando::Context::GetInstance();
+    const bool adjustable = (bool)ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
+    const auto required = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
+                                              RSK_MAGIC_STAT_UPGRADE_REQUIRED);
+    uint8_t poolCount = ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_TOTAL).Get() + 1;
+    if (!adjustable) {
+        switch (ctx->GetOption(RSK_ITEM_POOL).Get()) {
+            case RO_ITEM_POOL_PLENTIFUL:
+                poolCount = 10;
+                break;
+            case RO_ITEM_POOL_SCARCE:
+                poolCount = 6;
+                break;
+            case RO_ITEM_POOL_MINIMAL:
+                poolCount = 4;
+                break;
+            default:
+                poolCount = 8;
+                break;
+        }
+    }
+    return ComboRpgMagic_EffectiveRequired(required, poolCount, MagicStatTotalCapacity(),
+                                           ctx->GetOption(RSK_MAGIC_STAT_MAX_CAPACITY).Get() != 0 ||
+                                               (bool)ctx->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE));
+}
+
+// Logic needs at least half a normal magic bar (24 units).
 inline uint8_t MagicStatLogicThreshold() {
-    auto ctx = Rando::Context::GetInstance();
-    bool adjustable = (bool)ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
-    uint8_t required = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
-                                           RSK_MAGIC_STAT_UPGRADE_REQUIRED);
-    float magicTotal = adjustable ? 100.0f : 96.0f;
-    return (uint8_t)std::ceil(23.5f * required / magicTotal);
+    return (uint8_t)std::ceil(23.5f * MagicStatRequired() / MagicStatTotalCapacity());
 }
 
 inline int16_t MagicStatCapacity(uint8_t level, uint8_t required, bool adjustable, uint8_t nativeMagicLevel) {
-    return ComboRpgMagic_ComposeCapacity(level, required, adjustable ? 100 : 96, nativeMagicLevel);
+    (void)adjustable; // retained for callers built against the original helper
+    return ComboRpgMagic_ComposeCapacity(level, required, MagicStatTotalCapacity(), nativeMagicLevel);
 }
 
 extern "C" {

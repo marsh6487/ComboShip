@@ -3,6 +3,7 @@
 #include "soh/unbound/SceneDB.h"
 #include "soh/Enhancements/audio/SeasonWeather.h"
 #include "../../combo/render/FieldFogHost.h"
+#include "../../combo/render/FieldEnvironmentHost.h"
 #include <assert.h>
 #include <math.h>
 #include <string.h>
@@ -21,9 +22,27 @@ static WaterBox boxes[3];
 static LightInfo light;
 static LightNode node;
 static Gfx commands[160];
-static int fogOption = 1, fogDensity = 100, season = 1, frozen;
+static int fogOption = 1, fogDensity = 100, season = 1, frozen, dry, environment, strength = 100;
 
+static unsigned actorLights;
+static int height = 65, strike, stormOption = 1;
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (!strcmp(name, FIELD_ENV_CVAR("FogHeight")))
+        return height;
+    if (!strcmp(name, FIELD_ENV_CVAR("Storm")))
+        return stormOption;
+    if (!strcmp(name, FIELD_ENV_CVAR("Enabled")))
+        return environment;
+    if (!strcmp(name, FIELD_ENV_CVAR("Strength")))
+        return strength;
+    if (!strcmp(name, FIELD_ENV_CVAR("FireArrows")))
+        return (actorLights & FIELD_EMITTER_FIRE) != 0;
+    if (!strcmp(name, FIELD_ENV_CVAR("Magic")))
+        return (actorLights & FIELD_EMITTER_MAGIC) != 0;
+    if (!strcmp(name, FIELD_ENV_CVAR("Fairies")))
+        return (actorLights & FIELD_EMITTER_FAIRY) != 0;
+    if (!strcmp(name, FIELD_ENV_CVAR("Forms")))
+        return (actorLights & FIELD_EMITTER_FORM) != 0;
     if (!strcmp(name, CVAR_ENHANCEMENT("DynamicFog")))
         return fogOption;
     if (!strcmp(name, CVAR_ENHANCEMENT("DynamicFogDensity")))
@@ -39,11 +58,16 @@ s32 SeasonScene_IsWaterScrollFrozen(const PlayState* current) {
     return frozen;
 }
 
+s32 SeasonScene_DriesRoomPools(const PlayState* current) {
+    return dry;
+}
+
 #include "fast/FieldSurfaceMaterial.h"
 static u16 OotStormLight(const PlayState* play) {
     (void)play;
-    return 0;
+    return strike;
 }
+#include "mods/market_weather.h"
 #include "dynamic_fog_native.inc"
 
 static unsigned Field(Gfx cmd) {
@@ -67,9 +91,9 @@ static int Draw(void) {
         return 0;
     }
     assert(Field(commands[0]) == 26 && Field(commands[1]) == 27 && Field(commands[2]) == 28);
-    assert(Lo(commands[2]) == (play.sceneNum == SCENE_ICE_CAVERN ? 6u
-                               : season == 3                     ? 2u
-                                                                 : 0u) &&
+    assert((Lo(commands[2]) & 7u) == (play.sceneNum == SCENE_ICE_CAVERN ? 6u
+                                      : season == 3                     ? 2u
+                                                                        : 0u) &&
            commands[2].words.w1 == (((u32)(u16)play.sceneNum << 16) | (u16)play.roomCtx.curRoom.num));
     return cursor - commands;
 }
@@ -159,5 +183,81 @@ int main(void) {
     assert(Draw() == 0);
     puts("PASS OoT interactive fog host: independent option, signed receiver/light packets, day/night density and "
          "attack edges");
+    // Share one capture while retaining independent effect selection.
+    environment = 1;
+    fogOption = 0;
+    Step();
+    assert(Draw() == 10 && Lo(commands[3]) == (1024u | 3u)); // native lamps and AO only
+    assert(Lo(commands[2]) == 6u && (Lo(commands[0]) >> 8) == 0);
+    play.envCtx.indoors = 0;
+    play.sceneNum = SCENE_LOST_WOODS;
+    season = 0;
+    strength = 75;
+    Step();
+    assert(Draw() == 10 && (Lo(commands[0]) & 255) == 1);
+    assert(Field(commands[3]) == FIELD_ENVIRONMENT && Lo(commands[3]) == (1024u | 639u));
+    assert(commands[3].words.w1 == ((75u << 24) | 0x8000u));
+    assert(Field(commands[4]) == 31 && Field(commands[7]) == 34);
+    fogOption = 1;
+    fogDensity = 100;
+    assert(Draw() == 10 && (Lo(commands[0]) & 255) == 46 && Lo(commands[3]) == 639u);
+    dry = 1;
+    assert(Draw() == 10 && !(Lo(commands[3]) & 4u));
+    dry = 0;
+    frozen = 1;
+    season = 3;
+    assert(Draw() == 10 && !(Lo(commands[3]) & 4u) && Lo(commands[7]) == 1);
+    frozen = 0;
+    season = 1;
+    play.sceneNum = SCENE_DESERT_COLOSSUS;
+    Step();
+    assert(Draw() == 10 && (Lo(commands[3]) & (1024u | 128u)) == 128u);
+    assert((Lo(commands[2]) & FIELD_FOG_HEIGHT_MASK) == (35u << FIELD_FOG_HEIGHT_SHIFT));
+    height = 100;
+    strike = 22;
+    assert(Draw() == 10 && Lo(commands[2]) == ((22u << FIELD_STORM_SHIFT) | FIELD_FOG_STORM));
+    stormOption = 0;
+    assert(Draw() == 10 && Lo(commands[2]) == (22u << FIELD_STORM_SHIFT));
+    stormOption = 1;
+    height = 2;
+    strike = 0;
+    assert(Draw() == 10 && Lo(commands[2]) == (65u << FIELD_FOG_HEIGHT_SHIFT));
+    height = 65;
+    strength = 0;
+    Step();
+    assert(Draw() == 9); // independent fog over a rain-exposed desert
+    play.sceneNum = SCENE_GERUDO_FORTRESS;
+    Step();
+    assert(Draw() == 9);
+    play.sceneNum = SCENE_MARKET_DAY;
+    play.envCtx.indoors = 1;
+    Step();
+    assert(Draw() == 9); // exterior with native indoor lighting
+    strength = 100;
+    play.sceneNum = SCENE_ZORAS_DOMAIN;
+    play.envCtx.indoors = 1;
+    Step();
+    assert(Draw() == 10 && Lo(commands[3]) == (1024u | 7u));
+    play.sceneNum = SCENE_FOREST_TEMPLE;
+    Step();
+    strike = 31;
+    assert(Draw() == 10 && Lo(commands[3]) == (1024u | 7u) && Lo(commands[2]) == 0u && (Lo(commands[0]) >> 8) == 0);
+    actorLights = FIELD_EMITTER_MAGIC;
+    Step();
+    assert(Draw() == 10 && Lo(commands[0]) == 1 && Lo(commands[3]) == (1024u | 7u | FIELD_EMITTER_MAGIC));
+    play.sceneNum = SCENE_ICE_CAVERN;
+    actorLights = FIELD_EMITTER_MASK;
+    fogOption = 0;
+    Step();
+    assert(Draw() == 10 && Lo(commands[3]) == (1024u | 3u | FIELD_EMITTER_MASK));
+    fogOption = 1;
+    Step();
+    assert(Draw() > 4 && Lo(commands[3]) == (3u | FIELD_EMITTER_MASK));
+    play.transitionTrigger = 1;
+    Step();
+    assert(Draw() == 0);
+    puts("PASS OoT indoor lamp and actor lighting, exterior fog height, native storm, all groups, cavern mist and "
+         "transition reset");
+    puts("PASS OoT environmental host with and without fog, seasonal guards, forest, desert and Domain");
     return 0;
 }

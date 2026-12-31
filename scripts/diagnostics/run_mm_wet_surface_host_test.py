@@ -47,7 +47,10 @@ def main():
     end = native.index("MMWetSurface_End(&POLY_OPA_DISP);", room)
     actor = native.index("Actor_DrawAll(this, &this->actorCtx);", end)
     draw = native.index("MMWetSurface_Draw(&POLY_OPA_DISP);", actor)
-    assert scene < begin < room < end < actor < draw
+    fog = native.index("MMDynamicFog_Draw(&POLY_XLU_DISP);", end)
+    lens = native.index("MMRainLens_Draw(this, &POLY_XLU_DISP);", actor)
+    assert scene < begin < room < end < fog < actor < draw < lens
+    assert native.count("MMDynamicFog_Draw(&POLY_XLU_DISP);") == 1
     assert native.index("Environment_Update(this") < native.index("MMWetSurface_Update(this)")
     assert native.count("MMWetSurface_Reset();") == 2
     grass_begin = native.index("MMFieldGrass_Begin", begin)

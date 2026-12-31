@@ -5,6 +5,7 @@
  */
 
 #include "z_en_elforg.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 
@@ -641,6 +642,15 @@ s32 EnElforg_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f
 void EnElforg_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     EnElforg* this = (EnElforg*)thisx;
+
+    if (this->actor.scale.y > 0.f) {
+        // Match the five native regions used by the sparkle pass.
+        static const uint32_t colors[] = { 0xFFAB40, 0xFF5064, 0x5AFF77, 0x608AFF, 0xFFEE5C };
+        const unsigned area = this->area - STRAY_FAIRY_AREA_CLOCK_TOWN;
+        Vec3f center = this->actor.world.pos;
+        center.y += this->actor.shape.yOffset * this->actor.scale.y;
+        FieldEmitter_Write(play, FIELD_EMITTER_FAIRY, center, NULL, area < 5 ? colors[area] : colors[0], 125, .62f);
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
 

@@ -12,8 +12,11 @@ static bool pakActive, altActive, replaceHandHook, invisibleLink;
 static Gfx nativeSword, altSword, pakSword, pakHandSword, emptyHand, wrongSword;
 static const void* drawnSword;
 static bool customMasterAsset, altAssetsSetting = true;
-static Gfx customMasterSword, customHandSword;
-static bool animationComplete;
+static Gfx customSwordCommands[5], customHandSword;
+static Gfx& customMasterSword = customSwordCommands[0];
+static size_t customSwordSize;
+static Vec3f plantedTranslation;
+static bool bladeTurned;
 static int normalSwordEquipCalls, startModeHookCalls;
 static int cutsceneAudioFlag;
 static int postSwordDrawCalls, fireSwordDrawCalls;
@@ -22,7 +25,7 @@ static int cameraCreates, cameraCopies, cameraClears, letterboxSize;
 static bool failSubCamera;
 static float restingSwordRotation;
 static float rootMovementYScale;
-static LinkAnimationHeader idleAnimation, childArrivalAnimation, adultArrivalAnimation;
+static LinkAnimationHeader idleAnimation, childArrivalAnimation, adultArrivalAnimation, departureAnimation;
 static std::vector<Collider*> registeredColliders;
 
 extern "C" {
@@ -79,15 +82,21 @@ void BossRemains_DrawOdolwaSword(PlayState*, Player*) {
     postSwordDrawCalls++;
 }
 void Matrix_Push(void) {
+    plantedTranslation = {};
+    bladeTurned = false;
 }
 void Matrix_Pop(void) {
 }
-void Matrix_Translate(f32, f32, f32, u8) {
+void Matrix_Translate(f32 x, f32 y, f32 z, u8) {
+    if (bladeTurned) {
+        plantedTranslation = { x, y, z };
+    }
 }
 void Matrix_Scale(f32, f32, f32, u8) {
 }
 void Matrix_RotateZ(f32 angle, u8) {
     restingSwordRotation = angle;
+    bladeTurned = true;
 }
 f32 BgCheck_EntityRaycastFloor5(PlayState*, void*, void** poly, s32* bgId, Actor* actor, Vec3f* point) {
     REQUIRE(point->x == actor->world.pos.x && point->z == actor->world.pos.z);
@@ -174,6 +183,10 @@ u8 ResourceMgr_FileAltExists(const char* path) {
 u8 ResourceGetIsCustomByName(const char*) {
     return false;
 }
+size_t ResourceGetSizeByName(const char* path) {
+    REQUIRE(strcmp(path, gCustomMasterSwordDL) == 0);
+    return customSwordSize;
+}
 u8 TransformMasks_IsTransformedAny(void) {
     return false;
 }
@@ -213,14 +226,21 @@ u8 PakLoader_HasActiveModel(void) {
 bool GameInteractor_InvisibleLinkActive(void) {
     return invisibleLink;
 }
-s32 LinkAnimation_Update(PlayState*, SkelAnime*) {
-    return animationComplete;
+s32 LinkAnimation_Update(PlayState* play, SkelAnime* skel) {
+    // Other cue tests set the requested frame directly.
+    if (skel->animation == &childArrivalAnimation || skel->animation == &adultArrivalAnimation ||
+        skel->animation == &departureAnimation) {
+        return LinkAnimation_Once(play, skel);
+    }
+    return false;
 }
-void LinkAnimation_Change(PlayState*, SkelAnime* skel, LinkAnimationHeader* anim, f32, f32 start, f32 end, u8, f32) {
+void LinkAnimation_Change(PlayState*, SkelAnime* skel, LinkAnimationHeader* anim, f32 speed, f32 start, f32 end, u8,
+                          f32) {
     skel->animation = anim;
     skel->curFrame = start;
     skel->endFrame = end;
-    skel->animLength = 180;
+    skel->playSpeed = speed;
+    skel->animLength = anim == &childArrivalAnimation ? 51 : 80;
 }
 void Player_Action_Idle(Player*, PlayState*) {
 }
@@ -246,8 +266,9 @@ s32 Player_ActionHandler_2(Player* player, PlayState* play) {
     player->interactRangeActor->parent = &player->actor;
     return true;
 }
-void Player_StartMode_Idle(PlayState*, Player* player) {
-    player->actionFunc = Player_Action_Idle;
+s32 func_80845BA0(PlayState*, Player* player, f32* speed, s32 distance) {
+    REQUIRE(*speed == 0.0f && player->linearVelocity == 0.0f && distance == -1);
+    return 180; // Stationary dry-land spawn, no door or conveyor.
 }
 s32 Player_SetupAction(PlayState*, Player* player, PlayerActionFunc action, s32) {
     player->actionFunc = action;
@@ -258,7 +279,8 @@ s32 Player_SetupAction(PlayState*, Player* player, PlayerActionFunc action, s32)
 void func_80846720(PlayState*, Player*, s32) {
     normalSwordEquipCalls++;
 }
-void Player_AnimPlayOnce(PlayState*, Player*, LinkAnimationHeader*) {
+void Player_AnimPlayOnce(PlayState*, Player* player, LinkAnimationHeader* animation) {
+    player->skelAnime.animation = animation;
 }
 LinkAnimationHeader* Player_GetIdleAnim(Player*) {
     return &idleAnimation;
@@ -463,8 +485,8 @@ static void Reset(PlayState& play, BgTokiSwd& sword, bool adult = false, bool ra
     skipStorySetting = 0;
     pakActive = altActive = replaceHandHook = invisibleLink = false;
     customMasterAsset = false;
+    customSwordSize = 0;
     altAssetsSetting = true;
-    animationComplete = false;
     normalSwordEquipCalls = startModeHookCalls = 0;
     cutsceneAudioFlag = 0;
     postSwordDrawCalls = fireSwordDrawCalls = 0;
@@ -528,14 +550,22 @@ static void CheckLocalScript(CutsceneData* script, bool adult) {
         if (type == CS_CMD_CAM_EYE || type == CS_CMD_CAM_AT) {
             word += 2;
             if (type == CS_CMD_CAM_EYE && eyes == 0) {
-                REQUIRE(script[word + 2].s[0] == (adult ? -846 : -775));
-                REQUIRE(script[word + 2].s[1] == (adult ? -30 : -59));
-                REQUIRE(script[word + 3].s[0] == (adult ? -2395 : -2354));
+                REQUIRE(script[word + 2].s[0] == (adult ? -846 : -782));
+                REQUIRE(script[word + 2].s[1] == (adult ? -30 : -29));
+                REQUIRE(script[word + 3].s[0] == (adult ? -2395 : -2347));
                 REQUIRE(script[word + 1].f == 60.0f);
             }
-            while (script[word].b[0] != CS_CMD_STOP) {
-                word += 4;
+            const bool childOpening = !adult && (type == CS_CMD_CAM_EYE ? eyes : ats) == 0;
+            for (;;) {
                 REQUIRE(word < 512);
+                if (childOpening) {
+                    REQUIRE(script[word + 2].s[1] == -29); // Level eye and aim through the opening.
+                    REQUIRE(script[word].b[1] == 0);
+                }
+                if (script[word].b[0] == CS_CMD_STOP) {
+                    break;
+                }
+                word += 4;
             }
             word += 4;
             if (type == CS_CMD_CAM_EYE)
@@ -565,7 +595,7 @@ static void CheckLocalScript(CutsceneData* script, bool adult) {
     REQUIRE(script[word].i == -1);
 }
 
-static void RunInteraction(bool adult, bool rando, bool skip = false, s16 entrance = 0x11E) {
+static void RunInteraction(bool adult, bool rando, bool interrupted = false, s16 entrance = 0x11E) {
     PlayState play;
     BgTokiSwd sword;
     Reset(play, sword, adult, rando);
@@ -626,10 +656,10 @@ static void RunInteraction(bool adult, bool rando, bool skip = false, s16 entran
     play.envCtx.screenFillColor[3] = 255;
     play.state.input[0].press.button = BTN_B;
     BgTokiSwd_Update(&sword.actor, &play);
-    REQUIRE(sword.skipFadeFrame == 0 && play.envCtx.screenFillColor[3] == 255);
+    REQUIRE(play.envCtx.fillScreen && play.envCtx.screenFillColor[3] == 255);
     REQUIRE(play.transitionTrigger == TRANS_TRIGGER_OFF);
     play.state.input[0].press.button = 0;
-    if (skip)
+    if (interrupted)
         play.csCtx.state = CS_STATE_UNSKIPPABLE_INIT;
     else
         play.csCtx.frames++;
@@ -698,7 +728,7 @@ static void CheckResetDuringCutscene() {
     CheckProgressionUnchanged(before);
 }
 
-static void CheckInterruptedSkip() {
+static void CheckInterruptedCeremony() {
     for (int interrupted = 0; interrupted < 4; ++interrupted) {
         PlayState play;
         BgTokiSwd sword;
@@ -710,13 +740,14 @@ static void CheckInterruptedSkip() {
         play.csCtx.frames = 21;
         play.state.input[0].press.button = BTN_B;
         BgTokiSwd_Update(&sword.actor, &play);
-        REQUIRE(play.envCtx.fillScreen && play.envCtx.screenFillColor[3] > 0);
+        REQUIRE(!play.envCtx.fillScreen);
         play.state.running = interrupted != 1;
         if (interrupted >= 2) {
             play.csCtx.segment = D_808BB2F0; // A different cutscene replaces this one.
         }
         if (interrupted == 3) {
-            play.envCtx.screenFillColor[0] = 12; // Another effect now owns the fill.
+            play.envCtx.fillScreen = true;
+            play.envCtx.screenFillColor[0] = 12; // Another effect owns this fill.
         }
         BgTokiSwd_Update(&sword.actor, &play);
         BgTokiSwd_Destroy(&sword.actor, &play);
@@ -726,7 +757,27 @@ static void CheckInterruptedSkip() {
         }
         REQUIRE(play.transitionTrigger == TRANS_TRIGGER_OFF && play.linkAgeOnLoad == LINK_AGE_CHILD);
     }
-    puts("PASS interrupted skip releases its screen fill without changing age");
+    puts("PASS interrupted ceremony respects other screen effects and leaves age unchanged");
+}
+
+// The previous sampled frame has already been consumed. Its raw root lives in prevTransl,
+// while jointTable[0] has returned to the base pose, until a new sample replaces it.
+static void SeedPedestalRoot(Player& player) {
+    player.actor.scale = { 0.01f, 0.01f, 0.01f };
+    player.skelAnime.movementFlags = 0x8F;
+    player.skelAnime.baseTransl = player.skelAnime.jointTable[0] = { -57, 3377, 0 };
+    player.skelAnime.prevTransl = { 100, 2350, 600 };
+    player.skelAnime.prevRot = player.actor.shape.rot.y;
+}
+
+static void FlushPedestalMovement(PlayState& play, Player& player, bool held) {
+    const Vec3f before = player.actor.world.pos;
+    rootMovementYScale = -1.0f;
+    Fixture_PlayerAnimationMove(&play, &player);
+    REQUIRE(rootMovementYScale == 1.0f);
+    Fixture_FlushPlayerMove(&play, &player, rootMovementYScale);
+    REQUIRE((memcmp(&before, &player.actor.world.pos, sizeof(Vec3f)) == 0) == held);
+    REQUIRE(!(player.skelAnime.movementFlags & ANIM_FLAG_NOMOVE));
 }
 
 static void CheckChildRootMovement() {
@@ -991,7 +1042,7 @@ static void CheckSavedAdultWithoutSword() {
     }
 }
 
-static void CheckRequestedSkip(bool adult, bool rando, int setting, bool pressB) {
+static void CheckStorySkipSetting(bool adult, bool rando, int setting, u16 buttons) {
     PlayState play;
     BgTokiSwd sword;
     Reset(play, sword, adult, rando);
@@ -1002,7 +1053,7 @@ static void CheckRequestedSkip(bool adult, bool rando, int setting, bool pressB)
     BgTokiSwd_Init(&sword.actor, &play);
     sword.actor.parent = &play.player.actor;
     BgTokiSwd_Update(&sword.actor, &play);
-    play.state.input[0].press.button = pressB ? BTN_B : 0;
+    play.state.input[0].press.button = play.state.input[0].cur.button = buttons;
     BgTokiSwd_Update(&sword.actor, &play);
     REQUIRE(play.transitionTrigger == TRANS_TRIGGER_OFF); // Wait for native camera startup.
     play.csCtx.state = CS_STATE_SKIPPABLE_EXEC;
@@ -1014,26 +1065,12 @@ static void CheckRequestedSkip(bool adult, bool rando, int setting, bool pressB)
     play.player.actor.world.pos = ceremonyPos;
     BgTokiSwd_Update(&sword.actor, &play);
     const bool automaticSkip = setting < 0 ? rando : setting != 0;
-    const bool shouldSkip = pressB || automaticSkip;
+    // The Temple's story setting can branch on frame 21. Inputs cannot arm a separate fade.
+    REQUIRE((play.transitionTrigger == TRANS_TRIGGER_START) == automaticSkip);
+    REQUIRE(!play.envCtx.fillScreen);
     if (automaticSkip) {
-        // Like Temple of Time's terminator, story skip branches on frame 21
-        // without an independent screen-fill ramp before the native fade.
-        REQUIRE(play.transitionTrigger == TRANS_TRIGGER_START);
-        REQUIRE(!play.envCtx.fillScreen);
-    } else if (shouldSkip) {
-        for (int frame = 1; frame <= 8; ++frame) {
-            REQUIRE(play.transitionTrigger == TRANS_TRIGGER_OFF);
-            REQUIRE(play.envCtx.fillScreen && play.envCtx.screenFillColor[3] == 255 * frame / 8);
-            REQUIRE(memcmp(&play.player.actor.world.pos, &ceremonyPos, sizeof(Vec3f)) == 0);
-            play.state.input[0].press.button = 0; // The fade stays armed after the B edge.
-            BgTokiSwd_Update(&sword.actor, &play);
-        }
-    }
-    REQUIRE((play.transitionTrigger == TRANS_TRIGGER_START) == shouldSkip);
-    if (shouldSkip) {
-        const int fade = automaticSkip ? TRANS_TYPE_FADE_WHITE : TRANS_TYPE_FADE_WHITE_FAST;
-        REQUIRE(play.transitionType == fade);
-        REQUIRE(gSaveContext.nextTransitionType == fade);
+        REQUIRE(play.transitionType == TRANS_TYPE_FADE_WHITE);
+        REQUIRE(gSaveContext.nextTransitionType == TRANS_TYPE_FADE_WHITE);
         REQUIRE(gSaveContext.cutsceneTransitionControl == 1);
         REQUIRE(memcmp(&play.player.actor.world.pos, &ceremonyPos, sizeof(Vec3f)) == 0);
         REQUIRE(play.linkAgeOnLoad == (adult ? LINK_AGE_CHILD : LINK_AGE_ADULT));
@@ -1256,39 +1293,37 @@ static void CheckAdultSwordRendering() {
 }
 
 static void CheckNativeTimeTravelHold() {
-    PlayState play;
-    BgTokiSwd sword;
-    Reset(play, sword);
-    PlayerAgeProperties age{ nullptr, &childArrivalAnimation };
-    play.player.ageProperties = &age;
-
-    Player_StartMode_TimeTravel(&play, &play.player);
-
-    REQUIRE(!BgTokiSwd_IsTimePedestalArrival(&play, &play.player));
-    REQUIRE(play.player.av1.actionVar1 == 0);
-    REQUIRE(play.player.av2.actionVar2 == 20);
-    REQUIRE(play.player.skelAnime.endFrame == 0.0f);
+    for (bool adult : { false, true }) {
+        PlayState play;
+        BgTokiSwd sword;
+        Reset(play, sword, adult);
+        PlayerAgeProperties age{ nullptr, adult ? &adultArrivalAnimation : &childArrivalAnimation };
+        play.player.ageProperties = &age;
+        Player_StartMode_TimeTravel(&play, &play.player);
+        REQUIRE(!BgTokiSwd_IsTimePedestalArrival(&play, &play.player));
+        REQUIRE(play.player.av1.actionVar1 == 0 && play.player.av2.actionVar2 == 20);
+        REQUIRE(play.player.skelAnime.endFrame == 0.0f);
+        for (int tick = 1; tick <= 20; ++tick) {
+            Player_Action_8084E9AC(&play.player, &play);
+            REQUIRE(play.player.skelAnime.curFrame == 0.0f);
+            REQUIRE(play.player.av2.actionVar2 == 20 - tick);
+        }
+        Player_Action_8084E9AC(&play.player, &play);
+        REQUIRE(play.player.skelAnime.curFrame == 1.0f);
+        SeedPedestalRoot(play.player);
+        play.player.skelAnime.jointTable[0] = { 110, 2400, 620 };
+        FlushPedestalMovement(play, play.player, false);
+    }
 }
 
-enum class ArrivalCameraCase {
-    Normal,
-    NoSlot,
-    OtherCamera,
-    ReusedSlot,
-    SceneTeardown,
-    SkipTeardown,
-    FadeTeardown,
-    ImmediateSkip
-};
+enum class ArrivalCameraCase { Normal, NoSlot, OtherCamera, ReusedSlot, SceneTeardown };
 
-static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipExit, bool storySkipEnabled = false,
-                         bool mismatchedScene = false, ArrivalCameraCase cameraCase = ArrivalCameraCase::Normal) {
+static void CheckArrival(bool sourceAdult, bool rando, bool storySkipEnabled, u16 buttons, bool mismatchedScene = false,
+                         ArrivalCameraCase cameraCase = ArrivalCameraCase::Normal) {
     PlayState play;
     BgTokiSwd sword;
     Reset(play, sword, sourceAdult, rando);
-    if (storySkipEnabled) {
-        skipStorySetting = 1;
-    }
+    skipStorySetting = storySkipEnabled;
     const auto before = gSaveContext;
     const auto returnPos = play.player.actor.world.pos;
     const auto returnYaw = play.player.actor.shape.rot.y;
@@ -1296,22 +1331,69 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     sword.actor.parent = &play.player.actor;
     BgTokiSwd_Update(&sword.actor, &play);
     play.csCtx.state = CS_STATE_SKIPPABLE_EXEC;
-    play.csCtx.frames = skipMain ? 21 : sword.ageSwapFrame;
-    play.state.input[0].press.button = skipMain ? BTN_B : 0;
-    play.state.input[0].cur.button = skipMain ? BTN_B : 0;
-    BgTokiSwd_Update(&sword.actor, &play);
-    if (skipMain && !storySkipEnabled) {
-        for (int frame = 0; frame < 8; ++frame) {
-            REQUIRE(play.transitionTrigger == TRANS_TRIGGER_OFF);
-            play.state.input[0].press.button = 0;
-            BgTokiSwd_Update(&sword.actor, &play);
-        }
+    LinkAnimationHeader animation{};
+    PlayerAgeProperties departureAge{ &animation };
+    play.player.ageProperties = &departureAge;
+    func_808519EC(&play, &play.player, nullptr);
+    CsCmdActorCue liveCue{};
+    liveCue.action = 0xC;
+    // Also exercise a lost cue, e.g. if the original action was cancelled.
+    const bool animateFade = storySkipEnabled && !mismatchedScene;
+    if (!mismatchedScene) {
+        play.csCtx.linkAction = &liveCue;
     }
-    REQUIRE(play.transitionTrigger == TRANS_TRIGGER_START);
-    // The departure image must fade out before the synchronous age reload.
-    const int fade = skipMain && !storySkipEnabled ? TRANS_TYPE_FADE_WHITE_FAST : TRANS_TYPE_FADE_WHITE;
-    REQUIRE(play.csCtx.state == CS_STATE_UNSKIPPABLE_EXEC && play.transitionType == fade);
-    REQUIRE(gSaveContext.nextTransitionType == fade);
+    const int lastFrame = storySkipEnabled ? 21 : sword.ageSwapFrame;
+    for (int frame = 1; frame <= lastFrame; ++frame) {
+        play.csCtx.frames = frame;
+        play.state.input[0].press.button = play.state.input[0].cur.button = buttons;
+        const int lastSample = sourceAdult ? 89 : 109;
+        play.player.skelAnime.curFrame = frame < lastSample ? frame : lastSample;
+        func_80851A50(&play, &play.player, nullptr);
+        BgTokiSwd_Update(&sword.actor, &play);
+        REQUIRE((sword.actor.draw != nullptr) == (sourceAdult ? frame >= 70 : frame < 87));
+        REQUIRE(!play.envCtx.fillScreen); // No extra fill from this actor. The script owns the white-out.
+        REQUIRE(play.transitionTrigger == (frame == lastFrame ? TRANS_TRIGGER_START : TRANS_TRIGGER_OFF));
+    }
+    REQUIRE(play.csCtx.state == CS_STATE_UNSKIPPABLE_EXEC && play.transitionType == TRANS_TYPE_FADE_WHITE);
+    REQUIRE(gSaveContext.nextTransitionType == TRANS_TYPE_FADE_WHITE);
+    if (animateFade) {
+        // The script clock stops at the terminator. The active player cue keeps
+        // sampling poses through the fade, just as it does at the Temple.
+        auto& skel = play.player.skelAnime;
+        SeedPedestalRoot(play.player);
+        skel.animation = &departureAnimation;
+        skel.playSpeed = 2.0f / 3.0f;
+        skel.animLength = sourceAdult ? 90.0f : 110.0f;
+        skel.endFrame = skel.animLength - 1.0f;
+        const auto hand = BgTokiSwd_GetTimePedestalHandState(&play, &play.player);
+        for (int frame = 22; frame <= 41; ++frame) {
+            REQUIRE(play.csCtx.linkAction == &liveCue && play.csCtx.frames == 21);
+            play.state.input[0].press.button = play.state.input[0].cur.button = buttons;
+            func_80851A50(&play, &play.player, play.csCtx.linkAction);
+            REQUIRE(skel.curFrame == frame);
+            skel.jointTable[0] = skel.prevTransl;
+            skel.jointTable[0].z += 10;
+            FlushPedestalMovement(play, play.player, false);
+            play.player.interactRangeActor = nullptr;
+            BgTokiSwd_Update(&sword.actor, &play);
+            REQUIRE(play.player.interactRangeActor == &sword.actor);
+            REQUIRE(BgTokiSwd_GetTimePedestalHandState(&play, &play.player) == hand);
+            REQUIRE(play.transitionTrigger == TRANS_TRIGGER_START && !play.envCtx.fillScreen);
+            REQUIRE(memcmp(&gSaveContext.respawn[0].pos, &returnPos, sizeof(returnPos)) == 0);
+        }
+        play.csCtx.linkAction = nullptr;
+    }
+    // The first tick without a fresh pose must never undo the last root sample.
+    SeedPedestalRoot(play.player);
+    REQUIRE(play.csCtx.linkAction == nullptr);
+    Player remotePlayer = play.player;
+    FlushPedestalMovement(play, remotePlayer, false);
+    PlayState otherRoom = play;
+    ++otherRoom.roomCtx.curRoom.num;
+    FlushPedestalMovement(otherRoom, otherRoom.player, false);
+    FlushPedestalMovement(play, play.player, true);
+    play.player.interactRangeActor = nullptr; // Cleared at the end of Player_UpdateCommon.
+    FlushPedestalMovement(play, play.player, true);
     Fixture_PlayDestroyAgeHandoff(&play);
     gSaveContext.linkAge = play.linkAgeOnLoad;
     cutsceneAudioFlag = 1; // Cutscene engine owns this while the departure camera is live.
@@ -1330,7 +1412,7 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     arrival.sceneNum = SCENE_LOST_WOODS;
     arrival.roomCtx.curRoom.num = 10;
     arrival.player.actor.world.pos = gSaveContext.respawn[0].pos;
-    arrival.player.actor.shape.rot.y = gSaveContext.respawn[0].yaw;
+    arrival.player.yaw = arrival.player.actor.shape.rot.y = gSaveContext.respawn[0].yaw;
     arrival.player.leftHandType = PLAYER_MODELTYPE_LH_OPEN;
     PlayerAgeProperties age{ nullptr, LINK_IS_ADULT ? &adultArrivalAnimation : &childArrivalAnimation };
     arrival.player.ageProperties = &age;
@@ -1339,24 +1421,49 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     // The input manager keeps held state, but consumes press edges every frame.
     arrival.state.input[0] = play.state.input[0];
     arrival.state.input[0].press.button = 0;
+    if (buttons == 0xFFFF) {
+        skipStorySetting = !storySkipEnabled; // Changing the setting during reload cannot change the chosen path.
+    }
     Fixture_PlayerStartMode(&arrival, PLAYER_START_MODE_IDLE);
     REQUIRE(cameraCreates == 0); // Camera setup must wait until Play_Init finishes.
     if (mismatchedScene) {
-        REQUIRE(arrival.player.actionFunc == Player_Action_Idle && startModeHookCalls == 1);
+        REQUIRE(arrival.player.actionFunc == Player_Action_80845CA4 && startModeHookCalls == 1);
         arrival.sceneNum = SCENE_LOST_WOODS;
         Fixture_PlayerStartMode(&arrival, PLAYER_START_MODE_IDLE);
-        REQUIRE(arrival.player.actionFunc == Player_Action_Idle && startModeHookCalls == 2);
+        REQUIRE(arrival.player.actionFunc == Player_Action_80845CA4 && startModeHookCalls == 2);
         CheckProgressionUnchanged(before);
         return; // A reset or different entrance consumes the continuation instead of leaving it armed.
     }
-    REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC);
     REQUIRE(startModeHookCalls == 0); // Never hit the native rando hook that relocates to Temple of Time.
     REQUIRE(normalSwordEquipCalls == 0);
+    if (storySkipEnabled) {
+        // Story Skip uses the Temple's idle start at the safe, zero-speed respawn.
+        REQUIRE(arrival.player.skelAnime.animation == &idleAnimation);
+        REQUIRE(!BgTokiSwd_IsTimePedestalArrival(&arrival, &arrival.player));
+        REQUIRE(arrival.player.heldItemAction == PLAYER_IA_NONE);
+        REQUIRE(BgTokiSwd_GetTimePedestalHandState(&arrival, &arrival.player) == BG_TOKI_SWD_HAND_UNCHANGED);
+        arrival.transitionTrigger = TRANS_TRIGGER_END;
+        for (int tick = 0; tick < 20; ++tick) {
+            arrival.state.input[0].press.button = arrival.state.input[0].cur.button = buttons;
+            REQUIRE(arrival.player.actionFunc == Player_Action_80845CA4 && arrival.player.av2.actionVar2 == tick - 20);
+            arrival.player.actionFunc(&arrival.player, &arrival);
+            REQUIRE(arrival.player.skelAnime.animation == &idleAnimation);
+            REQUIRE(memcmp(&arrival.player.actor.world.pos, &returnPos, sizeof(returnPos)) == 0);
+            REQUIRE(arrival.player.actor.shape.rot.y == returnYaw && arrival.player.yaw == returnYaw);
+            REQUIRE(!arrival.envCtx.fillScreen && cameraCreates == 0 && !arrival.subCameraAllocated);
+        }
+        REQUIRE(arrival.player.actionFunc == Player_Action_Idle &&
+                !(arrival.player.stateFlags1 & PLAYER_STATE1_IN_CUTSCENE));
+        REQUIRE(memcmp(&before.equips, &gSaveContext.equips, sizeof(ItemEquips)) == 0);
+        CheckProgressionUnchanged(before);
+        Fixture_PlayerStartMode(&arrival, PLAYER_START_MODE_IDLE);
+        REQUIRE(startModeHookCalls == 1); // The exact arrival is consumed once.
+        return;
+    }
+    REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC);
     REQUIRE(arrival.player.skelAnime.animation == age.unk_A0);
-    // The local reveal starts in motion. The stock Temple hold is tested separately.
-    REQUIRE(arrival.player.av1.actionVar1 == 1);
-    REQUIRE(arrival.player.av2.actionVar2 == 0);
-    REQUIRE(arrival.player.skelAnime.endFrame == arrival.player.skelAnime.animLength - 1.0f);
+    REQUIRE(arrival.player.av1.actionVar1 == 0 && arrival.player.av2.actionVar2 == 20);
+    REQUIRE(arrival.player.skelAnime.endFrame == 0.0f);
     REQUIRE(fabsf(arrival.player.actor.world.pos.x + 716) < 0.01f);
     REQUIRE(fabsf(arrival.player.actor.world.pos.y + 62) < 0.01f);
     REQUIRE(fabsf(arrival.player.actor.world.pos.z + 2395) < 0.01f);
@@ -1373,39 +1480,36 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
         Fixture_ApplyLateHandOverrides(&arrival, &arrival.player, PLAYER_LIMB_L_HAND, &dl);
         REQUIRE(dl == &pakHandSword);
     }
-    // A held departure B has no press edge after loading. Neither that held
-    // state nor the persistent story-skip setting may cancel the exit action.
-    if (cameraCase == ArrivalCameraCase::ImmediateSkip) {
-        arrival.state.input[0].press.button = BTN_B;
-        for (int frame = 1; frame <= 8; ++frame) {
-            Player_Action_8084E9AC(&arrival.player, &arrival);
-            REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC);
-            REQUIRE(arrival.envCtx.screenFillColor[3] == 255 * frame / 8);
-            arrival.state.input[0].press.button = 0;
-        }
+    // Inject a fresh edge on every update, including the first live update and
+    // the entire native hold. Only animation completion may give back control.
+    int tick = 0;
+    const int lastTick = 20 + (int)arrival.player.skelAnime.animLength;
+    auto updateArrival = [&]() {
+        ++tick;
+        arrival.state.input[0].press.button = arrival.state.input[0].cur.button = buttons;
         Player_Action_8084E9AC(&arrival.player, &arrival);
-        REQUIRE(arrival.player.actionFunc == Player_Action_Idle && cameraCreates == 1);
-        REQUIRE(!BgTokiSwd_IsTimePedestalArrival(&arrival, &arrival.player));
-        REQUIRE(memcmp(&arrival.player.actor.world.pos, &returnPos, sizeof(returnPos)) == 0);
-        CheckProgressionUnchanged(before);
-        return;
-    }
+        REQUIRE(!arrival.envCtx.fillScreen);
+        if (tick < lastTick) {
+            REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC);
+            REQUIRE(BgTokiSwd_IsTimePedestalArrival(&arrival, &arrival.player));
+            REQUIRE(arrival.player.av2.actionVar2 == (tick < 20 ? 20 - tick : 0));
+            REQUIRE(arrival.player.skelAnime.curFrame == (tick <= 20 ? 0 : tick - 20));
+        } else {
+            REQUIRE(arrival.player.actionFunc == Player_Action_Idle);
+        }
+    };
     failSubCamera = cameraCase == ArrivalCameraCase::NoSlot;
     if (cameraCase == ArrivalCameraCase::OtherCamera)
         arrival.activeCamera = 2;
     arrival.transitionTrigger = TRANS_TRIGGER_END;
-    Player_Action_8084E9AC(&arrival.player, &arrival);
-    REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC && !animationComplete);
+    updateArrival();
     if (failSubCamera || cameraCase == ArrivalCameraCase::OtherCamera) {
-        Player_Action_8084E9AC(&arrival.player, &arrival);
+        arrival.transitionTrigger = TRANS_TRIGGER_OFF;
+        while (tick < lastTick) {
+            updateArrival();
+        }
         REQUIRE(cameraCreates == (failSubCamera ? 1 : 0)); // No repeated allocation or camera takeover.
         REQUIRE(!arrival.subCameraAllocated && cameraCopies == 0 && cameraClears == 0);
-        arrival.state.input[0].press.button = BTN_B;
-        for (int frame = 0; frame < 9; ++frame) {
-            Player_Action_8084E9AC(&arrival.player, &arrival);
-            arrival.state.input[0].press.button = 0;
-        }
-        REQUIRE(arrival.player.actionFunc == Player_Action_Idle);
         REQUIRE(arrival.activeCamera == (failSubCamera ? CAM_ID_MAIN : 2));
         REQUIRE(memcmp(&arrival.player.actor.world.pos, &returnPos, sizeof(returnPos)) == 0);
         CheckProgressionUnchanged(before);
@@ -1422,15 +1526,13 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     REQUIRE(exitCamera.eye.y > arrival.player.actor.world.pos.y);
     REQUIRE(exitCamera.eye.y < arrival.player.actor.world.pos.y + 20.0f); // Low Temple framing.
     arrival.player.actor.world.pos.x += 12.0f;
-    arrival.state.input[0] = {};
-    Player_Action_8084E9AC(&arrival.player, &arrival);
-    REQUIRE(arrival.player.actionFunc == Player_Action_8084E9AC);
+    updateArrival();
     // Hold the close shot while the native white fade is still revealing it.
     REQUIRE(cameraCreates == 1 && memcmp(&arrival.subCamera, &exitCamera, sizeof(Camera)) == 0);
     arrival.transitionTrigger = TRANS_TRIGGER_OFF;
     f32 lastEyeX = exitCamera.eye.x;
     for (int frame = 0; frame < 36; ++frame) {
-        BgTokiSwd_UpdateTimePedestalArrivalCamera(&arrival, &arrival.player);
+        updateArrival();
         REQUIRE(arrival.subCamera.eye.x <= lastEyeX);
         lastEyeX = arrival.subCamera.eye.x;
     }
@@ -1439,13 +1541,7 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     REQUIRE(memcmp(&arrival.subCamera.at, &exitCamera.at, sizeof(Vec3f)) == 0);
     REQUIRE(cameraCreates == 1);
     const Vec3f pulledBackEye = arrival.subCamera.eye;
-    if (cameraCase == ArrivalCameraCase::ReusedSlot || cameraCase == ArrivalCameraCase::SceneTeardown ||
-        cameraCase == ArrivalCameraCase::SkipTeardown) {
-        if (cameraCase == ArrivalCameraCase::SkipTeardown) {
-            arrival.state.input[0].press.button = BTN_B;
-            Player_Action_8084E9AC(&arrival.player, &arrival);
-            REQUIRE(arrival.envCtx.fillScreen);
-        }
+    if (cameraCase == ArrivalCameraCase::ReusedSlot || cameraCase == ArrivalCameraCase::SceneTeardown) {
         if (cameraCase == ArrivalCameraCase::ReusedSlot) {
             arrival.subCamera.uid++; // Another camera has reused this slot.
         } else {
@@ -1461,17 +1557,14 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
         CheckProgressionUnchanged(before);
         return;
     }
-    if (skipExit) {
-        // Release/repress produces the fresh edge that skips this phase, even
-        // while Skip Story Cutscenes remains enabled.
-        arrival.state.input[0].press.button = arrival.state.input[0].cur.button = BTN_B;
-        for (int frame = 0; frame < 9; ++frame) {
-            Player_Action_8084E9AC(&arrival.player, &arrival);
-            arrival.state.input[0].press.button = 0;
-        }
-    } else {
-        animationComplete = true;
-        Player_Action_8084E9AC(&arrival.player, &arrival);
+    // Fresh animation samples still translate both the local player and remote actors.
+    SeedPedestalRoot(arrival.player);
+    arrival.player.skelAnime.jointTable[0] = { 110, 2400, 620 };
+    FlushPedestalMovement(arrival, arrival.player, false);
+    SeedPedestalRoot(otherPlayer);
+    FlushPedestalMovement(arrival, otherPlayer, false);
+    while (tick < lastTick) {
+        updateArrival();
     }
     REQUIRE(arrival.player.actionFunc == Player_Action_Idle);
     REQUIRE(!(arrival.player.stateFlags1 & PLAYER_STATE1_IN_CUTSCENE));
@@ -1487,38 +1580,11 @@ static void CheckArrival(bool sourceAdult, bool rando, bool skipMain, bool skipE
     // completion must not twist the whole character back to the pre-swap yaw.
     REQUIRE(returnYaw != -0x4000);
     REQUIRE(arrival.player.actor.shape.rot.y == -0x4000 && arrival.player.yaw == -0x4000);
-    if (skipExit) {
-        if (cameraCase == ArrivalCameraCase::FadeTeardown) {
-            arrival.state.running = false;
-            REQUIRE(!BgTokiSwd_EndTimePedestalArrival(&arrival, &arrival.player));
-            Fixture_UpdatePedestalFill(&arrival, &arrival.player);
-            REQUIRE(!arrival.envCtx.fillScreen);
-            CheckProgressionUnchanged(before);
-            return;
-        }
-        Player remote = arrival.player;
-        PlayState otherPlay = arrival;
-        Fixture_UpdatePedestalFill(&arrival, &remote);
-        Fixture_UpdatePedestalFill(&otherPlay, &otherPlay.player);
-        REQUIRE(arrival.envCtx.screenFillColor[3] == 255 && otherPlay.envCtx.screenFillColor[3] == 255);
-        for (int frame = 7; frame >= 0; --frame) {
-            ++arrival.gameplayFrames;
-            Fixture_UpdatePedestalFill(&arrival, &arrival.player);
-            REQUIRE(arrival.envCtx.screenFillColor[3] == 255 * frame / 8);
-            BgTokiSwd_Update(&sword.actor, &arrival);
-            REQUIRE(arrival.envCtx.screenFillColor[3] == 255 * frame / 8);
-            // A second pedestal updates in the same gameplay frame.
-            BgTokiSwd secondSword = sword;
-            BgTokiSwd_Update(&secondSword.actor, &arrival);
-            REQUIRE(arrival.envCtx.screenFillColor[3] == 255 * frame / 8);
-        }
-        REQUIRE(!arrival.envCtx.fillScreen);
-    }
     CheckProgressionUnchanged(before);
     REQUIRE(memcmp(&before.equips, &gSaveContext.equips, sizeof(ItemEquips)) == 0);
     skipStorySetting = 0;
     Fixture_PlayerStartMode(&arrival, PLAYER_START_MODE_IDLE);
-    REQUIRE(arrival.player.actionFunc == Player_Action_Idle && startModeHookCalls == 1); // One use only.
+    REQUIRE(arrival.player.actionFunc == Player_Action_80845CA4 && startModeHookCalls == 1); // One use only.
 }
 
 static void CheckPedestalProximity() {
@@ -1674,7 +1740,9 @@ static void CheckPedestalSwordSource() {
     PlayState play;
     BgTokiSwd sword;
     Reset(play, sword);
+    sword.actor.shape.rot = { 0x600, 15101, -0x900 };
     BgTokiSwd_Init(&sword.actor, &play);
+    REQUIRE(!sword.actor.shape.rot.x && !sword.actor.shape.rot.z && sword.actor.shape.rot.y == 15101);
     pakActive = true;
     fixturePakEquipment = { { 0x5450, &pakSword } };
     firePedestalDraws = 0;
@@ -1684,8 +1752,9 @@ static void CheckPedestalSwordSource() {
     // The selected raw blade extends along +X in the supplied pack. Its tip
     // must end below the grip, not stand upward out of the stump.
     REQUIRE(sinf(restingSwordRotation) < -0.99f);
+    REQUIRE(plantedTranslation.y == 0.0f && plantedTranslation.z == 0.0f);
     // The same weapon remains authoritative after adult insertion and while
-    // the skip fade is running; changing age must not select a different mesh.
+    // the transition is running. Changing age must not select a different mesh.
     gSaveContext.linkAge = LINK_AGE_ADULT;
     BgTokiSwd_Draw(&sword.actor, &play);
     REQUIRE(drawnSword == &pakSword);
@@ -1693,6 +1762,29 @@ static void CheckPedestalSwordSource() {
     customMasterAsset = true;
     BgTokiSwd_Draw(&sword.actor, &play);
     REQUIRE(drawnSword == &customMasterSword);
+    REQUIRE(plantedTranslation.y == 0.0f && plantedTranslation.z == 0.0f);
+    // The raw adult Din alias has a marker, a single blade hash and END.
+    customSwordCommands[0].words.w0 = (u32)G_MARKER << 24;
+    customSwordCommands[2].words.w0 = (u32)G_DL_OTR_HASH << 24;
+    customSwordCommands[3].words = { 0xB91A300A, 0xF55ED642 };
+    customSwordCommands[4].words.w0 = (u32)G_ENDDL << 24;
+    customSwordSize = sizeof(customSwordCommands);
+    BgTokiSwd_Draw(&sword.actor, &play);
+    REQUIRE(drawnSword == &customMasterSword && fabsf(cosf(restingSwordRotation)) < 0.00001f);
+    REQUIRE(plantedTranslation.x == 0.0f && plantedTranslation.y == -271.0f && plantedTranslation.z == -13.0f);
+    // A registration matrix, another blade, or an incomplete alias must not
+    // acquire Din's raw offset. Hand selection stays independent of this fit.
+    customSwordCommands[0].words.w0 = (u32)G_MTX_OTR << 24;
+    BgTokiSwd_Draw(&sword.actor, &play);
+    REQUIRE(plantedTranslation.y == 0.0f && plantedTranslation.z == 0.0f);
+    customSwordCommands[0].words.w0 = (u32)G_MARKER << 24;
+    customSwordCommands[3].words.w1++;
+    BgTokiSwd_Draw(&sword.actor, &play);
+    REQUIRE(plantedTranslation.y == 0.0f && plantedTranslation.z == 0.0f);
+    customSwordCommands[3].words.w1--;
+    customSwordSize -= sizeof(Gfx);
+    BgTokiSwd_Draw(&sword.actor, &play);
+    REQUIRE(plantedTranslation.y == 0.0f && plantedTranslation.z == 0.0f);
     altAssetsSetting = false;
     firePedestalDraws = 0;
     BgTokiSwd_Draw(&sword.actor, &play);
@@ -1703,16 +1795,35 @@ static void CheckPedestalSwordSource() {
     REQUIRE(drawnSword == object_toki_objects_DL_001BD0); // Stock actor is unaffected.
     REQUIRE(firePedestalDraws == 0);
     BgTokiSwd_Destroy(&sword.actor, &play);
-    puts("PASS pedestal and ceremonial hands share selected geometry, with Alt and stock fallbacks");
+    Reset(play, sword, false, false, 0);
+    sword.actor.shape.rot = { 0x600, 15101, -0x900 };
+    BgTokiSwd_Init(&sword.actor, &play);
+    REQUIRE(sword.actor.shape.rot.x == 0x600 && sword.actor.shape.rot.z == -0x900);
+    BgTokiSwd_Destroy(&sword.actor, &play);
+    puts("PASS upright local placement, direct Din axis, PAK, matrix, unknown and stock fallbacks");
+}
+
+static void CheckPedestalButtons() {
+    for (bool adult : { false, true }) {
+        for (bool rando : { false, true }) {
+            CheckArrival(adult, rando, false, 0, true);
+            CheckArrival(adult, rando, true, 0, true);
+            for (u16 buttons : { 0, BTN_A, BTN_B, BTN_START, 0xFFFF }) {
+                for (int setting : { -1, 0, 1 }) {
+                    CheckStorySkipSetting(adult, rando, setting, buttons);
+                }
+                CheckArrival(adult, rando, false, buttons);
+                CheckArrival(adult, rando, true, buttons);
+            }
+        }
+    }
+    puts("PASS both ages ignore A, B, Start and all buttons through departure, native hold and full arrival");
+    puts("PASS Story Skip lands idle with no sword reveal and preserves room, position, equipment and progression");
 }
 
 int main(int argc, char** argv) {
-    if (argc > 1 && strcmp(argv[1], "fade_multiple_actors") == 0) {
-        CheckArrival(false, true, true, true);
-        return 0;
-    }
-    if (argc > 1 && strcmp(argv[1], "skip_interruption") == 0) {
-        CheckInterruptedSkip();
+    if (argc > 1 && strcmp(argv[1], "buttons") == 0) {
+        CheckPedestalButtons();
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "pedestal_model") == 0) {
@@ -1725,7 +1836,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "arrival") == 0) {
-        CheckArrival(false, true, true, false);
+        CheckArrival(false, true, false, 0);
+        CheckArrival(false, true, true, 0);
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "render") == 0) {
@@ -1735,15 +1847,7 @@ int main(int argc, char** argv) {
         puts("PASS child/adult handoffs, late overrides, alternate assets and Pak Master Sword selection");
         return 0;
     }
-    for (bool adult : { false, true }) {
-        for (bool rando : { false, true }) {
-            for (int setting : { -1, 0, 1 }) {
-                CheckRequestedSkip(adult, rando, setting, false);
-                CheckRequestedSkip(adult, rando, setting, true);
-            }
-        }
-    }
-    puts("PASS both ages honor story skip and B, preserving room, position, equipment and progression");
+    CheckPedestalButtons();
     CheckPedestalProximity();
     CheckPedestalCollisionClearance();
     CheckPedestalSwordSource();
@@ -1754,26 +1858,12 @@ int main(int argc, char** argv) {
     puts("PASS child/adult handoffs, late overrides, alternate assets and Pak Master Sword selection");
     CheckNativeTimeTravelHold();
     for (bool sourceAdult : { false, true }) {
-        for (bool rando : { false, true }) {
-            CheckArrival(sourceAdult, rando, false, false, false, true);
-            for (bool skipMain : { false, true }) {
-                for (bool storySkipEnabled : { false, true }) {
-                    CheckArrival(sourceAdult, rando, skipMain, false, storySkipEnabled);
-                    CheckArrival(sourceAdult, rando, skipMain, true, storySkipEnabled);
-                }
-            }
+        for (ArrivalCameraCase cameraCase : { ArrivalCameraCase::NoSlot, ArrivalCameraCase::OtherCamera,
+                                              ArrivalCameraCase::ReusedSlot, ArrivalCameraCase::SceneTeardown }) {
+            CheckArrival(sourceAdult, false, false, 0xFFFF, false, cameraCase);
         }
     }
-    puts("PASS native arrival animations, independent skips, selected sword and one-use local return");
-    for (bool sourceAdult : { false, true }) {
-        for (ArrivalCameraCase cameraCase :
-             { ArrivalCameraCase::NoSlot, ArrivalCameraCase::OtherCamera, ArrivalCameraCase::ReusedSlot,
-               ArrivalCameraCase::SceneTeardown, ArrivalCameraCase::SkipTeardown, ArrivalCameraCase::FadeTeardown,
-               ArrivalCameraCase::ImmediateSkip }) {
-            CheckArrival(sourceAdult, false, true, true, false, false, cameraCase);
-        }
-    }
-    puts("PASS fixed exit camera, normal/B release, first-update timing, unavailable/reused cameras and teardown");
+    puts("PASS fixed exit camera, one-use local return, unavailable/reused cameras and teardown");
     PlayState play;
     BgTokiSwd sword;
     // A decorative pedestal must not edit the player's equipment on scene load.
@@ -1787,7 +1877,7 @@ int main(int argc, char** argv) {
     CheckPostRespawnEmptyB();
     CheckSavedAdultWithoutSword();
     CheckResetDuringCutscene();
-    CheckInterruptedSkip();
+    CheckInterruptedCeremony();
     CheckExtendedHandoff();
     for (bool adult : { false, true }) {
         for (bool rando : { false, true }) {

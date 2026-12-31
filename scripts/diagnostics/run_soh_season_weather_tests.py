@@ -48,6 +48,7 @@ def run(out, cc, cxx):
     bridge += 'extern s16 sLightningFlashAlpha; extern s32 sLightningBolts[3];\n'
     bridge += 'void Environment_DrawLightningFlash(PlayState*, u8, u8, u8, u8);\n'
     environment = root / 'soh/src/code/z_kankyo.c'
+    bridge += re.search(r"static u8 sVisibleStrike[^;]*;", environment.read_text())[0] + "\n"
     bridge += extract(environment, ['func_800766C4', 'func_8006FB94', 'Environment_UpdateLightningStrike'])
     bridge += extract(root / 'soh/src/code/z_actor.c', ['Flags_GetEventChkInf'])
     environment_source = environment.read_text()

@@ -4,6 +4,7 @@
 #include "fast/FieldWetness.h"
 #include <cassert>
 #include <chrono>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 using namespace Fast;
@@ -37,8 +38,31 @@ int main() {
     assert(flat(-4, atlas) && !flat(180, atlas) && flat(280, sheet) && !flat(280, "objects/ice"));
     assert(!FieldWetness::CavernSheet(Point{ 0, 0, 0 }, Point{ 100, 0, 0 }, Point{ 0, 100, 0 }, sheet));
     std::cout << "PASS cavern sheet selection, atlas height, wall exclusion and shelter reset\n";
+    {
+      FieldRain::WeatherColumns deck;
+      deck.Begin(255, 5);
+      auto hit = [&](int x, int z, int y) {
+        deck.Add(uint16_t(y), (uint32_t(uint16_t(x)) << 16) | uint16_t(z));
+      };
+      hit(0, 0, 36);
+      hit(-90, 0, -60);
+      hit(90, 0, -1);
+      hit(0, -90, -60);
+      hit(0, 90, 36);
+      assert(!deck.SplashSurface(0));
+      hit(0, 0, -32768);
+      assert(!deck.SplashSurface(0));
+      hit(0, 0, -1);
+      hit(0, 90, -13);
+      assert(deck.SplashSurface(0));
+      std::cout << "PASS isolated rail intercepts drops without projecting "
+                   "airborne spray, deck impacts retained\n";
+    }
     FieldRain::WeatherColumns rain;
+    rain.Begin(255 | (23u << FIELD_STORM_SHIFT), 100);
+    assert(rain.strike > .74f);
     rain.Begin(255, 100);
+    assert(rain.strike == 0.f);
     for (int z = -6; z <= 0; ++z)
         for (int x = -3; x <= 3; ++x)
             rain.Add(0, (uint32_t(uint16_t(x * 90)) << 16) | uint16_t(z * 90));
@@ -83,6 +107,7 @@ int main() {
     rain.ClearLamps();
     assert(u.lightPosition[0][3] == 0.f && rain.batch.light == 1.f);
     unsigned maxVerts = 0, streaks = 0, mist = 0, nearDrops = 0, copies = 0;
+    unsigned mixedOptics = 0;
     auto start = std::chrono::steady_clock::now();
     for (unsigned i = 0; i < 1000; ++i) {
         u.eyeTime[3] = i * .05f;
@@ -102,11 +127,54 @@ int main() {
         assert(rain.batch.LensMode() == (nearVertices != 0));
         const auto regions = FieldWater::LensSnapshotRects(rain.batch, 1920, 1080, false);
         assert(regions.count <= rain.MaxForeground && regions.pixels * 32 <= 1920LL * 1080);
+        const auto dx =
+            FieldWater::LensSnapshotRects(rain.batch, 1920, 1080, true);
+        assert(dx.pixels * 32 <= 1920LL * 1080);
+        bool analytic = false, optical = false;
+        for (const auto &v : rain.batch.vertices) {
+          analytic |= v.material >= 19.5f;
+          optical |= v.material >= 19.f && v.material < 19.5f;
+        }
+        if (optical)
+          assert(regions.count && dx.count);
+        if (optical && analytic)
+          ++mixedOptics;
         copies += regions.count;
         if (nearVertices == 0) {
             assert(regions.count == 0);
         }
     }
+    assert(mixedOptics > 0);
+    std::cout << "PASS individual GL/DX drop fallback, retained refraction on "
+              << mixedOptics << " mixed frames\n";
+    auto farDrops = [&]() {
+      unsigned count = 0;
+      for (size_t i = 0; i < rain.batch.vertices.size(); i += 6) {
+        const auto &v = rain.batch.vertices[i];
+        if (v.clip[3] > 10.f) {
+          assert(v.material >= FieldRain::Streak && v.material < 17.5f);
+          assert(v.clip[3] <= 15.5f);
+          ++count;
+        }
+      }
+      return count;
+    };
+    u.eyeTime[3] = 1.23f;
+    rain.Build(40, 18, false, true, {0, 0, 1920, 1080});
+    const auto far = farDrops();
+    assert(far > 0);
+    auto frame = rain.batch.vertices;
+    rain.Build(40, 18, false, true, {0, 0, 1920, 1080});
+    assert(frame.size() == rain.batch.vertices.size() &&
+           !std::memcmp(frame.data(), rain.batch.vertices.data(),
+                        frame.size() * sizeof(frame[0])));
+    rain.sheltered = true;
+    rain.Build(40, 18, false, true, {0, 0, 1920, 1080});
+    assert(!farDrops());
+    rain.sheltered = false;
+    std::cout << "PASS world-space background rain, paused replay, native "
+                 "flash reset and shelter gate, "
+              << far << " beyond old limit\n";
     assert(streaks && mist && nearDrops && copies && maxVerts <= rain.MaxQuads * 6);
     std::cout << "PASS foreground rain: capped optical quads and bounded local color copies\n";
     auto micros = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count() / 1000;

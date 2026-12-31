@@ -1,6 +1,7 @@
 #pragma once
 #include "fast/FieldWater.h"
 #include "fast/FieldFogShader.h"
+#include "fast/FieldEnvironmentShader.h"
 #include <string>
 
 namespace Fast::FieldWater {
@@ -50,7 +51,11 @@ in vec3 world;
 in float materialClass;
 out vec3 place;
 flat out float surfaceClass;
-void main() { gl_Position = position; place = world; surfaceClass = materialClass; }
+out float fallCoverage;
+void main() {
+    gl_Position = position; place = world; surfaceClass = materialClass;
+    fallCoverage = 1. - 4. * fract(materialClass * 16.);
+}
 )water";
 
 inline constexpr char GLPrefix[] = R"water(#version 150
@@ -58,6 +63,7 @@ uniform sampler2D sceneTex, depthTex, waveTex;
 uniform vec4 params[16], coverData[14];
 in vec3 place;
 flat in float surfaceClass;
+in float fallCoverage;
 out vec4 outputColor;
 float readZ(vec2 q) { return textureLod(depthTex,q,0.).r; }
 vec3 sceneAt(vec2 q) { return textureLod(sceneTex,q,0.).rgb; }
@@ -80,9 +86,10 @@ float readZ(float2 q) { return depthTex.Load(int3(q/params[4].zw,0)); }
 float3 sceneAt(float2 q) { return sceneTex.SampleLevel(borderSampler,q,0).rgb; }
 float4 waveAt(float2 q) { return waveTex.Sample(waveSampler,q); }
 float4 waveAtLevel0(float2 q) { return waveTex.SampleLevel(waveSampler,q,0.); }
-struct Stream { float4 pos : SV_POSITION; float3 pointWS : TEXCOORD0; nointerpolation float surfaceClass : TEXCOORD1; };
+struct Stream { float4 pos : SV_POSITION; float3 pointWS : TEXCOORD0; nointerpolation float surfaceClass : TEXCOORD1; float fallCoverage : TEXCOORD2; };
 Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0, float materialClass : TEXCOORD1) {
-    Stream o; o.pos = position; o.pointWS = world; o.surfaceClass = materialClass; return o;
+    Stream o; o.pos = position; o.pointWS = world; o.surfaceClass = materialClass;
+    o.fallCoverage = 1. - 4. * frac(materialClass * 16.); return o;
 }
 #define vec2 float2
 #define vec3 float3
@@ -217,7 +224,8 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     float illumination=params[3].w;
     vec2 p=worldPos.xy;
     vec4 drop=rainImpacts(p,timeSec,clamp(params[7].y,0.,1.),d);
-    vec3 rainLight=vec3(.76,.91,1.)*(.18*drop.z+.58*drop.w);
+    bool poison=params[7].w>.5;
+    vec3 rainLight=(poison ? vec3(.93,.76,1.) : vec3(.76,.91,1.))*(.18*drop.z+.58*drop.w);
     vec4 a=waveAt(p*.108+timeSec*vec2(.044,-.016));
     vec4 b=waveAt(vec2(.77*p.x+.64*p.y,-.64*p.x+.77*p.y)*.196+timeSec*vec2(.027,-.04)+a.rg*.024);
     // No scene or depth copy for this uniform branch. Hardware alpha
@@ -226,13 +234,14 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
         vec2 slopes=(a.rg-.5)*.29+(b.rg-.5)*.21;
         vec3 normalLite=normalize(vec3(slopes+drop.xy*.26,1.));
         float rim=1.-clamp(dot(viewDir,normalLite),0.,1.);
-        vec3 tint=mix(vec3(.016,.50,.58),vec3(.67,.86,.95),rim*rim*rim);
+        vec3 tint=poison ? mix(vec3(.47,.072,.61),vec3(.86,.61,.96),rim*rim*rim)
+                         : mix(vec3(.016,.50,.58),vec3(.67,.86,.95),rim*rim*rim);
         float sparkle=clamp(dot(normalLite,normalize(viewDir+normalize(vec3(-.83,.56,.37)))),0.,1.);
         float gleam=pow(sparkle,680.)*smoothstep(.52,.98,illumination);
-        tint+=vec3(.96,.92,.78)*gleam+vec3(.02,.08,.092)*(a.b+b.b-.9);
+        tint+=vec3(.96,.92,.78)*gleam+(poison ? vec3(.14,.052,.17) : vec3(.02,.08,.092))*(a.b+b.b-.9);
         tint+=waterLocalGlint(worldPos,normalLite,viewDir)+rainLight;
         return vec4(mix(tint*illumination,params[6].xyz,smoothstep(29.,129.,d)*.8),
-                    clamp(.51+.42*rim*rim+.5*gleam,.0,1.));
+                    clamp((poison ? .69 : .51)+.42*rim*rim+.5*gleam,.0,1.));
     }
     vec4 c=waveAt(vec2(.42*p.x-.91*p.y,.91*p.x+.42*p.y)*.51+timeSec*vec2(-.027,.102)+b.rg*.026);
     float fade=smoothstep(3.,36.,length(incident));
@@ -261,16 +270,31 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
         bottom*=1.+focus*.28*exp(-shore*.19)*illumination;
     }
     float pattern=pow(max(0.,1.-abs(a.b+b.b+c.b*.35-1.24)*4.5),3.);
-    bottom=bottom*vec3(.78,1.06,1.04)+vec3(.44,.81,.66)*pattern*(params[7].z>.5 ? .055 : .37)*illumination;
+    // Keep the poisonous hue even over the shallow, bright swamp floor.
+    // Reuse the wave samples for drifting violet variation without another lookup.
+    if(poison) {
+        bottom=bottom*vec3(.83,.38,.91)+vec3(.40,.045,.59)*(.34+.20*pattern)*illumination;
+    } else {
+        bottom=bottom*vec3(.78,1.06,1.04)+vec3(.44,.81,.66)*pattern*(params[7].z>.5 ? .055 : .37)*illumination;
+    }
     float optical=min(6.,.58*path+.86*shore);
     vec3 transmission=exp(-vec3(1.43,.56,.44)*optical);
     vec3 deep=vec3(.024,.379,.475)+.14*vec3(0.,1.,.69)*exp(-shore*.79);
+    if(poison) {
+        float drift=smoothstep(.44,1.50,a.b+b.b);
+        transmission=exp(-vec3(.63,1.92,.54)*(optical+.40));
+        deep=mix(vec3(.235,.037,.32),vec3(.47,.092,.57),drift)+vec3(.078,.025,.083)*exp(-shore*.79);
+    }
     vec3 color=mix(deep*illumination,bottom,transmission);
-    color+=vec3(0.,.051,.075)*(1.-facing)*illumination;
+    color+=(poison ? vec3(.055,.012,.082) : vec3(0.,.051,.075))*(1.-facing)*illumination;
     vec3 sky=mix(vec3(.77,.89,.96),vec3(.24,.60,.86),clamp(viewDir.z,0.,1.))*illumination;
     if(params[6].w>.5 && viewDir.z>.001) {
         vec3 ray=reflect(-viewDir,normalize(vec3(bend*.31,1.)));
         sky=reflection(uv,ray,d,sky);
+    }
+    if(poison) {
+        sky*=vec3(1.,.81,1.);
+        fresnel*=.82;
     }
     color=mix(color,sky*vec3(.98,1.,1.03),fresnel);
     vec3 halfV=normalize(viewDir+normalize(vec3(-.83,.56,.37)));
@@ -280,7 +304,8 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     float band=max(.006,.024+.075*a.b+.026*sin(timeSec*3.+b.a*6.+p.x*3.));
     float foam=(1.-smoothstep(0.,band,shore))*smoothstep(.46,1.06,b.a+.36*c.a);
     float edging=(1.-smoothstep(.003,.019,abs(shore-band)))*smoothstep(.76,1.14,c.a+b.b);
-    color=mix(color,vec3(.89,1.,.974)*illumination,clamp(foam*.81+edging*.44,0.,1.));
+    vec3 froth=poison ? vec3(.91,.68,.98) : vec3(.89,1.,.974);
+    color=mix(color,froth*illumination,clamp(foam*.81+edging*.44,0.,1.));
     color+=waterLocalGlint(worldPos,n,viewDir)+rainLight*illumination;
     return vec4(mix(color,params[6].xyz,smoothstep(29.,129.,d)*.8),1.);
 }
@@ -690,20 +715,22 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
             float alongPixel=clamp(abs(dFdx(p.y))+abs(dFdy(p.y)),.002,.6);
             float along=smoothstep(-1.,-.55+alongPixel*.25,p.y)*
                         (1.-smoothstep(.05-alongPixel*.25,1.,p.y));
-            float sigma=.13+.10*smoothstep(-1.,.65,p.y);
+            // A bright moving head and a softer tail share a finite exposure.
+            float tip=1.-smoothstep(-.62,.77,p.y);
+            float sigma=.125+.078*tip;
             float broad=sqrt(sigma*sigma+pixel*pixel*.0833);
             float x=p.x/broad;
             float core=exp(-.5*x*x)*sigma/broad;
             float halo=exp(-4.8*p.x*p.x);
             float glint=exp(-1.8*(x-.55)*(x-.55))*sigma/broad;
             float support=1.-smoothstep(.68,1.,abs(p.x));
-            float energy=(.76*core+.14*halo+.10*glint)*support;
+            float energy=(.76*core+.11*halo+.13*glint)*support*(.69+.47*tip);
             // Share the wet surface sky tint and light envelope. Local lamps
             // were resolved per drop, without a scene copy or per-pixel loop.
             float detail=0.;
             float lightCode=floor((material-17.)*640.+.5);
             if(material>=19.) {
-                float code=floor((material-19.)*4096.+.5);
+                float code=floor((material-(material>=19.5 ? 19.5 : 19.))*4096.+.5);
                 detail=floor(code/256.)/7.;
                 lightCode=code-floor(code/256.)*256.;
             }
@@ -712,8 +739,10 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
             vec3 sky=mix(vec3(.53,.58,.62),params[6].xyz,.55);
             sky=mix(vec3(.25,.38,.46),sky,.72);
             vec3 lampTint=mix(vec3(.62,.83,1.),vec3(1.,.75,.46),.5+.5*warmth);
-            vec3 tint=mix(sky,vec3(.83,.92,.99),.23+.35*glint);
-            tint=mix(tint,lampTint,min(.86,lamp*.86));
+            // Condensed highlights reflect a much brighter part of the
+            // sky than the diffuse distance fog. Keep the tail translucent.
+            vec3 tint=mix(sky,vec3(.91,.96,1.),.42+.17*tip+.32*glint);
+            tint=mix(tint,lampTint,min(.72,lamp*.72));
             float sceneLight=clamp(params[3].w,1.,2.);
             tint=mix(tint,vec3(.69,.82,1.),(sceneLight-1.)*.65);
             vec4 streak=vec4(clamp(tint,0.,1.),min(.86,p.z*along*energy*sceneLight));
@@ -721,7 +750,7 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
                 // A slender curved, transparent exposure, not an opaque
                 // sphere at the end of a trail. Keep the optical body inside
                 // the original downward flight path.
-                vec2 q=vec2(p.x*1.38,p.y*1.26+.18);
+                vec2 q=vec2((p.x-.07*p.y*p.y)*1.52,p.y*1.38+.22);
                 float r=length(q);
                 float aa=clamp(.40*(length(dFdx(q))+length(dFdy(q))),.025,.32);
                 float body=1.-smoothstep(1.-aa,1.+aa*.35,r);
@@ -730,8 +759,9 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
                           smoothstep(.08,.68,-.66*q.x+.75*q.y);
                 float glint=.45*arc+.30*rim*smoothstep(.18,.80,q.x-.3*q.y);
                 vec3 color=mix(tint,vec3(.88,.96,1.),.35);
-                float alpha=body*p.z*(.045+glint+.12*rim);
-                if(params[6].w< -1.5) {
+                float alpha=body*p.z*(.055+glint+.15*rim);
+                bool hasCopy=material<19.5 && params[6].w< -1.5;
+                if(hasCopy) {
                     // At most 2.5 pixels of distortion, within the existing
                     // padded local color snapshot. No depth copy or SSR.
                     vec2 shift=clamp(-q*(1.1+1.4*rim),-2.5,2.5);
@@ -742,7 +772,11 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
                     color=mix(through*(1.-.14*rim),color,clamp(glint+.08*rim,0.,1.));
                     alpha=body*p.z*(.62+.18*rim);
                 }
-                return mix(streak,vec4(color,alpha),detail);
+                // Avoid a visible change of material if a local copy was
+                // unavailable. Keep both a faint motion trail and the rim.
+                float optics=detail*(hasCopy ? .84 : .62);
+                vec3 refracted=mix(color,tint,min(.45,.18*lamp+.20*(sceneLight-1.)));
+                return mix(streak,vec4(refracted,alpha),optics);
             }
             return streak;
         }
@@ -844,22 +878,18 @@ vec3 surfaceRefraction(vec2 uv,vec2 shift,float d,vec3 base) {
     if(z<d-.035-.006*d) return base;
     return sceneAt(q);
 }
-vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
+vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth,float coverage) {
     vec3 n=receiverNormal(world);
     vec3 base=sceneAt(uv);
     vec3 eye=params[0].xyz-world;
-    float d=-dot(eye,params[3].xyz);
-    // Ice replays the identical native raster triangles. Use the actual
-    // raster depth, not an independently reconstructed camera/position
-    // dot product, for receiver visibility and distance. In particular,
-    // a small camera reconstruction mismatch must not cause a moving
-    // horizontal seam across the translucent frozen lake. Leave fall
-    // optics on their existing path.
-    if(kind<4.5 || kind>5.5) d=distanceFromDepth(clamp(fragmentDepth,0.,1.));
+    // Replay exactly the raster depth of the visible native receiver. Reconstructing
+    // from the eye vector can clip a curtain when the camera or viewport moves.
+    float d=distanceFromDepth(clamp(fragmentDepth,0.,1.));
     // The authored Lake Hylia cliff spans thousands of world units.
     // Preserve the same waterfall material across the lake, not only at its foot.
     bool wideFall=kind>5.03 && kind<5.10;
-    bool impact=kind>5.1 && kind<5.5;
+    bool river=kind>5.10 && kind<5.20;
+    bool impact=kind>5.20 && kind<5.5;
     if(d<=.01 || d>((wideFall || impact) ? 185. : 125.)) return vec4(base,1.);
     float captured=distanceAt(uv);
     // Opaque native ice is replayed only at equal scene depth; translucent
@@ -880,15 +910,19 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
     // Keep adjacent triangles consistently oriented across a two-sided sheet.
     if(axis.x<0. || (abs(axis.x)<.001 && axis.y<0.)) axis=-axis;
     if(kind>4.5 && kind<5.5) {
-        // Aerated water: coherent, slowly descending ribbons with a quiet
+        // Aerated water: coherent, descending ribbons with a quiet
         // transparent core and restrained fine highlights. Preserve the native
         // material instead of painting an opaque white/cyan curtain.
-        vec2 p=vec2(dot(world.xy,axis),world.z);
-        // Review pass: gravity bands move at one quarter of R11's phase rate.
+        // Anchor both projections to the world, independent of the current
+        // triangle normal. Folds and curved lips then share a continuous phase.
+        fade*=clamp(coverage,0.,1.);
+        vec2 p=vec2(world.x+.73*world.y,world.z);
+        float crossFlow=world.y-.61*world.x;
+        // Only accelerate the downward ribbons, at 2.4 times the old quarter rate.
         // Keep impact foam independently animated; neither affects native
         // texture scroll, pools, ice, or the shared scene clock.
-        float t=params[0].w*.25;
-        if(kind>5.1) {
+        float t=params[0].w*.60;
+        if(impact) {
             t=params[0].w*.40;
             // Known impact/spray geometry already has native alpha/tint. Use
             // the native composite to gate new white highlights so transparent
@@ -905,18 +939,54 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
             float flecks=smoothstep(.54,.75,jet*.72+bubbles.b*.28);
             vec3 mist=mix(base,vec3(.90,.98,1.),.08+froth*.36+flecks*.29);
             mist+=vec3(.12,.14,.15)*flecks*froth;
-            return vec4(clamp(mix(base,mist,mask*fade*.65),0.,1.),1.);
+            return vec4(clamp(mix(base,mist,mask*fade*.36),0.,1.),1.);
+        }
+        // The Lake Hylia R14 froth tile and depth-of-fall color ramp travel
+        // with the water. Slot 3 is shared with ice in disjoint batches.
+        // Negative scale distinguishes the fall profile from rain shelter.
+        vec4 profile=coverData[0];
+        if(profile.z<0. && params[7].z>1.5) {
+            float descent=clamp((profile.x-world.z)*profile.y,0.,1.);
+            float across=profile.w<0. ? world.y : world.x;
+            float along=profile.x-world.z-abs(profile.w)*params[0].w;
+            float scale=-profile.z;
+            vec2 q=vec2(across,along*.73)*scale;
+            // Two non-aligned samples break horizontal repetition. Both
+            // follow exactly the same vertical speed and the pause clock.
+            vec4 eddy=waveAt(vec2(q.x*.47,q.y*.39)+vec2(.37,.19));
+            vec2 drift=(eddy.rg-.5)*vec2(.026,.047);
+            vec2 plume=iceAt(q+drift);
+            vec2 detail=iceAt(q*vec2(2.13,1.69)+vec2(.37,.61)-drift*.55);
+            float mass=clamp(.70*plume.x+.30*detail.x,0.,1.);
+            float spray=smoothstep(.28,.95,.62*plume.y+.38*detail.y);
+            // R14 crest, falling core, aerated toe. Advect the grain but
+            // keep the wide channels stationary along the lip.
+            float channel=waveAt(vec2(q.x*.58,descent*.072+.32)).b;
+            float white=clamp(1.32*(channel-.50)+.28*sqrt(descent)+.12*spray,0.,.94);
+            vec3 water=mix(vec3(.21,.61,.56),vec3(.63,.835,.804),smoothstep(0.,.18,descent));
+            water=mix(water,vec3(.82,.906,.902),smoothstep(.18,.61,descent));
+            water=mix(water,vec3(.915,.969,.973),smoothstep(.61,1.,descent));
+            water=mix(water,vec3(1.,1.,.992),white);
+            vec3 tile=mix(vec3(.557,.698,.678),vec3(1.,1.,1.),mass);
+            // The clear channels pick up the same cool shadows as the pool.
+            float clearWater=(1.-smoothstep(.26,.82,mass))*(1.-.69*descent);
+            vec3 aerated=mix(water*tile,vec3(.07,.40,.43),.56*clearWater);
+            aerated+=vec3(.055,.056,.051)*spray;
+            aerated*=.20+.80*light;
+            aerated+=waterLocalGlint(world,n,v)*.23;
+            aerated=mix(aerated,params[6].xyz,smoothstep(29.,129.,d)*.80);
+            return vec4(clamp(mix(base,aerated,river ? fade : min(1.,fade*1.19)),0.,1.),1.);
         }
         // The native curtain remains the primary color and texture.
-        // All three spatial scales advect together at approximately .27
-        // world-scale units/s (about one quarter of R11), reducing flicker.
+        // All three spatial scales advect together at approximately .64
+        // world-scale units/s. Keep fine highlights restrained to avoid flicker.
         // Stretch the vertical patterns so they read as long liquid ribbons
         // instead of many tiny flashes. Halve phase coefficients with spatial
-        // frequency to retain the slower world-space travel rate.
+        // frequency to retain the same world-space travel rate.
         vec4 broad=waveAt(p*vec2(.28,.036)+vec2(0.,t*.037));
         vec2 flow=p+vec2((broad.r-.5)*.07,0.);
         vec4 curtain=waveAt(flow*vec2(.75,.059)+vec2(broad.r*.012,t*.065));
-        vec4 strands=waveAt(flow*vec2(1.55,.105)+vec2(curtain.r*.018,t*.1125));
+        vec4 strands=waveAt(vec2(crossFlow,flow.y)*vec2(1.55,.105)+vec2(curtain.r*.018,t*.1125));
         // High-frequency pearls are subpixel at distant falls. Fade to
         // the tile mean before dropping that fourth fetch.
         float pearlDetail=1.-smoothstep(28.,65.,d);
@@ -932,8 +1002,17 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth) {
         vec3 halfV=normalize(v+normalize(vec3(-.37,.54,.76)));
         float glint=pow(clamp(dot(normal,halfV),0.,1.),38.);
         float lace=smoothstep(.52,.83,curtain.b*.24+strands.b*.64+pearls.b*.12);
-        float sheen=(.025+lace*.046+glint*.028+rim*.024)*smoothstep(.06,.38,luma);
-        vec3 color=base*(1.+ribbon*.32)+vec3(.35,.56,.60)*sheen*(.65+.35*light);
+        float sheen=(.014+lace*.042+glint*.022+rim*.014)*smoothstep(.06,.38,luma);
+        // Leave headroom in bright Kokiri and Valley sheets. The River
+        // curtain has a dedicated, stronger stream of aerated water.
+        float headroom=1.-smoothstep(.66,1.,luma);
+        float gain=river ? .38 : .26;
+        vec3 color=base*(1.+ribbon*gain*(.45+.55*headroom));
+        color+=vec3(.35,.56,.60)*sheen*(.65+.35*light)*headroom;
+        if(river) {
+            float trail=smoothstep(.44,.77,.56*broad.b+.44*curtain.b);
+            color=mix(color,vec3(.80,.94,.97)*(.52+.48*light),trail*.30*headroom);
+        }
         color+=waterLocalGlint(world,normal,v)*.15;
         return vec4(clamp(mix(base,color,fade),0.,1.),1.);
     }
@@ -1074,6 +1153,7 @@ vec4 fogAt(vec2 q) { return textureLod(fogTex,q,0.); }
 vec4 fogNoiseAt(vec2 q) { return textureLod(waveTex,q,0.); }
 float rsqrtCompat(float q) { return inversesqrt(q); }
 )fog";
+        s += FieldFog::EnvironmentBody;
         s += FieldFog::Body;
         s += dx ? "float4 WaterPS(Stream i):SV_TARGET { return mistSurface(i.pos.xy*params[4].zw); }"
                 : "void main(){ outputColor=mistSurface(gl_FragCoord.xy*params[4].zw); }";
@@ -1101,11 +1181,12 @@ vec2 iceAt(vec2 q) { return texture(iceTex,q).rg; }
     s +=
         dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>12.5) return "
              "rainOverlay(uv,i.pointWS,i.surfaceClass); if(i.surfaceClass>3.5 && i.surfaceClass<6.5) return "
-             "iceCascadeSurface(uv,i.pointWS,i.surfaceClass,i.pos.z); if(params[6].w>1.5) return "
+             "iceCascadeSurface(uv,i.pointWS,i.surfaceClass,i.pos.z,i.fallCoverage); if(params[6].w>1.5) return "
              "wetSurface(uv,i.pointWS,i.surfaceClass,i.pos.z); return waterSurface(uv,i.pointWS);}"
            : "void main(){ vec2 uv=gl_FragCoord.xy*params[4].zw; if(surfaceClass>12.5) "
              "outputColor=rainOverlay(uv,place,surfaceClass); else if(surfaceClass>3.5 && surfaceClass<6.5) "
-             "outputColor=iceCascadeSurface(uv,place,surfaceClass,gl_FragCoord.z); else if(params[6].w>1.5) "
+             "outputColor=iceCascadeSurface(uv,place,surfaceClass,gl_FragCoord.z,fallCoverage); else "
+             "if(params[6].w>1.5) "
              "outputColor=wetSurface(uv,place,surfaceClass,gl_FragCoord.z); else outputColor=waterSurface(uv,place); }";
     return s;
 }

@@ -61,6 +61,12 @@ static std::string Token(int required, int total, int level) {
     return "__combo_rpg_magic:" +
            nlohmann::json({ { "required", required }, { "total", total }, { "level", level } }).dump();
 }
+static std::string NativeToken(int required, int total, int level, int nativeTier) {
+    return "__combo_rpg_magic:" +
+           nlohmann::json(
+               { { "required", required }, { "total", total }, { "level", level }, { "nativeMagicLevel", nativeTier } })
+               .dump();
+}
 static void Apply(const nlohmann::json& owned) {
     Combo_MM_Rando_SetOwnedItems(owned.dump().c_str());
 }
@@ -116,6 +122,21 @@ int main() {
     Apply(nlohmann::json::array({ Token(100, 100, 100), "Magic Upgrade" }));
     Check(gSaveContext.save.saveInfo.playerData.magic == 196 && gSaveContext.magicCapacity == 196,
           "oracle can represent the fully stacked adjustable meter");
+    for (int total : { 24, 102, 192, 240 }) {
+        Reset();
+        Apply(nlohmann::json::array({ NativeToken(1, total, 0, 1) }));
+        Check(gSaveContext.save.saveInfo.playerData.magic == 48 && CAN_USE_MAGIC_ARROW(LIGHT),
+              "native-first optional OoT magic tier reaches MM oracle with no RPG pickup");
+        Reset();
+        Apply(nlohmann::json::array({ NativeToken(1, total, 1, 1), "Power of Magic" }));
+        const int expected = std::min(total + 48, int(UINT8_MAX));
+        Check(gSaveContext.save.saveInfo.playerData.magic == expected && gSaveContext.magicCapacity == expected,
+              "MM native first tier is a floor; duplicate optional OoT tier cannot grant 96");
+        Reset();
+        Apply(nlohmann::json::array({ "Magic Upgrade", NativeToken(1, total, 1, 1) }));
+        Check(gSaveContext.save.saveInfo.playerData.magic == std::min(total + 96, int(UINT8_MAX)),
+              "a true fixed native second tier is retained without wrapping the high-capacity byte");
+    }
     if (!failures)
         std::cout << "PASS: real MM oracle import and logical costs at fractional and native capacities\n";
     return failures != 0;

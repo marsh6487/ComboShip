@@ -3,6 +3,8 @@
 #include <limits.h>
 #include <string.h>
 
+extern CutsceneData D_808BB2F0[];
+
 // The native actor is at (-1, 68, 0), facing yaw 0 in every Temple of Time setup.
 // Apply the same rigid transform to its camera splines, player cues and the
 // player's otherwise hardcoded action-18 animation origin.
@@ -83,8 +85,19 @@ size_t TimePedestalCutscene_Build(CutsceneData* output, size_t capacity, const C
         length = read - start;
         memcpy(output + write, source + start, length * sizeof(*output));
         if (type == CS_CMD_CAM_EYE || type == CS_CMD_CAM_AT) {
+            const s32 childOpening = source == D_808BB2F0 && output[write + 1].s[1] == 0;
             for (size_t point = write + 3; point < write + length; point += 4) {
                 Vec3f pos = { output[point + 2].s[0], output[point + 2].s[1], output[point + 3].s[0] };
+                if (childOpening) {
+                    // The Temple eye is below the stump cap. Keep this first
+                    // shot level so perspective cannot tilt the off-center
+                    // blade. Step back for the raised knee and Din's hair.
+                    pos.y = 102.0f;
+                    if (type == CS_CMD_CAM_EYE) {
+                        pos.x -= 7.0f;
+                        pos.z -= 7.0f;
+                    }
+                }
                 TimePedestalCutscene_TransformPoint(&pos, origin, yaw);
                 if (pos.x < SHRT_MIN || pos.x > SHRT_MAX || pos.y < SHRT_MIN || pos.y > SHRT_MAX || pos.z < SHRT_MIN ||
                     pos.z > SHRT_MAX) {

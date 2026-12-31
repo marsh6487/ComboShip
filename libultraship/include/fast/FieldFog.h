@@ -1,8 +1,10 @@
 #pragma once
 
 #include "fast/FieldWater.h"
+#include "fast/FieldMovingLights.h"
 
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -37,9 +39,13 @@ struct Capture {
     struct WallColumn {
         float low = 1100.f, high = -1100.f, weight = 0.f;
     };
+    // One bit per height sample, private to the CPU capture. Avoid lifting a
+    // broad deck to the top of a sub-cell rail in alternating diagonal cells.
+    std::bitset<Size * Size> narrowTop;
     std::vector<WallColumn> walls;
     unsigned wallCells = 0;
     FieldWater::Batch batch;
+    FieldWater::MovingLights moving;
     bool open = false, closed = false, scoped = false, playerReady = false, hasCamera = false;
     bool historyValid = false, cold = false, cavern = false;
     unsigned missingFrames = 0;
@@ -53,12 +59,28 @@ struct Capture {
     std::array<float,16> projection{};
     std::array<Sample,HistoryTicks> trail{};
     std::array<Pulse,4> pulses{};
+    // Optional effects share the fog color/depth snapshot. The fourth channels
+    // are written only on the final fog draw, never in the water/footprint ABI.
+    unsigned environment = 0;
+    float strength = 0.f, clock = 0.f;
+    unsigned season = 4;
+    unsigned courtyardSlots = 0;
+    bool courtyard = false, storm = false, strikeActive = false;
+    float heightScale = 1.f;
+    float stormX = 0.f, stormY = 1.f;
+    // Integrate wind on the simulation clock. Changing wind must not shift
+    // the whole noise field by the absolute uptime of the level.
+    float driftX = 0.f, driftY = 0.f;
+    uint32_t driftTick = 0;
     unsigned pulseIndex = 0;
     bool lastPulseValid = false;
     uint32_t lastPulseTick = 0;
 
     void ResetHistory() {
         historyValid = false;
+        driftX = driftY = 0.f;
+        driftTick = tick;
+        strikeActive = false;
         sampleCount = 0;
         pulseIndex = 0;
         pulses = {};
@@ -68,10 +90,19 @@ struct Capture {
     void ResetScope() {
         open = closed = scoped = playerReady = hasCamera = false;
         triangles = rasterCells = waterBoxes = nextBound = nearTriangles = nearCells = 0;
+        environment = 0;
+        storm = false;
+        heightScale = 1.f;
+        moving = {};
+        strength = clock = 0.f;
+        season = 4;
+        courtyard = false;
+        courtyardSlots = 0;
         lightFields.fill(0);
         batch.Reset();
         batch.params = {};
         batch.fogGrid.clear();
+        narrowTop.reset();
         walls.clear();
         wallCells = 0;
     }
@@ -113,7 +144,9 @@ struct Capture {
 
     void Context(unsigned sourceGame,uint32_t identity) {
         const unsigned strike = (sourceGame & FIELD_STORM_MASK) >> FIELD_STORM_SHIFT;
-        sourceGame &= ~FIELD_STORM_MASK;
+        const unsigned reduction = (sourceGame & FIELD_FOG_HEIGHT_MASK) >> FIELD_FOG_HEIGHT_SHIFT;
+        const bool directional = (sourceGame & FIELD_FOG_STORM) != 0;
+        sourceGame &= ~(FIELD_STORM_MASK | FIELD_FOG_HEIGHT_MASK | FIELD_FOG_STORM);
         // 0/1: ordinary OoT/MM; 2/3: outdoor winter; 6: OoT Ice Cavern.
         if (!open || !playerReady || scoped || (sourceGame > 3u && sourceGame != 6u)) return;
         batch.light = 1.f + float(strike) / 31.f;
@@ -127,6 +160,10 @@ struct Capture {
             ResetHistory();
             motionTick=tick;
         }
+        heightScale = newCavern ? 1.f : .01f * float(100u - std::min(reduction, 65u));
+        storm = !newCavern && directional && strike;
+        if (!storm)
+            strikeActive = false;
         game=sourceGame;
         cold=newCold;
         cavern=newCavern;
@@ -158,6 +195,124 @@ struct Capture {
 
     bool Capturing() const { return open && scoped; }
 
+    void Environment(uint16_t flags, uint32_t data) {
+        const unsigned profile = (data >> 16) & 255u;
+        const unsigned percent = data >> 24;
+        if (!Capturing() || environment || moving.groups || (!storm && !(flags & (1023u | FIELD_EMITTER_MASK))) ||
+            (cavern && (flags & (1020u | 2048u))) || profile > 4 || percent == 0 || percent > 100)
+            return;
+        environment = flags & 1023u;
+        moving.groups = flags & FIELD_EMITTER_MASK;
+        season = profile;
+        strength = float(percent) * .01f;
+        clock = float(data & 65535u) / 65536.f;
+        courtyard = game == 1u && (flags & 2048u) && (environment & 1u);
+        if (flags & 1024u)
+            batch.params.wetness[0] = 0.f;
+    }
+
+    void WeatherWind(int x, int z) {
+        if (!closed || !scoped || cavern || !Mist() || tick == driftTick)
+            return;
+        const float dt = .05f * float(std::min(tick - driftTick, 3u));
+        driftTick = tick;
+        const float gust = .24f * std::sin(.87f * batch.seconds) + .12f * std::sin(1.83f * batch.seconds);
+        const float scale = .018f * dt * batch.params.wetness[1];
+        driftX -= (std::clamp(x * .011f, -1.7f, 1.7f) + gust) * scale;
+        driftY -= (std::clamp(-z * .011f, -1.7f, 1.7f) - gust * .36f) * scale;
+    }
+
+    bool Mist() const {
+        return batch.params.wetness[0] > 0.f;
+    }
+
+    // With mist switched off the first eligible perspective draw supplies
+    // everything the screen pass needs. Water uses the native box packets.
+    bool NeedsGeometry() const {
+        return Capturing() && Mist();
+    }
+    bool NeedsCameraOrGeometry() const {
+        return Capturing() && (!hasCamera || Mist());
+    }
+
+    // Native MM Z2_TOWN, in east/north/up coordinates. The door is at
+    // (1100, 2020, 200), the back wall at north 2000 and the side walls
+    // at east 800/1400. Keep the pools inside the walls, clear of the gate.
+    void CourtyardLights() {
+        if (!courtyard)
+            return;
+        const float night = std::clamp((std::abs(clock - .5f) - .222f) * 12.f, 0.f, 1.f) * std::sqrt(strength);
+        if (night <= 0.f)
+            return;
+        constexpr Point anchors[] = {
+            { 962.f, 1932.f, 322.f }, { 1238.f, 1932.f, 322.f }, { 879.f, 1535.f, 320.f }, { 1321.f, 1535.f, 320.f }
+        };
+        unsigned count = 0;
+        for (const auto& p : anchors) {
+            const Point q{ p.x / 60.f, p.y / 60.f, p.z / 60.f };
+            const float gain = night * std::clamp((24.f - std::sqrt(DistanceSquared(q, player))) * .25f, 0.f, 1.f);
+            if (gain <= 0.f)
+                continue;
+            unsigned slot = 4;
+            float overlap = 1.f;
+            for (unsigned i = 0; i < 4; ++i) {
+                if (!LightValid(i)) {
+                    if (slot == 4)
+                        slot = i;
+                    continue;
+                }
+                const auto* lamp = batch.params.lightPosition[i];
+                // Fade to an existing emitter instead of switching abruptly
+                // as a carried light crosses the 105-unit overlap radius.
+                const float d = std::sqrt(DistanceSquared(q, { lamp[0], lamp[1], lamp[2] }));
+                overlap = std::min(overlap, std::max(0.f, d - .75f));
+            }
+            if (overlap <= 0.f)
+                continue;
+            // Reserve coverData[10..13] in the environment draw for the four
+            // fixed lamps. Tatl and other actors can fill every native slot.
+            auto* fixed = &batch.shelter.top[36 + 4 * count++];
+            fixed[0] = q.x;
+            fixed[1] = q.y;
+            fixed[2] = q.z;
+            fixed[3] = gain * overlap;
+            // Reuse only unclaimed slots for the mist and rain response.
+            if (slot == 4)
+                continue;
+            auto* lamp = batch.params.lightPosition[slot];
+            auto* rgb = batch.params.lightColor[slot];
+            lamp[0] = q.x;
+            lamp[1] = q.y;
+            lamp[2] = q.z;
+            lamp[3] = 3.5f;
+            rgb[0] = fixed[3];
+            rgb[1] = fixed[3] * .56f;
+            rgb[2] = fixed[3] * .21f;
+            lightFields[slot] = 7u;
+            courtyardSlots |= 1u << slot;
+        }
+        batch.shelter.origin[3] = float(count);
+    }
+
+    void Emitter(unsigned field, uint16_t lo, uint32_t payload, float t) {
+        if (closed && scoped && hasCamera)
+            moving.Read(field, lo, payload, t, batch.params);
+    }
+
+    template <typename Rain> void IlluminateRain(Rain& rain) const {
+        if (!closed)
+            return;
+        rain.moving = moving;
+        rain.movingStrength = strength;
+        rain.batch.light = std::max(rain.batch.light, batch.light);
+        if (!(environment & 1u))
+            return;
+        auto lamps = batch.params;
+        for (auto& lamp : lamps.lightPosition)
+            lamp[3] += (std::min(12.f, lamp[3] * 2.55f) - lamp[3]) * strength;
+        rain.Lamps(lamps, lightFields, batch.light);
+    }
+
     void Light(unsigned field,unsigned slot,uint32_t value) {
         if (!Capturing() || slot>=4u || field<31u || field>33u) return;
         float* p=batch.params.lightPosition[slot];
@@ -181,15 +336,18 @@ struct Capture {
     }
 
     bool HasLights() const {
+        if (!Mist())
+            return false;
         for (unsigned i=0;i<4;++i) if (LightValid(i)) return true;
         return false;
     }
 
     void CopyLights(FieldWater::Uniforms& dst) const {
-        if (!scoped) return;
+        if (!scoped || !Mist())
+            return;
         for (unsigned i=0;i<4;++i) if (LightValid(i)) {
             std::copy_n(batch.params.lightPosition[i],4,dst.lightPosition[i]);
-            std::copy_n(batch.params.lightColor[i],4,dst.lightColor[i]);
+            std::copy_n(batch.params.lightColor[i], 3, dst.lightColor[i]);
         }
     }
 
@@ -218,8 +376,9 @@ struct Capture {
         lastPulseTick=eventTick;
     }
 
-    void SetCell(unsigned x,unsigned y,float h,bool water) {
-        auto& c=batch.fogGrid[y*Size+x];
+    void SetCell(unsigned x, unsigned y, float h, bool water, bool narrow = false) {
+        const unsigned index = y * Size + x;
+        auto& c = batch.fogGrid[index];
         // An indoor ceiling can cover the entire floor in a top-down map.
         // Prefer terrain near the player's level when the two overlap.
         if (cavern && c[2] > 0.f && h != c[0] && std::max(h, c[0]) > player.z + 2.f) {
@@ -227,8 +386,15 @@ struct Capture {
                 c = { h, water ? 1.f : 0.f, 1.f, 0.f };
             return;
         }
-        if (c[2]==0.f || h>c[0] || (h==c[0] && water)) {
+        // A narrow surface alone still supports mist. Where a wider dry
+        // floor exists in the same height layer, use it in either draw order.
+        // Keep the highest surface across cliffs, water and stacked floors.
+        bool wins = c[2] == 0.f || h > c[0] || (h == c[0] && water);
+        if (!cavern && !water && c[2] > 0.f && c[1] == 0.f && narrowTop[index] != narrow && std::abs(h - c[0]) <= 1.25f)
+            wins = !narrow;
+        if (wins) {
             c={h,water?1.f:0.f,1.f,0.f};
+            narrowTop[index] = narrow;
         }
     }
 
@@ -253,7 +419,8 @@ struct Capture {
     }
 
     void WaterBounds(unsigned field,uint16_t extent,int32_t value) {
-        if (!Capturing() || waterBoxes>=32 || value<-32768 || value>32767) return;
+        if ((!Mist() && !(environment & 4u)) || !Capturing() || waterBoxes >= 32 || value < -32768 || value > 32767)
+            return;
         if (field==34) {
             pendingPool.y=float(value);
             pendingIce=cold && (extent & 1u);
@@ -345,7 +512,8 @@ struct Capture {
     template <typename V> static Point World(const V& v) { return {v.wx/60.f,-v.wz/60.f,v.wy/60.f}; }
 
     template <typename V> void Add(const V& a,const V& b,const V& c,bool nearOnly=false) {
-        if (!Capturing() || triangles>=MaxTriangles) return;
+        if (!Capturing() || !Mist() || triangles >= MaxTriangles)
+            return;
         const Point p=World(a),q=World(b),r=World(c);
         auto valid=[](Point v) {
             return std::isfinite(v.x+v.y+v.z) &&
@@ -381,6 +549,12 @@ struct Capture {
         if (!Spend(g)) return;
         ++triangles;
         const float inv=1.f/nz;
+        // Minimum projected altitude = twice the area / longest edge.
+        // Compare squared values so narrow caps need no per-cell square root.
+        constexpr float width = .60f * Cell;
+        const float wx = vx - ux, wy = vy - uy;
+        const float longest = std::max({ ux * ux + uy * uy, vx * vx + vy * vy, wx * wx + wy * wy });
+        const bool narrow = !cavern && nz * nz < width * width * longest;
         for (int y=g.y0;y<=g.y1;++y) for (int x=g.x0;x<=g.x1;++x) {
             const float px=origin.x+(float(x)+.5f)*Cell-p.x;
             const float py=origin.y+(float(y)+.5f)*Cell-p.y;
@@ -389,7 +563,7 @@ struct Capture {
             if (u<-.0001f || v<-.0001f || u+v>1.0001f) continue;
             const float h=p.z+uz*u+vz*v;
             if (h>=player.z-(nearOnly?2.5f:12.f) && h<=player.z+(nearOnly?1.5f:8.f))
-                SetCell(unsigned(x),unsigned(y),h,false);
+                SetCell(unsigned(x), unsigned(y), h, false, narrow);
         }
     }
     template <typename V> void AddNear(const V& a,const V& b,const V& c) { Add(a,b,c,true); }
@@ -442,6 +616,9 @@ struct Capture {
         if (!Capturing()) { open=false; return; }
         closed=true;
         open=false;
+        CourtyardLights();
+        if (!Mist())
+            return; // No triangle raster, openness scan, wakes or bank stitching.
         // Compute openness only for water cells. Fixed offsets avoid a
         // flood-fill and keep wider water thinner than banks.
         constexpr int d[8][2]={{-3,0},{3,0},{0,-3},{0,3},{-2,-2},{2,-2},{-2,2},{2,2}};
@@ -536,7 +713,51 @@ struct Capture {
     }
 
     bool Ready() {
-        if (!closed || !scoped || !hasCamera || (!triangles && !waterBoxes)) return false;
+        if (!closed || !scoped || !hasCamera || (!storm && !environment && !moving.count && !triangles && !waterBoxes))
+            return false;
+        // coverData[0].xy and [1..8] are reserved for R2. The fog-only
+        // upload shares neither roof data nor rain material uniforms.
+        auto& extra = batch.shelter;
+        extra.origin[2] = heightScale;
+        extra.top[32] = driftX;
+        extra.top[33] = driftY;
+        unsigned effects = environment;
+        if (storm && strength > 0.f) {
+            if (!strikeActive) {
+                // The native bolt spawns ahead of the camera. Hold this
+                // bearing through the flash even if the player turns.
+                const auto* f = batch.params.forwardLight;
+                const auto* r = batch.params.rightX;
+                float x = f[0] + .23f * r[0], y = f[1] + .23f * r[1];
+                const float len = std::sqrt(std::max(.00001f, x * x + y * y));
+                stormX = x / len;
+                stormY = y / len;
+                strikeActive = true;
+            }
+            extra.top[34] = stormX;
+            extra.top[35] = stormY;
+            effects |= 2048u;
+        }
+        if (!waterBoxes)
+            effects &= ~4u;
+        if (!LightValid(0) && !LightValid(1) && !LightValid(2) && !LightValid(3))
+            effects &= ~1u;
+        if (moving.count) {
+            effects |= 1024u;
+            moving.Pack(batch.shelter, batch.params);
+        }
+        // envLamps already shades these fixed sources. Merge with the
+        // moving-emitter duplicate mask after Pack so each contributes once.
+        if (courtyardSlots)
+            extra.origin[1] = float(static_cast<unsigned>(extra.origin[1]) | courtyardSlots);
+        if (!effects && !Mist())
+            return false;
+        if (effects) {
+            batch.params.lightColor[0][3] = float(effects);
+            batch.params.lightColor[1][3] = clock;
+            batch.params.lightColor[2][3] = float(season);
+            batch.params.lightColor[3][3] = strength;
+        }
         for (unsigned i=0;i<4;++i) if (!LightValid(i)) batch.params.lightPosition[i][3]=0.f;
         // Private fullscreen triangle. No native geometry or depth changes.
         batch.vertices={{{-1.f,-1.f,0.f,1.f},{0.f,0.f,0.f},0.f},

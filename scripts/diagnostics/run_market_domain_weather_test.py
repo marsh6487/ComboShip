@@ -123,6 +123,7 @@ int main(){
         PlayState outdoor{scene};
         outdoor.envCtx.indoors=0;
         assert(BuildingWetness_Enabled(&outdoor) && !SurfaceWetness_Enabled(&outdoor));
+        wetness=true; assert(SurfaceWetness_Enabled(&outdoor)); wetness=false;
         for(unsigned i=1;i<=180;i++){ outdoor.state.frames=i; outdoor.envCtx.unk_EE[1]=25; SurfaceWetness_Update(&outdoor); }
         assert((OotSurfaceWetness_Packet(&sSurfaceWetness)&255)>0);
         outdoor.envCtx.indoors=1; assert(!BuildingWetness_Enabled(&outdoor));

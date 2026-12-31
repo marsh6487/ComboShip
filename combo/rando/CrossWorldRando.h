@@ -561,7 +561,8 @@ CrossWorldCombinedFill(const std::string& sohDumpJson, const std::string& mmDump
                 mmSharedOotItems.insert(name.name);
     }
     auto requiresMmLogic = [&](const CwItem& item) {
-        return item.game == GAME_MM || mmSharedOotItems.count(item.name) != 0;
+        return item.game == GAME_MM || mmSharedOotItems.count(item.name) != 0 ||
+               (rpgMagic.enabled && rpgMagic.includeNative && IsNativeOotMagicItem(item.name));
     };
     size_t dedupedCopies = 0;
     for (const auto& group : sharedGroups) {

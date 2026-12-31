@@ -14,6 +14,7 @@
 #include "soh/Enhancements/audio/SceneRainPolicy.h"
 
 #if defined(COMBO_BUILD) && !defined(__EMSCRIPTEN__)
+#include "soh/unbound/SceneDrawPreload.h"
 #include "soh/unbound/TempleSagesPreload.h"
 #endif
 
@@ -85,7 +86,10 @@ extern "C" void OTRPlay_SpawnScene(PlayState* play, s32 sceneId, s32 spawn) {
 #ifndef __EMSCRIPTEN__
     if (sceneId == SCENE_TEMPLE_OF_TIME) {
         // Start in the entrance hall, or overlap scene setup when a warp lands in the pedestal room.
-        SOH::Unbound::PreloadTempleSagesDrawResources(*Ship::Context::GetRawInstance()->GetResourceManager());
+        if (auto owner = Ship::CrossRMRegistry::Get("oot")) {
+            SOH::Unbound::SceneDrawPreload preload(*owner, BS::pr::low);
+            SOH::Unbound::PreloadTempleSagesDrawResources(preload);
+        }
     }
 #endif
 #endif

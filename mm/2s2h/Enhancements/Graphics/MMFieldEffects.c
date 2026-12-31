@@ -163,8 +163,13 @@ static int IceEnabled(const PlayState* play) {
 }
 
 static int WaterEnabled(const PlayState* play, Gfx** cursor) {
-    return play && cursor && *cursor && gSaveContext.gameMode == GAMEMODE_NORMAL && play->sceneId != SCENE_20SICHITAI &&
-           (IceEnabled(play) || (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) && !MMWeather_IsWinterWater(play)));
+    if (!play || !cursor || !*cursor || gSaveContext.gameMode != GAMEMODE_NORMAL)
+        return false;
+    // Keep the native winter exception in poisoned Southern Swamp. The damage
+    // floor must never look like a safe sheet of seasonal ice.
+    if (play->sceneId == SCENE_20SICHITAI && MMWeather_IsWinterWater(play))
+        return false;
+    return IceEnabled(play) || (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) && !MMWeather_IsWinterWater(play));
 }
 
 static void BeginWater(const PlayState* play, Gfx* command, int actor) {
@@ -181,7 +186,7 @@ static void BeginWater(const PlayState* play, Gfx* command, int actor) {
 }
 
 int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
-    if (!WaterEnabled(play, cursor))
+    if (!WaterEnabled(play, cursor) || play->sceneId == SCENE_20SICHITAI)
         return false;
     BeginWater(play, (*cursor)++, true);
     if (play->sceneId == SCENE_31MISAKI || play->sceneId == SCENE_33ZORACITY) {
@@ -191,7 +196,7 @@ int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
 }
 
 int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
-    // Poisoned swamp and unsaved Winter previews remain native.
+    // Use the loaded scene. The original-scene alias merges the two swamp states.
     if (!WaterEnabled(play, cursor) || room < 0 || room >= WATERBOX_ROOM_ALL) {
         return false;
     }
@@ -199,6 +204,7 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
     if (!header || !header->waterBoxes) {
         return false;
     }
+    const int poison = play->sceneId == SCENE_20SICHITAI;
     const int ice = IceEnabled(play);
     int count = 0;
     for (int i = 0; i < header->numWaterBoxes && (ice || count < 32); ++i) {
@@ -208,13 +214,18 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
             box->minPos.y <= BGCHECK_Y_MIN || box->xLength <= 0 || box->zLength <= 0) {
             continue;
         }
+        // Z2_20SICHITAI has three overlapping XZ bounds at the same height.
+        // Only room 1, light setting 4, covers the damage floor. Leave the
+        // two native transitions and unrecognized replacement boxes intact.
+        if (poison && (boxRoom != 1 || ((box->properties >> 8) & 0x1F) != 4))
+            continue;
         if (count++ == 0) {
             BeginWater(play, (*cursor)++, false);
             if (play->sceneId == SCENE_31MISAKI || play->sceneId == SCENE_33ZORACITY) {
                 gSPFieldGrass((*cursor)++, 40, 0, 0);
             }
         }
-        gSPFieldGrass((*cursor)++, 10, 0, (s32)box->minPos.y);
+        gSPFieldGrass((*cursor)++, 10, poison ? FIELD_WATER_POISON : 0, (s32)box->minPos.y);
         gSPFieldGrass((*cursor)++, 11, box->xLength, (s32)box->minPos.x);
         gSPFieldGrass((*cursor)++, 12, box->zLength, (s32)box->minPos.z);
     }

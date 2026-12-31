@@ -64,7 +64,8 @@ void Draw() {
     input.frame = play->gameplayFrames;
     input.seconds = std::clamp<int>(R_UPDATE_RATE, 1, 3) / 60.f;
     input.presentation = sMarker.Consume();
-    ItemGetLightShaft_Draw(play, sState.Step(input));
+    const auto& eye = play->view.eye;
+    ItemGetLightShaft_Draw(play, ItemGetLightShaft::BehindPlayer(sState.Step(input), { eye.x, eye.y, eye.z }));
 }
 void Register() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawWorldStart>([] { sMarker.Begin(); });

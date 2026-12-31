@@ -59,7 +59,11 @@ static void record_tri(Gfx* p,int a,int b,int c,int d,int e,int f) {
 #define gDPSetCycleType(p,...) record(p,2)
 #define gDPSetRenderMode(p,...) record(p,2)
 #define gDPSetEnvColor(p,...) record(p,2)
-#define gDPSetCombineLERP(p,...) record(p,2)
+enum { TEXEL0=1, SHADE=2, ENVIRONMENT=3 };
+#define gDPSetCombineLERP(p,a,b,c,d,A,B,C,D,e,f,g,h,E,F,G,H) do { \
+    assert(A==E && B==F && C==G && D==H); \
+    assert((A==TEXEL0 && !B && C==SHADE && !D) || (!A && !B && !C && D==SHADE)); \
+    record(p,A==TEXEL0?5:6); } while(0)
 #define gSPTexture(p,...) record(p,2)
 #define gDPSetTextureFilter(p,...) record(p,2)
 #define gDPLoadTextureBlock_4b(p,texture,...) ((void)(texture),record(p,2))
@@ -98,6 +102,26 @@ int main(void) {
             visible+=first[k].v.cn[3]>0;
         }
         assert(visible>50);
+        for(int j=0;j<ZORA_IMPACT_SHEETS;j++)
+            for(int y=0;y<ZORA_IMPACT_ROWS;y++) for(int x=0;x<ZORA_IMPACT_LANES;x++) {
+                int index=ZORA_IMPACT_BED_ROWS*ZORA_IMPACT_BED_COLUMNS+
+                          (j*ZORA_IMPACT_ROWS+y)*ZORA_IMPACT_LANES+x;
+                if(!x || !y || x==ZORA_IMPACT_LANES-1 || y==ZORA_IMPACT_ROWS-1) assert(!first[index].v.cn[3]);
+            }
+        unsigned drops=0;
+        for(int k=0;k<ZORA_IMPACT_BED_COLUMNS;k++) assert(!first[k].v.cn[3]);
+        for(int k=ZORA_IMPACT_VERTICES-ZORA_IMPACT_DROPS*10;k<ZORA_IMPACT_VERTICES;k+=5) {
+            drops+=first[k].v.cn[3]>0;
+            for(int e=1;e<5;e++) assert(!first[k+e].v.cn[3]);
+        }
+        assert(drops>0);
+        ZoraCascade_MakeSheet(&p,sheet,1.f);
+        int before=sheet[ZORA_CASCADE_LANES/2].v.tc[1];
+        ZoraCascade_MakeSheet(&p,sheet,2.f);
+        int delta=before-sheet[ZORA_CASCADE_LANES/2].v.tc[1];
+        float repeats=ZoraCascade_Clamp((p.top-p.base)/(4.f*p.crestWidth),.39f,1.75f);
+        float speed=delta*(p.top-p.base)*.1f/(4096.f*repeats);
+        assert(speed>73.5f && speed<74.5f);
         ZoraCascade_MakeImpact(&impact,second,3.2f,0.f,21);
         for(unsigned k=0;k<ZORA_IMPACT_VERTICES;k++) assert(!second[k].v.cn[3]);
         for(int on=0;on<2;on++) for(int ice=0;ice<2;ice++) for(int fail=0;fail<2;fail++) {
@@ -109,16 +133,30 @@ int main(void) {
             assert(result==(on&&!ice&&!fail));
             assert(poolCalls==result);
             if(!result) { assert(gfx.polyXlu.p==commands); continue; }
-            int active=0,begin=0;
+            int active=0,begin=0,foam=0,sheetDraws=0,foamDraws=0,profile=0;
             for(Gfx* v=commands;v<gfx.polyXlu.p;v++) {
                 if(v->op==1 && v->arg==7) { assert(!active); ++begin; active=1; }
+                if(v->op==1 && v->arg==FIELD_SURFACE_POLICY) {
+                    assert(active && !sheetDraws && v->flags==FIELD_DOMAIN_CURTAIN);
+                    ++profile;
+                }
                 if(v->op==1 && v->arg==8) { assert(active); active=0; }
-                if(v->op==4) assert(active);
+                if(v->op==5) { assert(!active && !foam); foam=1; }
+                if(v->op==6) assert(active && !foam);
+                if(v->op==4) {
+                    if(foam) { assert(!active); ++foamDraws; }
+                    else { assert(active); ++sheetDraws; }
+                }
             }
-            assert(!active&&begin==2&&triangles>400&&used<4096);
+            for(int j=0;j<=ZORA_CASCADE_LANES;++j)
+                assert(!arena[(ZORA_CASCADE_ROWS-1)*(ZORA_CASCADE_LANES+1)+j].v.cn[3]);
+            assert(!active && begin==1 && profile==1 && triangles>400 && used<4096);
+            assert(sheetDraws==(ZORA_CASCADE_ROWS-1)*ZORA_CASCADE_LANES);
+            assert(foamDraws==(ZORA_IMPACT_BED_ROWS-1)*(ZORA_IMPACT_BED_COLUMNS-1)+
+                   ZORA_IMPACT_SHEETS*(ZORA_IMPACT_ROWS-1)*(ZORA_IMPACT_LANES-1)+4*ZORA_IMPACT_DROPS);
         }
     }
-    puts("PASS two native Domain profiles, deterministic R18 wash/spray, texture scopes, zero strength, index/allocation guards");
+    puts("PASS two native Domain profiles, deterministic masked spray, feathered drops, no second spray pass, zero strength, index/allocation guards");
 }
 '''
 

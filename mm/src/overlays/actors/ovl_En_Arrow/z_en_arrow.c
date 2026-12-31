@@ -5,6 +5,7 @@
  */
 
 #include "z_en_arrow.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "overlays/effects/ovl_Effect_Ss_Hitmark/z_eff_ss_hitmark.h"
 #include "overlays/effects/ovl_Effect_Ss_Sbn/z_eff_ss_sbn.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -867,6 +868,18 @@ void EnArrow_Draw(Actor* thisx, PlayState* play) {
     };
     EnArrow* this = (EnArrow*)thisx;
     s32 phi_v0;
+
+    if (this->actionFunc == func_8088ACE0 && !this->actor.parent) {
+        const int type = this->actor.params;
+        if (type == ARROW_TYPE_NORMAL_LIT)
+            FieldEmitter_Arrow(play, thisx, 0);
+        else if (type >= ARROW_TYPE_FIRE && type <= ARROW_TYPE_LIGHT)
+            FieldEmitter_Arrow(play, thisx, type - ARROW_TYPE_FIRE);
+        else if (type >= ARROW_TYPE_SEED_FIRE && type <= ARROW_TYPE_SEED_WIND)
+            FieldEmitter_Arrow(play, thisx, type - ARROW_TYPE_SEED_FIRE);
+        else if (type >= ARROW_TYPE_SW97_FIRE && type <= ARROW_TYPE_SW97_WIND)
+            FieldEmitter_Arrow(play, thisx, type - ARROW_TYPE_SW97_FIRE);
+    }
 
     if (ARROW_IS_ARROW(this->actor.params)) {
         Gfx_SetupDL25_Opa(play->state.gfxCtx);

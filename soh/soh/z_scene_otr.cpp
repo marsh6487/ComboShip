@@ -17,6 +17,11 @@
 #include "soh/resource/type/scenecommand/SetAnimatedMaterialList.h"
 #include "soh/unbound/UnboundAudio.h"
 #include "soh/unbound/SceneDB.h"
+#if defined(COMBO_BUILD) && !defined(__EMSCRIPTEN__)
+#include <ship/resource/ResourceManager.h>
+#include "soh/unbound/SceneDrawPreload.h"
+#include "soh/unbound/LostWoodsPreload.h"
+#endif
 #include "soh/resource/type/scenecommand/SetCutscenes.h"
 #include "soh/resource/type/scenecommand/SetStartPositionList.h"
 #include "soh/resource/type/scenecommand/SetActorList.h"
@@ -607,6 +612,15 @@ extern "C" s32 OTRRoom_RequestNewRoom(PlayState* play, RoomContext* roomCtx, s32
                     roomData ? roomData->GetInitData()->Path.c_str() : "(none)", roomData != nullptr);
         roomCtx->status = 1;
         roomCtx->roomToLoad = roomData.get();
+
+#if defined(COMBO_BUILD) && !defined(__EMSCRIPTEN__)
+        if (roomData && play->sceneNum == SCENE_LOST_WOODS && roomNum == 8 && play->numRooms > 10 && play->roomList) {
+            if (auto owner = Ship::CrossRMRegistry::Get("oot")) {
+                SOH::Unbound::SceneDrawPreload preload(*owner, BS::pr::low);
+                SOH::Unbound::PreloadLostWoodsDrawResources(preload, roomNum, play->roomList[10].fileName);
+            }
+        }
+#endif
 
         roomCtx->activeBufPage ^= 1;
 

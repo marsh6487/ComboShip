@@ -263,6 +263,7 @@ static void PyrebornBeginInput(PlayState* play, Player* p);
 static void PyrebornEndInput(PlayState* play, Player* p);
 static void PyrebornBeforeMove(PlayState* play, Player* p);
 static void PyrebornDraw(PlayState* play, Player* p, int localBody);
+static void MedallionLighting_Draw(PlayState* play, Player* p, int localBody);
 
 static int NightstalkerUseItem(PlayState* play, Player* p, s32 item);
 static int NightstalkerActive(Player* p);
@@ -12713,14 +12714,8 @@ void Player_StartMode_TimeTravel(PlayState* play, Player* this) {
             func_80846720(play, this, 0);
         }
     }
-    if (isTimePedestalArrival) {
-        // Start moving under the fade so it reveals the exit in motion.
-        this->av1.actionVar1 = 1;
-        this->av2.actionVar2 = 0;
-        this->skelAnime.endFrame = this->skelAnime.animLength - 1.0f;
-    } else {
-        this->av2.actionVar2 = 20;
-    }
+    // Both pedestals hold the opening pose during the native white reveal.
+    this->av2.actionVar2 = 20;
 }
 
 void Player_StartMode_Door(PlayState* play, Player* this) {
@@ -12987,9 +12982,8 @@ void Player_Init(Actor* thisx, PlayState* play2) {
         }
     }
 
-    if (BgTokiSwd_BeginTimePedestalArrival(play, this)) {
-        Player_StartMode_TimeTravel(play, this);
-    } else if (GameInteractor_Should(VB_EXECUTE_PLAYER_STARTMODE_FUNC, true, startMode)) {
+    if (BgTokiSwd_BeginTimePedestalArrival(play, this, &startMode) ||
+        GameInteractor_Should(VB_EXECUTE_PLAYER_STARTMODE_FUNC, true, startMode)) {
         sStartModeFuncs[startMode](play, this);
     }
 
@@ -14287,7 +14281,6 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
     s32 pad;
 
     SpiritualStoneVfx_Begin(play, this, SPIRITUAL_STONE_VFX_OOT_CVAR, play->sceneNum);
-    BgTokiSwd_UpdateTimePedestalFill(play, this);
     sControlInput = input;
     Seasons_FilterPlayerInput(play, this, input);
     Player_BanjoFilterTargetInput(play, this, input);
@@ -14659,9 +14652,9 @@ void Player_UpdateCommon(Player* this, PlayState* play, Input* input) {
         if (this->skelAnime.movementFlags & 8) {
             f32 movementYScale = (this->skelAnime.movementFlags & 4) ? 1.0f : this->ageProperties->unk_08;
             f32 swordPullFloor;
-            // After the transfer, keep the local actor planted while the
-            // remaining limb animation plays. The scene still owns camera and fade.
-            if (BgTokiSwd_HasLocalSwordHandoff(play, this)) {
+            // Keep the local actor planted after the sword transfer and during
+            // pose holds. The scene still owns limb animation, camera and fade.
+            if (BgTokiSwd_ShouldHoldTimePedestalRoot(play, this)) {
                 this->skelAnime.movementFlags |= ANIM_FLAG_NOMOVE;
             }
             if (BgTokiSwd_GetChildSwordPullFloor(play, this, &swordPullFloor)) {
@@ -15408,6 +15401,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     ZephyrDraw(play, this, localBody);
     NightstalkerDraw(play, this, localBody);
     PyrebornDraw(play, this, localBody);
+    MedallionLighting_Draw(play, this, localBody);
     if (localBody) {
         if (cullDList == gCullBackDList)
             SpiritualStoneVfx_Draw(play, this, Gfx_SetupDL_25Xlu, SPIRITUAL_STONE_VFX_OOT_CVAR, stoneVisible);
@@ -17650,14 +17644,6 @@ static void Player_FinishTimePedestalArrival(PlayState* play, Player* this) {
 
 void Player_Action_8084E9AC(Player* this, PlayState* play) {
     BgTokiSwd_UpdateTimePedestalArrivalCamera(play, this);
-    s32 skipArrival = BgTokiSwd_SkipTimePedestalArrival(play, this);
-    if (skipArrival > 0) {
-        Player_FinishTimePedestalArrival(play, this);
-        return;
-    }
-    if (skipArrival < 0) {
-        return;
-    }
     if (LinkAnimation_Update(play, &this->skelAnime)) {
         if (this->av1.actionVar1 == 0) {
             if (DECR(this->av2.actionVar2) == 0) {
@@ -20220,3 +20206,4 @@ static Actor* NightstalkerNativeTarget(Player* p) {
 #include "combo/gameplay/nightstalker/NightstalkerPlayer.inc"
 #include "combo/gameplay/pyreborn/PyrebornPlayer.inc"
 #include "combo/gameplay/medallion/MedallionCosmeticPlayer.inc"
+#include "combo/render/MedallionLighting.h"

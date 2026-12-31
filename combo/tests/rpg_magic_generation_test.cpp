@@ -99,6 +99,27 @@ static void TestOwnedViews() {
         ComboRando::SharedOwnedViews({}, ootOwned, mmOwned, ootSeen, mmSeen);
         Check(mmSeen == mmOwned, "old and RPG-disabled callers retain native ownership only");
     }
+    for (bool includeNative : { false, true }) {
+        const auto rules = ComboRando::ParseRpgMagicRules(Json({ { "rpgMagic",
+                                                                   { { "enabled", true },
+                                                                     { "required", 12 },
+                                                                     { "total", 192 },
+                                                                     { "includeNative", includeNative } } } })
+                                                              .dump());
+        std::vector<std::string> ootOwned{ "Magic Meter" }, mmOwned, ootSeen, mmSeen;
+        auto capacity = [&] {
+            ComboRando::SharedOwnedViews({}, ootOwned, mmOwned, ootSeen, mmSeen, rules);
+            ComboRpgState state{};
+            for (const auto& item : mmSeen)
+                ComboRando::ParseRpgMagicOracleItem(item, state);
+            return ComboRpgState_MagicCapacity(&state, 0);
+        };
+        Check(capacity() == (includeNative ? 48 : 0), "optional native-only pickup works without Shared Magic");
+        ootOwned.insert(ootOwned.end(), 12, "Magic Stat Upgrade");
+        Check(capacity() == (includeNative ? 240 : 192), "all custom upgrades reach exact composed max in MM view");
+        Check(ootSeen == ootOwned && mmOwned.empty() && capacity() == (includeNative ? 240 : 192),
+              "native alias never leaks into real owned vectors or compounds on replay");
+    }
 }
 
 static void TestReplay(const ComboRando::OracleFns& oot, const ComboRando::OracleFns& mm) {
@@ -162,14 +183,20 @@ int main() {
     const ComboRando::OracleFns oot{ Reset, Owned, OotReach, Place, Portal }, mm{ Reset, MmOwned, MmReach, Place };
     TestOwnedViews();
     TestReplay(oot, mm);
-    for (int mode : { 0, 1, 2 }) { // absent (old DLL), explicitly off, enabled
+    for (int mode : { 0, 1, 2, 3 }) { // absent (old DLL), explicitly off, enabled, custom+native
         for (bool requestShared : { false, true }) {
             for (bool fixedNative : { false, true }) {
                 auto od = Dump("OOT check ", "Magic Stat Upgrade", 8);
                 auto md = Dump("MM check ", "Progressive Magic", 2);
                 md["items"].push_back({ { "token", "RI_PROGRESSIVE_MAGIC" }, { "name", "Progressive Magic" } });
                 if (mode != 0)
-                    od["rpgMagic"] = { { "enabled", mode == 2 }, { "required", 8 }, { "total", 96 } };
+                    od["rpgMagic"] = { { "enabled", mode >= 2 },
+                                       { "required", 8 },
+                                       { "total", mode == 3 ? 192 : 96 },
+                                       { "includeNative", mode == 3 } };
+                if (mode == 3)
+                    od["pool"].push_back(
+                        { { "name", "Magic Meter" }, { "category", "major" }, { "advancement", true } });
                 if (fixedNative)
                     md["fixed"].push_back(
                         { { "check", "Fixed Fairy" }, { "item", "Power of Magic" }, { "advancement", true } });
@@ -192,8 +219,10 @@ int main() {
                     continue;
                 const auto spoiler = Json::parse(fill.spoilerJson);
                 Check(Count(spoiler, "Magic Stat Upgrade") == 8, "RPG pool copies survive native suppression");
-                Check(Count(spoiler, "Progressive Magic") == (mode == 2 ? 0 : 2),
+                Check(Count(spoiler, "Progressive Magic") == (mode >= 2 ? 0 : 2),
                       "RPG mode suppresses MM native free magic, with shared magic both off and on");
+                Check(Count(spoiler, "Magic Meter") == (mode == 3 ? 1 : 0),
+                      "new RPG seed contains exactly one requested pooled native copy");
                 Check(Count(spoiler, "Power of Magic") == (fixedNative ? 1 : 0),
                       "fixed native magic remains an earned native reward");
                 Check(spoiler["oot"].size() + spoiler["mm"].size() == (fixedNative ? 41 : 40),

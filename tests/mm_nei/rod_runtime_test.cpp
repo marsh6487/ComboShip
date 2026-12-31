@@ -29,6 +29,8 @@ std::vector<const Gfx*> nativeDisplayLists;
 bool resources = true;
 } // namespace
 extern "C" {
+static const char *seasonalPath = nullptr;
+const char *PakLoader_GetSeasonalSkeletonPath(void) { return seasonalPath; }
 PlayState *gPlayState = nullptr;
 void RigFit_Set(u8 ready, u8 child, s32 adult, s32 custom);
 SaveContext gSaveContext{};
@@ -222,6 +224,16 @@ int main() {
         near(transform(poses.front(),
                        {-std::sin(angle) * tip, std::cos(angle) * tip, 0}),
              transform(wrist, {tip * 5, grip.y, grip.z}));
+        seasonalPath =
+            age ? "objects/seasonal_outfits/din/child/autumn/gLinkHumanSkel"
+                : "objects/seasonal_outfits/din/adult/summer/gLinkAdultSkel";
+        draw[e](&p, &play);
+        Vec3f palm = {0, age ? 380.f : 505.f, age ? -105.f : -130.f};
+        near(transform(poses.back(), {0, 0, 0}), transform(wrist, palm));
+        near(transform(poses.back(),
+                       {-std::sin(angle) * tip, std::cos(angle) * tip, 0}),
+             transform(wrist, {tip * 5, palm.y, palm.z}));
+        seasonalPath = nullptr;
         local[e] = true;
         sets[e][0].active = 1;
         sets[e][0].count = 1;

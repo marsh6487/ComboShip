@@ -5,6 +5,7 @@
  */
 
 #include "z_en_elf.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #ifdef COMBO_BUILD
 #include "BlackMarketFairy.h"
 #include "entrances/BlackMarketEntrance.h"
@@ -1897,6 +1898,9 @@ void EnElf_Draw(Actor* thisx, PlayState* play) {
             envAlpha = (envAlpha >= 0x100) ? 511 - envAlpha : envAlpha;
 
             alphaScale = (this->disappearTimer < 0) ? (this->disappearTimer * 0.0011666666f) + 1.0f : 1.0f;
+
+            FieldEmitter_Fairy(play, thisx, this->outerColor.r, this->outerColor.g, this->outerColor.b,
+                               this->innerColor.a * alphaScale);
 
             gSPSegment(POLY_XLU_DISP++, 0x08, gfx);
 

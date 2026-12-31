@@ -6,8 +6,12 @@
 #define FIELD_SURFACE_ICE 8192u
 #define FIELD_SURFACE_FALL 16384u
 // With ICE: explicit ice-only display list, all nondegenerate faces.
-// With FALL: only the steep waterfall faces, no horizontal liquid replacement.
+// With FALL: no horizontal liquid replacement. Explicit River lists also identify lips and spray.
 #define FIELD_SURFACE_ONLY 32768u
+
+// Low half of field 10 is unused by legacy water-height packets. Hosts
+// submit a homogeneous liquid scope, and reset it on every room boundary.
+#define FIELD_WATER_POISON 1u
 
 #define FIELD_SURFACE_ICE_CVAR "gEnhancements.Graphics.DynamicIce"
 #define FIELD_SURFACE_FALL_CVAR "gEnhancements.Graphics.DynamicWaterfalls"
@@ -48,7 +52,37 @@
 #define FIELD_COVER_GRID 50u
 #define FIELD_COVER_HEIGHT 51u
 #define FIELD_CAVERN_SHEETS 16u
+// The Lake add-ons share room and high-water actor lists with ordinary scenery.
+#define FIELD_HIDE_LAKE_FALLS 32u
+// Dedicated, actor-local River lists. Their lips need no wall-slope heuristic.
+#define FIELD_RIVER_CURTAIN 64u
+#define FIELD_RIVER_STREAM 128u
+#define FIELD_DOMAIN_CURTAIN 256u
 #define FIELD_DYNAMIC_RAIN_BEGIN 47u
 #define FIELD_DYNAMIC_RAIN_COLUMN 48u
 #define FIELD_DYNAMIC_RAIN_DRAW 49u
 #define FIELD_DYNAMIC_RAIN_CVAR "gEnhancements.Graphics.DynamicRain"
+
+// Optional outdoor lighting controls. Field 53 follows fog context 28.
+// Flags 0..9 select effects, bit 10 disables ground mist, bit 11 selects the East Clock Town exterior.
+// The payload packs the native clock (16), season (8) and strength (8).
+#define FIELD_ENVIRONMENT 53u
+#define FIELD_ENV_CVAR(name) "gEnhancements.Graphics.Environment." name
+
+// R2. Bits 12..15 of FIELD_ENVIRONMENT enable independent, draw-scoped sources.
+// Each record in the opaque list carries two signed positions and an RGBA light.
+// Previous position is optional. The stream never holds an actor pointer.
+#define FIELD_EMITTER_FIRE 0x1000u
+#define FIELD_EMITTER_MAGIC 0x2000u
+#define FIELD_EMITTER_FAIRY 0x4000u
+#define FIELD_EMITTER_FORM 0x8000u
+#define FIELD_EMITTER_MASK 0xF000u
+#define FIELD_EMITTER_FROM 54u
+#define FIELD_EMITTER_POSITION 55u
+#define FIELD_EMITTER_COLOR 56u
+
+// The fog context (field 28) keeps the profile at bits 0..2 and the
+// native flash at 11..15. Old streams use unscaled outdoor height.
+#define FIELD_FOG_HEIGHT_SHIFT 3u
+#define FIELD_FOG_HEIGHT_MASK 0x3F8u
+#define FIELD_FOG_STORM 0x400u

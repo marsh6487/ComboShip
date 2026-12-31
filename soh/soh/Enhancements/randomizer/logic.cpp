@@ -3169,7 +3169,22 @@ void Logic::ApplyItemEffect(Item& item, bool state) {
                         mSaveContext->inventory.equipment &= ~EQUIP_FLAG_SWORD_BGS;
                     }
                     break;
+                case RG_MAGIC_SINGLE:
+                case RG_MAGIC_DOUBLE: {
+                    if (ctx->GetOption(RSK_MAGIC_STAT_UPGRADE)) {
+                        const int floor = randoGet == RG_MAGIC_DOUBLE ? 2 : 1;
+                        auto& nativeTier = mSaveContext->ship.quest.data.randomizer.comboNativeMagicLevel;
+                        nativeTier =
+                            state ? std::max<int>(nativeTier, floor) : (nativeTier == floor ? floor - 1 : nativeTier);
+                    }
+                    break;
+                }
                 case RG_PROGRESSIVE_MAGIC_METER: {
+                    if (ctx->GetOption(RSK_MAGIC_STAT_UPGRADE)) {
+                        auto& nativeTier = mSaveContext->ship.quest.data.randomizer.comboNativeMagicLevel;
+                        nativeTier = std::clamp<int>(nativeTier + (state ? 1 : -1), 0, 2);
+                        break;
+                    }
                     auto realGI = item.GetGIEntry();
                     if (realGI->itemId == RG_MAGIC_INF && realGI->modIndex == MOD_RANDOMIZER) {
                         SetRandoInf(RAND_INF_HAS_INFINITE_MAGIC_METER, true);

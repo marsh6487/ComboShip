@@ -219,6 +219,15 @@ static MarioSkinPoseMode MarioSkin_GetPoseMode(uint32_t action, int32_t animatio
         case 0x018008AC: // ACT_JUMP_KICK
         case 0x0080045A: // ACT_SLIDE_KICK_SLIDE
         case 0x08000225: // ACT_SLIDE_KICK_SLIDE_STOP
+        case 0x00020449: // ACT_BURNING_GROUND (environmental lava)
+        case 0x010208B4: // ACT_BURNING_JUMP
+        case 0x010208B5: // ACT_BURNING_FALL
+        case 0x00020460: // ACT_HARD_BACKWARD_GROUND_KB
+        case 0x00020461: // ACT_HARD_FORWARD_GROUND_KB
+        case 0x00020464: // ACT_SOFT_BACKWARD_GROUND_KB
+        case 0x00020465: // ACT_SOFT_FORWARD_GROUND_KB
+        case 0x010208B2: // ACT_HARD_BACKWARD_AIR_KB
+        case 0x010208B3: // ACT_HARD_FORWARD_AIR_KB
         case 0x010208B0: // ACT_BACKWARD_AIR_KB
         case 0x010208B1: // ACT_FORWARD_AIR_KB
         case 0x00020462: // ACT_BACKWARD_GROUND_KB

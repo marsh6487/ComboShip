@@ -13,6 +13,7 @@
 
 #include "fast/MedallionField.h"
 #include "fast/FieldIceStrata.h"
+#include "fast/FieldCascade.h"
 #include <any>
 #include <array>
 #include <map>
@@ -221,9 +222,19 @@ void Interpreter::Flush() {
             // writes. Failure therefore leaves the original draw untouched.
             const bool lite = mFieldWater.lightMode;
             mFieldWater.lightMode = false; // ice/falls require the scene snapshot
+            // The cascade borrows the ice sampler for this draw only.
+            const bool cascade = mFieldWater.shelter.origin[2] < 0.f;
+            auto layers = cascade ? FieldWater::CascadeTile() : nullptr;
+            if (cascade)
+                layers.swap(mFieldWater.iceLayers);
             if (drawWater()) mFieldProbe.water = true;
+            if (cascade)
+                layers.swap(mFieldWater.iceLayers);
             mFieldWater.lightMode = lite;
         }
+        // Clear even on native fallback or an incomplete vertex capture.
+        if (mFieldWater.shelter.origin[2] < 0.f)
+            std::fill_n(mFieldWater.shelter.origin, 4, 0.f);
         mFieldWater.vertices.clear();
         mBufVboLen = 0;
         mBufVboNumTris = 0;
@@ -2150,7 +2161,8 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if (((mFieldGrass.active || mFieldWater.active || mFieldWetness.open || mFieldFog.Capturing() || (mHydromancerMode && mHydromancerMode != 9)) &&
+        if (((mFieldGrass.active || mFieldWater.active || mFieldWetness.open || mFieldFog.NeedsGeometry() ||
+              (mHydromancerMode && mHydromancerMode != 9)) &&
              mRsp->modelview_matrix_stack_size) ||
             ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
@@ -2432,7 +2444,8 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (meta.wetSurfaceFamily!=family) {
             const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
             meta.wetSurfaceMaterial =
-                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
+                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings(),
+                                              mFieldWetness.ExposedGround())
                      : 0;
             meta.wetSurfaceFamily=family;
         }
@@ -2458,7 +2471,7 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                              ((mode & (3U << 22)) == (G_BL_CLR_MEM << 22) &&
                               (mode & (3U << 18)) == (G_BL_1MA << 18));
         const bool invisible = (mode & (3U << 24)) == (G_BL_0 << 24) && (mode & (3U << 20)) == (G_BL_CLR_MEM << 20);
-        if (mFieldFog.Capturing() && !mFbActive && !is_rect && !blended && !invisible &&
+        if (mFieldFog.NeedsGeometry() && !mFbActive && !is_rect && !blended && !invisible &&
             (mModelOpacity.empty() || mModelOpacity.back() >= 1.f) && !mHydromancerMode && mShaderStack.empty() &&
             mRsp->modelview_matrix_stack_size && (mRsp->geometry_mode & G_ZBUFFER) &&
             (mode & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) && !(mode & (G_ZS_PRIM | CVG_X_ALPHA)) &&
@@ -3021,7 +3034,8 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (meta.wetSurfaceFamily!=family) {
             const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
             meta.wetSurfaceMaterial =
-                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
+                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings(),
+                                              mFieldWetness.ExposedGround())
                      : 0;
             meta.wetSurfaceFamily = family;
         }
@@ -3049,13 +3063,12 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     // The fog map is independent of grass and wetness toggles. Capture only
     // the bracketed, opaque, actual-depth room geometry (not actors, UI,
     // geometry with synthetic depth, or translucent sky/foliage overlays).
-    if (mFieldFog.Capturing() && !mFbActive && !is_rect && !use_alpha && !useModelOpacity &&
+    if (mFieldFog.NeedsCameraOrGeometry() && !mFbActive && !is_rect && !use_alpha && !useModelOpacity &&
         !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
         (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
-        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
-        !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
+        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) && !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
         (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC &&
-        mFieldFog.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) {
+        mFieldFog.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
         mFieldFog.Add(*v1,*v2,*v3);
     }
 
@@ -3143,10 +3156,29 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             !mFieldWater.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) material = -1.f;
         if (material == 0.f && !(mFieldWater.params.eyeTime[2] * 60.f > (v1->wy + v2->wy + v3->wy) / 3.f))
             material = -1.f;
-        if (mBufVboLen && ((material >= 0.f) != !mFieldWater.vertices.empty() ||
-            (material >= 0.f && mFieldWater.vertices.front().material != material))) Flush();
+        FieldWater::Cascade cascade{};
+        if (material == 5.f || material == 5.125f) {
+            const auto& mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
+            cascade =
+                FieldWater::CascadeFor(mFieldWater, init ? std::string_view(init->Path) : std::string_view{},
+                                       (v1->wy + v2->wy + v3->wy) / 3.f, (v1->wz + v2->wz + v3->wz) / 3.f, mv[3][1]);
+        }
+        // The three Valley tiers share a display list and material code.
+        if (mBufVboLen &&
+            ((material >= 0.f) != !mFieldWater.vertices.empty() ||
+             (material >= 0.f && (!mFieldWater.SameMaterial(material) ||
+                                  !std::equal(cascade.begin(), cascade.end(), mFieldWater.shelter.origin)))))
+            Flush();
         if (material >= 0.f) {
-            for (auto* v : v_arr) mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1,material);
+            if (cascade[2] < 0.f && mFieldWater.vertices.empty()) {
+                std::copy(cascade.begin(), cascade.end(), mFieldWater.shelter.origin);
+            }
+            // Standard fog occupies the shade alpha byte. Never interpret it as transparency.
+            const bool maskFall = material >= 5.f && material <= 5.25f && !(mRsp->geometry_mode & G_FOG);
+            for (auto* v : v_arr) {
+                const float mask = maskFall ? (255.f - v->color.a) / (255.f * 64.f) : 0.f;
+                mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1, material + mask);
+            }
         }
     }
     mBufIndexable = indexable;
@@ -3655,7 +3687,8 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
         (mFieldWetness.open && rawTexMetdata.resource && texPath) ? (mFieldWetness.MaterialFamily()) : 0;
     rawTexMetdata.wetSurfaceMaterial =
         rawTexMetdata.wetSurfaceFamily
-            ? FieldWetness::Material(texPath, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings())
+            ? FieldWetness::Material(texPath, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings(),
+                                     mFieldWetness.ExposedGround())
             : 0;
     rawTexMetdata.autumnForestLayer = rawTexMetdata.resource && texPath ? AutumnForestLayer(texPath) : 0;
     rawTexMetdata.zoraCosmeticLayer = rawTexMetdata.resource && texPath ? ZoraCosmeticLayer(texPath) : 0;
@@ -5886,6 +5919,8 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
             auto& b = rain.batch;
             b.lightMode = true;
             b.rainOverlay = true;
+            gfx->mFieldFog.IlluminateRain(rain);
+            gfx->mFieldFog.WeatherWind(int16_t(w.w1 >> 16), int16_t(w.w1));
             b.seconds = (float(rain.tick % 240000u) + std::clamp(gfx->mInterpolationT, 0.f, 1.f)) * .05f;
             if (gfx->mFieldWetness.frameRain > 0.f) {
                 b.seconds = gfx->mFieldWetness.frameRainSeconds;
@@ -5906,6 +5941,15 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
                 if (measuring) gfx->mFieldProbe.Note(4,RenderCostNow()-start,b.vertices.size()/3);
             }
         }
+        return false;
+    }
+    if (field >= FIELD_EMITTER_FROM && field <= FIELD_EMITTER_COLOR) {
+        if (!gfx->mFbActive)
+            gfx->mFieldFog.Emitter(field, uint16_t(w.w0), uint32_t(w.w1), gfx->mInterpolationT);
+        return false;
+    }
+    if (field == FIELD_ENVIRONMENT) {
+        gfx->mFieldFog.Environment(uint16_t(w.w0), uint32_t(w.w1));
         return false;
     }
     if (field == FIELD_ROOM_HAZE) {
@@ -5982,7 +6026,8 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
             fog.closed=false;
             fog.batch.fogGrid.clear();
             fog.batch.vertices.clear();
-            fog.lightFields.fill(0);
+            // Keep the scoped point lights for actor water lists later in XLU.
+            // ResetScope clears them on the next capture or frame reset.
         } else if (field>=31 && field<=33) fog.Light(field,flags,value);
         else if (field>=34 && field<=36) fog.WaterBounds(field,flags,int32_t(value));
         else if (field==37) fog.MagicPulse(flags,value);

@@ -64,7 +64,10 @@ int main(void) {
         play.state.frames = i;
         Gfx* cursor = list;
         calls = 0;
-        assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0));
+        assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30,
+                                10, 0, 17));
+        assert((list[0].flags & FIELD_STORM_MASK) ==
+               (17u << FIELD_STORM_SHIFT));
         assert(calls == 8 && cursor - list <= 51 && (list[0].flags & 256));
         assert(list[0].field == FIELD_DYNAMIC_RAIN_BEGIN && cursor[-1].field == FIELD_DYNAMIC_RAIN_DRAW);
         cursor = list;
@@ -74,29 +77,38 @@ int main(void) {
             assert(c->field == FIELD_COVER_HEIGHT && c->flags < 49);
         cursor = list;
         calls = 0;
-        assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0) && calls == 0);
+        assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30,
+                                10, 0, 17) &&
+               calls == 0);
     }
     ++play.state.frames;
     view.eye.x = -100;
     Gfx* cursor = list;
     calls = 0;
-    assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0) && !(list[0].flags & 256) &&
-           calls == 8);
+    assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0,
+                            17) &&
+           !(list[0].flags & 256) && calls == 8);
     // A scene or room change within the same tick must discard old columns.
     play.NATIVE_SCENE = 7;
     cursor = list;
     calls = 0;
-    assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0) && calls == 8);
+    assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0,
+                            17) &&
+           calls == 8);
     assert(cursor - list == 9 && sDynamicRain.scene == 7);
     play.roomCtx.curRoom.num = 1;
     cursor = list;
     calls = 0;
-    assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0) && calls == 8);
+    assert(DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0,
+                            17) &&
+           calls == 8);
     assert(cursor - list == 9 && sDynamicRain.room == 1);
     enabled = 0;
     cursor = list;
     calls = 0;
-    assert(!DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10, 0) && cursor == list && !calls);
+    assert(!DynamicRain_Pack(&play, play.NATIVE_SCENE, &view, &cursor, 30, 10,
+                             0, 17) &&
+           cursor == list && !calls);
 #ifdef DYNAMIC_RAIN_TEST_MM
     printf("PASS MM sceneId layout: ");
 #else

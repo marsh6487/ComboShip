@@ -1,18 +1,22 @@
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/GameInteractor/GameInteractor_VanillaBehavior.h"
 #include "audio/PickupSfx.h"
+#include "combo/actors/DinPickup.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
+#include "combo/render/DinsFireTiming.h"
 #include "global.h"
 #include "mods/forms/custom_forms.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "variables.h"
-#include "combo/gameplay/banjo/BanjoMask.h"
-#include "combo/render/DinsFireTiming.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <string>
+extern "C" const char *PakLoader_GetSeasonalSkeletonPath(void) {
+  return nullptr;
+}
 /* CAMERA DATA */
 #define RELOAD_PARAMS(camera)                                                  \
   ((camera->animState == 0) || (camera->animState == 10) ||                    \

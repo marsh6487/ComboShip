@@ -4,6 +4,7 @@
 #include "gui/UiVisibility.h"
 #include "ui_visibility.h"
 #include "mods/combo_rpg.h"
+#include "mods/extended_equipment.h"
 #include "mods/items/helpers/sword_equip.h"
 #include "PR/gs2dex.h"
 #include "sys_cfb.h"
@@ -45,6 +46,7 @@ extern void FleetPicto_OnPhotoDiscarded(void);
 #define PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/PickupCounterWallet.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
+#include "../../../combo/hud/MagicMeterNotchesDraw.h"
 #undef PICKUP_COUNTER_WALLET_MM
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/BanjoHudDraw.h"
@@ -6188,6 +6190,30 @@ void Magic_DrawMeter(PlayState* play) {
             } else {
                 gSPTextureRectangle(OVERLAY_DISP++, 26 << 2, (magicBarY + 3) << 2, (26 + fillWidth) << 2,
                                     (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0, 1 << 10, 1 << 10);
+            }
+        }
+
+        if (CVarGetInteger(MAGIC_METER_NOTCHES_CVAR, 1) && !CHECK_WEEKEVENTREG(WEEKEVENTREG_DRANK_CHATEAU_ROMANI) &&
+            !RandoCapacity_InfiniteMagic() && interfaceCtx->magicAlpha != 0) {
+            s16 notchX = 26;
+            s16 notchY = magicBarY + 3;
+            s16 notchWidth = barWidth;
+            s16 notchHeight = 7;
+            s16 dsdx = 512;
+            s16 dtdy = 512;
+            f32 scale = 1.0f;
+            HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_MAGIC_METER);
+            const bool visible = !HudEditor_IsActiveElementHidden();
+            const bool wide = HudEditor_ShouldOverrideDraw();
+            if (visible && wide) {
+                scale = CVarGetFloat(hudEditorElements[hudEditorActiveElement].scaleCvar, 1.0f);
+                HudEditor_ModifyDrawValues(&notchX, &notchY, &notchWidth, &notchHeight, &dsdx, &dtdy);
+            }
+            HudEditor_SetActiveElement(HUD_EDITOR_ELEMENT_NONE);
+            if (visible) {
+                MagicMeterNotches_Draw(&OVERLAY_DISP, capacity, barWidth, notchX, notchY, notchHeight, scale, wide,
+                                       interfaceCtx->magicAlpha, MAGIC_REQ(MAGIC_METER_COST_BASIC),
+                                       MAGIC_REQ(MAGIC_METER_COST_STANDARD), MAGIC_REQ(MAGIC_METER_COST_HEAVY));
             }
         }
     }

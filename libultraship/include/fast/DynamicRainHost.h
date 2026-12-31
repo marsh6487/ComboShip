@@ -43,8 +43,8 @@ static inline void DynamicRain_Cover(Gfx** cursor) {
 }
 
 // Native hosts supply their scene ID; OoT and MM use different PlayState field names.
-static int DynamicRain_Pack(PlayState* play, int scene, View* view, Gfx** cursor, unsigned density, float wx,
-                            float wz) {
+static int DynamicRain_Pack(PlayState* play, int scene, View* view, Gfx** cursor, unsigned density, float wx, float wz,
+                            unsigned strike) {
     if (!density || !CVarGetInteger(FIELD_DYNAMIC_RAIN_CVAR, 1))
         return 0;
     const float x = view->eye.x, z = view->eye.z, y = view->eye.y;
@@ -87,7 +87,8 @@ static int DynamicRain_Pack(PlayState* play, int scene, View* view, Gfx** cursor
     sDynamicRain.frame = frame;
     const int sheltered = sDynamicRain.sheltered;
     const unsigned amount = density >= 30 ? 255 : density * 255 / 30;
-    gSPFieldGrass((*cursor)++, FIELD_DYNAMIC_RAIN_BEGIN, amount | (sheltered ? 256u : 0u), frame);
+    gSPFieldGrass((*cursor)++, FIELD_DYNAMIC_RAIN_BEGIN,
+                  amount | (sheltered ? 256u : 0u) | ((strike & 31u) << FIELD_STORM_SHIFT), frame);
     for (int i = 0; i < RAIN_GRID * RAIN_GRID; ++i) {
         const DynamicRainCell* c = &sDynamicRain.cells[i];
         if (c->valid && abs((c->x - RAIN_CELL / 2) / RAIN_CELL - gx) <= RAIN_GRID / 2 &&

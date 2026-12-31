@@ -15,7 +15,7 @@ extern int MMWetSurface_FootContact(PlayState* play, Player* player);
 SaveContext gSaveContext;
 static RegEditor regs;
 RegEditor* gRegEditor = &regs;
-static int buildings, lens;
+static int buildings, lens, environment, strength, lamps, disableEffects;
 static int option, density, suppress, season, fogOption, fogDensity;
 static u32 storm;
 static PlayState play;
@@ -27,7 +27,24 @@ static Gfx commands[160];
 static CollisionHeader fogCollision;
 static WaterBox fogBoxes[3];
 
+static unsigned actorLights, flash;
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (strcmp(name, FIELD_ENV_CVAR("Enabled")) == 0)
+        return environment;
+    if (strcmp(name, FIELD_ENV_CVAR("Strength")) == 0)
+        return strength;
+    if (!strcmp(name, FIELD_ENV_CVAR("FireArrows")))
+        return (actorLights & FIELD_EMITTER_FIRE) != 0;
+    if (!strcmp(name, FIELD_ENV_CVAR("Magic")))
+        return (actorLights & FIELD_EMITTER_MAGIC) != 0;
+    if (!strcmp(name, FIELD_ENV_CVAR("Fairies")))
+        return (actorLights & FIELD_EMITTER_FAIRY) != 0;
+    if (!strcmp(name, FIELD_ENV_CVAR("Forms")))
+        return (actorLights & FIELD_EMITTER_FORM) != 0;
+    if (disableEffects && strncmp(name, FIELD_ENV_CVAR(""), sizeof(FIELD_ENV_CVAR("")) - 1) == 0)
+        return 0;
+    if (strcmp(name, FIELD_ENV_CVAR("Lamps")) == 0)
+        return lamps;
     if (strcmp(name, FIELD_WET_BUILDINGS_CVAR) == 0)
         return buildings;
     if (strcmp(name, FIELD_RAIN_LENS_CVAR) == 0)
@@ -67,7 +84,7 @@ int MMWeather_SeasonClearsRain(void) {
 }
 u16 MmStormLight(const PlayState* play) {
     (void)play;
-    return 0;
+    return flash;
 }
 
 u32 Environment_GetStormState(PlayState* p) {
@@ -82,7 +99,9 @@ static void Init(void) {
     memset(info, 0, sizeof(info));
     memset(nodes, 0, sizeof(nodes));
     option = 1;
-    buildings = lens = 0;
+    buildings = lens = environment = disableEffects = 0;
+    strength = 100;
+    lamps = 1;
     fogOption = 0;
     fogDensity = 85;
     density = suppress = 0;
@@ -146,7 +165,7 @@ static int DrawFog(void) {
         return 0;
     }
     REQUIRE(Field(commands[0]) == 26 && Field(commands[1]) == 27 && Field(commands[2]) == 28);
-    REQUIRE(Lo(commands[2]) == (season == SEASON_WINTER ? 3u : 1u) &&
+    REQUIRE((Lo(commands[2]) & 7u) == (season == SEASON_WINTER ? 3u : 1u) &&
             commands[2].words.w1 == (((u32)(u16)play.sceneId << 16) | (u16)play.roomCtx.curRoom.num));
     MMDynamicFog_End(&cursor);
     MMDynamicFog_Draw(&cursor);
@@ -417,6 +436,79 @@ int main(void) {
     puts("PASS MM interactive fog host: independent option, signed player/water/light packets, scoped clock and attack "
          "edges");
 
+    // Verify the environment-only packet, East Clock Town hint, and the same
+    // native light and coverage stream with fog and wetness disabled.
+    Init();
+    option = 0;
+    environment = 1;
+    strength = 250;
+    play.sceneId = SCENE_TOWN;
+    gSaveContext.save.time = 0x9234;
+    AddLight(0, LIGHT_POINT_GLOW, -25, 80, -31, 123, 255, 240, 225);
+    Step(1);
+    REQUIRE(Draw() == 0 && DrawFog() == 9 && Wet() == 1);
+    REQUIRE(Field(commands[3]) == FIELD_ENVIRONMENT && Lo(commands[3]) == (2048 | 1024 | 327));
+    REQUIRE(commands[3].words.w1 == ((100u << 24) | (4u << 16) | 0x9234u));
+    REQUIRE(Field(commands[4]) == 31 && commands[4].words.w1 == 0xffe70050u);
+    lamps = 0;
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == (1024 | 326));
+    lamps = 1;
+    disableEffects = 1;
+    REQUIRE(DrawFog() == 0);
+    fogOption = 1;
+    REQUIRE(DrawFog() == 8 && Field(commands[3]) == 31);
+    disableEffects = 0;
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == (2048 | 327) && Wet() > 1);
+    play.sceneId = SCENE_00KEIKOKU;
+    season = SEASON_SUMMER;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 967);
+    season = SEASON_WINTER;
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 835);
+    season = SEASON_AUTUMN;
+    play.sceneId = SCENE_26SARUNOMORI;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 639);
+    play.sceneId = SCENE_22DEKUCITY;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 839);
+    play.sceneId = SCENE_20SICHITAI;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && !(Lo(commands[3]) & 4)); // leave poisoned water alone
+    fogOption = 0;
+    camera.stateFlags = CAM_STATE_UNDERWATER;
+    Step(1);
+    REQUIRE(DrawFog() == 0);
+    camera.stateFlags = 0;
+    strength = 0;
+    Step(1);
+    REQUIRE(DrawFog() == 0);
+    strength = 100;
+    actorLights = FIELD_EMITTER_FAIRY | FIELD_EMITTER_FORM;
+    play.sceneId = SCENE_SONCHONOIE;
+    Step(1);
+    flash = 31;
+    REQUIRE(DrawFog() == 9 && Lo(commands[0]) == 1 && Lo(commands[3]) == (1024 | 7 | actorLights));
+    REQUIRE(Lo(commands[2]) == 1 && Field(commands[4]) == 31);
+    play.sceneId = SCENE_KAIZOKU;
+    fogOption = 1;
+    Step(1);
+    REQUIRE(DrawFog() == 9 &&
+            Lo(commands[2]) == (1u | (35u << FIELD_FOG_HEIGHT_SHIFT) | FIELD_FOG_STORM | (31u << FIELD_STORM_SHIFT)));
+    flash = 0;
+    fogOption = 0;
+    actorLights = FIELD_EMITTER_MASK;
+    play.sceneId = SCENE_TOWN;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && (Lo(commands[3]) & FIELD_EMITTER_MASK) == FIELD_EMITTER_MASK);
+    camera.stateFlags = CAM_STATE_UNDERWATER;
+    Step(1);
+    REQUIRE(DrawFog() == 0);
+    actorLights = 0;
+    puts("PASS MM dry Mayor interior with room lamps, expanded exterior mist, native storm and independent source "
+         "controls, exterior and underwater");
+    puts("PASS MM environment-only and combined capture, East Clock Town hint, season and camera gates");
+
     // Building wetness and rain lens are independent of ground puddles.
     Init();
     option = 0;
@@ -443,7 +535,10 @@ int main(void) {
                 !(Lo(commands[1]) & FIELD_WET_GROUND));
     }
     puts("PASS separately rain-exposed Pirates' Fortress, Ikana Castle and Clock Tower rooftop packets");
-    // Lens coverage remains within its original context.
+    Gfx* expandedLens = commands;
+    play.state.frames = 413;
+    MMRainLens_Draw(&play, &expandedLens);
+    REQUIRE(expandedLens == commands + 1 && Field(commands[0]) == FIELD_RAIN_LENS && commands[0].words.w1 == 413);
     play.sceneId = SCENE_TOWN;
     Step(100);
     Gfx* lensCursor = commands;

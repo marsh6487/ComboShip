@@ -16,7 +16,7 @@ inline int ReadInteger(const nlohmann::json& value, int fallback, int low, int h
 }
 
 inline nlohmann::json ToJson(const ComboRpgState& state) {
-    nlohmann::json out = { { "magicTotal", state.magicTotal == 100 ? 100 : 96 },
+    nlohmann::json out = { { "magicTotal", ComboRpgMagic_NormalizeStatTotal(state.magicTotal) },
                            { "quarterHearts", state.quarterHeartsEnabled != 0 },
                            { "nativeMagicLevel", state.nativeMagicLevel } };
     for (int i = 0; i < COMBO_RPG_COUNT; ++i) {
@@ -42,7 +42,7 @@ inline void MergeJson(ComboRpgState& state, const nlohmann::json& in, bool accep
     if (acceptRules) {
         auto total = in.find("magicTotal");
         if (total != in.end() && total->is_number_integer())
-            state.magicTotal = ReadInteger(*total, 96, 96, 100) == 100 ? 100 : 96;
+            state.magicTotal = ComboRpgMagic_NormalizeStatTotal(ReadInteger(*total, 96, 0, UINT8_MAX));
         auto quarter = in.find("quarterHearts");
         if (quarter != in.end() && quarter->is_boolean())
             state.quarterHeartsEnabled = quarter->get<bool>();

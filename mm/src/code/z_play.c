@@ -1577,6 +1577,11 @@ void Play_DrawMain(PlayState* this) {
                 Environment_FillScreen(gfxCtx, 0, 0, 0, this->bgCoverAlpha, FILL_SCREEN_OPA);
             }
 
+            // All OPA actor geometry and emitters execute before this XLU pass.
+            // Keep transparent flames and spell sprites above the room mist.
+            if (drawDynamicFog) {
+                MMDynamicFog_Draw(&POLY_XLU_DISP);
+            }
             if (1) {
                 Actor_DrawAll(this, &this->actorCtx);
             }
@@ -1584,9 +1589,6 @@ void Play_DrawMain(PlayState* this) {
             // No actor, rain, sky or HUD geometry participates as a receiver.
             if (drawWetSurface) {
                 MMWetSurface_Draw(&POLY_OPA_DISP);
-            }
-            if (drawDynamicFog) {
-                MMDynamicFog_Draw(&POLY_XLU_DISP);
             }
             MMRainLens_Draw(this, &POLY_XLU_DISP);
 

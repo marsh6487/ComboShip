@@ -350,6 +350,19 @@ def ice_cascade_fixture(g,prog,waves,preview=None,motion=None,material_texture=N
         g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
 
 
+    # Fully transparent geometry must not light up the color behind it.
+    for kind in (5.,5.0625,5.125,5.25):
+        verts[6:,7]=kind+1./64.
+        g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+        assert np.max(abs(draw(.5)-base)[clear_fall])<=1, ("transparent waterfall edge",kind)
+    verts[6:,7]=5.125
+    g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
+    river=draw(.5)
+    assert np.count_nonzero((np.max(abs(river-a),axis=-1)>3)&clear_fall)>100
+    assert np.count_nonzero((np.max(abs(river-draw(.86)),axis=-1)>3)&clear_fall)>100
+    assert np.max(abs(river-base)[occluder])<=1
+    print("PASS transparent curtain/spray coverage and independent River flow")
+    verts[6:,7]=5.
     # Same projection and hardware depth, 10x world scale. The far cliff
     # now sits ~5,400 units from camera, where an ordinary fall faded out.
     # Scale inverse projection depth consistently, then compare only fall pixels.
@@ -523,10 +536,10 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
     params[0]=(*eye,.5); params[1]=(*right,sx); params[2]=(*up,sy)
     params[3]=(*forward,1.);params[4]=(A,Bz,1/w,1/h)
     params[5]=(.5,.5,.5,.5); params[6]=(.43,.47,.52,2.)
-    def draw(wet,rain=0.,material=2.,time=.5,lamp_x=None,contact=None):
+    def draw(wet,rain=0.,material=2.,time=.5,lamp_x=None,contact=None,poison=False):
         verts[:,7]=material
         g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
-        params[0,3]=time; params[7]=(wet,rain,0,0)
+        params[0,3]=time; params[7]=(wet,rain,0,float(poison))
         params[8:]=0
         if lamp_x is not None:
             params[8]=(lamp_x,1.8,1.3,6.5)
@@ -743,7 +756,14 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
         shower=draw(0.,1.,0.)
         assert np.count_nonzero((np.max(abs(clear-shower),axis=-1)>4)&truefloor)>12
         assert np.array_equal(shower,draw(0.,1.,0.)), "paused water"
-        assert np.array_equal(clear,draw(0.,0.,0.)), "reset to dry weather"
+        toxic=draw(0.,0.,0.,poison=True)
+        violet=toxic[truefloor].mean(axis=0)
+        assert min(violet[0],violet[2])>violet[1]+18, (mode,violet)
+        assert np.count_nonzero((np.max(abs(toxic-draw(0.,1.,0.,poison=True)),axis=-1)>4)&truefloor)>12
+        assert np.count_nonzero((np.max(abs(toxic-draw(0.,0.,0.,time=1.,poison=True)),axis=-1)>2)&truefloor)>30
+        assert np.array_equal(toxic,draw(0.,0.,0.,poison=True)), "paused poison"
+        assert np.array_equal(clear,draw(0.,0.,0.)), "clear water after purification"
+    print("PASS poison hue, motion, rain and clean reset in lightweight, full and reflective modes")
     params[6,3]=2.
     print("PASS rain impacts on lite, full and reflective water, wet film, turf, soil, puddles, pause and reset")
     # No rain: a planted contact must independently perturb the same
@@ -998,7 +1018,9 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     low=ground<43.
     clear=low&~wall
     base=rgb[...,:3].astype(np.int16)
-    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None, profile=None, height_map=None):
+    def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None, profile=None, height_map=None,
+             effects=0, strength=1., clock=.5, season=1, rain=.3, actors=(), height=1., flash=0., wind=(0.,0.), bearing=(.27,.96),
+             court=(), offset=(0.,0.,0.)):
         terrain.fill(0.)
         terrain[...,2]=1. if valid else 0.
         terrain[...,1]=1. if water else 0.
@@ -1012,8 +1034,25 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
         u=np.zeros((16,4),np.float32)
         u[0]=(*eye,time);u[1]=(*right,sx);u[2]=(*up,sy);u[3]=(*forward,1)
         u[4]=(A,Bz,1/w,1/h);u[5]=(.5,.5,.5,.5)
-        u[6]=(.29,.31,.43,profile if profile is not None else 4. if cold else 3.);u[7]=(amount,.3,-32.,-32.)
+        u[6]=(.29,.31,.43,profile if profile is not None else 4. if cold else 3.);u[7]=(amount,rain,-32.,-32.)
         if light is not None: u[8]=(light,1.,.65,5.);u[12]=(1.,.65,.2,0.)
+        u[0,:3]+=offset
+        lights=np.zeros((14,4),np.float32)
+        lights[0,3]=len(court)
+        for j,lamp in enumerate(court):
+            lights[10+j]=lamp
+        lights[0,2]=height
+        lights[9]=(*wind,*bearing)
+        u[3,3]=1.+flash
+        lights[0,0]=len(actors)
+        for j,(position,color) in enumerate(actors):
+            lights[1+2*j]=position
+            lights[2+2*j]=color
+        loc=g("GetUniformLocation",I,U,S)(prog,b"coverData[0]")
+        assert loc>=0
+        g("Uniform4fv",None,I,I,P)(loc,14,lights.ctypes.data)
+        if effects:
+            u[12:16,3]=(effects,clock,season,strength)
         loc=g("GetUniformLocation",I,U,S)(prog,b"params[0]")
         g("Uniform4fv",None,I,I,P)(loc,16,u.ctypes.data)
         g("DrawArrays",None,U,I,I)(4,0,3)
@@ -1077,6 +1116,15 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
         g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
         return
     off=draw(0.)
+    lowbank=draw(height=.65)
+    legacy=draw(height=1.)
+    assert np.array_equal(legacy,draw(height=0.))
+    assert np.sum(abs(lowbank-off)) < np.sum(abs(legacy-off))*.94
+    assert np.sum(abs(lowbank-off)) > np.sum(abs(legacy-off))*.08
+    assert np.array_equal(draw(height=.35,profile=5.),draw(height=1.,profile=5.))
+    assert not np.array_equal(draw(height=.65,cold=True),draw(height=1.,cold=True))
+    assert not np.array_equal(lowbank,draw(height=.65,wind=(.23,-.13)))
+    print('PASS lower outdoor mist and independent advection, old profile, winter and Ice Cavern isolation')
     assert np.max(abs(off-base))<=1, "Fog off must equal original colors"
     fog=draw()
     delta=np.abs(fog-base).sum(axis=-1)
@@ -1118,6 +1166,7 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     # heightfield is representative of irregular terrain beside a wall.
     # With fixed rays positive optical depth must not decrease as the
     # occluder recedes. The previous depth-scaled march violates this.
+    original_camera=eye,forward,right,up,sx,sy
     eye=np.array([0.,-12.,.52])
     forward=np.array([0.,1.,0.]);right=np.array([1.,0.,0.]);up=np.array([0.,0.,1.])
     sx=sy=10000.
@@ -1138,6 +1187,95 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     if not os.environ.get("FOG_BAND_BASELINE"):
         assert negative<1.5, "Opaque depth sweep reveals coherent fog bands"
     print(f"PASS fog pixel fixture: {np.sum(delta[clear]>10)} affected ground pixels, depth cap, no-receiver/off exact, wake, thinner open water, moving lights and advection")
+
+    # Reuse this program and its production samplers. Give the far ground a
+    # textured edge for the refraction test and a shallow step for contact AO.
+    eye,forward,right,up,sx,sy=original_camera
+    pattern=rgb.copy()
+    pattern[clear,0]=np.where(np.sin(pos[clear,0]*5.)>0.,35,160)
+    step=clear & (pos[...,0]>.4) & (ground<10.)
+    plateau=sceneD.copy()
+    plateau[step]*=.88
+    tex_depth=np.ascontiguousarray((A+Bz/plateau+1)*.5,dtype=np.float32)
+    for i,arr,fmt,ty in ((0,pattern,0x1908,0x1401),(1,tex_depth,0x1903,0x1406)):
+        g("ActiveTexture",None,U)(0x84C0+i)
+        g("BindTexture",None,U,U)(0x0DE1,textures[i])
+        g("TexSubImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,0,0,w,h,fmt,ty,arr.ctypes.data)
+    def environment(mask,**kw):
+        options=dict(amount=0.,time=1.25,water=True,height_map=.34,rain=0.,light=-1.2)
+        options.update(kw)
+        return draw(effects=mask,**options)
+    control=environment(0)
+    # The existing depth fixture, aligned to the native Z2_TOWN paving.
+    # Check coverage in all four quadrants with no fog or native lights.
+    anchors=[(x/60.,y/60.,z/60.,1.) for x,y,z in
+             [(962,1932,322),(1238,1932,322),(879,1535,320),(1321,1535,320)]]
+    def courtyard(mask=1, **kwargs):
+        return environment(mask,light=None,clock=0.,court=anchors,offset=(1100/60.,1690/60.,200/60.),**kwargs)
+    unlit=courtyard(0)
+    dry=courtyard()
+    wet=courtyard(rain=1.)
+    assert np.array_equal(unlit,courtyard(strength=0.))
+    for lr in (-1,1):
+        for fb in (-1,1):
+            area=clear & (pos[...,0]*lr>0) & (pos[...,1]*fb>0) & (abs(pos[...,0])<4.8) & (abs(pos[...,1])<4.8)
+            assert area.sum()>30 and np.mean((dry-unlit)[area,0]>10)>.94
+    assert np.count_nonzero(wet[...,1]>dry[...,1]+22)>40
+    assert np.array_equal(dry[clear & (pos[...,1]>8.)],unlit[clear & (pos[...,1]>8.)])
+    assert np.array_equal(environment(1,light=None,clock=0.),control)
+    print("PASS native courtyard coverage, rain highlights, exterior falloff and light reset")
+    assert np.array_equal(environment(2048,flash=0.), control)
+    assert np.array_equal(environment(2048,flash=1.,strength=0.),control)
+    assert np.array_equal(environment(2048,flash=1.,profile=5.),control)
+    # Outdoor flash is independent of lamp slots and the mist switch.
+    bright=environment(2048,flash=1.)
+    rainy=environment(2048,flash=1.,rain=1.)
+    assert np.count_nonzero(bright>control+3)>100
+    assert np.count_nonzero(rainy>bright+1)>30
+    assert np.count_nonzero(bright!=environment(2048,flash=1.,bearing=(-.87,-.49)))>200
+    print('PASS storm off, native sheet, directional light, wet reflection, cave isolation')
+    assert np.array_equal(environment(1023,strength=0.),control)
+    assert np.array_equal(environment(4,water=False),control)
+    assert np.array_equal(environment(8|16|128|256,clock=0.),control)
+    assert np.array_equal(environment(128,season=3),control)
+    assert np.array_equal(environment(128,rain=1.),control)
+    assert np.array_equal(environment(512,season=4),control)
+    assert np.array_equal(environment(1,light=None),control)
+    assert np.array_equal(environment(1023,profile=5.),control)
+    assert np.array_equal(environment(64|128)[wall],control[wall])
+    for bit in (1,2,4,8,16,32,64,128,256,512):
+        enabled=environment(bit)
+        count=np.count_nonzero(np.any(enabled!=control,axis=-1))
+        assert count>5, (bit,count)
+        print('PASS outdoor effect',bit,'changed pixels',count)
+        if bit in (4,8,16,32,128,256):
+            assert np.count_nonzero(environment(bit,time=3.8)!=enabled)>5, bit
+    def actor(x, tint=(1.,.28,.04,1.), **kwargs):
+        return environment(1024,actors=[((x,-.5,.68,3.8),tint)],**kwargs)
+    flame=actor(-1.95)
+    assert np.array_equal(actor(-1.95,strength=0.),control)
+    assert np.array_equal(environment(1024),control)
+    assert np.array_equal(flame[wall],control[wall])
+    assert np.array_equal(actor(0.)[wall],control[wall])
+    assert np.array_equal(actor(-1.95,profile=5.),flame)
+    assert np.count_nonzero(flame!=control)>250
+    assert np.sum(flame[...,0]-control[...,0])>np.sum(flame[...,2]-control[...,2])*2
+    blue=actor(-1.95,(.12,.5,1.,1.))
+    assert np.sum(blue[...,2]-control[...,2])>np.sum(blue[...,0]-control[...,0])*2
+    assert actor(-1.95,rain=1.).sum()>flame.sum()
+    assert (flame-actor(1.95))[clear & (pos[...,0]<-.5)].sum()>0
+    assert (flame-actor(1.95))[clear & (pos[...,0]>.5)].sum()<0
+    print("PASS moving light hue, opaque occluder, wet highlights, movement, indoor and off controls")
+    lit=environment(1)
+    assert lit.sum()>control.sum()
+    assert environment(2).sum()<control.sum()
+    assert control.sum()<environment(1,strength=.5).sum()<lit.sum()
+    assert np.count_nonzero(environment(1023,amount=.5)!=environment(0,amount=.5))>1000
+    profiles=[environment(512,season=i) for i in range(4)]
+    for i in range(4):
+        for j in range(i):
+            assert np.abs(profiles[i]-profiles[j]).mean()>1.
+    print("PASS outdoor motion, time, strength, fog independence, foreground and four seasonal responses")
     g("DeleteBuffers",None,I,P)(1,C.byref(vb));g("DeleteVertexArrays",None,I,P)(1,C.byref(va));g("DeleteTextures",None,I,P)(4,textures)
 
 
@@ -1187,7 +1325,7 @@ def main():
         d = Path(d)
         # Keep native-independent contact, vegetation and fog packet/geometry
         # regressions on the existing environmental shader CI entry point.
-        for name in ("wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
+        for name in ("environment_capture_test", "wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
             test=d/name
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O2",
                             "-I"+str(ROOT), "-I"+str(ROOT/"libultraship/include"),

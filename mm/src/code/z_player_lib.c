@@ -8,6 +8,8 @@
 #include "../../../combo/render/sword_element_aura_identity.h"
 #include "../../../combo/render/ItemGetLightShaftBridge.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/actors/DinPickup.h"
+#include "mods/pak_loader/pak_loader.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "mods/items/logic/weapon_upgrades.h"
 #include "mods/forms/custom_forms.h"
@@ -4008,10 +4010,18 @@ void Player_DrawGetItemImpl(PlayState* play, Player* player, Vec3f* refPos, s32 
     gSPSegment(POLY_OPA_DISP++, 0x06, player->giObjectSegment);
     gSPSegment(POLY_XLU_DISP++, 0x06, player->giObjectSegment);
 
-    Matrix_Translate((Math_SinS(player->actor.shape.rot.y) * 3.3f) + refPos->x, refPos->y + sp34,
-                     (Math_CosS(player->actor.shape.rot.y) * 3.3f) + refPos->z, MTXMODE_NEW);
+    const f32 x = refPos->x + 3.3f * Math_SinS(player->actor.shape.rot.y);
+    const f32 z = refPos->z + 3.3f * Math_CosS(player->actor.shape.rot.y);
+    f32 scale = 0.2f;
+    if (player == GET_PLAYER(play) && sp34 == 14.0f && player->transformation == PLAYER_FORM_HUMAN &&
+        (player->stateFlags1 & PLAYER_STATE1_400) && DinPresentation_Seasonal(PakLoader_GetSeasonalSkeletonPath())) {
+        const DinPickupFit fit = DinPickup_Fit(&play->viewProjectionMtxF, x, refPos->y + sp34, z);
+        sp34 -= fit.lower;
+        scale *= fit.scale;
+    }
+    Matrix_Translate(x, refPos->y + sp34, z, MTXMODE_NEW);
     Matrix_RotateZYX(0, (play->gameplayFrames * 1000), 0, MTXMODE_APPLY);
-    Matrix_Scale(0.2f, 0.2f, 0.2f, MTXMODE_APPLY);
+    Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
     GetItem_Draw(play, drawIdPlusOne - 1);
 
     CLOSE_DISPS(play->state.gfxCtx);

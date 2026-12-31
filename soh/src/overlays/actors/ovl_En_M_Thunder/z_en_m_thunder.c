@@ -1,4 +1,5 @@
 #include "z_en_m_thunder.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "mods/boss_remains/boss_remains.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "mods/transformation_masks/transformation_masks.h"
@@ -864,6 +865,9 @@ void EnMThunder_Draw(Actor* thisx, PlayState* play2) {
         u16 alpha = (u16)(this->spinAttackAlpha * 255.0f); // alphaFrac
         Gfx* beamDL = TransformMasks_GetFDSwordBeamDL(play);
 
+        FieldEmitter_Actor(play, thisx, FIELD_EMITTER_MAGIC,
+                           this->actor.params == EN_M_THUNDER_SHADOW_BEAM ? FIELD_CRIMSON : FIELD_FROST, 205,
+                           this->spinAttackAlpha);
         OPEN_DISPS(play->state.gfxCtx);
         Gfx_SetupDL_25Xlu(play->state.gfxCtx);
         // MM line 490: scale 0.02f applied to actor matrix (actor scale ramps to 12 → final 0.24f)

@@ -1,9 +1,9 @@
 #pragma once
 
 namespace Fast::FieldFog {
-// Shared GLSL/HLSL body, rendered after the translucent world into the
-// current framebuffer using an immutable color + depth snapshot. No actor
-// silhouettes are guessed and no depth or native material state is written.
+// The color and depth snapshot includes opaque actors and the room's water.
+// Translucent actor effects draw afterwards, so foreground sprites never
+// inherit fog from a distant background depth. This pass writes no depth.
 inline constexpr char Body[] = R"fog(
 float fogSceneDistance(vec2 uv) {
     return -params[4].y/max(.000001,params[4].x+1.-2.*readZ(uv));
@@ -51,7 +51,10 @@ vec4 mistSurface(vec2 uv) {
                                   params[2].xyz*viewCoord.y/params[2].w;
     float rayLength=length(rayVector);
     vec3 ray=rayVector/max(.0001,rayLength);
-    float farT=min(43.,max(0.,fogSceneDistance(uv)*rayLength-.012));
+    float sceneDepth=fogSceneDistance(uv);
+    float farT=min(43.,max(0.,sceneDepth*rayLength-.012));
+    if(params[12].w>.5 && params[15].w>0. && (params[6].w<4.5 || (int(params[12].w+.5)&3068)==0))
+        original=environmentColor(uv,original,rayVector,sceneDepth);
     vec3 eye=params[0].xyz;
     float timeSec=params[0].w;
     float amount=clamp(params[7].x,0.,1.);
@@ -60,6 +63,18 @@ vec4 mistSurface(vec2 uv) {
     bool cold=params[6].w>3.5;
     bool cavern=params[6].w>4.5;
     vec3 ambient=fogAmbient();
+    // The low ground bank is separate from distance haze. At 100% retain
+    // the previous profile and camera response. Older uploads use zero.
+    float heightScale=cavern || coverData[0].z<=0. ? 1. : clamp(coverData[0].z,.35,1.);
+    float lowBank=clamp((1.-heightScale)*2.4,0.,1.);
+    vec2 windDrift=cavern ? vec2(0.,0.) : coverData[9].xy;
+    float strike=clamp(params[3].w-1.,0.,1.);
+    if(!cavern && (int(params[12].w+.5)&2048)!=0) {
+        float beam=max(0.,dot(ray,normalize(vec3(coverData[9].zw,.68))));
+        // Shift part of the omnidirectional flash into the beam. A low
+        // bank should retain its detail instead of clipping to a blue strip.
+        ambient+=strike*(vec3(.135,.18,.25)*pow(beam,4.)*params[15].w-vec3(.22,.29,.465));
+    }
     bool lit=params[8].w>0. || params[9].w>0. || params[10].w>0. || params[11].w>0.;
     float opticalDepth=0.;
     float transmittance=1.;
@@ -102,7 +117,7 @@ vec4 mistSurface(vec2 uv) {
         float halfSpan=.5*ds*abs(ray.z);
         float pad=cold ? 0. : 2.*halfSpan;
         if(above+pad<-.055 || above-pad>(cold ? max(1.9,wallRise) : .98)) continue;
-        vec2 wind=(cold ? vec2(-.025,.012) : vec2(-.0105,.0054))*timeSec;
+        vec2 wind=(cold ? vec2(-.025,.012) : vec2(-.0105,.0054))*timeSec+windDrift;
         vec2 q=p.xy*.057+wind;
         float wall=smoothstep(.0,.92,wallRise);
         if(cavern) {
@@ -136,6 +151,7 @@ vec4 mistSurface(vec2 uv) {
         // fog instead integrates its finite layer across the segment.
         if(cold) {
             float thickness=(cavern ? mix(.30,.78,pocket) : mix(.22,.56,pocket))+.08*nearField;
+            thickness*=heightScale;
             vertical=smoothstep(-.055,.035,above)*exp(-max(0.,above)/(thickness*.78));
             vertical*=1.-smoothstep(thickness*.8,thickness*2.1+.12,above);
             if(cavern) {
@@ -162,11 +178,14 @@ vec4 mistSurface(vec2 uv) {
             float drift=smoothstep(.21,.77,.65*coarse+.35*ribbons);
             float gap=smoothstep(.055,.74,wake);
             float curl=rim*(.55+.45*fine);
-            float top=.37+.29*drift+.12*damp+.07*rain+.13*curl;
+            float top=(.37+.29*drift+.12*damp+.07*rain+.13*curl)*heightScale;
             vertical=layerAverage(above+.5*ds*ray.z,halfSpan,top);
             density=(.88+1.21*drift+.30*rain)*(1.-.95*gap+.56*curl);
             density*=mix(1.,mix(.52,.12,clamp(moisture,0.,1.)),water);
         }
+        // Keep the first few steps and the player's feet clear. Preserve
+        // wisps across the field without fading out the bank at the horizon.
+        density*=mix(1.,.34+.78*smoothstep(1.4,7.8,sampleT),lowBank);
         density*=amount*.82*vertical*smoothstep(.025,.72,ground.b)*smoothstep(.0,.045,min(edge.x,edge.y));
         if(density>.0005) {
             if(lit) {

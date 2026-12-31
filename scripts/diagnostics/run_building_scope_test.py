@@ -50,6 +50,7 @@ int main(){
     PlayState p{};
     for (int scene : {SCENE_TOWN, SCENE_CASTLE, SCENE_KAIZOKU, SCENE_OKUJOU, SCENE_31MISAKI, SCENE_35TAKI}) {
         p.sceneId=scene; assert(BuildingEligible(&p)&&!Eligible(&p));
+        ground=true; assert(Eligible(&p) && EligibleForContext(&p,0)); ground=false;
         p.envCtx.skyboxDisabled=true; assert(!BuildingEligible(&p)); p.envCtx.skyboxDisabled=false;
         buildings=false; assert(!BuildingEligible(&p)); buildings=true;
         p.transitionMode=1; assert(!BuildingEligible(&p)); p.transitionMode=0;
@@ -60,8 +61,8 @@ int main(){
     p.sceneId=SCENE_INSIDETOWER; p.skyboxId=SKYBOX_NONE; assert(!BuildingEligible(&p));
     p.sceneId=SCENE_33ZORACITY; ground=true; assert(Eligible(&p)&&!BuildingEligible(&p));
     ground=false;
-    p.sceneId=SCENE_FOREST; p.skyboxId=SKYBOX_2; assert(BuildingEligible(&p));
-    p.roomCtx.curRoom.num=2; assert(!BuildingEligible(&p));
+    p.sceneId=SCENE_FOREST; p.skyboxId=SKYBOX_2; assert(BuildingEligible(&p) && EligibleForContext(&p,0));
+    p.roomCtx.curRoom.num=2; assert(!BuildingEligible(&p) && !EligibleForContext(&p,0));
     p.roomCtx.curRoom.num=0; p.sceneId=SCENE_INSIDETOWER; assert(!BuildingEligible(&p));
     assert(!BuildingEligible(nullptr));
     puts("PASS exact MM weather/building eligibility: expanded exterior, special outdoor sky, interiors, transition, camera, independent option");

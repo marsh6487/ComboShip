@@ -53,6 +53,7 @@ extern "C" void Partners_Reset(void);
 #ifdef COMBO_BUILD
 #include "rando/NativeRewardTopology.h"
 #include "unbound/BuiltinTempleSages.h"
+#include "unbound/TempleSagesDisplayListFactory.h"
 #endif
 #include <fast/Fast3dWindow.h>
 #include <libultraship/bridge/audiobridge.h>
@@ -427,8 +428,14 @@ static void RegisterRenderingFactories(const std::shared_ptr<Ship::ResourceManag
     loader->RegisterResourceFactory(
         std::make_shared<Prelude::NativeMaterialDisplayListFactory>(resources->GetArchiveManager()),
         RESOURCE_FORMAT_BINARY, "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
+#ifdef COMBO_BUILD
+    loader->RegisterResourceFactory(
+        std::make_shared<SOH::Unbound::TempleSagesDisplayListFactory>(resources->GetArchiveManager()),
+        RESOURCE_FORMAT_XML, "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
+#else
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryXMLDisplayListV0>(), RESOURCE_FORMAT_XML,
                                     "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
+#endif
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryBinaryMatrixV0>(), RESOURCE_FORMAT_BINARY,
                                     "Matrix", static_cast<uint32_t>(Fast::ResourceType::Matrix), 0);
     loader->RegisterResourceFactory(std::make_shared<Ship::ResourceFactoryBinaryBlobV0>(), RESOURCE_FORMAT_BINARY,
@@ -4456,7 +4463,8 @@ extern "C" COMBO_EXPORT bool SOH_GetRpgMagicProgress(int slot, ComboRpgState* ou
     if (!out || slot < 0 || slot > 2 || gSaveContext.fileNum != slot || !IS_RANDO)
         return false;
     const auto state = FleetRpg::Read();
-    if (!ComboRpgState_Enabled(&state, COMBO_RPG_MAGIC) || state.level[COMBO_RPG_MAGIC] == 0)
+    if (!ComboRpgState_Enabled(&state, COMBO_RPG_MAGIC) ||
+        (state.level[COMBO_RPG_MAGIC] == 0 && state.nativeMagicLevel == 0))
         return false;
     *out = state;
     return true;
@@ -6207,9 +6215,9 @@ extern "C" COMBO_EXPORT const char* SOH_DumpRandoStaticData(void) {
         // ComboShip: read by AssignTrapDisguises to name every foreign trap.
         accessibility["iceTrapNames"] = static_cast<int>(ctx->GetOption(RSK_ICE_TRAP_NAMES).Get());
         rpgMagic = { { "enabled", static_cast<bool>(ctx->GetOption(RSK_MAGIC_STAT_UPGRADE)) },
-                     { "required", StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE,
-                                                       RSK_MAGIC_STAT_UPGRADE_TOTAL, RSK_MAGIC_STAT_UPGRADE_REQUIRED) },
-                     { "total", ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE) ? 100 : 96 } };
+                     { "required", MagicStatRequired() },
+                     { "total", MagicStatTotalCapacity() },
+                     { "includeNative", static_cast<bool>(ctx->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE)) } };
 
         GenerateStartingInventory();
         for (RandomizerGet item : StartingInventory)

@@ -15,7 +15,8 @@ inline constexpr unsigned WallFilm = 10, RoofFilm = 11, OutdoorUnknown = 12, Bui
 // The host brackets static opaque scene/room draws only. Resource identity,
 // slope and floor-height restrict which of those polygons can receive a film.
 // No generic actor, object, water or UI texture can enter this pass.
-inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuildings = false) {
+inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuildings = false,
+                         bool exposedGround = false) {
     const bool mm=mode==1 || mode==2 || mode==6;
     const bool urban=mode==1 || mode==3;
     if (mode>6) return 0;
@@ -125,7 +126,10 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
                        "curtain", "fabric",   "metal",   "emissive", "lamp",   "flower",  "plant",  "vine" })
         if (named(word))
             return 0;
-    if (extendedBuildings &&
+    if (exposedGround && (named("background") || named("treetop") || named("branch") || named("trunk") ||
+                          FieldWater::Role(path) != FieldWater::WaterRole::Unknown))
+        return 0;
+    if ((extendedBuildings || exposedGround) &&
         (contains("/actors/") || contains("/props/") || named("billboard") || named("backdrop") || named("awning")))
         return 0;
     const bool roof = named("roof") || named("yane") || named("shingle") || named("thatch") || roofTile ||
@@ -157,20 +161,27 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
     if (FieldGrass::IsGround(path,mm)) return 1;
     if (named("grass") || named("turf"))
         return 0;
-    const bool dirt = named("dirt") || named("soil") || named("sand") || named("tsuchi") || named("_road_");
-    const bool tile = named("tile") || named("paving") || named("floor") || named("_iseki_");
+    const bool dirt = named("dirt") || named("soil") || named("sand") || named("tsuchi") || named("_road_") ||
+                      (exposedGround && named("road"));
+    const bool tile =
+        named("tile") || named("paving") || named("floor") || named("_iseki_") || (exposedGround && named("yuka"));
     const bool namedScene=path.starts_with("scenes/") || path.starts_with("custom/");
     auto architecture = [&]() -> unsigned { return roof ? RoofFilm : wall ? WallFilm : 0u; };
     if (!mm && urban && named("background"))
         return 0;
     if (!mm && !urban) {
-        if (!path.starts_with("scenes/shared/spot") && !path.starts_with("custom/prelude/spot"))
+        if (!path.starts_with("scenes/shared/spot") && !path.starts_with("custom/prelude/spot") &&
+            !(exposedGround && nativeScene))
             return buildingFallback();
         if (const auto kind = architecture())
             return kind;
         if (path.ends_with("/s06_yuka_02_6B780") || path.ends_with("/s06_hatake_01_15D00") || dirt) return 3;
         if (tile || named("stone") || named("rock") || named("brick"))
             return 2;
+        // Numeric room textures can be shared by banks and vertical faces.
+        // Let the slope and local floor band select a porous surface.
+        if (exposedGround && nativeScene && named("tex_"))
+            return OutdoorUnknown;
         return buildingFallback();
     }
     if (!mm) {
@@ -200,24 +211,28 @@ inline unsigned Material(std::string_view path, unsigned mode, bool extendedBuil
     }
     // Outdoor MM offset names cannot identify roof vs. ground. Retain the
     // porous floor class at replay; only eligible architectural slopes get
-    // film. The scene allowlist precedes even named masonry/roof selection.
+    // film. Only the older stream without explicit outdoor ground flags
+    // still needs the legacy scene list.
     if (path.starts_with("custom/") && !architecture()) {
         if (dirt)
             return 3;
         if (tile)
             return 2;
     }
-    if (!path.starts_with("scenes/nonmq/Z2_"))
+    if (!path.starts_with("scenes/nonmq/Z2_") && !(exposedGround && nativeScene))
         return buildingFallback();
     constexpr std::string_view outdoors[]={"Z2_00KEIKOKU","Z2_F01","Z2_ROMANYMAE","Z2_20SICHITAI",
         "Z2_20SICHITAI2","Z2_24KEMONOMITI","Z2_26SARUNOMORI","Z2_22DEKUCITY","Z2_10YUKIYAMANOMURA",
         "Z2_10YUKIYAMANOMURA2","Z2_17SETUGEN","Z2_17SETUGEN2","Z2_11GORONNOSATO","Z2_11GORONNOSATO2",
         "Z2_30GYOSON","Z2_31MISAKI","Z2_35TAKI","Z2_IKANA","Z2_IKANAMAE","Z2_BOTI"};
-    auto scene=path.substr(13);
-    scene=scene.substr(0,scene.find('/'));
-    if (scene.ends_with("_scene")) scene.remove_suffix(6);
-    if (std::find(std::begin(outdoors), std::end(outdoors), scene) == std::end(outdoors))
-        return buildingFallback();
+    if (!exposedGround) {
+        auto scene = path.substr(13);
+        scene = scene.substr(0, scene.find('/'));
+        if (scene.ends_with("_scene"))
+            scene.remove_suffix(6);
+        if (std::find(std::begin(outdoors), std::end(outdoors), scene) == std::end(outdoors))
+            return buildingFallback();
+    }
     if (const auto kind = architecture())
         return kind;
     if (dirt)
@@ -270,8 +285,13 @@ struct Capture {
     bool ExtendedBuildings() const {
         return explicitReceivers && (buildingsEnabled || sceneLighting);
     }
+    // Use the host exposure decision, never infer weather from a texture
+    // alone. Town, Domain and ice keep their own material rules.
+    bool ExposedGround() const {
+        return explicitReceivers && groundEnabled && (materialMode == 0 || materialMode == 2);
+    }
     unsigned MaterialFamily() const {
-        return materialMode + 1u + (ExtendedBuildings() ? 8u : 0u);
+        return materialMode + 1u + (ExtendedBuildings() ? 8u : 0u) + (ExposedGround() ? 16u : 0u);
     }
     bool IsBuilding(unsigned material) const { return material==WallFilm || material==RoofFilm; }
     bool EnabledReceiver(unsigned material) const {
@@ -464,7 +484,8 @@ struct Capture {
         if (material == BuildingUnknown && !explicitReceivers) return 0;
         // Generic exterior wood must never become a ground receiver. An
         // elevated angled wood face is a roof even inside the legacy floor band.
-        if (material == BuildingUnknown && lo > floor + 90.f && slope2 >= .04f && slope2 < .99f)
+        if ((material == BuildingUnknown || (material == OutdoorUnknown && ExposedGround())) && lo > floor + 90.f &&
+            slope2 >= .04f && slope2 < .99f)
             return RoofFilm;
         // Broad Market floor band also contains elevated pitched rooftops.
         // Only redirect steeply elevated masonry when the new option is on.

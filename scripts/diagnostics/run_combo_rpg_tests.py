@@ -39,6 +39,10 @@ def main():
         end = sync.index("    // Wand rods", start)
         (path / "rpg_mm_sync_production.inc").write_text(
             "void ApplyMmRpg(const json& sh) { NeiSaveData* nei = Nei_Save();\n" + sync[start:end] + "}\n")
+        port = (ROOT / "mm/2s2h/BenPort.cpp").read_text()
+        progress = functions(port.replace('extern "C" COMBO_EXPORT ', ''))["MM_ApplyRpgMagicProgress"]
+        with (path / "rpg_mm_sync_production.inc").open("a") as f:
+            f.write(progress + "\n")
         binary = path / "rpg_stats_test"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O1", "-g",
                         "-fsanitize=undefined", "-fno-sanitize-recover=undefined",
@@ -60,12 +64,15 @@ def main():
         pools = (rando / "3drando/item_pool.cpp").read_text()
         start = pools.index("    if (ctx->GetOption(RSK_DEFENSE_UPGRADE))")
         end = pools.index("    // MM Masks", start)
-        production = helpers["StatUpgradeRequired"] + "\n" + helpers["MagicStatCapacity"] + "\n" + bridge
+        production = "\n".join(helpers[name] for name in ("StatUpgradeRequired", "MagicStatTotalCapacity",
+                                                          "MagicStatRequired", "MagicStatCapacity")) + "\n" + bridge
         production += "\nvoid ApplyRpgFillTarget(bool* should, int16_t* target) {\n" + fill_target + "}\n"
         production += "\nvoid GiveRpg(PlayState* play, RandomizerGet item) { switch (item) {\n" + give + "default: break; } }\n"
         production += "void GiveNativeOotMagic(PlayState* play, RandomizerGet item) { switch (item) {\n" + native_give + "default: break; } }\n"
         production += "void GenerateRpgPool() { auto ctx = Rando::Context::GetInstance();\n" + pools[start:end] + "}\n"
         dump = (ROOT / "soh/soh/OTRGlobals.cpp").read_text()
+        runtime = functions(dump.replace('extern "C" COMBO_EXPORT ', ''))
+        production += "\n" + runtime["SOH_GetRpgMagicProgress"] + "\n"
         start = dump.index("        rpgMagic = {")
         end = dump.index(";", start) + 1
         production += "nlohmann::json FreezeMagicRules() { auto ctx = Rando::Context::GetInstance();\n"

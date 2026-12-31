@@ -296,6 +296,9 @@ bool GenerateItemPool() {
                                                   std::max(0, 2 + infiniteProgressive - startMagic),
                                                   std::max(0, 1 + infiniteProgressive - startMagic),
                                                   std::max(0, 1 + infiniteProgressive - startMagic));
+    } else if (ctx->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE)) {
+        // A concrete first tier, not progressive: a fixed native reward must not make this a double upgrade.
+        AddItemToPool(RG_MAGIC_SINGLE, 1, 1, 1, 1);
     }
     //clang-format on
 

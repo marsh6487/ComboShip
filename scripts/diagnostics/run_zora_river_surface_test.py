@@ -84,17 +84,20 @@ int main(void) {
         actor.openingAlpha=state==WATERFALL_CLOSED || state==WATERFALL_OPENING_IDLE ? 255.f :
                            state==WATERFALL_OPENED ? 0.f : 90.f;
         BgSpot03Taki_Draw((Actor*)&actor,&play);
-        int active=0,gate=0,stream=0,nativeLists=0,verts=0;
+        int policy=0,active=0,gate=0,stream=0,nativeLists=0,verts=0;
         for(Gfx* p=commands;p<gfx.polyXlu.p;++p) {
             if(p->op==marker) {
                 if(p->arg==7) {
                     assert(!active && on && !ice);
                     assert(p->flags==(180u|FIELD_SURFACE_ACTOR|FIELD_SURFACE_FALL|FIELD_SURFACE_ONLY|(paused?1024u:0u)));
                     assert(p->tick==137);active=1;
-                } else { assert(p->arg==8 && active);active=0; }
+                } else if(p->arg==FIELD_SURFACE_POLICY) {
+                    assert(active && !policy); policy=p->flags;
+                } else { assert(p->arg==8 && active && policy);active=policy=0; }
             }
             if(p->op==display) {
                 ++nativeLists;
+                if(active) assert(policy==(p->arg==object_spot03_object_DL_001580 ? FIELD_RIVER_STREAM : FIELD_RIVER_CURTAIN));
                 if(p->arg==object_spot03_object_DL_000B20 || p->arg==object_spot03_object_DL_000BC0) gate+=active;
                 else {assert(p->arg==object_spot03_object_DL_001580);stream+=active;}
             }
@@ -186,6 +189,90 @@ int main(){
 '''
 
 
+# Exercise the actual room and high-water dispatch even when all enhancements are off.
+SCENE_STUB = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include "fast/FieldSurfaceMaterial.h"
+typedef uint32_t u32;
+typedef int32_t s32;
+typedef struct { unsigned field, flags; } Gfx;
+typedef struct { struct { Gfx* p; } polyXlu; } GraphicsContext;
+typedef struct { int ambientColor[3], light1Color[3]; } EnvLightSettings;
+typedef struct { int room,ySurface,xLength,zLength,xMin,zMin; } WaterBox;
+typedef struct { WaterBox* waterBoxes; int numWaterBoxes; } CollisionHeader;
+typedef struct {
+    struct { GraphicsContext* gfxCtx; } state;
+    struct { EnvLightSettings lightSettings; } envCtx;
+    struct { int state,debugState; } pauseCtx;
+    struct { CollisionHeader* colHeader; } colCtx;
+    u32 gameplayFrames;
+    int sceneNum;
+} PlayState;
+enum { GAMEMODE_NORMAL, SCENE_LAKE_HYLIA, SCENE_ZORAS_DOMAIN, SCENE_KOKIRI_FOREST,
+       SCENE_GERUDO_VALLEY, SCENE_LOST_WOODS, SCENE_HYRULE_FIELD, SCENE_ZORAS_RIVER, SCENE_BOTTOM_OF_THE_WELL };
+static struct { int gameMode; } gSaveContext;
+static int falls, water, frozen, dry, ice;
+static int SeasonScene_IsWaterScrollFrozen(PlayState* p) { return frozen; }
+static int SeasonScene_DriesRoomPools(PlayState* p) { return dry; }
+static int Seasons_WalksOnWater(void) { return frozen; }
+#define CVAR_ENHANCEMENT(x) x
+static int CVarGetInteger(const char* name, int fallback) {
+    if(!strcmp(name,FIELD_SURFACE_FALL_CVAR)) return falls;
+    if(!strcmp(name,FIELD_SURFACE_ICE_CVAR)) return ice;
+    if(!strcmp(name,"FieldWater.Enabled")) return water;
+    return fallback;
+}
+#define PHYSICAL_TO_VIRTUAL(addr) NULL
+#define gSPFieldGrass(p,f,b,t) (*(p)=(Gfx){f,b})
+#define gSPDisplayList(p,d) (*(p)=(Gfx){90,0})
+#define Gfx_DrawDListXlu(play,d) gSPDisplayList(play->state.gfxCtx->polyXlu.p++,d)
+'''
+SCENE_MAIN = r'''
+int main(void) {
+    Gfx packets[16];
+    GraphicsContext gfx={0};
+    PlayState p={0};
+    p.state.gfxCtx=&gfx;
+    for (int bits=0; bits<32; ++bits) {
+        falls=bits&1; water=(bits>>1)&1; frozen=(bits>>2)&1; dry=(bits>>3)&1; ice=bits>>4;
+        unsigned liquid=frozen?ice:water;
+        unsigned expected=(!falls?FIELD_HIDE_LAKE_FALLS:!frozen?FIELD_ROOM_FALL:0) |
+                          (liquid?FIELD_ROOM_WATER:0);
+        p.sceneNum=SCENE_LAKE_HYLIA;
+        Gfx* cursor=packets;
+        int room=SceneWater_BeginRoom(&p,&cursor,0);
+        assert(room==!!(expected||dry));
+        if(room) {
+            assert(cursor==packets+2 && packets[0].field==7 && !(packets[0].flags&FIELD_SURFACE_ACTOR));
+            assert(packets[1].field==FIELD_SURFACE_POLICY && packets[1].flags==(expected|(dry?FIELD_ROOM_DRY:0)));
+        }
+        gfx.polyXlu.p=packets;
+        SceneWater_DrawSurface(&p,NULL,false);
+        if(expected) {
+            assert(gfx.polyXlu.p==packets+4 && (packets[0].flags&FIELD_SURFACE_ACTOR));
+            assert(packets[1].field==FIELD_SURFACE_POLICY && packets[1].flags==expected);
+            assert(packets[2].field==90 && packets[3].field==8);
+        } else assert(gfx.polyXlu.p==packets+1 && packets[0].field==90);
+        for (int scene=SCENE_ZORAS_DOMAIN;scene<=SCENE_GERUDO_VALLEY;scene++) {
+            p.sceneNum=scene;
+            cursor=packets;
+            int other=SceneWater_BeginRoom(&p,&cursor,0);
+            assert(other==!!(dry||liquid||(falls&&!frozen)));
+            if(other) {
+                assert(cursor[-1].field==FIELD_SURFACE_POLICY);
+                assert(!(cursor[-1].flags&FIELD_HIDE_LAKE_FALLS));
+                assert(!!(cursor[-1].flags&FIELD_ROOM_FALL)==(falls&&!frozen));
+            }
+        }
+    }
+    puts("PASS native Lake room and actor toggle, dry/ice/water matrix and isolation in three other scenes");
+}
+'''
+
 def main():
     src = ACTOR.read_text()
     draw = src[src.index("void BgSpot03Taki_Draw(Actor* thisx, PlayState* play) {"):]
@@ -201,6 +288,15 @@ def main():
         subprocess.run([os.environ.get("CC","cc"),"-std=c17","-I"+str(tmp),
                         "-I"+str(ROOT/"combo/render"),
                         "-I"+str(ROOT/"libultraship/include"),str(source),"-o",str(executable)],check=True)
+        subprocess.run([str(executable)],check=True)
+        host = (ROOT / "soh/src/code/z_play.c").read_text()
+        start = host.index("static bool SceneWater_IceEnabled(PlayState* play) {")
+        end = host.index("static bool CavernSheet_Begin(", start)
+        room = host.index("static bool SceneWater_BeginRoom(", end)
+        stop = host.index("void Play_Draw(PlayState* play) {", room)
+        source.write_text(SCENE_STUB + host[start:end] + host[room:stop] + SCENE_MAIN)
+        subprocess.run([os.environ.get("CC","cc"),"-std=c17","-I"+str(ROOT/"libultraship/include"),
+                        str(source),"-o",str(executable)],check=True)
         subprocess.run([str(executable)],check=True)
         helpers = (ROOT / "soh/soh/ResourceManagerHelpers.cpp").read_text()
         start = helpers.index('extern "C" int ResourceMgr_GetZoraRiverStreamBounds(')

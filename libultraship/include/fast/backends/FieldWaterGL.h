@@ -7,7 +7,7 @@ namespace Fast::FieldWater {
 struct GLPass {
     GLuint program = 0, fogProgram = 0, vao = 0, buffer = 0, fbo = 0, images[5]{};
     std::shared_ptr<const IceLayers> loadedIce{};
-    GLint params = -1, fogParams = -1, coverLocation = -2;
+    GLint params = -1, fogParams = -1, fogActors = -1, coverLocation = -2;
     int width = 0, height = 0;
     bool failed = false, fogFailed = false, fogAllocated = false;
 
@@ -126,6 +126,7 @@ struct GLPass {
         if (fog && !fogProgram) {
             fogProgram=Program(true,fogParams);
             if (!fogProgram) { fogFailed=true; return false; }
+            fogActors = glGetUniformLocation(fogProgram, "coverData[0]");
         }
         for(int i=0;i<4;++i) { glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,images[i]); }
         if (fog) {
@@ -195,7 +196,10 @@ struct GLPass {
         if (invertY)
             u.viewport[3] *= -1;
         glUniform4fv(fog ? fogParams : params, UniformCount, u.eyeTime);
-        if (!fog) {
+        if (fog) {
+            // Fog has a private layout for actor lights, mist height, wind and strike bearing.
+            glUniform4fv(fogActors, b.shelter.origin[3] > 0.f ? 14 : 10, b.shelter.origin);
+        } else {
             if (coverLocation == -2)
                 coverLocation = glGetUniformLocation(program, "coverData[0]");
             glUniform4fv(coverLocation, b.shelter.origin[2] > 0.f ? 14 : 1, b.shelter.origin);

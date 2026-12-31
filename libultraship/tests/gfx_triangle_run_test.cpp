@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "fast/interpreter.h"
+#include "fast/FieldCascade.h"
 #include "fast/shadow_eye_material.h"
 
 namespace Fast {
@@ -41,6 +42,7 @@ class RecordingBackend : public BackendDefaults {
     bool acceptWater = true;
     size_t waterVertices = 0, materialDraws = 0, nativeBeforeMaterial = 0;
     float lastMaterial = 0.f;
+    bool lakeTile = false;
 #ifdef GFX_HAS_FIELD_WETNESS
     size_t wetVertices = 0, wetDraws = 0, opaqueBeforeWet = 0;
     FieldWater::Uniforms wetParams{};
@@ -54,6 +56,7 @@ class RecordingBackend : public BackendDefaults {
     bool DrawFieldWater(const FieldWater::Batch& batch) override {
         if (batch.OverlayMode()) {
             ++materialDraws;
+            lakeTile = batch.shelter.origin[2] < 0.f && batch.iceLayers == FieldWater::CascadeTile();
             iceReplayScissor = scissorState;
             replayVertices = batch.vertices;
             nativeBeforeMaterial=triangles;
@@ -2306,6 +2309,9 @@ static void fieldWaterTest() {
                     "verified authored pool dries without waterbox/shader");
         require(w.Material(a,b,steep,false,true,"scenes/shared/spot09_scene/spot09_sceneTex_00E160",false)==5.f,
                 "mixed river resources preserve steep falling water");
+        require(w.Material(a, b, P{ 0, -200, 0 }, false, true, "scenes/shared/spot09_scene/spot09_sceneTex_00E160",
+                           false) == -1.f,
+                "the submerged sides of the Valley river have no whitewater");
         require(w.Material(a,b,flat,false,true,"custom/cor/lake_hylia_great_bay_curtain/impact_tex",false)==5.25f &&
                 w.Material(a,b,flat,false,true,"other/custom/cor/lake_hylia_great_bay_curtain/curtain_tex",false)==-1.f,
                 "impact foam enhanced in scope and foreign namespace ignored");
@@ -2338,6 +2344,40 @@ static void fieldWaterTest() {
                     w.Material(a,b,flat,false,true,impact,false)==-1.f,
                     "Winter freezes the pool, not decorative impact geometry");
         }
+        for (const auto water : { 0u, FIELD_ROOM_WATER }) {
+            w.Begin(205, 0, 0);
+            w.Policy(FIELD_HIDE_LAKE_FALLS | water);
+            for (const auto hidden : { perimeter, cliffFoam, "alt/custom/cor/lake_hylia_great_bay_curtain/curtain_tex",
+                                       "custom/cor/lake_hylia_great_bay_curtain/impact_tex" })
+                require(w.Material(a, b, steep, false, true, hidden, false) == -2.f &&
+                            w.Material(a, b, flat, false, true, hidden, false) == -2.f,
+                        "Lake off removes only the two add-on falls, lips and foam");
+            require(w.Material(a, b, steep, false, true, "custom/cor/lake_hylia_continuous_cliff/canopy_tex", false) ==
+                            -1.f &&
+                        w.Material(a, b, steep, false, true, "custom/cor/kokiri_graveyard_passage/waterfall_tex",
+                                   false) == -1.f,
+                    "canopy and non-Lake paths unaffected");
+            w.Begin(205 | FIELD_SURFACE_ACTOR, 0, 0);
+            w.Policy(FIELD_HIDE_LAKE_FALLS | water);
+            for (const auto spray : { "custom/cor/lake_hylia_splash_impact/whitewater_tex",
+                                      "custom/cor/lake_hylia_splash_impact/spray_tex",
+                                      "custom/cor/lake_hylia_splash_impact/droplets_tex" })
+                require(w.Material(a, b, flat, false, true, spray, false) == -2.f, "hide the high-water splash");
+            require(w.Material(a, b, flat, false, true, lakeWater, false) == (water ? 0.f : -1.f),
+                    "Lake water remains independent");
+        }
+        w.Begin(205 | FIELD_SURFACE_ACTOR | FIELD_SURFACE_ICE, 0, 0);
+        w.Policy(FIELD_HIDE_LAKE_FALLS | FIELD_ROOM_WATER);
+        require(w.Material(a, b, flat, false, true, lakeWater, false) == 4.f &&
+                    w.Material(a, b, flat, false, true, cliffFoam, false) == -2.f,
+                "hide falls without losing winter ice");
+        w.Begin(205 | FIELD_SURFACE_ACTOR, 0, 0);
+        w.Policy(FIELD_DOMAIN_POOL_ONLY | FIELD_ROOM_FALL);
+        require(w.Material(a, b, steep, false, true, domainPool, false) == 5.f &&
+                    w.Material(a, b, P{ 0, 60, 50 }, false, true, domainPool, false) == 5.f &&
+                    w.Material(a, b, flat, false, true, domainPool, false) == -1.f &&
+                    w.Material(a, b, steep, false, true, domainSheet, false) == -2.f,
+                "keep the independent Domain spillway without doubling the replacement curtain");
         w.Reset();
         require(!w.ice && !w.waterfall && !w.surfaceOnly && !w.active && !w.policy && !w.hasPolicy,"surface scope reset");
     }
@@ -2462,6 +2502,88 @@ static void fieldWaterTest() {
         require(f.backend.materialDraws==(test<3?1u:0u),"exact perimeter room and actor impact routing");
         if(test<3) require(f.backend.lastMaterial==(test==2?5.25f:5.0625f),"perimeter and impact native-first labels");
     }
+    for (unsigned test = 0; test < 5; ++test) {
+        Fixture f;
+        configure(f, 3);
+        auto& g = f.gfx;
+        auto& r = *g.mRdp;
+        auto& rsp = *g.mRsp;
+        g.mCurDimensions.width = 1280;
+        g.mCurDimensions.height = 720;
+        rsp.modelview_matrix_stack_size = 1;
+        rsp.P_matrix[0][0] = 1.3f;
+        rsp.P_matrix[1][1] = 1.73f;
+        rsp.P_matrix[2][2] = rsp.P_matrix[2][3] = -1.f;
+        rsp.P_matrix[3][2] = -12.f;
+        const bool river = test < 3;
+        r.other_mode_l = river ? 0x0c1849d8u : (G_RM_PASS | G_RM_AA_ZB_XLU_SURF2);
+        auto tex = std::make_shared<Texture>();
+        tex->init->Path = river       ? "objects/object_spot03_object/object_spot03_object_Tex_000000"
+                          : test == 3 ? "custom/cor/lake_hylia_continuous_cliff/waterfall_tex"
+                                      : "alt/custom/cor/lake_hylia_splash_impact/droplets_tex";
+        r.loaded_texture[0].raw_tex_metadata.resource = tex;
+        for (unsigned i = 0; i < 3; ++i) {
+            auto& v = rsp.loaded_vertices[i];
+            v.wx = i == 1 ? 80.f : 0.f;
+            v.wy = i == 1 && test != 2 ? 83.4f : 0.f;
+            v.wz = i == 2 ? 50.f : 0.f;
+            v.color.a = i == 0 ? 0 : 255;
+        }
+        F3DGfx cmd{};
+        auto cursor = &cmd;
+        auto packet = [&](unsigned field, unsigned flags) {
+            cmd.words.w0 = (unsigned(OTR_G_FIELD_GRASS) << 24) | (field << 16) | flags;
+            cmd.words.w1 = 12;
+            gfx_field_grass_handler_custom(&g, &cursor);
+        };
+        packet(7, 205 | (test == 3 ? 0 : FIELD_SURFACE_ACTOR) | (river ? FIELD_SURFACE_ONLY | FIELD_SURFACE_FALL : 0));
+        packet(FIELD_SURFACE_POLICY, !river      ? FIELD_HIDE_LAKE_FALLS
+                                     : test == 0 ? FIELD_RIVER_CURTAIN
+                                                 : FIELD_RIVER_STREAM);
+        beginRun(g, true);
+        g.GfxSpTri1(0, 1, 2, false);
+        g.GfxSpTri1(0, 1, 2, false);
+        packet(8, 0);
+        require(f.backend.triangles == (river ? 2u : 0u) && f.backend.materialDraws == (river ? 1u : 0u),
+                "native River crest with one batched overlay or complete Lake omission");
+        if (river) {
+            require(f.backend.lakeTile == (test != 2),
+                    "River curtain and steep stream share Lake froth, impact keeps native alpha");
+            const float kind = test == 2 ? 5.25f : 5.125f;
+            require(f.backend.replayVertices.size() == 6 && f.backend.lastMaterial == kind + 1.f / 64.f &&
+                        f.backend.replayVertices[1].material == kind,
+                    "River stream and crest preserve transparent and opaque vertex coverage");
+        }
+    }
+    {
+        using namespace FieldWater;
+        const auto tile = CascadeTile();
+        require(tile->size == 512 && tile->rg.size() == 512 * 512 * 2 && tile == CascadeTile(),
+                "shared Lake Hylia master");
+        Batch b;
+        for (const auto path : { "scenes/shared/spot04_scene/spot04_room_0Tex_018A90",
+                                 "custom/cor/kokiri_graveyard_passage/waterfall_tex",
+                                 "custom/cor/lake_hylia_great_bay_curtain/curtain_tex" }) {
+            require(CascadeFor(b, path, 0, 0, 0)[2] < 0.f, "custom and room curtains use the master");
+        }
+        for (const auto path :
+             { "scenes/shared/spot09_scene/unrelated", "custom/cor/lake_hylia_continuous_cliff/waterfall_tex",
+               "scenes/shared/spot04_scene/s04_kawa_01_3C500" }) {
+            require(CascadeFor(b, path, 0, 0, 0) == Cascade{}, "unrelated meshes, authored perimeter, pool left alone");
+        }
+        const auto valley = "__OTR__@oot:alt/scenes/shared/spot09_scene/spot09_sceneTex_00F160";
+        require(CascadeFor(b, valley, -1600, -2000, 0)[0] == -1030.f / 60.f &&
+                    CascadeFor(b, valley, -2400, 0, 0)[0] == -2185.f / 60.f &&
+                    CascadeFor(b, valley, -3000, 1200, 0)[0] == -2785.f / 60.f,
+                "three Valley tiers have separate crests");
+        b.actor = true;
+        b.active = true;
+        b.Policy(FIELD_DOMAIN_CURTAIN);
+        const auto upper = CascadeFor(b, "", 80, 0, 60), lower = CascadeFor(b, "", -100, 0, 60);
+        require(upper[0] == 942.f / 60.f && lower[0] < 0 && lower[3] == upper[3] && upper[3] == 74.f / 60.f,
+                "translated Domain sheets retain accepted flow");
+    }
+    std::cout << "PASS Lake off, River crest and stream with coverage, separate Domain spillway\n";
     std::cout << "PASS exact Lake Hylia perimeter room curtain/lip, raised-water splash, Summer preservation, distant cascade class\n";
     std::cout << "PASS ice/cascade scopes, depth/alpha guards, native-first material and fallback\n";
     FieldWater::FrameProbe probe;

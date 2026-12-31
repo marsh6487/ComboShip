@@ -3,6 +3,13 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Magic meter spell-cost notch geometry, Cape reduction and native cost parity",
+    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/magic_meter_notches/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Draggable HUD positions across scaled, letterboxed and widescreen game images",
     "run": "c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . tests/hud_layout/geometry_test.cpp -o \"$RUNNER_TEMP/hud_layout_geometry\"\n\"$RUNNER_TEMP/hud_layout_geometry\""
   },
@@ -376,7 +383,7 @@
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Render96 Mario skin packs, cap routing and native draw layouts",
-    "run": "python3 -B tests/mario_skin/run_tests.py --sanitize"
+    "run": "python3 -B tests/mario_skin/run_tests.py --sanitize\npython3 -B tests/mario_skin/damage_bridge_test.py"
   },
   {
     "suite": "render",
@@ -1841,6 +1848,13 @@
   {
     "suite": "render",
     "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Meadow scrub visibility and bounded Temple and Lost Woods draw preloads",
+    "run": "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/meadow_scrub_visibility_test.c -o \"$RUNNER_TEMP/meadow_scrub_visibility_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/meadow_scrub_visibility_test\"\nc++ -std=c++20 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/scene_draw_preload_test.cpp -o \"$RUNNER_TEMP/scene_draw_preload_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/scene_draw_preload_test\"\nc++ -std=c++20 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/lost_woods_preload_test.cpp -o \"$RUNNER_TEMP/lost_woods_preload_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/lost_woods_preload_test\"\nc++ -std=c++20 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/temple_sages_display_lists_test.cpp -ltinyxml2 -o \"$RUNNER_TEMP/temple_sages_display_lists_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/temple_sages_display_lists_test\" soh/assets/custom"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
     "name": "Built-in Sages Chamber native Unbound controls and scoped archive priority",
     "run": "python3 -B tests/temple_sages/test_unbound_chamber.py\npython3 -B tests/temple_sages/run_builtin_layer_tests.py"
   },
@@ -2481,7 +2495,7 @@
     "suite": "items",
     "origin": "gate",
     "name": "RPG magic frozen supply, exact MM oracle capacity and replay",
-    "run": "python3 -B scripts/diagnostics/run_combo_rpg_magic_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_tests.py\npython3 -B tests/black_market/run_oot_items_tests.py"
+    "run": "python3 -B tests/rpg_magic_configuration/run_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_magic_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_tests.py\npython3 -B tests/black_market/run_oot_items_tests.py"
   },
   {
     "suite": "items",

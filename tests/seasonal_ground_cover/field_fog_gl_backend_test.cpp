@@ -113,8 +113,9 @@ void glViewport(GLint,GLint,GLsizei,GLsizei); void glScissor(GLint,GLint,GLsizei
 void glClearColor(float,float,float,float); void glClearDepth(double); void glClear(GLbitfield);
 void glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*); GLenum glGetError();
 }
-#include "fast/backends/FieldWaterGL.h"
+#include "fast/FieldCascade.h"
 #include "fast/FieldRainRunoff.h"
+#include "fast/backends/FieldWaterGL.h"
 
 extern "C" void field_fog_gl_backend_test() {
     using namespace Fast::FieldWater;
@@ -195,6 +196,49 @@ extern "C" void field_fog_gl_backend_test() {
     for(size_t i=0;i<before.size();i+=4)
         changed+=before[i]!=after[i]||before[i+1]!=after[i+1]||before[i+2]!=after[i+2];
     assert(changed>100);
+    // Warm shader and a real depth snapshot. Exercise the no-mist pass with
+    // all controls, checking the original read/draw FBOs, bindings and depth.
+    {
+      const auto fogged = after;
+      auto original = b.params;
+      b.params.wetness[0] = 0.f;
+      b.params.lightColor[0][3] = 1023.f;
+      b.params.lightColor[1][3] = .5f;
+      b.params.lightColor[2][3] = 1.f;
+      b.params.lightColor[3][3] = 1.f;
+      assert(pass.Draw(b, W, H, false));
+      restored();
+      readback();
+      assert(after != fogged);
+      const auto enhanced = after;
+      b.params.lightColor[3][3] = 0.f;
+      assert(pass.Draw(b, W, H, false));
+      restored();
+      readback();
+      assert(after == enhanced);
+      b.params.lightColor[0][3] = 1024.f;
+      b.params.lightColor[3][3] = 1.f;
+      b.shelter.origin[0] = 1.f;
+      b.shelter.top[1] = 8.5f;
+      b.shelter.top[2] = 1.f;
+      b.shelter.top[3] = 3.9f;
+      b.shelter.top[4] = b.shelter.top[7] = 1.f;
+      assert(pass.Draw(b, W, H, false));
+      restored();
+      readback();
+      assert(after != enhanced);
+      const auto active = after;
+      b.shelter = {};
+      assert(pass.Draw(b, W, H, false));
+      restored();
+      readback();
+      assert(after == active);
+      std::puts("PASS actor GL constants uploaded and cleared without depth or "
+                "state changes");
+      b.params = original;
+      std::puts("PASS environment GL pass preserves depth, bindings and "
+                "zero-strength color");
+    }
     // Unsupported/invalid fog packets and sticky shader failure must not
     // touch normal bindings, output, or the depth buffer.
     b.fogGrid.pop_back(); assert(!pass.Draw(b,W,H,false));restored();
@@ -227,6 +271,33 @@ extern "C" void field_fog_gl_backend_test() {
         materialPixels+=after[i]!=61||after[i+1]!=120||after[i+2]!=140;
     assert(materialPixels>10);
     std::printf("PASS local GL waterfall snapshot identical to full copy (%d of %d pixels copied)\n",pixelArea,W*H);
+    {
+      Batch curtain = b;
+      curtain.active = curtain.actor = true;
+      curtain.Policy(FIELD_DOMAIN_CURTAIN);
+      const auto profile = CascadeFor(curtain, "", 10, 0, 0);
+      std::copy(profile.begin(), profile.end(), curtain.shelter.origin);
+      curtain.iceLayers = CascadeTile();
+      clearSource();
+      assert(pass.Draw(curtain, W, H, false));
+      restored();
+      readback();
+      const auto textured = after;
+      assert(textured != cropped);
+      curtain.params.eyeTime[3] += .2f;
+      clearSource();
+      assert(pass.Draw(curtain, W, H, false));
+      restored();
+      readback();
+      assert(textured != after);
+      clearSource();
+      assert(pass.Draw(b, W, H, false));
+      restored();
+      readback();
+      assert(cropped == after);
+      std::puts("PASS Lake froth changes pixels, animates, preserves depth, "
+                "restores bindings and leaves subsequent draw unchanged");
+    }
     // Refractive lens beads copy only small color regions, never depth.
     // Force nonstandard caller blend state and verify exact restoration.
     clearSource(); readback();

@@ -170,6 +170,7 @@ static void PyrebornBeginInput(PlayState* play, Player* p);
 static void PyrebornEndInput(PlayState* play, Player* p);
 static void PyrebornBeforeMove(PlayState* play, Player* p);
 static void PyrebornDraw(PlayState* play, Player* p, int localBody);
+static void MedallionLighting_Draw(PlayState* play, Player* p, int localBody);
 
 static int NightstalkerUseItem(PlayState* play, Player* p, s32 item);
 static int NightstalkerActive(Player* p);
@@ -15309,6 +15310,7 @@ void Player_AdultMedallionFinish(PlayState* play, Player* p, const AdultMedallio
     ZephyrDraw(play, p, scope->localBody);
     NightstalkerDraw(play, p, scope->localBody);
     PyrebornDraw(play, p, scope->localBody);
+    MedallionLighting_Draw(play, p, scope->localBody);
     SpiritualStoneVfx_Draw(play, p, Gfx_SetupDL25_Xlu, SPIRITUAL_STONE_VFX_MM_CVAR,
                            scope->localBody && scope->stoneVisible);
 }
@@ -15431,6 +15433,7 @@ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList,
     ZephyrDraw(play, this, localBody);
     NightstalkerDraw(play, this, localBody);
     PyrebornDraw(play, this, localBody);
+    MedallionLighting_Draw(play, this, localBody);
     if (localBody) {
         if (cullDList == gCullBackDList)
             SpiritualStoneVfx_Draw(play, this, Gfx_SetupDL25_Xlu, SPIRITUAL_STONE_VFX_MM_CVAR, stoneVisible);
@@ -24377,4 +24380,5 @@ static Actor* NightstalkerNativeTarget(Player* p) {
 #include "combo/gameplay/nightstalker/NightstalkerPlayer.inc"
 #include "combo/gameplay/pyreborn/PyrebornPlayer.inc"
 #include "combo/gameplay/medallion/MedallionCosmeticPlayer.inc"
+#include "combo/render/MedallionLighting.h"
 #undef HYDRO_HOST_MM

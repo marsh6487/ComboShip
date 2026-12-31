@@ -18,6 +18,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "fast/DynamicRainHost.h"
 
+extern u16 OotStormLight(const PlayState* play);
+
 // SOH [Unbound] World-unit fog / draw distance (extent.md). A lighting entry without world fog resolves to its
 // vanilla equivalent so mixed setups (day world-fog, night legacy) blend without reading unset fields.
 typedef struct {
@@ -1848,7 +1850,7 @@ void Environment_DrawRain(PlayState* play, View* view, GraphicsContext* gfxCtx) 
         int dynamicRain;
         OPEN_DISPS(gfxCtx);
         dynamicRain = DynamicRain_Pack(play, play->sceneNum, view, &POLY_XLU_DISP, play->envCtx.unk_EE[1],
-                                       play->envCtx.windDirection.x, play->envCtx.windDirection.z);
+                                       play->envCtx.windDirection.x, play->envCtx.windDirection.z, OotStormLight(play));
         if (dynamicRain) {
             DynamicRain_Cover(&POLY_OPA_DISP);
         }

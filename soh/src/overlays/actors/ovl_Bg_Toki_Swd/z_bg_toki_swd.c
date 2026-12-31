@@ -28,7 +28,7 @@ void func_808BB0AC(BgTokiSwd* this, PlayState* play);
 void func_808BB128(BgTokiSwd* this, PlayState* play);
 void BgTokiSwd_TimePedestalWait(BgTokiSwd* this, PlayState* play);
 void BgTokiSwd_TimePedestalCutscene(BgTokiSwd* this, PlayState* play);
-void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play);
+void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play, u8 startMode);
 void func_80068DC0(PlayState* play, CutsceneContext* csCtx);
 
 extern CutsceneData D_808BB2F0[];
@@ -80,7 +80,6 @@ static InitChainEntry sInitChain[] = {
 // on a mismatched spawn, so reset/load/another entrance cannot replay it later.
 static struct {
     PlayState* play;
-    PlayState* fillPlay;
     Player* player;
     Vec3f startPos, returnPos;
     Vec3f cameraAt, cameraEye, cameraEndEye;
@@ -88,50 +87,10 @@ static struct {
     s16 subCamId, subCamUid;
     u16 fileNum;
     s8 room, age;
-    u8 pending, cameraAttempted, cameraFrame, skipFadeFrame, fadeOutFrame, fillAlpha;
+    u8 pending, startMode, cameraAttempted, cameraFrame;
 } sTimePedestalArrival;
 
 #define TIME_PEDESTAL_CAMERA_PULLBACK_FRAMES 32
-#define TIME_PEDESTAL_SKIP_FADE_FRAMES 8
-
-static void BgTokiSwd_SetSkipFill(PlayState* play, u8 alpha) {
-    sTimePedestalArrival.fillPlay = alpha != 0 ? play : NULL;
-    sTimePedestalArrival.fillAlpha = alpha;
-    play->envCtx.fillScreen = alpha != 0;
-    play->envCtx.screenFillColor[0] = 255;
-    play->envCtx.screenFillColor[1] = 255;
-    play->envCtx.screenFillColor[2] = 255;
-    play->envCtx.screenFillColor[3] = alpha;
-}
-
-static void BgTokiSwd_ClearSkipFill(PlayState* play) {
-    if (sTimePedestalArrival.fillPlay != play) {
-        return;
-    }
-    // Another transition or effect may have replaced the shared fill already.
-    if (play->envCtx.screenFillColor[0] == 255 && play->envCtx.screenFillColor[1] == 255 &&
-        play->envCtx.screenFillColor[2] == 255 && play->envCtx.screenFillColor[3] == sTimePedestalArrival.fillAlpha) {
-        play->envCtx.fillScreen = false;
-        play->envCtx.screenFillColor[3] = 0;
-    }
-    sTimePedestalArrival.fillPlay = NULL;
-    sTimePedestalArrival.fadeOutFrame = 0;
-}
-
-void BgTokiSwd_UpdateTimePedestalFill(PlayState* play, Player* player) {
-    if (play == NULL || player == NULL || player != GET_PLAYER(play) || sTimePedestalArrival.fillPlay != play ||
-        sTimePedestalArrival.fadeOutFrame == 0) {
-        return;
-    }
-    if (!play->state.running || play->transitionTrigger != TRANS_TRIGGER_OFF) {
-        BgTokiSwd_ClearSkipFill(play);
-        return;
-    }
-    // The primary player updates this once, even if the room contains several
-    // pedestals or the pedestal has been removed during the exit animation.
-    sTimePedestalArrival.fadeOutFrame--;
-    BgTokiSwd_SetSkipFill(play, 255 * sTimePedestalArrival.fadeOutFrame / TIME_PEDESTAL_SKIP_FADE_FRAMES);
-}
 
 void BgTokiSwd_SetupAction(BgTokiSwd* this, BgTokiSwdActionFunc actionFunc) {
     this->actionFunc = actionFunc;
@@ -147,7 +106,6 @@ void BgTokiSwd_Init(Actor* thisx, PlayState* play) {
     this->localCutscene = NULL;
     this->localCutsceneStarted = false;
     this->localCutsceneFinished = false;
-    this->skipFadeFrame = 0;
 
     if (this->actor.params == BG_TOKI_SWD_TIME_PEDESTAL) {
         // The authored grip anchor can sit inside the stump. Resolve the
@@ -155,6 +113,10 @@ void BgTokiSwd_Init(Actor* thisx, PlayState* play) {
         // part of a broad vertical interaction cylinder.
         Vec3f floorProbe = this->actor.world.pos;
         s32 floorBgId;
+        // The player and camera use only the authored yaw. Keep the planted
+        // blade on that same vertical axis even on a pitched placement.
+        this->actor.shape.rot.x = 0;
+        this->actor.shape.rot.z = 0;
         floorProbe.y += 40.0f;
         this->actor.floorHeight = BgCheck_EntityRaycastFloor5(play, &play->colCtx, &this->actor.floorPoly, &floorBgId,
                                                               &this->actor, &floorProbe);
@@ -198,9 +160,6 @@ void BgTokiSwd_Init(Actor* thisx, PlayState* play) {
 void BgTokiSwd_Destroy(Actor* thisx, PlayState* play) {
     BgTokiSwd* this = (BgTokiSwd*)thisx;
 
-    if (this->skipFadeFrame != 0) {
-        BgTokiSwd_ClearSkipFill(play);
-    }
     if (this->localCutscene != NULL) {
         // Actor teardown happens after the age-equipment handoff and after the
         // player is deleted. It must never request another age transition.
@@ -301,19 +260,15 @@ s32 BgTokiSwd_RelocateTimePedestalPlayer(PlayState* play, Player* player) {
     return false;
 }
 
-s32 BgTokiSwd_BeginTimePedestalArrival(PlayState* play, Player* player) {
-    if (play == NULL || player == NULL || player != GET_PLAYER(play)) {
+s32 BgTokiSwd_BeginTimePedestalArrival(PlayState* play, Player* player, s32* startMode) {
+    if (play == NULL || player == NULL || player != GET_PLAYER(play) || startMode == NULL) {
         return false;
     }
-    BgTokiSwd_ClearSkipFill(play);
-    sTimePedestalArrival.fillPlay = NULL;
     sTimePedestalArrival.play = NULL;
     sTimePedestalArrival.player = NULL;
     sTimePedestalArrival.subCamId = SUBCAM_NONE;
     sTimePedestalArrival.cameraAttempted = false;
     sTimePedestalArrival.cameraFrame = 0;
-    sTimePedestalArrival.skipFadeFrame = 0;
-    sTimePedestalArrival.fadeOutFrame = 0;
     if (!sTimePedestalArrival.pending) {
         return false;
     }
@@ -325,6 +280,12 @@ s32 BgTokiSwd_BeginTimePedestalArrival(PlayState* play, Player* player) {
         player->actor.shape.rot.y != sTimePedestalArrival.returnYaw ||
         memcmp(&player->actor.world.pos, &sTimePedestalArrival.returnPos, sizeof(Vec3f)) != 0) {
         return false;
+    }
+    // Story Skip lands in the normal standing pose at the saved floor point.
+    // Only a full ceremony owns a reveal camera and ceremonial hand model.
+    *startMode = sTimePedestalArrival.startMode;
+    if (*startMode == PLAYER_START_MODE_IDLE) {
+        return true;
     }
     sTimePedestalArrival.play = play;
     sTimePedestalArrival.player = player;
@@ -347,7 +308,7 @@ void BgTokiSwd_UpdateTimePedestalArrivalCamera(PlayState* play, Player* player) 
         s16 subCamId = sTimePedestalArrival.subCamId;
         if (subCamId == SUBCAM_NONE || Play_GetActiveCamId(play) != subCamId ||
             Play_CameraGetUID(play, subCamId) != sTimePedestalArrival.subCamUid ||
-            play->transitionTrigger != TRANS_TRIGGER_OFF || sTimePedestalArrival.skipFadeFrame != 0 ||
+            play->transitionTrigger != TRANS_TRIGGER_OFF ||
             sTimePedestalArrival.cameraFrame >= TIME_PEDESTAL_CAMERA_PULLBACK_FRAMES) {
             return;
         }
@@ -376,7 +337,7 @@ void BgTokiSwd_UpdateTimePedestalArrivalCamera(PlayState* play, Player* player) 
     }
     s16 subCamId = Play_CreateSubCamera(play);
     if (subCamId == SUBCAM_NONE) {
-        return; // Keep the animation and its skip usable if no camera is free.
+        return; // Continue the animation if no camera is free.
     }
     sTimePedestalArrival.subCamId = subCamId;
     sTimePedestalArrival.subCamUid = Play_CameraGetUID(play, subCamId);
@@ -388,33 +349,7 @@ void BgTokiSwd_UpdateTimePedestalArrivalCamera(PlayState* play, Player* player) 
     Letterbox_SetSizeTarget(0x20);
 }
 
-s32 BgTokiSwd_SkipTimePedestalArrival(PlayState* play, Player* player) {
-    if (!BgTokiSwd_IsTimePedestalArrival(play, player)) {
-        return false;
-    }
-    // Read only during the live player update, after GameState_ReqPadData.
-    // PadMgr consumes press edges each frame: a held departure B cannot skip
-    // arrival, while a release/repress during loading is a new valid edge.
-    // The arrival is the player's local exit movement, not a story cutscene.
-    // Keep the global story skip scoped to the departure ceremony above; only
-    // a fresh B edge skips this independent phase.
-    if (sTimePedestalArrival.skipFadeFrame == 0 && !CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
-        return false;
-    }
-    if (sTimePedestalArrival.skipFadeFrame < TIME_PEDESTAL_SKIP_FADE_FRAMES) {
-        sTimePedestalArrival.skipFadeFrame++;
-        BgTokiSwd_SetSkipFill(play, 255 * sTimePedestalArrival.skipFadeFrame / TIME_PEDESTAL_SKIP_FADE_FRAMES);
-        return -1; // Hold the current animation pose until the handoff is covered.
-    }
-    BgTokiSwd_SetSkipFill(play, 255);
-    return true;
-}
-
 s32 BgTokiSwd_EndTimePedestalArrival(PlayState* play, Player* player) {
-    if (play != NULL && player != NULL && player == GET_PLAYER(play) &&
-        (!play->state.running || play->transitionTrigger != TRANS_TRIGGER_OFF)) {
-        BgTokiSwd_ClearSkipFill(play);
-    }
     if (!BgTokiSwd_IsTimePedestalArrival(play, player)) {
         return false;
     }
@@ -437,10 +372,6 @@ s32 BgTokiSwd_EndTimePedestalArrival(PlayState* play, Player* player) {
         }
     }
     sTimePedestalArrival.subCamId = SUBCAM_NONE;
-    if (sTimePedestalArrival.skipFadeFrame != 0 && sTimePedestalArrival.fillPlay == play) {
-        sTimePedestalArrival.fadeOutFrame = TIME_PEDESTAL_SKIP_FADE_FRAMES;
-    }
-    sTimePedestalArrival.skipFadeFrame = 0;
     sTimePedestalArrival.play = NULL;
     sTimePedestalArrival.player = NULL;
     return true;
@@ -490,7 +421,8 @@ static BgTokiSwd* BgTokiSwd_GetLocalSwordHandoff(PlayState* play, Player* player
     }
     BgTokiSwd* pedestal = (BgTokiSwd*)actor;
     if (pedestal->localCutscene == NULL || play->csCtx.segment != pedestal->localCutscene ||
-        pedestal->localCutsceneFinished) {
+        (pedestal->localCutsceneFinished &&
+         (play->transitionTrigger != TRANS_TRIGGER_START || play->csCtx.linkAction == NULL))) {
         return NULL;
     }
     // The actor changes visibility when it receives the sword transfer. The
@@ -502,7 +434,15 @@ static BgTokiSwd* BgTokiSwd_GetLocalSwordHandoff(PlayState* play, Player* player
     return NULL;
 }
 
-s32 BgTokiSwd_HasLocalSwordHandoff(PlayState* play, Player* player) {
+s32 BgTokiSwd_ShouldHoldTimePedestalRoot(PlayState* play, Player* player) {
+    // Once the departure cue is cleared, there is no fresh root sample.
+    // Applying the reset base pose would undo the last sample in one tick.
+    if (sTimePedestalArrival.pending && play != NULL && player != NULL && player == GET_PLAYER(play) &&
+        play->sceneNum == sTimePedestalArrival.scene && play->roomCtx.curRoom.num == sTimePedestalArrival.room &&
+        play->transitionTrigger == TRANS_TRIGGER_START && play->csCtx.state == CS_STATE_UNSKIPPABLE_EXEC &&
+        play->csCtx.linkAction == NULL) {
+        return true;
+    }
     return BgTokiSwd_GetLocalSwordHandoff(play, player) != NULL;
 }
 
@@ -518,7 +458,7 @@ s32 BgTokiSwd_GetChildSwordPullFloor(PlayState* play, Player* player, f32* floor
     return true;
 }
 
-void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play) {
+void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play, u8 startMode) {
     Player* player = GET_PLAYER(play);
     if (!play->state.running || player == NULL || this->localCutsceneFinished ||
         play->transitionTrigger == TRANS_TRIGGER_START || play->csCtx.segment != this->localCutscene) {
@@ -535,8 +475,14 @@ void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play) {
     this->actor.parent = NULL;
     // Match the native terminal cutscene state without executing its destination
     // command, which would edit story flags and enter the Temple of Time.
+    // The Temple stops advancing the script but leaves the active player
+    // action running through its early white fade. Dropping it here freezes
+    // the raised knee and leaves the movement queue without a new sample.
+    if (startMode != PLAYER_START_MODE_IDLE || play->csCtx.state != CS_STATE_SKIPPABLE_EXEC ||
+        play->csCtx.linkAction == NULL || play->csCtx.linkAction->action != 0xC) {
+        play->csCtx.linkAction = NULL;
+    }
     play->csCtx.state = CS_STATE_UNSKIPPABLE_EXEC;
-    play->csCtx.linkAction = NULL;
     gSaveContext.cutsceneIndex = 0;
     gSaveContext.cutsceneTrigger = 0;
     gSaveContext.cutsceneTransitionControl = 1;
@@ -547,21 +493,17 @@ void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play) {
     gSaveContext.natureAmbienceId = NATURE_ID_DISABLED;
     SwitchAgeWithoutProgression();
     // SwitchAge's instant reload exposes the last camera image for the entire
-    // synchronous load. Finish a visible fade first, then fade back into the
-    // independent exit animation. Keep the safe respawn recorded above, but
-    // do not visibly snap Link back to his approach position during fade-out.
-    // The Temple uses its regular white transition for both completed and
-    // automatically skipped time travel. Only the optional local B skip has
-    // already covered the handoff with its separate short fade.
-    play->transitionType = this->skipFadeFrame != 0 ? TRANS_TYPE_FADE_WHITE_FAST : TRANS_TYPE_FADE_WHITE;
+    // synchronous load. Keep the outgoing pose visible through the Temple's
+    // white fade without moving the player back to the safe respawn point.
+    play->transitionType = TRANS_TYPE_FADE_WHITE;
     gSaveContext.nextTransitionType = play->transitionType;
     player->actor.world.pos = ceremonyPos;
     player->yaw = player->actor.shape.rot.y = ceremonyYaw;
     player->interactRangeActor = &this->actor;
-    // Both a completed and a manually skipped departure get their own arrival.
     // Keep the ordinary respawn contract; only its exact next spawn can consume
     // this visual continuation, before native story/rando start-mode hooks run.
     sTimePedestalArrival.pending = play->transitionTrigger == TRANS_TRIGGER_START && gSaveContext.respawnFlag == 1;
+    sTimePedestalArrival.startMode = startMode;
     sTimePedestalArrival.startPos = (Vec3f){ -1.0f, 69.0f, 20.0f };
     TimePedestalCutscene_TransformPoint(&sTimePedestalArrival.startPos, &this->actor.world.pos,
                                         this->actor.shape.rot.y);
@@ -588,12 +530,14 @@ void BgTokiSwd_FinishTimePedestal(BgTokiSwd* this, PlayState* play) {
 }
 
 void BgTokiSwd_TimePedestalCutscene(BgTokiSwd* this, PlayState* play) {
-    if (!play->state.running || GET_PLAYER(play) == NULL || this->localCutsceneFinished ||
-        play->transitionTrigger == TRANS_TRIGGER_START || play->csCtx.segment != this->localCutscene) {
-        if (this->skipFadeFrame != 0 && (!play->state.running || !this->localCutsceneFinished)) {
-            BgTokiSwd_ClearSkipFill(play);
-            this->skipFadeFrame = 0;
-        }
+    if (!play->state.running || GET_PLAYER(play) == NULL || play->csCtx.segment != this->localCutscene) {
+        return;
+    }
+    // Player_UpdateCommon can clear the offer every tick. Keep the matching
+    // sword available for the final hand pose while this transition owns it.
+    if (this->localCutsceneFinished
+            ? (play->transitionTrigger != TRANS_TRIGGER_START || play->csCtx.state != CS_STATE_UNSKIPPABLE_EXEC)
+            : play->transitionTrigger == TRANS_TRIGGER_START) {
         return;
     }
     if (play->csCtx.state != CS_STATE_IDLE) {
@@ -608,34 +552,22 @@ void BgTokiSwd_TimePedestalCutscene(BgTokiSwd* this, PlayState* play) {
         this->actor.parent = NULL;
     }
     GET_PLAYER(play)->interactRangeActor = &this->actor;
-
-    // Mirror the Temple terminator's automatic branch: after frame 20, enter
-    // its native white transition directly. An extra env-fill ramp here made
-    // every interaction flash when Story Skip was enabled. Do not invoke the
-    // story hook itself, which would award progression/items at this local prop.
-    if (this->localCutsceneStarted && play->csCtx.frames > 20 && play->csCtx.frames < this->ageSwapFrame &&
-        CVarGetInteger(CVAR_ENHANCEMENT("TimeSavers.SkipCutscene.Story"), IS_RANDO)) {
-        BgTokiSwd_FinishTimePedestal(this, play);
+    if (this->localCutsceneFinished) {
         return;
     }
 
-    // The separately requested local B shortcut retains its existing fade.
+    // As in normal Temple gameplay, only Story Skip can shorten the ceremony.
+    // Calling the story hook here would grant progression at the local prop.
     if (this->localCutsceneStarted && play->csCtx.frames > 20 && play->csCtx.frames < this->ageSwapFrame &&
-        (this->skipFadeFrame != 0 ||
-         (!play->envCtx.fillScreen && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)))) {
-        if (this->skipFadeFrame < TIME_PEDESTAL_SKIP_FADE_FRAMES) {
-            this->skipFadeFrame++;
-            BgTokiSwd_SetSkipFill(play, 255 * this->skipFadeFrame / TIME_PEDESTAL_SKIP_FADE_FRAMES);
-            return;
-        }
-        BgTokiSwd_FinishTimePedestal(this, play);
+        CVarGetInteger(CVAR_ENHANCEMENT("TimeSavers.SkipCutscene.Story"), IS_RANDO)) {
+        BgTokiSwd_FinishTimePedestal(this, play, PLAYER_START_MODE_IDLE);
         return;
     }
 
     if (this->localCutsceneStarted &&
         (play->csCtx.frames >= this->ageSwapFrame || play->csCtx.state == CS_STATE_UNSKIPPABLE_INIT ||
          play->csCtx.state == CS_STATE_IDLE)) {
-        BgTokiSwd_FinishTimePedestal(this, play);
+        BgTokiSwd_FinishTimePedestal(this, play, PLAYER_START_MODE_TIME_TRAVEL);
     }
 }
 
@@ -727,6 +659,7 @@ void BgTokiSwd_Draw(Actor* thisx, PlayState* play2) {
     BgTokiSwd* this = (BgTokiSwd*)thisx;
     s32 pad[3];
     Gfx* selectedSword = NULL;
+    Vec3f plantedAxis = { 0 };
 
     // Do not draw the Master Sword in the pedestal if the player has not found it yet
     if (this->actor.params != BG_TOKI_SWD_TIME_PEDESTAL && IS_RANDO &&
@@ -742,17 +675,18 @@ void BgTokiSwd_Draw(Actor* thisx, PlayState* play2) {
     func_8002EBCC(&this->actor, play, 0);
 
     if (this->actor.params == BG_TOKI_SWD_TIME_PEDESTAL) {
-        selectedSword = CustomEquipment_GetTimePedestalSwordDL();
+        selectedSword = CustomEquipment_GetTimePedestalSwordDL(&plantedAxis);
     }
     Matrix_Push();
     if (selectedSword != NULL) {
-        // Weapon pieces are authored at Link's 0.01 scale with their grip at
-        // the origin and blade along +X. The actor uses 0.025, with a 20-unit
-        // shape offset. Place the grip 40 units above the pedestal anchor and
-        // turn the blade down without importing a hand or changing collision.
+        // Map the weapon's +X to world down at 0.01 scale. Remove any known
+        // grip offset in model space before the turn, including for its aura.
         Matrix_Translate(0.0f, 800.0f, 0.0f, MTXMODE_APPLY);
         Matrix_Scale(0.4f, 0.4f, 0.4f, MTXMODE_APPLY);
         Matrix_RotateZ(-M_PI / 2.0f, MTXMODE_APPLY);
+        if (plantedAxis.y != 0.0f || plantedAxis.z != 0.0f) {
+            Matrix_Translate(0.0f, -plantedAxis.y, -plantedAxis.z, MTXMODE_APPLY);
+        }
     }
 
     gSPSegment(POLY_OPA_DISP++, 0x08,

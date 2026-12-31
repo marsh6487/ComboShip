@@ -5,6 +5,7 @@
  */
 
 #include "z_en_wiz_fire.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "overlays/actors/ovl_En_Wiz/z_en_wiz.h"
 #include "objects/object_wiz/object_wiz.h"
 
@@ -775,6 +776,12 @@ void EnWizFire_Draw(Actor* thisx, PlayState* play2) {
         f32 scale = this->actor.scale.x - (i * -0.0019f);
 
         if (scale > 0.0f) {
+            if (i == this->lowestUsedIndex) {
+                Vec3f center = this->magicProjectilePos[i];
+                center.y += this->actor.shape.yOffset;
+                FieldEmitter_Write(play, FIELD_EMITTER_MAGIC, center, NULL, this->isIceType ? FIELD_FROST : FIELD_FLAME,
+                                   215, 1.f - i * .095f);
+            }
             if (!this->isIceType) {
                 gDPSetPrimColor(POLY_XLU_DISP++, 0, 0, 255, 255 - (i * 25), 0, 255 - (i * 25));
                 gDPSetEnvColor(POLY_XLU_DISP++, 255 - (i * 25), 0, 0, 0);

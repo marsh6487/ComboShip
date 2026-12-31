@@ -184,6 +184,7 @@ static uint32_t sSm64LocalTicks;
 //   sMarioHealthPersist — Mario's HP carried across scene-change recreates (-1 = start full)
 static s16 sMarioLinkMirrorHP = -1;
 static s16 sMarioHealthPersist = -1;
+static s16 sMarioHurtCooldown;
 // Accumulated OOT heal (in quarter-hearts) fed by Health_ChangeBy via
 // Sm64Mario_QueueOotHeal. Drained into a libsm64 heal each Mario update so heart
 // pickups / heart CONTAINERS / fairies / potions reliably heal Mario, even when
@@ -581,6 +582,7 @@ s32 Sm64Mario_Init(PlayState* play, Player* player) {
     // (surface_collision.c:140) accepts any surface whose height <= y + 78.
     if (p_sm64_mario_create) {
         sSm64LocalTicks = 0;
+        sMarioHurtCooldown = 0;
         sSm64MarioId = p_sm64_mario_create(player->actor.world.pos.x * SM64_WORLD_SCALE,
                                            player->actor.world.pos.y * SM64_WORLD_SCALE,
                                            player->actor.world.pos.z * SM64_WORLD_SCALE);
@@ -1127,6 +1129,7 @@ void Sm64Mario_Update(PlayState* play, Player* player) {
         // Step 4 — create Mario (OOT pos scaled into libsm64 world).
         if (p_sm64_mario_create) {
             sSm64LocalTicks = 0;
+            sMarioHurtCooldown = 0;
             sSm64MarioId = p_sm64_mario_create(player->actor.world.pos.x * SM64_WORLD_SCALE,
                                                player->actor.world.pos.y * SM64_WORLD_SCALE,
                                                player->actor.world.pos.z * SM64_WORLD_SCALE);
@@ -2493,6 +2496,10 @@ void Sm64Mario_InterceptDamage(PlayState* play, Player* player) {
         return;
 
     u8 pendingDamage = player->actor.colChkInfo.damage;
+    // Actor-driven impacts can bypass AC_HIT (including fire projectiles).
+    const bool queuedImpact = player->knockbackType != 0;
+    if (queuedImpact && !pendingDamage)
+        pendingDamage = player->knockbackDamage;
     s32 hadAcHit = (player->cylinder.base.acFlags & AC_HIT) != 0;
 
     // Metal Cap → total invulnerability (SM64 Metal Mario shrugs off every hit).
@@ -2504,7 +2511,6 @@ void Sm64Mario_InterceptDamage(PlayState* play, Player* player) {
     // per hit; without this an enemy/boss that keeps overlapping Link's bumper
     // would drain several segments in a few frames (instant death). 40 frames
     // ~= 0.66s, similar to SM64's post-hit i-frames.
-    static s16 sMarioHurtCooldown = 0;
     if (sMarioHurtCooldown > 0) {
         sMarioHurtCooldown--;
     }
@@ -2534,7 +2540,7 @@ void Sm64Mario_InterceptDamage(PlayState* play, Player* player) {
         // fall back to Link's own position (knockback then defaults forward).
         // Note: Collider.ac is already `struct Actor*` (z64collision_check.h:15).
         Vec3f src = player->actor.world.pos;
-        if (player->cylinder.base.ac != NULL) {
+        if (hadAcHit && player->cylinder.base.ac != NULL) {
             src = player->cylinder.base.ac->world.pos;
         }
         // Independent Mario health: every enemy/hazard hit removes exactly ONE
@@ -2553,9 +2559,10 @@ void Sm64Mario_InterceptDamage(PlayState* play, Player* player) {
         if (p_sm64_set_mario_action) {
             u32 react = 0;
             switch (player->actor.colChkInfo.acHitEffect) {
-                case 1: // fire
-                    react =
-                        (sSm64OutState.action & SM64_ACT_FLAG_AIR) ? SM64_ACT_BURNING_JUMP : SM64_ACT_BURNING_GROUND;
+                case 1:
+                    // One enemy hit takes one wedge. Burning actions run their
+                    // own sustained damage and bypass our per-hit cooldown.
+                    // Keep libsm64's ordinary directional knockback and recovery.
                     break;
                 case 2:
                     react = SM64_ACT_SHIVERING;
@@ -2600,6 +2607,12 @@ void Sm64Mario_InterceptDamage(PlayState* play, Player* player) {
     player->cylinder.base.acFlags &= ~AC_HIT;
     player->actor.colChkInfo.damage = 0;
     player->actor.colChkInfo.damageEffect = 0;
+    player->actor.colChkInfo.acHitEffect = 0;
+    player->knockbackType = 0;
+    player->knockbackDamage = 0;
+    // A native burn timer must not repeatedly damage the shadow player or
+    // run its hit animation while Mario owns movement.
+    player->bodyIsBurning = false;
 }
 
 void Sm64Mario_ScrubDamageState(PlayState* play, Player* player) {

@@ -10,6 +10,12 @@
 #include "objects/object_dekunuts/object_dekunuts.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 
+#ifdef COMBO_BUILD
+#include "meadow_scrub_visibility.h"
+#include "soh/ResourceManagerHelpers.h"
+#include <libultraship/bridge/consolevariablebridge.h>
+#endif
+
 #define FLAGS (ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE)
 
 #define DEKUNUTS_FLOWER 10
@@ -526,12 +532,39 @@ s32 EnDekunuts_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec
     return false;
 }
 
+#ifdef COMBO_BUILD
+static bool EnDekunuts_HiddenInMeadow(EnDekunuts* this, PlayState* play) {
+    const Actor* actor = &this->actor;
+    // Wait also handles the rising animation. Only the stationary first frame has the tested bounds.
+    if (play->sceneNum != SCENE_SACRED_FOREST_MEADOW || !LINK_IS_CHILD ||
+        (gSaveContext.sceneLayer != SCENE_LAYER_CHILD_DAY && gSaveContext.sceneLayer != SCENE_LAYER_CHILD_NIGHT) ||
+        play->roomCtx.curRoom.num != 0 || actor->room != 0 || actor->params != 0 ||
+        this->actionFunc != EnDekunuts_Wait || this->skelAnime.playSpeed != 0.0f || this->skelAnime.curFrame != 0.0f ||
+        actor->isTargeted || !(actor->xzDistToPlayer > 520.0f) || (this->collider.base.acFlags & (AC_ON | AC_HIT)) ||
+        actor->scale.x != 0.01f || actor->scale.y != 0.01f || actor->scale.z != 0.01f || actor->shape.rot.x ||
+        actor->shape.rot.z || actor->shape.yOffset != 0.0f) {
+        return false;
+    }
+    return CVarGetInteger(CVAR_ENHANCEMENT("MeadowScrubOcclusion"), 0) && ResourceMgr_IsAltAssetsEnabled() &&
+           gSaveContext.gameMode == GAMEMODE_NORMAL && play->activeCamera == CAM_ID_MAIN &&
+           play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF &&
+           !play->pauseCtx.state && !gSaveContext.cutsceneTrigger && GET_PLAYER(play) && !Play_InCsMode(play) &&
+           MeadowScrub_IsOccluded(play->colCtx.colHeader, &play->view.eye, &actor->world.pos);
+}
+#endif
+
 void EnDekunuts_Draw(Actor* thisx, PlayState* play) {
     EnDekunuts* this = (EnDekunuts*)thisx;
 
     if (this->actor.params == DEKUNUTS_FLOWER) {
         Gfx_DrawDListOpa(play, gDekuNutsFlowerDL);
     } else {
+#ifdef COMBO_BUILD
+        // Skip only the opaque body. Focus, collision and attack timers remain in Update.
+        if (EnDekunuts_HiddenInMeadow(this, play)) {
+            return;
+        }
+#endif
         SkelAnime_DrawSkeletonOpa(play, &this->skelAnime, EnDekunuts_OverrideLimbDraw, NULL, this);
     }
 }
