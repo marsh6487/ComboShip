@@ -5,6 +5,7 @@
 #include "CurrentSeasonHudTexture.h"
 #include "HudLayoutGeometry.h"
 #include "HudLayoutNative.h"
+#include "NotificationBannerState.h"
 #include "HudLayoutPreview.h"
 #include <array>
 #include <fast/Fast3dGui.h>
@@ -38,8 +39,10 @@ class Editor {
     using CanEdit = bool (*)();
     using GetSeason = int (*)();
 
-    Editor(DescribeElement describe, CanEdit canEdit, GetSeason getSeason)
-        : mDescribe(describe), mCanEdit(canEdit), mGetSeason(getSeason) {
+    Editor(DescribeElement describe, CanEdit canEdit, GetSeason getSeason, int host, const char* notificationPosition,
+           const char* notificationSize)
+        : mDescribe(describe), mCanEdit(canEdit), mGetSeason(getSeason), mHost(host),
+          mNotificationPosition(notificationPosition), mNotificationSize(notificationSize) {
     }
 
     bool IsEditing() const {
@@ -234,7 +237,8 @@ class Editor {
 
         Elements entries;
         for (int i = 0; i < HUD_LAYOUT_COUNT; ++i) {
-            if (i != HUD_LAYOUT_CURRENT_SEASON) {
+            if (i != HUD_LAYOUT_CURRENT_SEASON && i != HUD_LAYOUT_MUSIC_NOTIFICATION &&
+                i != HUD_LAYOUT_ITEM_NOTIFICATION) {
                 entries[i] = mDescribe(static_cast<HudLayoutId>(i), mLive[i] ? &*mLive[i] : nullptr);
             }
         }
@@ -256,6 +260,25 @@ class Editor {
                            seasonPlacement->offsetX, seasonPlacement->offsetY, 0,
                            Season::Width(seasonStyle) / bounds.width,
                            Season::Height(seasonStyle, seasonDisplay) / bounds.height } };
+        }
+        const int corner = std::clamp(CVarGetInteger(mNotificationPosition, 3), 0, 3);
+        const auto nativeClip = transform->ToNative(clip);
+        for (auto kind : { ComboNotification::Kind::Music, ComboNotification::Kind::Item }) {
+            const bool music = kind == ComboNotification::Kind::Music;
+            const auto notification = ComboNotification::Place(
+                clip.x, clip.y, clip.width, clip.height, ComboNotification::Corner(corner, kind),
+                CVarGetFloat(mNotificationSize, 1.8f), CVarGetInteger(ComboNotification::OffsetX(mHost, kind), 0),
+                CVarGetInteger(ComboNotification::OffsetY(mHost, kind), 0), kind);
+            const auto notificationBounds =
+                transform->ToNative({ notification.x, notification.y, notification.width, notification.height });
+            if (notificationBounds.IsValid()) {
+                entries[music ? HUD_LAYOUT_MUSIC_NOTIFICATION : HUD_LAYOUT_ITEM_NOTIFICATION] =
+                    Element{ music ? "Soundtrack notification" : "Item notifications",
+                             notificationBounds,
+                             { ComboNotification::OffsetX(mHost, kind), ComboNotification::OffsetY(mHost, kind),
+                               nullptr, notification.offsetX, notification.offsetY, 0, 1000.f / nativeClip.width,
+                               1000.f / nativeClip.height } };
+            }
         }
         if (mFocus != HUD_LAYOUT_COUNT && !entries[mFocus]) {
             mFocus = HUD_LAYOUT_COUNT;
@@ -325,6 +348,20 @@ class Editor {
                     Season::DrawInBounds(draw, box, season, ImGui::GetTime() + Season::kEntranceSeconds, seasonDisplay,
                                          texture);
                 }
+            } else if (i == HUD_LAYOUT_MUSIC_NOTIFICATION || i == HUD_LAYOUT_ITEM_NOTIFICATION) {
+                const bool music = i == HUD_LAYOUT_MUSIC_NOTIFICATION;
+                const int rows = music ? 1 : 2;
+                const float gap = music ? 0.f : box.height * 5.f / 145.f;
+                const float h = (box.height - gap) / rows;
+                const auto accent = music ? IM_COL32(169, 231, 235, 255) : IM_COL32(245, 209, 155, 255);
+                for (int row = 0; row < rows; ++row) {
+                    const float y = box.y + row * (h + gap);
+                    draw->AddRectFilledMultiColor({ box.x, y }, { box.Right(), y + h }, IM_COL32(7, 12, 16, 235),
+                                                  IM_COL32(7, 12, 16, 0), IM_COL32(7, 12, 16, 0),
+                                                  IM_COL32(7, 12, 16, 235));
+                    draw->AddRectFilled({ box.x, y + 6 }, { box.x + 2, y + h - 6 }, accent);
+                    draw->AddText({ box.x + 12, y + h * .35f }, accent, music ? "Scene soundtrack" : "Item acquired");
+                }
             } else if (sample) {
                 DrawPreview(*draw, static_cast<HudLayoutId>(i), box);
             }
@@ -341,6 +378,9 @@ class Editor {
     DescribeElement mDescribe;
     CanEdit mCanEdit;
     GetSeason mGetSeason;
+    int mHost;
+    const char* mNotificationPosition;
+    const char* mNotificationSize;
     std::weak_ptr<Fast::Fast3dGui> mGui;
     std::weak_ptr<Ship::Window> mWindow;
     std::weak_ptr<Ship::ControlDeck> mDeck;

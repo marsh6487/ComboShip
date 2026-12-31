@@ -137,7 +137,10 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             names.insert(names.index("Interpreter::GfxSpTri1"), "ZoraCosmeticLayer")
         names.insert(names.index("Interpreter::GfxSpTri1"), "Interpreter::GfxDpSetTextureImage")
         # Destructor name needs the same parser, with its tilde included.
-        generated = "namespace Fast {\nconstexpr size_t MAX_TRI_BUFFER = 256;\nstatic constexpr float N64_PRIM_DEPTH_MAX = 32767.0f;\n" + helpers
+        # Preserve the real dynamic-sky helper used by the extracted field-grass handler.
+        # Older baseline refs do not contain that command and must remain compilable.
+        generated = '#include "fast/FieldSky.h"\n' if "FieldSky::Build(" in source else ""
+        generated += "namespace Fast {\nconstexpr size_t MAX_TRI_BUFFER = 256;\nstatic constexpr float N64_PRIM_DEPTH_MAX = 32767.0f;\n" + helpers
         explicit_dispatch = "(*GfxOpcodeHandlerFunc)(Interpreter*" in source
         generated += "static std::weak_ptr<Interpreter> mInstance;\n"
         generated += re.search(r"typedef bool \(\*GfxOpcodeHandlerFunc\).*?;", source).group(0) + "\n"

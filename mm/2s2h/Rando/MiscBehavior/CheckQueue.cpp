@@ -105,9 +105,12 @@ bool Rando::MiscBehavior::SendForeignCheck(RandoCheckId rc, bool playPickup, boo
         MMAnchor_BroadcastCrossItem((int)it->second.itemGame, it->second.itemName.c_str(), checkName.c_str());
         // A trap latches under its disguise's tier, not its own; never name a trap's toast with it.
         const char* resolved = it->second.trap ? nullptr : Rando::ComboForeignLatchedName(rc);
-        Notification::Emit(
-            { .message = "You found",
-              .suffix = ComboRando::ShownForeignName(it->second, resolved) + BankRewardSourceSuffix(rc) });
+        Notification::Emit({ .message = "You found",
+                             .suffix = ComboRando::ShownForeignName(it->second, resolved) + BankRewardSourceSuffix(rc),
+                             .kind = it->second.trap ? ComboNotification::Kind::Generic : ComboNotification::Kind::Item,
+                             .icon = it->second.trap ? ComboNotification::Icon{}
+                                                     : Notification::IconForName((int)it->second.itemGame, resolved,
+                                                                                 it->second.itemName.c_str()) });
         SPDLOG_INFO("[ComboShip] MM delivered foreign item '{}' to OOT (from check '{}')", it->second.itemName,
                     checkName);
     } else {
@@ -455,6 +458,9 @@ void Rando::MiscBehavior::CheckQueue() {
                                     .itemIcon = Rando::StaticData::GetIconTexturePath(randoItemId),
                                     .message = prefix,
                                     .suffix = message + BankRewardSourceSuffix((RandoCheckId)CUSTOM_ITEM_PARAM),
+                                    .kind = randoItemId == RI_TRAP ? ComboNotification::Kind::Generic
+                                                                   : ComboNotification::Kind::Item,
+                                    .icon = Notification::IconForItem(randoItemId),
                                 });
                             }
                         }

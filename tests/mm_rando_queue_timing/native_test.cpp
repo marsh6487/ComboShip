@@ -8,6 +8,7 @@
 #include "2s2h/Rando/MiscBehavior/MiscBehavior.h"
 #include "2s2h/Rando/ItemReceiptText.h"
 #include "hud/PickupCounter.h"
+#include "hud/NotificationBannerState.h"
 #include "hud/WorldCardRange.h"
 #include "rando/SoloEntranceMmOverworld.h"
 #include "mods/items/logic/adult_link_render.h"
@@ -57,7 +58,8 @@ void CustomItem00_Update(Actor*,PlayState*);
 // Notification is an external UI boundary; native queue/events/save/actor types
 // remain the real production types. This minimal Options mirrors used fields.
 namespace Notification {
-struct Options {const char* itemIcon=nullptr; std::string message,suffix;};
+struct Options {const char* itemIcon=nullptr; std::string message,suffix; ComboNotification::Kind kind = ComboNotification::Kind::Generic; ComboNotification::Icon icon;};
+ComboNotification::Icon IconForItem(int id) { return {std::to_string(id),1}; }
 void Emit(Options) { ++notifications; }
 }
 extern "C" {

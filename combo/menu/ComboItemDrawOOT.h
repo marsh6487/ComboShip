@@ -1333,6 +1333,15 @@ static int32_t OOT_FillItemIconInfo(RandomizerGet rg, CwItemIconInfo* out, bool 
     return 1;
 }
 
+extern "C" int32_t OOT_GetReceiptIconInfoById(int32_t id, CwItemIconInfo* out) {
+    if (!out || id <= RG_NONE || id >= RG_MAX || id == RG_COMBO_FOREIGN || id == RG_HINT || id == RG_SOLD_OUT)
+        return 0;
+    *out = {};
+    try {
+        return OOT_FillItemIconInfo(static_cast<RandomizerGet>(id), out, false);
+    } catch (...) { return 0; }
+}
+
 extern "C" COMBO_EXPORT int32_t OOT_GetItemIconInfo(const char* itemName, CwItemIconInfo* out) {
     ItemGrantAudit::Scope itemGrantAuditScope("OOT preview-IconInfo", -1, -1, true);
     try {

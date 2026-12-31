@@ -104,8 +104,6 @@ int main() {
                                             "Stats##Soh",
                                             "Item Tracker",
                                             "Check Tracker##MM",
-                                            "Notifications Window",
-                                            "Notifications Window##MM",
                                             "Additional Timers",
                                             "Display Overlay",
                                             "Input Viewer",
@@ -125,7 +123,7 @@ int main() {
                                               "OoT Song Event Markers",
                                               "MM Song Event Markers",
                                               "OoT Pickup Counter",
-                                              "MM Pickup Counter" };
+                                              "MM Pickup Counter", "Notifications Window", "Notifications Window##MM" };
   for (const auto &group : {passive, settings, recovery})
     for (const auto &name : group)
       gui->mGuiWindows[name] = std::make_shared<Ship::GuiWindow>();

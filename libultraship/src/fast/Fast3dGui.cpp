@@ -444,7 +444,7 @@ void Fast3dGui::DrawGame() {
         ImGui::SetCursorPos(pos);
         ImGui::Image(reinterpret_cast<ImTextureID>(fb), size);
     }
-    if (mGameImageOverlay) {
+    {
         GameImage image{};
         const auto& render = interpreter->mCurDimensions;
         if (render.width && render.height) {
@@ -458,7 +458,9 @@ void Fast3dGui::DrawGame() {
                 image = { mainPos, { mainPos.x + viewport.width, mainPos.y + viewport.height }, aspect };
             }
         }
-        mGameImageOverlay(mGameImageOverlayOwner, image);
+        mLastGameImage = image;
+        if (mGameImageOverlay)
+            mGameImageOverlay(mGameImageOverlayOwner, image);
     }
 
     ImGui::End();

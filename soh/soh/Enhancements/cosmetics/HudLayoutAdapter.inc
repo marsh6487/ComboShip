@@ -293,8 +293,12 @@ std::optional<Element> DescribeOotHud(HudLayoutId id, const Rect* live) {
 }
 
 Editor& GetOotHudLayoutEditor() {
-    static Editor editor{ DescribeOotHud, CanEditOotHudLayout,
-                          [] { return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1; } };
+    static Editor editor{ DescribeOotHud,
+                          CanEditOotHudLayout,
+                          [] { return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1; },
+                          0,
+                          CVAR_SETTING("Notifications.Position"),
+                          CVAR_SETTING("Notifications.Size") };
     return editor;
 }
 } // namespace

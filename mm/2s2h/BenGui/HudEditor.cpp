@@ -311,9 +311,14 @@ bool CanEditLayout() {
 } // namespace
 
 Combo::HudLayout::Editor& MmHudLayout_GetEditor() {
-    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout, [] {
-                                               return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1;
-                                           } };
+    static Combo::HudLayout::Editor editor{ DescribeLayoutElement,
+                                            CanEditLayout,
+                                            [] {
+                                                return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1;
+                                            },
+                                            1,
+                                            "gNotifications.Position",
+                                            "gNotifications.Size" };
     return editor;
 }
 

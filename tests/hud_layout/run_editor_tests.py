@@ -43,3 +43,8 @@ with tempfile.TemporaryDirectory(prefix="hud-editor-") as directory:
     subprocess.run([cxx, *flags, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                     "-fno-pie", "-no-pie", ROOT / "tests/hud_layout/editor_test.cpp", *objects, "-o", binary], check=True)
     subprocess.run([binary], check=True)
+    banner = work / "notification_draw"
+    subprocess.run([cxx, *flags, "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    "-fno-pie", "-no-pie", ROOT / "tests/notification_banners/draw_test.cpp", *objects,
+                    "-o", banner], check=True)
+    subprocess.run([banner], check=True)

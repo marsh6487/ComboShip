@@ -164,6 +164,8 @@ void Rando::GiveItem(RandoItemId randoItemId, RandoCheckId randoCheckId) {
                 .message = "You found",
                 .suffix = Rando::StaticData::GetItemName(randoItemId, true, randoCheckId) +
                           Rando::MiscBehavior::BankRewardSourceSuffix(randoCheckId),
+                .kind = randoItemId == RI_TRAP ? ComboNotification::Kind::Generic : ComboNotification::Kind::Item,
+                .icon = Notification::IconForItem(randoItemId),
             });
         }
     }

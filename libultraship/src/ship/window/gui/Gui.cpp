@@ -217,6 +217,9 @@ static bool GuiWindowAllowedWhenUiHidden(const std::string& name, bool menuVisib
         // Their shared draw code still enforces gameplay, discovery and visibility rules.
         return true;
     }
+    if (name == "Notifications Window" || name == "Notifications Window##MM") {
+        return true; // The window filters out generic notices itself.
+    }
     if (name == "OoT Pickup Counter" || name == "MM Pickup Counter") {
         return true; // Transient consumable receipts, independently enabled.
     }

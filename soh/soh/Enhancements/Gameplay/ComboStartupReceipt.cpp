@@ -6,6 +6,7 @@
 #include "soh/ShipInit.hpp"
 #include "soh/SaveManager.h"
 #include "soh/Notification/Notification.h"
+#include "soh/SohGui/ImGuiUtils.h"
 #include "soh/Enhancements/custom-message/CustomMessageManager.h"
 #include "soh/Enhancements/enhancementTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
@@ -237,7 +238,15 @@ void Visible() {
     sVisible = true;
     // Notifications use the default ImGui font, whose glyph range excludes an em dash.
     Notification::Emit(
-        { .message = "You received", .suffix = std::string(sReceipt.displayName) + " - " + CW_STARTUP_SOURCE });
+        { .itemIcon =
+              sReceipt.itemGame == 0 && sReceipt.modIndex == MOD_NONE ? GetTextureForItemId(sReceipt.itemId) : nullptr,
+          .message = "You received",
+          .suffix = std::string(sReceipt.displayName) + " - " + CW_STARTUP_SOURCE,
+          .kind = sReceipt.trap ? ComboNotification::Kind::Generic : ComboNotification::Kind::Item,
+          .icon = sReceipt.trap ? ComboNotification::Icon{}
+                                : (sReceipt.itemGame == 0 && sReceipt.modIndex == MOD_RANDOMIZER
+                                       ? Notification::IconForItem(sReceipt.getItemId)
+                                       : Notification::IconForName(sReceipt.itemGame, sReceipt.itemName)) });
     RetryAck();
 }
 void TextStarted(PlayState* play, const GetItemEntry* entry) {

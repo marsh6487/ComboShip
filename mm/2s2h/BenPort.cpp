@@ -5864,7 +5864,10 @@ extern "C" COMBO_EXPORT int MM_BossWarpRewardReady(int slot) {
 }
 
 extern "C" COMBO_EXPORT void MM_ShowBossWarpReward(const char* itemName) {
-    Notification::Emit({ .message = "Dungeon reward", .suffix = itemName });
+    Notification::Emit({ .message = "Dungeon reward",
+                         .suffix = itemName,
+                         .kind = ComboNotification::Kind::Item,
+                         .icon = Notification::IconForName(-1, itemName) });
 }
 
 // The peer's half of a shared item (OoT obtained it): grant only, never share back.

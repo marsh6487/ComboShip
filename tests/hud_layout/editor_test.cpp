@@ -19,6 +19,10 @@ static void CVarSetInteger(const char* key, int value) {
 
 #include "combo/hud/CurrentSeasonHudControls.h"
 #include "combo/hud/HudLayoutPreview.h"
+#include "combo/hud/NotificationBannerState.h"
+static float CVarGetFloat(const char* key, float fallback) {
+    return settings.count(key) ? static_cast<float>(settings.at(key)) : fallback;
+}
 
 namespace Fast {
 struct Fast3dGui;
@@ -111,6 +115,7 @@ struct Interpreter {
 struct Fast3dGui {
 #include "registration.inc"
     std::weak_ptr<Interpreter> mInterpreter;
+    GameImage mLastGameImage{};
     void* mGameImageOverlayOwner = nullptr;
     GameImageOverlay mGameImageOverlay = nullptr;
     Ship::Menu menu;
@@ -164,7 +169,7 @@ int main() {
     const auto renderer = std::make_shared<Fast::Interpreter>();
     gui->mInterpreter = renderer;
     static bool canEdit = true;
-    Editor editor{ Describe, [] { return canEdit; }, [] { return 1; } };
+    Editor editor{ Describe, [] { return canEdit; }, [] { return 1; }, 0, "Notifications.Position", "Notifications.Size" };
     bool showSeasonControls = false;
 
     const auto frame = [&](float x, float y, bool down) {
@@ -232,6 +237,21 @@ int main() {
         checkStopped();
     }
 
+    // Two independently saved notification positions, with samples even when no receipt is active.
+    settings["Notifications.Position"] = 0;
+    start();
+    using namespace ComboNotification;
+    const auto music = Place(80, 48, 1280, 720, Corner(0, Kind::Music), 1.8f, 0, 0, Kind::Music);
+    const auto items = Place(80, 48, 1280, 720, Corner(0, Kind::Item), 1.8f, 0, 0, Kind::Item);
+    drag(music.x + music.width / 2, music.y + music.height / 2, 64, -36);
+    REQUIRE(settings.at(OffsetX(0, Kind::Music)) == 50 && settings.at(OffsetY(0, Kind::Music)) == -50);
+    REQUIRE(!settings.count(OffsetX(0, Kind::Item)));
+    drag(items.x + items.width / 2, items.y + items.height / 2, 128, 72);
+    REQUIRE(settings.at(OffsetX(0, Kind::Item)) == 100 && settings.at(OffsetY(0, Kind::Item)) == 100);
+    REQUIRE(settings.at(OffsetX(0, Kind::Music)) == 50 && settings.at(OffsetY(0, Kind::Music)) == -50);
+    click(840, 70);
+    checkStopped();
+    settings["Notifications.Position"] = 3;
     // The travel version has an independent anchor and drag settings; switching
     // to the original animation must not relocate that user's old layout.
     settings[Season::kStyleCvar] = static_cast<int>(Season::Style::Travel);
