@@ -79,6 +79,7 @@ void gSPFieldGrass(unsigned, unsigned command, unsigned arg, unsigned value) {
 int hregs[100]{};
 #define HREG(i) hregs[i]
 std::vector<std::string> events;
+std::vector<bool> dynamicMoonCalls;
 int FrameTiming_BeginSpan() {
     return 0;
 }
@@ -89,8 +90,9 @@ template <class... Args> void Environment_UpdateSkybox(Args...) {
 template <class... Args> void SkyboxDraw_Draw(Args...) {
     events.push_back("skybox");
 }
-void Environment_DrawSunAndMoon(PlayState*) {
+void Environment_DrawSunAndMoon(PlayState*, bool dynamicMoon) {
     events.push_back("sun");
+    dynamicMoonCalls.push_back(dynamicMoon);
 }
 void GameInteractor_ExecuteOnPlayDrawSkyGradient(void*) {
     events.push_back("gradient");
@@ -111,7 +113,17 @@ int main() {
     auto draw = [&] {
         events.clear();
         packets.clear();
+        dynamicMoonCalls.clear();
         DrawNativeSkyPhase(&play);
+        // A native moon replacement may be requested only when the overlay was
+        // actually submitted. Otherwise the native moon must remain the fallback.
+        const bool nativeSunMoon = !play.envCtx.sunMoonDisabled && (hregs[80] != 10 || (hregs[90] & 2));
+        if (!nativeSunMoon) {
+            assert(dynamicMoonCalls.empty());
+        } else {
+            assert(dynamicMoonCalls.size() == 1);
+            assert(dynamicMoonCalls.front() == !packets.empty());
+        }
     };
     draw();
     assert(events == native && packets.empty());
@@ -158,6 +170,13 @@ int main() {
     draw();
     assert(packets.empty());
     play.skyboxId = SKYBOX_NORMAL_SKY;
+    hregs[80] = 10;
+    draw();
+    assert(packets.empty() && dynamicMoonCalls.empty());
+    hregs[90] = 2;
+    draw();
+    assert(packets.empty() && dynamicMoonCalls.size() == 1 && !dynamicMoonCalls.front());
+    hregs[80] = hregs[90] = 0;
     play.envCtx.sunMoonDisabled = true;
     draw();
     assert(packets.empty());

@@ -5,6 +5,12 @@
 #include <limits>
 #include <stack>
 #include <unordered_set>
+// The extracted production image-signature guard uses the host module query.
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #define SPDLOG_TRACE(...) ((void)0)
 #define SPDLOG_ERROR(...) ((void)0)
 #include "autumn_scene_vertex_contract.inc"
