@@ -24,7 +24,7 @@ def draw_flow(source, function, begin, end, bridge):
     body = re.sub(r'/\*.*?\*/|//[^\n]*|^\s*#[^\n]*', '', body, flags=re.S | re.M)
     # These are parser-only names; the retained control flow still uses the original body.
     types = ('PlayState FrameTimingSpan GraphicsContext Lights Vec3f u32 u16 u8 s32 s16 f32 bool Gfx View Mtx '
-             'OotUiDrawScope EnvLightSettings')
+             'OotUiDrawScope EnvLightSettings Color_RGB8')
     parsed = c_parser.CParser().parse('typedef int ' + ', '.join(types.split()) + ';\n' + body)
     draw = parsed.ext[-1]
     calls = {begin, end, bridge, "Camera_Update"}

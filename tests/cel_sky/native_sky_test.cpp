@@ -3,20 +3,164 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include <cassert>
+#include <cstdint>
+#include "combo/render/FieldSkyHost.h"
 struct GraphicsContext {};
-struct Vec3f {float x,y,z;};
-struct PlayState {int skyboxId=1;struct {bool skyboxDisabled=false,sunMoonDisabled=false;int skyboxBlend=0;} envCtx;struct{int unk_140=0;} skyboxCtx;struct{Vec3f eye{};}view;};
-constexpr int SKYBOX_NORMAL_SKY=1,SKYBOX_UNSET_1D=29,SKYBOX_CUTSCENE_MAP=2;
+struct Vec3f {
+    float x, y, z;
+};
+using u32 = uint32_t;
+struct Color_RGB8 {
+    uint8_t r, g, b;
+};
+struct Camera {
+    unsigned unk_14C = 0;
+};
+struct PlayState {
+    int skyboxId = 1;
+    struct {
+        bool skyboxDisabled = false, sunMoonDisabled = false, indoors = false;
+        int skyboxBlend = 0;
+        unsigned unk_EE[3] = {};
+    } envCtx;
+    struct {
+        int unk_140 = 0;
+    } skyboxCtx;
+    struct {
+        Vec3f eye{};
+    } view;
+    struct {
+        int state = 0;
+    } csCtx;
+    Camera camera;
+    unsigned gameplayFrames = 123;
+};
+constexpr int SKYBOX_NORMAL_SKY = 1, SKYBOX_UNSET_1D = 29, SKYBOX_CUTSCENE_MAP = 2;
+constexpr int GAMEMODE_NORMAL = 0;
+struct {
+    int gameMode = GAMEMODE_NORMAL;
+    unsigned dayTime = 32768;
+} gSaveContext;
+bool dynamicSky = false, moonChanged = false, exterior = false;
+int season = 1;
+unsigned strike = 4;
+Color_RGB8 customMoon{ 255, 80, 170 };
+#define CVAR_COSMETIC(name) name
+#define GET_ACTIVE_CAM(play) (&(play)->camera)
+int CVarGetInteger(const char* key, int fallback) {
+    if (std::string(key) == FIELD_SKY_CVAR)
+        return dynamicSky;
+    if (std::string(key) == "World.Moon.Changed")
+        return moonChanged;
+    return fallback;
+}
+Color_RGB8 CVarGetColor24(const char* key, Color_RGB8 fallback) {
+    return std::string(key) == "World.Moon.Value" ? customMoon : fallback;
+}
+bool MarketWeather_IsExterior(PlayState*) {
+    return exterior;
+}
+int SeasonWeather_SeasonForPlay(PlayState*) {
+    return season;
+}
+unsigned OotStormLight(PlayState*) {
+    return strike;
+}
+struct Packet {
+    unsigned command, arg, value;
+};
+std::vector<Packet> packets;
+unsigned displayIndex = 0;
+#define POLY_OPA_DISP displayIndex
+void gSPFieldGrass(unsigned, unsigned command, unsigned arg, unsigned value) {
+    packets.push_back({ command, arg, value });
+}
 int hregs[100]{};
 #define HREG(i) hregs[i]
 std::vector<std::string> events;
-int FrameTiming_BeginSpan(){return 0;}
-void FrameTiming_EndNamedSpan(const char*,const char*,int){}
-template<class... Args>void Environment_UpdateSkybox(Args...){}
-template<class... Args>void SkyboxDraw_Draw(Args...){events.push_back("skybox");}
-void Environment_DrawSunAndMoon(PlayState*){events.push_back("sun");}
-void GameInteractor_ExecuteOnPlayDrawSkyGradient(void*){events.push_back("gradient");}
-void GameInteractor_ExecuteOnPlayDrawSky(void*){events.push_back("stars");}
-void GameInteractor_ExecuteOnPlayDrawSkyClouds(void*){events.push_back("clouds");}
-void DrawNativeSkyPhase(PlayState* play){GraphicsContext context,*gfxCtx=&context;int drawPhase=0;/* NATIVE_SKY_PHASE */}
-int main(){PlayState play;DrawNativeSkyPhase(&play);if(events!=std::vector<std::string>{"skybox","gradient","stars","clouds","sun"}){std::fputs("FAIL: native sky phase does not bracket WW layers between skybox and sun\n",stderr);return 1;}std::puts("cel native sky phase: PASS");}
+int FrameTiming_BeginSpan() {
+    return 0;
+}
+void FrameTiming_EndNamedSpan(const char*, const char*, int) {
+}
+template <class... Args> void Environment_UpdateSkybox(Args...) {
+}
+template <class... Args> void SkyboxDraw_Draw(Args...) {
+    events.push_back("skybox");
+}
+void Environment_DrawSunAndMoon(PlayState*) {
+    events.push_back("sun");
+}
+void GameInteractor_ExecuteOnPlayDrawSkyGradient(void*) {
+    events.push_back("gradient");
+}
+void GameInteractor_ExecuteOnPlayDrawSky(void*) {
+    events.push_back("stars");
+}
+void GameInteractor_ExecuteOnPlayDrawSkyClouds(void*) {
+    events.push_back("clouds");
+}
+void DrawNativeSkyPhase(PlayState* play) {
+    GraphicsContext context, *gfxCtx = &context;
+    int drawPhase = 0; /* NATIVE_SKY_PHASE */
+}
+int main() {
+    PlayState play;
+    const std::vector<std::string> native{ "skybox", "gradient", "stars", "clouds", "sun" };
+    auto draw = [&] {
+        events.clear();
+        packets.clear();
+        DrawNativeSkyPhase(&play);
+    };
+    draw();
+    assert(events == native && packets.empty());
+    dynamicSky = true;
+    play.envCtx.unk_EE[1] = 15;
+    draw();
+    assert(events == native && packets.size() == 2);
+    assert(packets[0].command == FIELD_SKY_DRAW);
+    assert(packets[0].arg == FieldSkyHost_Flags(127, season, 0, strike));
+    assert(packets[0].value == play.gameplayFrames);
+    assert(packets[1].command == FIELD_SKY_COLOR && packets[1].arg == gSaveContext.dayTime);
+    assert(packets[1].value == 0xCCE6FFu);
+    moonChanged = true;
+    draw();
+    assert(packets.size() == 2 && packets[1].value == 0xFF50AAu);
+    moonChanged = false;
+    draw();
+    assert(packets[1].value == 0xCCE6FFu);
+    season = 3;
+    draw();
+    assert(packets.size() == 2 && (packets[0].arg & 255u) == 0);
+    season = 1;
+    play.envCtx.unk_EE[2] = 1;
+    draw();
+    assert(packets.size() == 2 && (packets[0].arg & 255u) == 0);
+    play.envCtx.unk_EE[2] = 0;
+    play.envCtx.indoors = true;
+    draw();
+    assert(packets.empty());
+    exterior = true;
+    draw();
+    assert(packets.size() == 2);
+    play.envCtx.indoors = false;
+    exterior = false;
+    play.camera.unk_14C = 0x100;
+    draw();
+    assert(packets.empty());
+    play.camera.unk_14C = 0;
+    play.csCtx.state = 1;
+    draw();
+    assert(packets.empty());
+    play.csCtx.state = 0;
+    play.skyboxId = SKYBOX_CUTSCENE_MAP;
+    draw();
+    assert(packets.empty());
+    play.skyboxId = SKYBOX_NORMAL_SKY;
+    play.envCtx.sunMoonDisabled = true;
+    draw();
+    assert(packets.empty());
+    std::puts(
+        "cel native sky phase: PASS (native ordering, opt-in packets, moon tint/reset, weather and scene guards)");
+}
