@@ -13,6 +13,7 @@
 
 #include "fast/MedallionField.h"
 #include "fast/FieldIceStrata.h"
+#include "fast/FieldSky.h"
 #include "fast/FieldCascade.h"
 #include <any>
 #include <array>
@@ -5909,6 +5910,31 @@ static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w = (*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
+    if (field == 57u) {
+        const auto flags = uint16_t(w.w0);
+        const auto frame = uint32_t(w.w1);
+        // Second inline packet is part of the same display-list command.
+        const auto& color = (*(cmd0) + 1)->words;
+        if (((color.w0 >> 24) & 255u) != ((w.w0 >> 24) & 255u) || ((color.w0 >> 16) & 255u) != 58u) {
+            return false;
+        }
+        ++(*cmd0);
+        if (gfx->mFbActive) {
+            return false;
+        }
+        FieldWater::Batch batch;
+        if (batch.Camera(gfx->mRsp->P_matrix, gfx->AdjXForAspectRatio(1.f), gfx->mRdp->viewport,
+                         gfx->mRdp->fog_color)) {
+            const auto clip = gfx->mRapi->GetClipParameters();
+            FieldSky::Build(batch, flags, frame, uint16_t(color.w0), uint32_t(color.w1), clip.invertY,
+                            clip.z_is_from_0_to_1);
+            if (!batch.vertices.empty()) {
+                gfx->Flush();
+                gfx->mRapi->DrawFieldWater(batch);
+            }
+        }
+        return false;
+    }
     if (field >= FIELD_DYNAMIC_RAIN_BEGIN && field <= FIELD_DYNAMIC_RAIN_DRAW) {
         auto& rain = gfx->mDynamicRain;
         if (field == FIELD_DYNAMIC_RAIN_BEGIN)

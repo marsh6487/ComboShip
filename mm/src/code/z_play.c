@@ -13,6 +13,7 @@
 #include "2s2h/Enhancements/Graphics/MMWinterAtmosphere.h"
 #include "2s2h/Enhancements/Graphics/MMWetSurface.h"
 #include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
+#include "render/FieldSkyHost.h"
 #include "2s2h/Enhancements/Saving/BetterSaveMenu.h"
 #include <libultraship/log/luslog.h> // 2S2H [Port] LUSLOG_ERROR (transition guard)
 #include "regs.h"
@@ -22,6 +23,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 // Variables are put before most headers as a hacky way to bypass bss reordering
+extern u16 MmStormLight(const PlayState* play);
+
 s16 sTransitionFillTimer;
 Input D_801F6C18;
 TransitionTile sTransitionTile;
@@ -1501,6 +1504,22 @@ void Play_DrawMain(PlayState* this) {
                         }
                     }
 
+                    if (CVarGetInteger(FIELD_SKY_CVAR, 0) &&
+                        (this->skyboxId == SKYBOX_NORMAL_SKY || this->skyboxId == SKYBOX_3) &&
+                        !this->envCtx.skyboxDisabled && MMFieldEffects_IsOutdoorScene(this->sceneId) &&
+                        !this->skyboxCtx.shouldDraw && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+                        this->csCtx.state == CS_STATE_IDLE && !this->envCtx.customSkyboxFilter &&
+                        this->envCtx.lightSettingOverride == LIGHT_SETTING_OVERRIDE_NONE && GET_ACTIVE_CAM(this) &&
+                        !(GET_ACTIVE_CAM(this)->stateFlags & CAM_STATE_UNDERWATER)) {
+                        const int season = MMWeather_SeasonForPlay(this);
+                        unsigned rain = this->envCtx.precipitation[PRECIP_RAIN_CUR];
+                        if (MMWeather_RainDensity() > rain)
+                            rain = MMWeather_RainDensity();
+                        gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW,
+                                      FieldSkyHost_Flags(rain * 255u / 60u, season, 1, MmStormLight(this)),
+                                      this->gameplayFrames);
+                        gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, CURRENT_TIME, 0xCCE6FFu);
+                    }
                     Environment_Draw(this);
                 }
 

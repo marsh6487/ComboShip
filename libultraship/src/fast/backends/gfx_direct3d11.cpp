@@ -857,6 +857,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         return false;
     const bool ms = fb.msaa_level > 1;
     const bool fog = batch.FogMode();
+    const bool sky = batch.vertices.front().material > 23.5f;
     if (batch.params.fog[3]>2.5f && (!fog || (w.fogFailed && ms==w.msaa))) return false;
     if (w.failed && ms == w.msaa) return false;
     if (!w.vs || ms != w.msaa) {
@@ -940,6 +941,25 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         mContext->GenerateMips(w.waves.Get());
         w.failed = false;
     }
+    if (sky && !w.skyPs) {
+        if (w.skyFailed)
+            return false;
+        w.skyFailed = true;
+        const std::string source = FieldWater::Source(true, ms, false, true);
+        ComPtr<ID3DBlob> blob, error;
+        const HRESULT result =
+            mD3dCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "WaterPS", ms ? "ps_4_1" : "ps_4_0",
+                        D3DCOMPILE_OPTIMIZATION_LEVEL2, 0, blob.GetAddressOf(), error.GetAddressOf());
+        if (FAILED(result)) {
+            SPDLOG_WARN("Dynamic sky shader unavailable: {}",
+                        error ? static_cast<const char*>(error->GetBufferPointer()) : "unknown compiler error");
+            return false;
+        }
+        if (FAILED(mDevice->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr,
+                                              w.skyPs.GetAddressOf())))
+            return false;
+        w.skyFailed = false;
+    }
     if (fog && !w.fogPs) {
         w.fogFailed = true;
         const std::string source = FieldWater::Source(true, ms, true);
@@ -1015,8 +1035,10 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         return false;
     FieldWater::Upload constants{ batch.params, batch.shelter };
     auto& u = constants.params;
+    auto& iceView = sky ? w.sky : w.ice;
+    auto& loaded = sky ? w.loadedSky : w.loadedIce;
     if (!fog && batch.iceLayers) {
-        if (w.loadedIce != batch.iceLayers) {
+        if (loaded != batch.iceLayers) {
             const auto& ice = *batch.iceLayers;
             D3D11_TEXTURE2D_DESC td{};
             td.Width = td.Height = ice.size;
@@ -1025,15 +1047,15 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
             td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
             td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
             ComPtr<ID3D11Texture2D> tile;
-            w.ice.Reset();
-            w.loadedIce = batch.iceLayers;
+            iceView.Reset();
+            loaded = batch.iceLayers;
             if (SUCCEEDED(mDevice->CreateTexture2D(&td, nullptr, tile.GetAddressOf())) &&
-                SUCCEEDED(mDevice->CreateShaderResourceView(tile.Get(), nullptr, w.ice.GetAddressOf()))) {
+                SUCCEEDED(mDevice->CreateShaderResourceView(tile.Get(), nullptr, iceView.GetAddressOf()))) {
                 mContext->UpdateSubresource(tile.Get(), 0, nullptr, ice.rg.data(), 2 * ice.size, 0);
-                mContext->GenerateMips(w.ice.Get());
+                mContext->GenerateMips(iceView.Get());
             }
         }
-        if (w.ice)
+        if (iceView)
             u.wetness[2] = 2.f;
     }
     if (batch.LensMode() && !lens)
@@ -1099,7 +1121,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
     mContext->RSSetState(w.raster.Get());
     mContext->VSSetShader(w.vs.Get(), nullptr, 0);
-    mContext->PSSetShader(fog?w.fogPs.Get():w.ps.Get(), nullptr, 0);
+    mContext->PSSetShader(sky ? w.skyPs.Get() : fog ? w.fogPs.Get() : w.ps.Get(), nullptr, 0);
     mContext->IASetInputLayout(w.layout.Get());
     mContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     UINT vertexSize = sizeof(FieldWater::Vertex), zero = 0;
@@ -1107,7 +1129,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     mContext->PSSetConstantBuffers(0, 1, w.cb.GetAddressOf());
     ID3D11ShaderResourceView* views[] = { (batch.lightMode && !lens) ? nullptr : w.scene.Get(),
                                           batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get(),
-                                          fog ? w.fogGrid.Get() : (batch.iceLayers ? w.ice.Get() : nullptr) };
+                                          fog ? w.fogGrid.Get() : (batch.iceLayers ? iceView.Get() : nullptr) };
     ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };
     mContext->PSSetShaderResources(0, 4, views);
     mContext->PSSetSamplers(0, 2, samplers);

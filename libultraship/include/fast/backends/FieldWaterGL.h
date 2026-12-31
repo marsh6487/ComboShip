@@ -5,23 +5,25 @@
 // keep water independent of Fast3D's prepared shader and index caches.
 namespace Fast::FieldWater {
 struct GLPass {
-    GLuint program = 0, fogProgram = 0, vao = 0, buffer = 0, fbo = 0, images[5]{};
-    std::shared_ptr<const IceLayers> loadedIce{};
-    GLint params = -1, fogParams = -1, fogActors = -1, coverLocation = -2;
+    GLuint program = 0, fogProgram = 0, skyProgram = 0, vao = 0, buffer = 0, fbo = 0, images[6]{};
+    std::shared_ptr<const IceLayers> loadedIce{}, loadedSky{};
+    GLint params = -1, fogParams = -1, skyParams = -1, fogActors = -1, coverLocation = -2;
     int width = 0, height = 0;
-    bool failed = false, fogFailed = false, fogAllocated = false;
+    bool failed = false, fogFailed = false, skyFailed = false, fogAllocated = false;
 
     void Release() {
         if (program) glDeleteProgram(program);
         if (fogProgram) glDeleteProgram(fogProgram);
+        if (skyProgram)
+            glDeleteProgram(skyProgram);
         if (vao) glDeleteVertexArrays(1,&vao);
         if (buffer) glDeleteBuffers(1,&buffer);
         if (fbo) glDeleteFramebuffers(1,&fbo);
         if (images[0])
-            glDeleteTextures(5, images);
+            glDeleteTextures(6, images);
         *this = {};
     }
-    static GLuint Program(bool fog, GLint& uniforms) {
+    static GLuint Program(bool fog, GLint& uniforms, bool sky = false) {
         auto shader = [](GLenum stage, const char* text) {
             GLuint id = glCreateShader(stage);
             glShaderSource(id,1,&text,nullptr);
@@ -31,7 +33,8 @@ struct GLPass {
             if (!ok) { glDeleteShader(id); return GLuint(0); }
             return id;
         };
-        GLuint vs = shader(GL_VERTEX_SHADER,GLVertex), fs = shader(GL_FRAGMENT_SHADER,Source(false,false,fog).c_str());
+        GLuint vs = shader(GL_VERTEX_SHADER, GLVertex),
+               fs = shader(GL_FRAGMENT_SHADER, Source(false, false, fog, sky).c_str());
         if (!vs || !fs) {
             if (vs) glDeleteShader(vs);
             if (fs) glDeleteShader(fs);
@@ -65,7 +68,7 @@ struct GLPass {
         glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,world)));
         glVertexAttribPointer(2,1,GL_FLOAT,GL_FALSE,sizeof(Vertex),reinterpret_cast<void*>(offsetof(Vertex,material)));
         glGenFramebuffers(1, &fbo);
-        glGenTextures(5, images);
+        glGenTextures(6, images);
         for (int i=0;i<4;++i) {
             glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,images[i]);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,i==2?GL_LINEAR_MIPMAP_LINEAR:i==1?GL_NEAREST:GL_LINEAR);
@@ -120,6 +123,9 @@ struct GLPass {
     bool Draw(const Batch& b, int w, int h, bool invertY) {
         if (failed || w<=0 || h<=0 || b.vertices.empty() || b.vertices.size()>MaxWetTriangles*3) return false;
         const bool fog=b.FogMode();
+        const bool sky = b.vertices.front().material > 23.5f;
+        if (sky && skyFailed)
+            return false;
         if (b.params.fog[3]>2.5f && (!fog || fogFailed)) return false;
         State saved;
         if (!program && !Init()) { Release(); failed=true; return false; }
@@ -127,6 +133,13 @@ struct GLPass {
             fogProgram=Program(true,fogParams);
             if (!fogProgram) { fogFailed=true; return false; }
             fogActors = glGetUniformLocation(fogProgram, "coverData[0]");
+        }
+        if (sky && !skyProgram) {
+            skyProgram = Program(false, skyParams, true);
+            if (!skyProgram) {
+                skyFailed = true;
+                return false;
+            }
         }
         for(int i=0;i<4;++i) { glActiveTexture(GL_TEXTURE0+i); glBindTexture(GL_TEXTURE_2D,images[i]); }
         if (fog) {
@@ -143,14 +156,15 @@ struct GLPass {
         }
         if (!fog && b.iceLayers) {
             glActiveTexture(GL_TEXTURE0 + 3);
-            glBindTexture(GL_TEXTURE_2D, images[4]);
-            if (loadedIce != b.iceLayers) {
+            auto& loaded = sky ? loadedSky : loadedIce;
+            glBindTexture(GL_TEXTURE_2D, images[sky ? 5 : 4]);
+            if (loaded != b.iceLayers) {
                 const auto& ice = *b.iceLayers;
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, ice.size, ice.size, 0, GL_RG, GL_UNSIGNED_BYTE, ice.rg.data());
                 glGenerateMipmap(GL_TEXTURE_2D);
-                loadedIce = b.iceLayers;
+                loaded = b.iceLayers;
             }
         }
         const auto lensCopies=LensSnapshotRects(b,w,h,false);
@@ -186,7 +200,7 @@ struct GLPass {
         if (b.lightMode && b.vertices.front().material>12.5f) saved.OverlayBlend();
         glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE); glDisable(GL_POLYGON_OFFSET_FILL);
         State::Set(GL_DEPTH_TEST,!fog); glDepthFunc(GL_LEQUAL); glDepthMask(GL_FALSE);
-        glUseProgram(fog?fogProgram:program);
+        glUseProgram(sky ? skyProgram : fog ? fogProgram : program);
         auto u=b.params;
         if (!fog && b.iceLayers)
             u.wetness[2] = 2.f;
@@ -195,11 +209,11 @@ struct GLPass {
         u.Target(float(w), float(h), false);
         if (invertY)
             u.viewport[3] *= -1;
-        glUniform4fv(fog ? fogParams : params, UniformCount, u.eyeTime);
+        glUniform4fv(sky ? skyParams : fog ? fogParams : params, sky ? 13 : UniformCount, u.eyeTime);
         if (fog) {
             // Fog has a private layout for actor lights, mist height, wind and strike bearing.
             glUniform4fv(fogActors, b.shelter.origin[3] > 0.f ? 14 : 10, b.shelter.origin);
-        } else {
+        } else if (!sky) {
             if (coverLocation == -2)
                 coverLocation = glGetUniformLocation(program, "coverData[0]");
             glUniform4fv(coverLocation, b.shelter.origin[2] > 0.f ? 14 : 1, b.shelter.origin);

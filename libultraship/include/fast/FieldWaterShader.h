@@ -1,5 +1,6 @@
 #pragma once
 #include "fast/FieldWater.h"
+#include "fast/FieldSkyShader.h"
 #include "fast/FieldFogShader.h"
 #include "fast/FieldEnvironmentShader.h"
 #include <string>
@@ -1157,9 +1158,21 @@ inline constexpr char IceCascadeFinish[] =
     return vec4(hiddenIce ? base : clamp(color,0.,1.),1.);
 }
 )surface";
-inline std::string Source(bool dx, bool msaa = false, bool fog = false) {
+inline std::string Source(bool dx, bool msaa = false, bool fog = false, bool sky = false) {
     std::string s = dx && msaa ? "#define WATER_MS 1\n" : "";
     s += dx ? DXPrefix : GLPrefix;
+    if (sky) {
+        s += dx ? "Texture2D<float2> iceTex : register(t3);\n"
+                  "float2 iceAtGrad(float2 q,float2 dx,float2 dy){return iceTex.SampleGrad(borderSampler,q,dx,dy);}"
+                  "float skyAtan(float y,float x){return atan2(y,x);}"
+                : "uniform sampler2D iceTex;\n"
+                  "vec2 iceAtGrad(vec2 q,vec2 dx,vec2 dy){return textureGrad(iceTex,q,dx,dy).rg;}"
+                  "float skyAtan(float y,float x){return atan(y,x);}";
+        s += Fast::FieldSky::Body;
+        s += dx ? "float4 WaterPS(Stream i):SV_TARGET {return skySurface(i.pointWS);}"
+                : "void main(){outputColor=skySurface(place);}";
+        return s;
+    }
     if (fog) {
         s += dx ? R"fog(
 Texture2D<float4> fogTex : register(t3);

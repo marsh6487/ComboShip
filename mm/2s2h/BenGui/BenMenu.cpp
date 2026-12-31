@@ -1988,6 +1988,10 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Add directional flowing water and foam to supported native waterfall surfaces. "
             "Preserves existing geometry and collision."));
+    AddWidget(path, "Dynamic Sky", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.DynamicSky")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Animated outdoor clouds, stars, galaxy and seasonal atmosphere. Keeps the native Majora's Mask moon."));
     AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.DynamicFog")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(

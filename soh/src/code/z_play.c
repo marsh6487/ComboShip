@@ -12,6 +12,7 @@
 #include "mods/surface_wetness_state.h"
 #include "../../../combo/render/FieldEnvironmentHost.h"
 #include "../../../combo/render/FieldFogHost.h"
+#include "../../../combo/render/FieldSkyHost.h"
 #include "../../../combo/render/FieldWetContactHost.h"
 #include "mods/season_water_scroll.h"
 #include "soh/unbound/SceneDB.h"
@@ -2262,6 +2263,23 @@ void Play_Draw(PlayState* play) {
             if (!play->envCtx.sunMoonDisabled) {
                 Environment_DrawSunAndMoon(play);
             }
+        }
+
+        if (CVarGetInteger(FIELD_SKY_CVAR, 0) && play->skyboxId == SKYBOX_NORMAL_SKY && !play->envCtx.skyboxDisabled &&
+            !play->envCtx.sunMoonDisabled && (!play->envCtx.indoors || MarketWeather_IsExterior(play)) &&
+            gSaveContext.gameMode == GAMEMODE_NORMAL && play->csCtx.state == 0 && (HREG(80) != 10) &&
+            GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100)) {
+            const int season = SeasonWeather_SeasonForPlay(play);
+            const unsigned density = season == 3 || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
+            const Color_RGB8 moon =
+                CVarGetInteger(CVAR_COSMETIC("World.Moon.Changed"), 0)
+                    ? CVarGetColor24(CVAR_COSMETIC("World.Moon.Value"), (Color_RGB8){ 204, 230, 255 })
+                    : (Color_RGB8){ 204, 230, 255 };
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW,
+                          FieldSkyHost_Flags(density * 255u / 30u, season, 0, OotStormLight(play)),
+                          play->gameplayFrames);
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, gSaveContext.dayTime,
+                          ((u32)moon.r << 16) | ((u32)moon.g << 8) | moon.b);
         }
 
         FrameTiming_EndNamedSpan("play_draw", "sun_moon", drawPhase);

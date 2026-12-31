@@ -1324,7 +1324,7 @@ def main():
     args=parser.parse_args()
     # MSVC rejects individual narrow string literals larger than 16,380 bytes.
     # Check the production raw fragments even on Linux; allow room for CRLF.
-    for name in ("FieldWaterShader.h", "FieldEnvironmentShader.h", "FieldFogShader.h"):
+    for name in ("FieldWaterShader.h", "FieldEnvironmentShader.h", "FieldFogShader.h", "FieldSkyShader.h"):
         text = (ROOT / "libultraship/include/fast" / name).read_text()
         for match in re.finditer(r'R"([a-zA-Z0-9_]*)\((.*?)\)\1"', text, re.S):
             size = len(match.group(2).replace("\n", "\r\n").encode("utf-8")) + 1
@@ -1334,7 +1334,7 @@ def main():
         d = Path(d)
         # Keep native-independent contact, vegetation and fog packet/geometry
         # regressions on the existing environmental shader CI entry point.
-        for name in ("environment_capture_test", "wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
+        for name in ("field_sky_test", "environment_capture_test", "wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
             test=d/name
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O2",
                             "-I"+str(ROOT), "-I"+str(ROOT/"libultraship/include"),
@@ -1353,6 +1353,8 @@ int main() {
     using namespace Fast::FieldWater;
     std::ofstream("vs.glsl") << GLVertex;
     std::ofstream("ps.glsl") << Source(false);
+    std::ofstream("sky_direct.hlsl") << Source(true,false,false,true);
+    std::ofstream("sky_ms.hlsl") << Source(true,true,false,true);
     std::ofstream("direct.hlsl") << Source(true,false);
     std::ofstream("ms.hlsl") << Source(true,true);
     std::ofstream("fog.glsl") << Source(false,false,true);
@@ -1374,7 +1376,7 @@ int main() {
                         "-l:libGL.so.1", "-o", str(backend)], check=True)
         compile_gl((d/"vs.glsl").read_bytes(), (d/"fog.glsl").read_bytes(), (d/"waves.bin").read_bytes(),
                    fog=True, backend=backend, cold_preview=args.cold_preview, cold_motion=args.cold_motion, surface_scene=scene)
-        compile_hlsl([(p.stem,p.read_bytes()) for p in (d/"direct.hlsl",d/"ms.hlsl",d/"fog_direct.hlsl",d/"fog_ms.hlsl")])
+        compile_hlsl([(p.stem,p.read_bytes()) for p in (d/"direct.hlsl",d/"ms.hlsl",d/"fog_direct.hlsl",d/"fog_ms.hlsl",d/"sky_direct.hlsl",d/"sky_ms.hlsl")])
 
 
 if __name__ == "__main__":
