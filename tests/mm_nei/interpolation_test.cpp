@@ -8,6 +8,7 @@
 #include "mods/items/custom_items.h"
 #include "mods/items/helpers/equip_helper.h"
 #include "mods/items/logic/item_rod_common.h"
+#include "mods/pak_loader/pak_loader.h"
 #include "variables.h"
 #include <cassert>
 #include <cmath>
@@ -47,6 +48,8 @@ void Baseline_DrawBurst(PlayState *, int, const Vec3f *, float, float);
 void Baseline_DrawChargeFocus(PlayState *, int);
 void Baseline_DrawSpin(PlayState *, Player *, int, float, bool);
 s32 AdultLink_UsesAdultPresentation(const Player *) { return 0; }
+// The interpolation comparison uses the native rig, not an outfit archive.
+const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
 CustomItemState gCustomItemState{};
 SaveContext gSaveContext{};
 Gfx Cylinder_001_opaque_dl[1], ice_rod_opaque_dl[1], ice_rod_transparent_dl[1];
