@@ -10,6 +10,7 @@
 #include "rando/CrossForeign.h"
 #include "ComboItemReceiptText.h"
 #include "ComboGameMode.h"
+#include "combo/hud/NotificationBannerState.h"
 #include "interface/parameter_static/parameter_static.h"
 #include "archives/icon_item_static/icon_item_static_yar.h"
 #include "archives/icon_item_24_static/icon_item_24_static_yar.h"
@@ -76,7 +77,21 @@ extern "C" int32_t CVarGetInteger(const char*, int32_t fallback) { return fallba
 extern "C" uint8_t Wand_RandoMode(void) { return 0; }
 // Mirror stump delivery has its own grant fixture; key receipts must never call it.
 extern "C" bool MagicMirror_CommitStumpRewardToken(void) { assert(false); return false; }
-namespace Notification { struct Info { const char* itemIcon; std::string message, suffix; }; void Emit(Info) { assert(false); } }
+namespace Notification {
+struct Info {
+    const char* itemIcon = nullptr;
+    std::string message, suffix;
+    ComboNotification::Kind kind = ComboNotification::Kind::Generic;
+    ComboNotification::Icon icon;
+};
+ComboNotification::Icon IconForItem(int) {
+    assert(false && "the key receipt must use the native textbox, not a notification icon");
+    return {};
+}
+void Emit(Info) {
+    assert(false);
+}
+} // namespace Notification
 namespace CustomItem { constexpr int GIVE_ITEM_CUTSCENE = 1, GIVE_OVERHEAD = 2; }
 #include "tests/pickup_sfx/receipt_stub.h"
 static int flags = 1, param = RC_UNKNOWN, param2 = 0;
