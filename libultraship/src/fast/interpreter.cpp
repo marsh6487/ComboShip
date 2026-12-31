@@ -48,6 +48,7 @@
 #include "ship/Context.h"
 #include "ship/config/ConsoleVariable.h"
 #include "libultraship/bridge/resourcebridge.h"
+#include "libultraship/bridge/consolevariablebridge.h"
 
 #include "libultraship/libultra/os.h"
 
@@ -5910,12 +5911,24 @@ static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w = (*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
-    if (field == 57u) {
+    if (field == FIELD_SKY_NATIVE_MOON) {
+        const bool skip = gfx->mFieldSkyMoon.Consume();
+        if (skip) {
+            const auto next = (*(cmd0) + 1)->words.w0;
+            const auto op = uint8_t(next >> 24);
+            // Only skip the immediate pushed native moon display list, never a branch.
+            if ((op == uint8_t(F3DEX2_G_DL) || op == uint8_t(F3DEX_G_DL)) && ((next >> 16) & 255u) == 0u)
+                ++(*cmd0);
+        }
+        return false;
+    }
+    if (field == FIELD_SKY_DRAW) {
+        gfx->mFieldSkyMoon.Record(false, false);
         const auto flags = uint16_t(w.w0);
         const auto frame = uint32_t(w.w1);
         // Second inline packet is part of the same display-list command.
         const auto& color = (*(cmd0) + 1)->words;
-        if (((color.w0 >> 24) & 255u) != ((w.w0 >> 24) & 255u) || ((color.w0 >> 16) & 255u) != 58u) {
+        if (((color.w0 >> 24) & 255u) != ((w.w0 >> 24) & 255u) || ((color.w0 >> 16) & 255u) != FIELD_SKY_COLOR) {
             return false;
         }
         ++(*cmd0);
@@ -5927,10 +5940,24 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
                          gfx->mRdp->fog_color)) {
             const auto clip = gfx->mRapi->GetClipParameters();
             FieldSky::Build(batch, flags, frame, uint16_t(color.w0), uint32_t(color.w1), clip.invertY,
-                            clip.z_is_from_0_to_1);
+                            clip.z_is_from_0_to_1, CVarGetInteger(FIELD_SKY_CLOUD_STRENGTH, 100),
+                            CVarGetInteger(FIELD_SKY_STAR_STRENGTH, 100));
             if (!batch.vertices.empty()) {
+                // The sky covers the native camera viewport, not the last
+                // skybox tile's scissor left by a replacement display list.
+                batch.RecordReceiverScissor(0, gfx->mRdp->viewport);
                 gfx->Flush();
-                gfx->mRapi->DrawFieldWater(batch);
+                if (gfx->mRdp->viewport_or_scissor_changed) {
+                    const auto& v = gfx->mRdp->viewport;
+                    const auto& r = gfx->mRdp->scissor;
+                    gfx->mRapi->SetViewport(v.x, v.y, v.width, v.height);
+                    gfx->mRapi->SetScissor(r.x, r.y, r.width, r.height);
+                    gfx->mRenderingState.viewport = v;
+                    gfx->mRenderingState.scissor = r;
+                    gfx->mRdp->viewport_or_scissor_changed = false;
+                }
+                const bool drawn = gfx->mRapi->DrawFieldWater(batch);
+                gfx->mFieldSkyMoon.Record((flags & (1u << 10)) != 0, drawn);
             }
         }
         return false;
@@ -5976,6 +6003,10 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     }
     if (field == FIELD_ENVIRONMENT) {
         gfx->mFieldFog.Environment(uint16_t(w.w0), uint32_t(w.w1));
+        std::array<float, 16> gains{};
+        for (unsigned i = 0; i < FieldEnvironment::StrengthKeys.size(); ++i)
+            gains[i] = FieldEnvironment::Gain(CVarGetInteger(FieldEnvironment::StrengthKeys[i], 100));
+        gfx->mFieldFog.SetEffectStrength(gains);
         return false;
     }
     if (field == FIELD_ROOM_HAZE) {
@@ -7685,6 +7716,34 @@ static void gfx_set_ucode_handler(Interpreter* gfx, UcodeHandlers ucode) {
     }
 }
 
+// These two commands have fixed headers; all of their operands live in
+// w1 or the inline payload. A nonzero reserved word is evidence that the
+// interpreter has entered data rather than a valid host display list.
+static bool RejectMalformedResourceCommand(Interpreter* gfx, F3DGfx** cmd0) {
+    const auto word = (*cmd0)->words.w0;
+    const auto opcode = static_cast<uint8_t>(word >> 24);
+    if ((opcode != uint8_t(OTR_G_REGBLENDEDTEX) && opcode != uint8_t(OTR_G_PUSH_SHADER)) ||
+        word == (uintptr_t(opcode) << 24)) {
+        return false;
+    }
+    // Dec 31 grotto dump: the caller's R14 was w0 >> 24 =
+    // 0x800000003f, with w1 = 0x80000000. Do not consume another
+    // arbitrary data word as the blend payload or follow more fake opcodes.
+    static unsigned reports = 0;
+    if (reports < 16) {
+        ++reports;
+        const auto& path = g_exec_stack.gfx_path;
+        const auto* caller = path.empty() ? nullptr : path.back();
+        SPDLOG_ERROR("Malformed resource command w0=0x{:x} w1=0x{:x} at {}; caller={}; depth={}; returning from DL",
+                     word, (*cmd0)->words.w1, static_cast<void*>(*cmd0), static_cast<const void*>(caller),
+                     g_exec_stack.cmd_stack.size());
+    }
+    gfx->mTriangleState.valid = false;
+    gfx->mIndexedVertexMask = 0;
+    gfx_end_dl_handler_common(gfx, cmd0);
+    return true;
+}
+
 static void gfx_step(Interpreter* gfx) {
     auto& cmd = g_exec_stack.currCmd();
     auto cmd0 = cmd;
@@ -7726,6 +7785,9 @@ static void gfx_step(Interpreter* gfx) {
         return;
         // Instead of having a handler for each ucode for switching ucode, just check for it early and return.
     }
+
+    if (RejectMalformedResourceCommand(gfx, &cmd))
+        return;
 
     if (otrHandlers.contains(opcode)) {
         // OTR filepath handlers expect w1 to be a valid string pointer.
@@ -7774,6 +7836,7 @@ static void gfx_step(Interpreter* gfx) {
 }
 
 void Interpreter::SpReset() {
+    mFieldSkyMoon.Record(false, false);
     mRoomHaze = false;
     mDynamicRain.ClearLamps();
     mFieldGrass.ResetScope();
@@ -8304,6 +8367,27 @@ int32_t gfx_check_image_signature(const char* imgData) {
     // user-space layouts (x86_64 47-bit canonical, ARM64 48-bit VA, etc.).
     if (i > 0x0000FFFFFFFFFFFFull) {
         return 0;
+    }
+    // A raw N64 KSEG address is not a host C string. The grotto-return
+    // crash passed 0x80000000 to strncmp from G_REGBLENDEDTEX.
+    // Keep legitimately mapped low module addresses on 64-bit hosts.
+    if (i >= 0x80000000ull && i <= 0xFFFFFFFFull) {
+#ifdef _WIN32
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(imgData, &info, sizeof(info)) || info.State != MEM_COMMIT ||
+            (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) ||
+            !(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                              PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) ||
+            i - reinterpret_cast<uintptr_t>(info.BaseAddress) > info.RegionSize ||
+            info.RegionSize - (i - reinterpret_cast<uintptr_t>(info.BaseAddress)) < 7) {
+            return 0;
+        }
+#else
+        Dl_info info{};
+        if (!dladdr(imgData, &info)) {
+            return 0;
+        }
+#endif
     }
 #endif
 

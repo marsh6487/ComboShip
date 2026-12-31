@@ -8,7 +8,7 @@ float skyFB(vec2 p){float a=0.,w=.5; for(int i=0;i<5;i++){a+=w*skyNoise(p);p=vec
 float skyRidge(vec2 p){return 1.-abs(2.*skyFB(p)-1.);}
 float skySmooth(float a,float b,float x){return smoothstep(a,b,x);}
 float skyLine(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.));}
-vec3 skyColor(vec2 p, float time, float storm, float season, float mm, float clock, vec3 lunar, float flash){
+vec3 skyColor(vec2 p, float time, float storm, float season, float mm, float clock, vec3 lunar, float flash, float pixel, vec3 base, float clouds, float stars){
  float sunHeight=cos((clock-.5)*6.2831853);
  float night=1.-smoothstep(-.15,.19,sunHeight);
  float winter=1.-step(.1,abs(season-3.));
@@ -18,21 +18,22 @@ vec3 skyColor(vec2 p, float time, float storm, float season, float mm, float clo
  if(storm>.05 && night>.5)shot=3.;
  if(night>.85 && winter>.5 && storm<.1)shot=4.;
  if(night<.3 && storm>.06 && storm<.65 && warmSky>.35)shot=5.;
- float wind=.26+.48*storm;
  float phase=1.-storm;
- float sunY=.18+.62*max(sunHeight,0.);
- vec2 sun=vec2(-.30,sunY),moon=vec2(-.08,.46);
- vec3 zen=mix(vec3(.095,.36,.68),vec3(.075,.23,.49),warmSky);
- vec3 hor=mix(vec3(.68,.86,.91),vec3(1.,.49,.24),warmSky);
- zen=mix(zen,vec3(.013,.024,.083),night);
- hor=mix(hor,vec3(.11,.19,.34),night);
+ // Native sun location in the same east/north/up convention as the camera.
+ float angle=(clock-.5)*6.2831853;
+ vec3 sunRay=normalize(vec3(-sin(angle),-cos(angle)/6.,cos(angle)));
+ vec2 sun=vec2(skyAtan(sunRay.x,sunRay.y)*1.20,asin(sunRay.z)*1.10);
+ vec2 moon=vec2(-.08,.46);
  vec3 lightcol=mix(mix(vec3(1.,.96,.82),vec3(1.,.63,.29),warmSky),vec3(.56,.72,1.),night);
 
- float h=max(p.y,.003);vec3 c=mix(hor,zen,pow(skySat(h),.48));
+ // The base is the actual composited native skybox, with the user's selected
+ // texture pack and weather/time blend already applied. Never replace it.
+ float h=max(p.y,.003);vec3 c=base;
+ float gap=1.-smoothstep(.035,.18,dot(base,vec3(.27,.60,.13)));
  float sd=length((p-sun)*vec2(1.,1.));float md=length(p-moon);
  float solar=1.-night;
- c+=lightcol*solar*(.23*exp(-sd*3.8)+.40*exp(-sd*15.));
- c=mix(c,vec3(1.,.96,.78),(1.-mm)*solar*(1.-skySmooth(.038,.045,sd))*(1.-storm));
+ // The games draw their native sun after this pass. Only add a soft halo.
+ c+=lightcol*solar*(.12*exp(-sd*3.8)+.16*exp(-sd*15.))*(1.-storm*.7);
  c+=lunar*night*(1.-mm)*(.13*exp(-md*4.8)+.16*exp(-md*17.));
  float moonMask=1.-skySmooth(.042,.044,md);
  float cres= skySmooth(.044,.046,length(p-moon-vec2(.013,.007)));
@@ -45,13 +46,33 @@ vec3 skyColor(vec2 p, float time, float storm, float season, float mm, float clo
  float core=exp(-length((q-vec2(-.35,.28))*vec2(.9,2.0))*2.);
  vec3 gal=mix(vec3(.18,.22,.52),vec3(.53,.30,.43),skyFB(q*7.+11.))*band*(.55+core)*pow(skySat(dust*1.6),2.6);
  gal*=.35+.65*skySmooth(.26,.57,skyFB(q*vec2(42.,24.)+77.));
- c+=night*(1.-.13*storm)*skySmooth(.08,.34,h)*gal;
- vec2 grid=q*vec2(145.,145.);vec2 id=floor(grid);vec2 d=fract(grid)-vec2(skyHash(id+2.),skyHash(id+5.));float r=skyHash(id);
- float star=exp(-dot(d,d)*mix(40.,150.,r))*step(.925,r);
- float twinkle=.55+.45*sin(time*(1.2+r*3.)+r*900.);
- c+=night*(1.-.13*storm)*skySmooth(.02,.16,h)*star*(.5+.5*twinkle)*mix(vec3(.72,.82,1.),vec3(1.,.8,.57),skyHash(id+8.));
- vec2 fine=q*320.;vec2 fi=floor(fine);float sf=skyHash(fi);float fs=exp(-dot(fract(fine)-.5,fract(fine)-.5)*45.)*step(.94,sf);
- c+=night*(1.-.13*storm)*fs*(.20+.65*band)*(.5+.5*sin(time*1.8+sf*600.));
+ c+=night*gap*.48*stars*(1.-.13*storm)*skySmooth(.08,.34,h)*gal;
+ // Bright, individually readable stars. A screen-footprint floor keeps the
+ // core from collapsing between pixel centres at native resolution. Jitter
+ // stays away from cell edges so a wider core cannot be cut off by the hash.
+ vec2 grid=q*95.;vec2 id=floor(grid);
+ vec2 d=fract(grid)-mix(vec2(.28,.28),vec2(.72,.72),vec2(skyHash(id+2.),skyHash(id+5.)));
+ float r=skyHash(id);
+ float tier=skySmooth(.955,.997,r);
+ float radius=clamp(max(mix(.055,.115,tier),pixel*95.*.78),.055,.205);
+ float dd=dot(d,d);
+ float star=exp(-dd/(radius*radius));
+ float edgeFade=1.-skySmooth(.19,.275,length(d));
+ float halo=exp(-dd/(radius*radius*2.8))*.23*tier;
+ float flare=(exp(-abs(d.x)/(.035+radius*.18)-abs(d.y)/.12)
+             +exp(-abs(d.y)/(.035+radius*.18)-abs(d.x)/.12))*.21*step(.991,r);
+ float twinkle=.77+.23*sin(time*(.8+r*1.6)+r*900.);
+ vec3 tint=mix(vec3(.67,.81,1.),vec3(1.,.85,.65),skyHash(id+8.));
+ c+=night*gap*.62*stars*(1.-.13*storm)*skySmooth(.02,.16,h)*step(.916,r)*edgeFade*
+    ((star+halo+flare)*mix(.46,1.19,tier))*twinkle*tint;
+ // Fine galactic dust remains secondary; filter its footprint and reduce its
+ // amplitude as it becomes subpixel, rather than let it alias into noise.
+ vec2 fine=q*250.;vec2 fi=floor(fine);float sf=skyHash(fi);
+ float fr=clamp(max(.105,pixel*250.*.52),.105,.30);
+ vec2 fd=fract(fine)-.5;
+ float fs=exp(-dot(fd,fd)/(fr*fr))*step(.966,sf);
+ float flux=min(1.,.14/fr);
+ c+=night*gap*.30*stars*(1.-.13*storm)*fs*flux*(.13+.42*band)*(.78+.22*sin(time*1.2+sf*600.));
 
  if(night>.85 && storm<.55){
  float age=fract(time/83.)*83.-1.84;
@@ -65,83 +86,31 @@ vec3 skyColor(vec2 p, float time, float storm, float season, float mm, float clo
  float spread=.0011+.009*tail;
  float dist=abs(crossDist+.009*tail*sin(along*36.+time));
  float wake=glow*skySmooth(-.008,.007,lag);
- c+=wake*(vec3(.76,.91,1.)*exp(-dist/spread-14.*tail)+vec3(.15,.44,.94)*exp(-dist/(.005+.016*tail)-7.8*tail)+vec3(.18,.25,.54)*exp(-dist/.021-4.5*tail));
+ c+=gap*stars*wake*(vec3(.76,.91,1.)*exp(-dist/spread-14.*tail)+vec3(.15,.44,.94)*exp(-dist/(.005+.016*tail)-7.8*tail)+vec3(.18,.25,.54)*exp(-dist/.021-4.5*tail));
  vec2 rel=delta-dir*.79*age;
  float radius=length(rel);
- c+=head*(vec3(1.,.97,.83)*1.9*exp(-radius*177.)+vec3(.34,.68,1.)*exp(-radius*55.)+vec3(.13,.20,.47)*exp(-radius*19.));
+ c+=gap*stars*head*(vec3(1.,.97,.83)*1.9*exp(-radius*177.)+vec3(.34,.68,1.)*exp(-radius*55.)+vec3(.13,.20,.47)*exp(-radius*19.));
  for(int j=0;j<13;j++){
  float k=float(j),birth=.37+.063*k,dt=age-birth;
  vec2 part=dir*(birth*.79+dt*(.32+.27*skyHash(vec2(k,3.))))+side*dt*(skyHash(vec2(8.,k))-.5)*.31;
  float r=length(delta-part);
- c+=vec3(1.,.74,.43)*skySmooth(0.,.03,dt)*(1.-skySmooth(.035,.30,dt))*exp(-r*330.)*1.19;
+ c+=gap*stars*vec3(1.,.74,.43)*skySmooth(0.,.03,dt)*(1.-skySmooth(.035,.30,dt))*exp(-r*330.)*1.19;
  }
  }
  // cold auroral curtains with layered, slowly undulating structure.
  float ay=.45+.10*sin(p.x*3.8+time*.31)+.05*sin(p.x*8.-time*.25);
  float rib=.56+.56*skyFB(vec2(p.x*6.+h*2.,h*4.+time*.15));
  float curtain=exp(-abs(h-ay)*6.)*skySmooth(ay-.035,ay+.012,h)*rib;
- c+=winter*(1.-storm)*night*curtain*mix(vec3(.025,.57,.36),vec3(.36,.20,.61),skySmooth(ay+.03,ay+.25,h))*(.45+.55*skyFB(vec2(p.x*7.,h*2.+time*.04)));
+ c+=stars*gap*winter*(1.-storm)*night*curtain*mix(vec3(.025,.57,.36),vec3(.36,.20,.61),skySmooth(ay+.03,ay+.25,h))*(.45+.55*skyFB(vec2(p.x*7.,h*2.+time*.04)));
 
- c+=mix(vec3(.78,.90,1.),vec3(.18,.23,.38),night)*skySmooth(.49,.71,skyFB(p*vec2(3.,14.)+vec2(.021*time,2.)))*.20;
- for(int i=0;i<3;i++){
- float cloudX=fract((p.x+1.49)/2.98)*2.98-1.49;
- vec2 uv=vec2(.5,0.)+vec2(cloudX,p.y)*vec2(.33125,.828125);
- uv.x+=(time-3.)*(i==0?.009:i==1?.004:.012)*(1.+wind);
- uv.y+=.006*sin(p.x*4.+time*.5)+.008*skyFB(p*18.+time*.06);
- if(i==0){uv.x+=night*.028;uv.y+=night*.085;}
- if(true){
- float drift=sin(.48*time+3.*p.x+float(i)*2.);
- uv.y+=.010*drift+.009*(skyFB(p*9.+vec2(time*.12,0.))-.5);
- uv.x+=.007*(skyFB(p*17.+vec2(0.,time*.15))-.5);
- if(i==1)uv.x-=.013*(time-3.);
- if(i==0)uv.y+=.044*night;
- }
- vec2 at=vec2(1.5, float(i)*208.+2.5)+clamp(uv,vec2(0.,0.),vec2(1.,1.))*vec2(509.,203.);
- vec2 lr=iceAtGrad(at/1024.,vec2(0.,0.),vec2(0.,0.));
- vec2 oa=iceAtGrad((at+vec2(512.,0.))/1024.,vec2(0.,0.),vec2(0.,0.));
- vec4 v=vec4(lr.x,oa.x,lr.y,oa.y);
- v.a*=smoothstep(0.,.04,uv.x)*(1.-smoothstep(.96,1.,uv.x))*smoothstep(0.,.04,uv.y)*(1.-smoothstep(.96,1.,uv.y));
- float lum=v.r/max(.01,v.a),rim=v.b/max(.01,v.a);
- float warm=shot==1.?1.:autumn*.6;
- vec3 shade=mix(vec3(.36,.50,.72),vec3(.36,.22,.35),warm);
- vec3 lit=mix(vec3(1.07,1.065,1.04),vec3(1.38,.77,.32),warm);
- shade=mix(shade,vec3(.033,.064,.147),night);lit=mix(lit,vec3(.36,.48,.71),night);
- vec3 col=mix(shade,lit,pow(lum,.72));
- col+=rim*lightcol*(.20+.9*exp(-sd*4.))*(1.-night*.78);
- col+=lightcol*solar*exp(-sd*4.2)*(.27+.75*(1.-v.a));
- if(true){
- float face=v.g/max(v.a,.02);
- float hgt=skySmooth(.19,.80,h);
- float silver=exp(-md*3.)*night;
- float back=exp(-sd*2.4)*solar;
- vec3 deep=mix(vec3(.235,.355,.585),vec3(.275,.158,.34),warm);
- vec3 mid=mix(vec3(.67,.79,.925),vec3(.9,.38,.28),warm);
- vec3 top=mix(vec3(1.04,1.035,1.),vec3(1.38,.91,.44),warm);
- deep=mix(deep,vec3(.024,.043,.107),night);
- mid=mix(mid,vec3(.108,.165,.307)+lunar*.19*silver,night);
- top=mix(top,vec3(.24,.34,.58)+lunar*.56*silver,night);
- float bright=skySat(.75*lum+.26*face+.20*hgt-.09);
- col=mix(deep,mid,skySmooth(.00,.45,bright));
- col=mix(col,top,skySmooth(.32,.90,bright));
- col+=rim*(solar*lightcol*(.09+.65*back)+lunar*silver*.6);
- col+=back*lightcol*(.15+.52*(1.-v.a));
- col+=.055*night*lunar*exp(-md*3.);
- if(i==1)col=mix(col,hor,.21);
- }
- col=mix(col,vec3(.056,.076,.121)+vec3(.35,.39,.46)*lum+vec3(.15,.18,.23)*v.g,storm);
- col+=flash*vec3(.65,.77,1.)*exp(-length(p-vec2(.31,.47))*2.8)*(.55+lum);
- float cover=v.a*(i==2?storm*.90:1.-.42*night*(1.-storm))*skySmooth(.025,.12,h);
- if(shot==3.){
- float turbulent=skyFB(p*vec2(3.7,5.)+vec2(.11*time,13.));
- float gap=length((p-vec2(.03+.13*sin(time*.56),.50))*vec2(.86,1.7))+.48*(turbulent-.5);
- float thick=skySmooth(.19,.62,gap+.08*sin(.81*time));
- if(i==2)cover=v.a*(.035+.93*thick)*skySmooth(.04,.20,h);
- else cover=v.a*(.72+.27*thick)*skySmooth(.025,.12,h);
- col+=lunar*.095*exp(-md*4.)*(.24+lum);
- }
- c=mix(c,col,cover);
- }
- c+=lightcol*solar*exp(-sd*12.)*.36*(1.-storm);
+ // The accepted artwork-first POC is a delicate veil, not an opaque
+ // projection of a second cloud bank. Retain native cloud silhouettes.
+ // A second, broad storm layer moves independently at low opacity.
+ float veil=skySmooth(.48,.79,skyFB(p*vec2(3.,14.)+vec2(.021*time,2.)));
+ c=mix(c,mix(vec3(.78,.90,1.),vec3(.14,.22,.40),night),clouds*veil*.08*(1.-night*.7));
+ float rainVeil=skySmooth(.38,.73,skyFB(p*vec2(4.,7.)-vec2(time*.043,9.)));
+ c=mix(c,mix(vec3(.38,.47,.59),vec3(.075,.12,.22),night),clouds*storm*rainVeil*.11);
+ c+=flash*vec3(.65,.77,1.)*exp(-length(p-vec2(.31,.47))*2.8)*(.075+.10*veil);
 
  if(shot==5.){
  vec2 ray=vec2(p.x,p.y*1.125)-vec2(.055,-.154);
@@ -181,22 +150,32 @@ float skyBird(vec2 p,float index,float time,float storm,float night){
 }
 
 
-vec4 skySurface(vec3 pos){
+vec4 skySurface(vec3 pos, vec2 uv){
  if(params[7].z<1.5) return vec4(0.,0.,0.,0.);
  vec3 ray=normalize(params[3].xyz+params[1].xyz*pos.x/max(.01,params[1].w)+params[2].xyz*pos.y/max(.01,params[2].w));
  float yaw=skyAtan(ray.x,ray.y);
  vec2 p=vec2(yaw*1.20,asin(clamp(ray.z,-1.,1.))*1.10);
+ // Angular pixel footprint from the continuous direction, not discontinuous
+ // yaw at the seam. Evaluate derivatives before the conditional seam sample.
+ float pixel=clamp(1.2*max(length(dFdx(ray)),length(dFdy(ray))),.00015,.008);
  float time=params[0].w,storm=params[7].x,clock=params[8].x;
- vec3 color=skyColor(p,time,storm,params[7].y,params[7].w,clock,params[12].rgb,params[8].y);
+ vec3 base=sceneAt(uv);
+ float clouds=params[8].z, stars=params[8].w;
+ vec3 color=skyColor(p,time,storm,params[7].y,params[7].w,clock,params[12].rgb,params[8].y,pixel,base,clouds,stars);
  float night=1.-smoothstep(-.15,.19,cos((clock-.5)*6.2831853));
  float birds=0.;
  for(int j=0;j<8;j++)birds=max(birds,skyBird(p,float(j),time,storm,night));
  color=mix(color,vec3(.025,.041,.052),birds);
- // Fade the azimuth seam to the atmospheric horizon/zenith colors.
- float edge=smoothstep(3.57,3.77,abs(p.x));
- color=mix(color,mix(vec3(.27,.48,.72),vec3(.025,.043,.12),night),edge);
- color=mix(color,mix(vec3(.68,.86,.91),vec3(.11,.19,.34),night),1.-smoothstep(-.15,.015,p.y));
- return vec4(clamp(color,0.,1.),1.);
+ // Blend the two azimuth sides only in the seam strip. Both approach
+ // the same mean at +/-pi; retain clouds rather than fading to flat blue.
+ float edge=smoothstep(3.57,3.7699112,abs(p.x));
+ if(edge>0.){
+   vec2 opposite=p-vec2(sign(p.x)*7.5398224,0.);
+   vec3 seam=skyColor(opposite,time,storm,params[7].y,params[7].w,clock,params[12].rgb,params[8].y,pixel,base,clouds,stars);
+   color=mix(color,seam,.5*edge);
+ }
+ // Below the horizon the existing skybox is still the authority.
+ return vec4(mix(base,clamp(color,0.,1.),smoothstep(-.025,.015,p.y)),1.);
 }
 
 )sky";

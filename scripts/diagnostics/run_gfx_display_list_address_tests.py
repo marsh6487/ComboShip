@@ -33,7 +33,7 @@ def main():
     # Optional only to allow this fixture to reproduce the pre-fix unsafe call.
     if "ComboResolveDisplayListTarget(" in source:
         names.append("ComboResolveDisplayListTarget")
-    names += ["gfx_dl_handler_common", "gfx_dl_index_handler"]
+    names += ["gfx_dl_handler_common", "gfx_dl_index_handler", "RejectMalformedResourceCommand"]
     with tempfile.TemporaryDirectory(prefix="gfx-display-list-address-") as temporary:
         build = Path(temporary)
         (build / "dl_signature.inc").write_text(function(manager, "ResourceManager::OtrSignatureCheck"))
@@ -50,7 +50,7 @@ def main():
             str(ROOT / "libultraship/src/ship/resource/Resource.cpp"),
             str(ROOT / "libultraship/src/fast/resource/type/DisplayList.cpp"),
             str(ROOT / "libultraship/src/fast/resource/type/Texture.cpp"),
-            "-o", str(binary),
+            "-ldl", "-o", str(binary),
         ], check=True)
         subprocess.run([str(binary)], check=True)
 

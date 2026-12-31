@@ -92,7 +92,7 @@ vec3 envLamps(vec3 base,vec3 p,vec3 n,vec3 ray,float rain) {
     }
     if(coverData[0].w>0.)
         energy+=envCourtyard(base,p,n,ray,rain);
-    return (1.-base)*(1.-exp(-energy*1.63));
+    return (1.-base)*(1.-exp(-energy*.65));
 }
 // Look up a liquid surface on the supplied side of a bank. Never use
 // clamped edge texels, invalid receivers or a frozen pool as a light source.
@@ -228,7 +228,7 @@ vec3 envMoving(vec3 base,vec3 relative,vec3 n,vec3 ray,float d,float rain,float 
         vec3 diffuse=vec3(.24,.24,.24)+sqrt(max(base,vec3(0.,0.,0.)))*1.18;
         sum+=rgb.rgb*(rgb.w*shade*smoothstep(-.09,.055,facing))*(diffuse*diff+gloss);
     }
-    return (1.-base)*(1.-exp(-sum*(1.35-.47*day)));
+    return (1.-base)*(1.-exp(-sum*(.60-.20*day)));
 }
 // One screen-space directional light per *native* flash. Reuse the room
 // snapshot for both the blocker search and the reflected sky. No new flash
@@ -311,48 +311,48 @@ vec3 environmentColor(vec2 uv,vec3 original,vec3 rayVector,float z) {
             vec2 dest=envBound(uv+warp*params[5].zw*vec2(.013,.025)*hot);
             float other=envDepth(dest);
             if(other>8. && abs(other-z)<.28*z)
-                color=mix(color,sceneAt(dest),hot);
+                color=mix(color,sceneAt(dest),hot*effectStrength[1].w);
         }
-        if((mask&2)!=0 && d<43.) color*=1.-envContact(uv,relative,n,z);
+        if((mask&2)!=0 && d<43.) color*=1.-envContact(uv,relative,n,z)*effectStrength[0].y;
         if((mask&512)!=0 && season<3.5) {
             vec3 grade=season<.5 ? vec3(.982,1.075,1.035) :
                        season<1.5 ? vec3(1.13,1.06,.94) :
                        season<2.5 ? vec3(1.26,.956,.78) : vec3(.895,1.047,1.19);
             float luma=dot(color,vec3(.26,.64,.1));
-            if(season>2.5) color=mix(color,vec3(luma,luma,luma),.24*day);
-            color=mix(color,color*grade,(.16+.84*day)*(1.-.32*rain));
+            if(season>2.5) color=mix(color,vec3(luma,luma,luma),.24*day*effectStrength[2].y);
+            color=mix(color,color*grade,(.16+.84*day)*(1.-.32*rain)*effectStrength[2].y);
         }
         if((mask&256)!=0 && sun>.01) {
             vec2 drift=q*.007+vec2(.019,-.009)*t;
             float cover=.74*fogNoiseAt(drift).b+.26*fogNoiseAt(drift*2.09).b;
-            color*=1.-.33*sun*smoothstep(.36,.69,cover)*(.36+.64*max(0.,n.z));
+            color*=1.-.33*sun*smoothstep(.36,.69,cover)*(.36+.64*max(0.,n.z))*effectStrength[2].x;
         }
         if((mask&16)!=0 && sun>.01) {
             float leaf=envLeaves(q,t);
             float slopeLight=.24+.76*max(0.,dot(n,normalize(vec3(slope,1.))));
-            color+=sun*slopeLight*color*(leaf*vec3(.70,.64,.46)-vec3(.225,.22,.18));
+            color+=effectStrength[1].x*sun*slopeLight*color*(leaf*vec3(.70,.64,.46)-vec3(.225,.22,.18));
         }
         if((mask&4)!=0 && d<53.) {
             float pattern=envCaustics(p,n,t)*(.27+.73*sun);
-            color+=(1.-color)*vec3(.24,.83,.82)*pattern;
+            color+=(1.-color)*vec3(.24,.83,.82)*pattern*effectStrength[0].z;
         }
         if((mask&1)!=0 && d<40.)
-            color+=envLamps(clamp(color,0.,1.),p,n,ray,rain)*(.97-.58*day);
+            color+=envLamps(clamp(color,0.,1.),p,n,ray,rain)*(.97-.58*day)*effectStrength[0].x;
         if((mask&64)!=0) {
             vec3 haze=mix(vec3(.13,.19,.30),vec3(.66,.815,.92),day);
-            if((mask&512)!=0 && season==2.) haze+=vec3(.22,-.08,-.21)*day;
+            if((mask&512)!=0 && season==2.) haze+=vec3(.22,-.08,-.21)*day*effectStrength[2].y;
             haze=mix(haze,params[6].rgb,.41);
-            color=mix(color,haze,.49*(1.-exp(-max(d-6.,0.)*.018)));
+            color=mix(color,haze,.49*(1.-exp(-max(d-6.,0.)*.018))*effectStrength[1].z);
         }
     }
     if((mask&2048)!=0)
-        color+=envStorm(color,p,relative,n,ray,rain,t,solid);
+        color+=envStorm(color,p,relative,n,ray,rain,t,solid)*effectStrength[3].z;
     if((mask&1024)!=0)
         color+=envMoving(clamp(color,0.,1.),relative,n,ray,d,rain,t,day,solid);
     if((mask&8)!=0 && sun>.01)
-        color+=vec3(1.,.91,.56)*sun*envShafts(params[0].xyz,ray,slope,d,t);
+        color+=vec3(1.,.91,.56)*sun*envShafts(params[0].xyz,ray,slope,d,t)*effectStrength[0].w;
     if((mask&32)!=0 && rain<.65)
-        color+=vec3(1.,.84,.39)*envMotes(params[0].xyz,ray,d,t)*(1.-rain);
+        color+=vec3(1.,.84,.39)*envMotes(params[0].xyz,ray,d,t)*(1.-rain)*effectStrength[1].y;
     return mix(original,clamp(color,0.,1.),params[15].w);
 }
 )env";

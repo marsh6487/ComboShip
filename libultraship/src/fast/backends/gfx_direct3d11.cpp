@@ -998,7 +998,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     const auto lensCopies=ms ? FieldWater::LensCopies{} :
         FieldWater::LensSnapshotRects(batch,int(desc.Width),int(desc.Height),true);
     const bool lens=lensCopies.count!=0;
-    if ((!batch.lightMode || lens) && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
+    const bool colorSnapshot = !batch.lightMode || lens || sky;
+    if (colorSnapshot && (!w.scene || w.width != desc.Width || w.height != desc.Height || w.format != desc.Format)) {
         w.scene.Reset();
         w.color.Reset();
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -1058,6 +1059,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         if (iceView)
             u.wetness[2] = 2.f;
     }
+    if (sky && !iceView)
+        return false;
     if (batch.LensMode() && !lens)
         u.fog[3] = -1.f;
     u.Target(float(desc.Width), float(desc.Height), true);
@@ -1091,7 +1094,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     mContext->OMGetBlendState(blend.GetAddressOf(), factor, &mask);
     mContext->RSGetState(raster.GetAddressOf());
 
-    if (!batch.lightMode || lens) {
+    if (colorSnapshot) {
         mContext->OMSetRenderTargets(0, nullptr, nullptr);
         if (lens) {
             // Copy only bounded bead rectangles. Trails do not sample scene
@@ -1115,7 +1118,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
             }
         }
         mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(),
-                                     lens ? fb.depth_stencil_view.Get() : w.readDepth.Get());
+                                     batch.lightMode ? fb.depth_stencil_view.Get() : w.readDepth.Get());
     }
     mContext->OMSetDepthStencilState(fog?w.noDepth.Get():w.depth.Get(), 0);
     mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
@@ -1127,7 +1130,7 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     UINT vertexSize = sizeof(FieldWater::Vertex), zero = 0;
     mContext->IASetVertexBuffers(0, 1, w.vb.GetAddressOf(), &vertexSize, &zero);
     mContext->PSSetConstantBuffers(0, 1, w.cb.GetAddressOf());
-    ID3D11ShaderResourceView* views[] = { (batch.lightMode && !lens) ? nullptr : w.scene.Get(),
+    ID3D11ShaderResourceView* views[] = { colorSnapshot ? w.scene.Get() : nullptr,
                                           batch.lightMode ? nullptr : fb.depth_stencil_srv.Get(), w.waves.Get(),
                                           fog ? w.fogGrid.Get() : (batch.iceLayers ? iceView.Get() : nullptr) };
     ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };

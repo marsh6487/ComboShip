@@ -114,6 +114,7 @@ void glClearColor(float,float,float,float); void glClearDepth(double); void glCl
 void glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*); GLenum glGetError();
 }
 #include "fast/FieldCascade.h"
+#include "fast/FieldSky.h"
 #include "fast/FieldRainRunoff.h"
 #include "fast/backends/FieldWaterGL.h"
 
@@ -526,4 +527,151 @@ extern "C" void field_third_person_gl_test() {
     glDeleteTextures(2, images);
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &vbo);
+}
+
+
+// Actual sky backend with native color already present in the framebuffer.
+// A nonuniform test pattern catches a missing snapshot, Y inversion, or RGB
+// overwrite. The inset viewport and stale scissors emulate native sky tiles.
+extern "C" void field_sky_gl_backend_test() {
+    using namespace Fast;
+    using namespace Fast::FieldWater;
+    constexpr int W = 544, H = 320, X = 17, Y = 19, VW = 512, VH = 288;
+    GLuint fb, textures[2];
+    glGenFramebuffers(1, &fb);
+    glGenTextures(2, textures);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, textures[0]);
+    std::vector<unsigned char> native(W * H * 4);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const size_t i = (size_t(y) * W + x) * 4;
+            const bool dark = x < W / 2;
+            native[i] = dark ? 5 + (y % 8) : 130 + (y % 19);
+            native[i + 1] = dark ? 8 + (x % 8) : 155 + (x % 19);
+            native[i + 2] = dark ? 15 + (y % 9) : 180 + (y % 20);
+            native[i + 3] = 255;
+        }
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, native.data());
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[0], 0);
+    glBindTexture(GL_TEXTURE_2D, textures[1]);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, W, H, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, textures[1], 0);
+    assert(glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glViewport(X, Y, VW, VH);
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_TRUE);
+    glClearDepth(.87);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    std::vector<float> depth(W * H), afterDepth(depth.size());
+    glReadPixels(0, 0, W, H, GL_DEPTH_COMPONENT, GL_FLOAT, depth.data());
+    GLPass pass;
+    auto render = [&](bool mm, int cloud, int stars, uint32_t tint,
+                      uint32_t frame, uint16_t clock, bool invert = false,
+                      bool below = false, float yaw = 0.f,
+                      float elevation = .55f, unsigned storm = 0) {
+      glActiveTexture(GL_TEXTURE0);
+      glBindTexture(GL_TEXTURE_2D, textures[0]);
+      glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE,
+                      native.data());
+      glEnable(GL_SCISSOR_TEST);
+      glScissor(X + 6, Y + 7, VW - 20, VH - 20);
+      Batch batch;
+      const float pitch = below ? -1.15f : elevation;
+      auto &u = batch.params;
+      u.rightX[0] = std::cos(yaw);
+      u.rightX[1] = -std::sin(yaw);
+      u.rightX[3] = 1.73205f * VH / VW;
+      u.upY[0] = -std::sin(yaw) * std::sin(pitch);
+      u.upY[1] = -std::cos(yaw) * std::sin(pitch);
+      u.upY[2] = std::cos(pitch);
+      u.upY[3] = 1.73205f;
+      u.forwardLight[0] = std::sin(yaw) * std::cos(pitch);
+      u.forwardLight[1] = std::cos(yaw) * std::cos(pitch);
+      u.forwardLight[2] = std::sin(pitch);
+      u.viewport[0] = X;
+      u.viewport[1] = Y;
+      u.viewport[2] = VW;
+      u.viewport[3] = VH;
+      FieldSky::Build(batch, FieldSkyHost_Flags(storm, 1, mm, 0), frame, clock,
+                      tint, invert, false, cloud, stars);
+      batch.RecordReceiverScissor(0, ReceiverScissor{X, Y, VW, VH});
+      assert(pass.Draw(batch, W, H, invert));
+      GLint box[4];
+      glGetIntegerv(GL_SCISSOR_BOX, box);
+      assert(glIsEnabled(GL_SCISSOR_TEST) && box[0] == X + 6 &&
+             box[1] == Y + 7 && box[2] == VW - 20 && box[3] == VH - 20);
+      std::vector<unsigned char> result(native.size());
+      glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
+      glReadPixels(0, 0, W, H, GL_DEPTH_COMPONENT, GL_FLOAT, afterDepth.data());
+      assert(depth == afterDepth && glGetError() == GL_NO_ERROR);
+      for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+          if (x < X || x >= X + VW || y < Y || y >= Y + VH) {
+            const size_t i = (size_t(y) * W + x) * 4;
+            assert(std::equal(native.begin() + i, native.begin() + i + 4,
+                              result.begin() + i));
+          }
+      return result;
+    };
+    const auto plain = render(true, 0, 0, 0xffffff, 180, 1311);
+    const auto stars = render(true, 0, 100, 0xffffff, 180, 1311);
+    const auto clouds = render(true, 100, 0, 0xffffff, 180, 1311);
+    const auto combined = render(true, 100, 100, 0xffffff, 180, 1311);
+    const auto moved = render(true, 100, 100, 0xffffff, 212, 1311);
+    assert(plain != stars && plain != clouds && stars != combined && clouds != combined && combined != moved);
+    // The cloud-gap mask keeps bright authored cloud pixels free of star overlays.
+    unsigned darkChanges = 0, brightChanges = 0;
+    for (int y = Y; y < Y + VH; ++y)
+        for (int x = X; x < X + VW; ++x) {
+            const size_t i = (size_t(y) * W + x) * 4;
+            bool changed = !std::equal(plain.begin() + i, plain.begin() + i + 3, stars.begin() + i);
+            (x < W / 2 ? darkChanges : brightChanges) += changed;
+        }
+    assert(darkChanges > 20 && brightChanges == 0);
+    assert(render(true, 100, 100, 0xff0808, 180, 1311) == combined);
+    assert(render(false, 100, 100, 0xff0808, 180, 1311) !=
+           render(false, 100, 100, 0x08ff08, 180, 1311));
+    assert(render(true, 100, 100, 0xffffff, 180, 1311, false, true) == native);
+    assert(render(true, 100, 100, 0xffffff, 180, 1311, true, true) == native);
+    // Daytime celestial slider should not brighten the artwork.
+    assert(render(true, 100, 0, 0xffffff, 180, 32768) ==
+           render(true, 100, 100, 0xffffff, 180, 32768));
+    // Sweep overlap in eight 45-degree camera headings plus the zenith.
+    // Compare against the identical sky with only cloud motion disabled.
+    // Even with a narrow stale scissor, every heading must have responsive
+    // cloud pixels; no localized, screen-space UV-sized patch is sufficient.
+    for (bool mm : {false, true}) {
+      for (unsigned step = 0; step < 9; ++step) {
+        const float yaw = float(step) * .7853981634f;
+        const float pitch = step == 8 ? 1.5707963268f : .55f;
+        const unsigned storm = step == 8 ? 180 : 0;
+        const auto off = render(mm, 0, 0, 0xffffff, 180, 32768, false, false,
+                                yaw, pitch, storm);
+        const auto on = render(mm, 100, 0, 0xffffff, 180, 32768, false, false,
+                               yaw, pitch, storm);
+        unsigned changed = 0;
+        for (int y = Y; y < Y + VH; ++y)
+          for (int x = X; x < X + VW; ++x) {
+            const size_t i = (size_t(y) * W + x) * 4;
+            changed += std::abs(int(on[i]) - int(off[i])) > 1 ||
+                       std::abs(int(on[i + 1]) - int(off[i + 1])) > 1 ||
+                       std::abs(int(on[i + 2]) - int(off[i + 2])) > 1;
+          }
+        std::printf(
+            "GL %s cloud coverage %u: %.1f%% of viewport changed (>1 LSB)\n",
+            mm ? "MM" : "OoT", step, 100.0 * changed / (VW * VH));
+        assert(changed > VW * VH / 20);
+      }
+    }
+    std::printf("PASS actual GL sky snapshot: %u dark-gap star pixels, %u bright-cloud star pixels; native depth and offset viewport unchanged, moon isolation and moving independent layers\n",
+                darkChanges, brightChanges);
+    pass.Release();
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fb);
+    glDeleteTextures(2, textures);
 }

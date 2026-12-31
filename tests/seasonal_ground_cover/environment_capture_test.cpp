@@ -78,6 +78,32 @@ int main() {
   pool.Begin(FIELD_SURFACE_ICE, 0, 0.f);
   pool.Bounds(10, FIELD_WATER_POISON, 0);
   assert(pool.params.wetness[3] == 0.f);
+  for (unsigned game : {0u, 1u}) {
+    Capture independent;
+    Start(independent, game);
+    independent.Environment(
+        1024u | 1u | FIELD_EMITTER_FIRE | FIELD_EMITTER_MAGIC, 100u << 24);
+    auto gains = independent.batch.shelter.effectStrength;
+    gains[0] = 0.4f;
+    gains[10] = 0.f;
+    independent.SetEffectStrength(gains);
+    Camera(independent);
+    independent.Close();
+    independent.Emitter(FIELD_EMITTER_POSITION, 0, (60u << 16) | uint16_t(-180),
+                        1.f);
+    independent.Emitter(FIELD_EMITTER_COLOR, FIELD_EMITTER_FIRE | 120u,
+                        0xFF8000FFu, 1.f);
+    assert(independent.moving.count == 0);
+    independent.Emitter(FIELD_EMITTER_POSITION, 0, (60u << 16) | uint16_t(-180),
+                        1.f);
+    independent.Emitter(FIELD_EMITTER_COLOR, FIELD_EMITTER_MAGIC | 120u,
+                        0x4080FFFFu, 1.f);
+    assert(independent.moving.count == 1 &&
+           independent.batch.shelter.effectStrength[0] == .4f);
+    independent.FrameReset();
+    assert(independent.batch.shelter.effectStrength[0] == 1.f);
+  }
+  puts("PASS independent actor/light strengths in both game packets and reset");
   Capture c;
   const uint32_t night = (85u << 24) | (2u << 16);
   const unsigned town = 2048u | 1024u | 1u;

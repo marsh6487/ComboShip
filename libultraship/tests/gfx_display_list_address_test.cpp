@@ -5,11 +5,13 @@
 #include "fast/resource/type/DisplayList.h"
 #include "fast/resource/type/Texture.h"
 #include <cassert>
+#include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 alignas(8) static char sEyePath[] = "__OTR__objects/object_link_child/gLinkChildEyesRollRightTex";
 alignas(8) static char sMouthPath[] = "__OTR__objects/object_link_child/gLinkChildMouth1Tex";
@@ -34,6 +36,10 @@ class Interpreter {
   public:
     uintptr_t mSegmentPointers[16]{};
     void* SegAddr(uintptr_t address);
+    struct {
+        bool valid = true;
+    } mTriangleState;
+    uint64_t mIndexedVertexMask = 1;
 };
 static auto sInterpreter = std::make_shared<Interpreter>();
 static std::weak_ptr<Interpreter> mInstance = sInterpreter;
@@ -45,6 +51,9 @@ struct StackSink {
     F3DGfx* target = nullptr;
     unsigned calls = 0;
     unsigned branches = 0;
+    unsigned returns = 0;
+    std::vector<const F3DGfx*> gfx_path;
+    std::vector<F3DGfx*> cmd_stack;
     void call(F3DGfx*, F3DGfx* destination) {
         ++calls;
         target = destination;
@@ -54,7 +63,13 @@ struct StackSink {
     }
 } g_exec_stack;
 
-#define SPDLOG_ERROR(...) ((void)0)
+static bool gfx_end_dl_handler_common(Interpreter*, F3DGfx**) {
+    ++g_exec_stack.returns;
+    return true;
+}
+template <typename... Args> static void IgnoreDiagnostic(const Args&...) {
+}
+#define SPDLOG_ERROR(...) IgnoreDiagnostic(__VA_ARGS__)
 #define C0(pos, width) ((cmd->words.w0 >> (pos)) & ((1U << width) - 1))
 #include "dl_address_production.inc"
 
@@ -128,6 +143,33 @@ int main() {
     sManager->resource = display;
     Submit(reinterpret_cast<uintptr_t>(sEyePath), expected, false, false);
     Submit(0, nullptr, false, false);
+    // The original minidump's R14 contains w0 >> 24, independently
+    // confirmed in the matching DLL. Ensure malformed data never reaches
+    // G_REGBLENDEDTEX (which would consume a second word and strncmp w1).
+    F3DGfx packet{};
+    const auto check = [&](uintptr_t w0, bool rejected) {
+        packet.words.w0 = w0;
+        packet.words.w1 = 0x80000000;
+        auto* cursor = &packet;
+        g_exec_stack = {};
+        sInterpreter->mTriangleState.valid = true;
+        sInterpreter->mIndexedVertexMask = 1;
+        assert(RejectMalformedResourceCommand(sInterpreter.get(), &cursor) == rejected);
+        assert(cursor == &packet && g_exec_stack.returns == unsigned(rejected));
+        assert(sInterpreter->mTriangleState.valid == !rejected);
+        assert(sInterpreter->mIndexedVertexMask == unsigned(!rejected));
+    };
+#if UINTPTR_MAX > 0xffffffffu
+    check(uintptr_t(0x800000003f000000ull), true);
+    check(uintptr_t(0x8000000043000000ull), true);
+#endif
+    check(0x3f000001u, true);
+    check(0x43000001u, true);
+    check(0x3f000000u, false);
+    check(0x43000000u, false);
+    check(0xde000000u, false);
+    std::puts("PASS exact grotto malformed blend/shader header: return without reading payload; legitimate headers "
+              "preserved");
     std::puts("PASS production raw/indexed DL dispatch: eye/mouth OTR resolution, Alt type changes, missing/empty "
               "resources, call/branch semantics, raw buffers, offsets and unbound segments");
 }

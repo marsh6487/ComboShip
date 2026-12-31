@@ -19,9 +19,20 @@ int main() {
   const auto flags = FieldSkyHost_Flags(300, 3, 1, 40);
   assert(flags == 65535u);
   assert(FieldSkyHost_Flags(0, unsigned(-1), 0, 0) == 0u);
+  FieldSky::MoonFallback moon;
+  assert(!moon.Consume());
+  moon.Record(false, false);
+  assert(!moon.Consume());
+  moon.Record(true, true);
+  assert(!moon.Consume()); // MM cannot suppress the native moon.
+  moon.Record(false, true);
+  assert(moon.Consume() && !moon.Consume());
+  moon.Record(false, true);
+  moon.Record(false, false);
+  assert(!moon.Consume()); // a later failure cannot inherit success.
   for (bool dx : {false, true}) {
     FieldWater::Batch batch;
-    FieldSky::Build(batch, flags, 20, 32768, 0xff80aa, dx, dx);
+    FieldSky::Build(batch, flags, 20, 32768, 0xff80aa, false, dx, 27, 81);
     assert(batch.vertices.size() == 6 && batch.lightMode &&
            batch.iceLayers == atlas);
     assert(batch.params.eyeTime[3] == 1.f &&
@@ -31,5 +42,8 @@ int main() {
     assert(batch.params.lightColor[0][0] == 1.f &&
            batch.params.lightColor[0][1] == 128.f / 255.f);
     assert(batch.vertices.front().clip[2] == (dx ? 0.f : -1.f));
+    assert(batch.params.lightPosition[0][2] == .27f);
+    assert(batch.params.lightPosition[0][3] == .81f);
+    assert(FieldSky::Gain(-20) == 0.f && FieldSky::Gain(160) == 1.f);
   }
 }

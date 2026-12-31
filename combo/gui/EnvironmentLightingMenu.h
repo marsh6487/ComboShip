@@ -1,6 +1,7 @@
 #pragma once
 
 #include <fast/FieldSurfaceMaterial.h>
+#include <fast/FieldEnvironmentStrength.h>
 
 namespace EnvironmentLightingMenu {
 inline constexpr char Enabled[] = FIELD_ENV_CVAR("Enabled");
@@ -39,4 +40,5 @@ inline constexpr Effect Effects[] = {
     { FIELD_ENV_CVAR("Storm"), "Storm Lighting",
       "Let the game's lightning flashes illuminate mist, cast directional shadows and reflect on wet surfaces." },
 };
+static_assert(sizeof(Effects) / sizeof(Effects[0]) == Fast::FieldEnvironment::StrengthKeys.size());
 } // namespace EnvironmentLightingMenu

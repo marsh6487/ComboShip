@@ -6504,6 +6504,17 @@ s32 Player_HandleExitsAndVoids(PlayState* play, Player* this, CollisionPoly* pol
             } else {
                 play->nextEntranceIndex = play->setupExitList[exitIndex - 1];
 
+                // Shared Great Fairy interiors have spawn-specific returns, not Door_Ana respawns.
+                // Accept a generic grotto return authored by a replacement scene here, before
+                // either fixed Lost Woods routing or the ordinary entrance shuffle can consume it.
+                if (play->nextEntranceIndex == ENTR_RETURN_GROTTO) {
+                    if (play->sceneNum == SCENE_GREAT_FAIRYS_FOUNTAIN_MAGIC) {
+                        play->nextEntranceIndex = ENTR_RETURN_DAIYOUSEI_IZUMI;
+                    } else if (play->sceneNum == SCENE_GREAT_FAIRYS_FOUNTAIN_SPELLS) {
+                        play->nextEntranceIndex = ENTR_RETURN_YOUSEI_IZUMI_YOKO;
+                    }
+                }
+
 #ifdef COMBO_BUILD
                 if (!ComboLostWoodsFountain_TryExit(play, this, play->nextEntranceIndex)) {
 #endif

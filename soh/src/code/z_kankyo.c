@@ -17,6 +17,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "fast/DynamicRainHost.h"
+#include "fast/FieldSkyHost.h"
 
 extern u16 OotStormLight(const PlayState* play);
 
@@ -1493,7 +1494,7 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
     }
 }
 
-void Environment_DrawSunAndMoon(PlayState* play) {
+void Environment_DrawSunAndMoon(PlayState* play, bool dynamicMoon) {
     f32 alpha;
     f32 color;
     f32 y;
@@ -1593,6 +1594,10 @@ void Environment_DrawSunAndMoon(PlayState* play) {
             } else {
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 240, 255, 180, alpha);
                 gDPSetEnvColor(POLY_OPA_DISP++, 80, 70, 20, alpha);
+            }
+            // Keep the original DL as fallback when the renderer cannot compose the crescent.
+            if (dynamicMoon) {
+                gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_NATIVE_MOON, 0, 0);
             }
             gSPDisplayList(POLY_OPA_DISP++, gMoonDL);
         }

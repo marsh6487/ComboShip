@@ -60,6 +60,28 @@ int main() {
         }
       }
     }
+    // An overhead gate canopy overlaps a walkable exit, in either DL order.
+    // This is a synthetic receiver regression, not a captured native scene.
+    for (unsigned profile : {0u, 1u}) {
+      for (bool roofFirst : {false, true}) {
+        Start(c, 2, profile);
+        auto plane = [&](float y) {
+          c.Add(Vertex{-180, y, -180}, Vertex{180, y, -180},
+                Vertex{180, y, 180});
+          c.Add(Vertex{-180, y, -180}, Vertex{-180, y, 180},
+                Vertex{180, y, 180});
+        };
+        if (roofFirst) {
+          plane(240);
+          plane(0);
+        } else {
+          plane(0);
+          plane(240);
+        }
+        assert(c.batch.fogGrid[64 * Size + 64][0] == 0.f);
+      }
+    }
+    std::cout << "PASS portal roof cannot lift overlapping ground fog\n";
     Start(c, 2, 0);
     c.SetCell(64, 64, 0.f, false);
     c.SetCell(64, 64, 3.f, false, true);

@@ -61,7 +61,7 @@ void main() {
 
 inline constexpr char GLPrefix[] = R"water(#version 150
 uniform sampler2D sceneTex, depthTex, waveTex;
-uniform vec4 params[16], coverData[14];
+uniform vec4 params[16], coverData[14], effectStrength[4];
 in vec3 place;
 flat in float surfaceClass;
 in float fallCoverage;
@@ -73,7 +73,7 @@ vec4 waveAtLevel0(vec2 q) { return textureLod(waveTex,q,0.); }
 vec4 waveAtGrad(vec2 q,vec2 dx,vec2 dy) { return textureGrad(waveTex,q,dx,dy); }
 )water";
 inline constexpr char DXPrefix[] = R"water(
-cbuffer Water : register(b0) { float4 params[16]; float4 coverData[14]; };
+cbuffer Water : register(b0) { float4 params[16]; float4 coverData[14]; float4 effectStrength[4]; };
 Texture2D<float4> sceneTex : register(t0);
 Texture2D<float4> waveTex : register(t2);
 SamplerState borderSampler : register(s0);
@@ -1169,8 +1169,8 @@ inline std::string Source(bool dx, bool msaa = false, bool fog = false, bool sky
                   "vec2 iceAtGrad(vec2 q,vec2 dx,vec2 dy){return textureGrad(iceTex,q,dx,dy).rg;}"
                   "float skyAtan(float y,float x){return atan(y,x);}";
         s += Fast::FieldSky::Body;
-        s += dx ? "float4 WaterPS(Stream i):SV_TARGET {return skySurface(i.pointWS);}"
-                : "void main(){outputColor=skySurface(place);}";
+        s += dx ? "float4 WaterPS(Stream i):SV_TARGET {return skySurface(i.pointWS,i.pos.xy*params[4].zw);}"
+                : "void main(){outputColor=skySurface(place,gl_FragCoord.xy*params[4].zw);}";
         return s;
     }
     if (fog) {

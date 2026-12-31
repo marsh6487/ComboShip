@@ -24,6 +24,7 @@
 #include "fast/VertexInterpolation.h"
 #include "fast/medallion_eye_flames.h"
 #include "fast/FieldGrass.h"
+#include "fast/FieldSkyHost.h"
 #include "fast/FieldWetness.h"
 #include "fast/FieldDynamicRain.h"
 #include "fast/FieldFog.h"
@@ -637,6 +638,7 @@ class Interpreter {
     void DrawMedallionEyeFlames();
     FieldWater::FrameProbe mFieldProbe;
     FieldWater::Batch mFieldWater;
+    FieldSky::MoonFallback mFieldSkyMoon;
     FieldWetness::Capture mFieldWetness;
     FieldRain::WeatherColumns mDynamicRain;
     bool mRoomHaze = false;

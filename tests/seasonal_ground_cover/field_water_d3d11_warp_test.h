@@ -14,6 +14,7 @@
 #endif
 #include "third_person_receiver_fixture.h"
 #include "fast/backends/FieldWaterReplayDX11.h"
+#include "fast/FieldSky.h"
 
 namespace FieldWaterWarp {
 using Fast::FieldWater::Upload;
@@ -415,6 +416,161 @@ float4 NativePS(Input i) : SV_TARGET {
                 SavePpm((stem + "-material.ppm").c_str(), after, true);
             }
         }
+    // Exercise the artwork-first sky against a real D3D11 color snapshot.
+    // Synthetic native pixels intentionally vary in both axes, so incorrect
+    // snapshot UVs, Y inversion, or a procedural replacement cannot pass.
+    {
+        using namespace Fast;
+        using FieldWater::Batch;
+        auto skyCode = shader(FieldWater::Source(true, false, false, true), "WaterPS", "ps_4_0");
+        ComPtr<ID3D11PixelShader> skyPS;
+        Check(device->CreatePixelShader(skyCode->GetBufferPointer(), skyCode->GetBufferSize(), nullptr,
+                                        skyPS.GetAddressOf()),
+              "sky pixel shader");
+        const auto atlas = FieldSky::Atlas();
+        if (!atlas)
+            throw std::runtime_error("missing sky atlas");
+        D3D11_TEXTURE2D_DESC skyDesc{};
+        skyDesc.Width = skyDesc.Height = atlas->size;
+        skyDesc.MipLevels = skyDesc.ArraySize = skyDesc.SampleDesc.Count = 1;
+        skyDesc.Format = DXGI_FORMAT_R8G8_UNORM;
+        skyDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA atlasData{};
+        atlasData.pSysMem = atlas->rg.data();
+        atlasData.SysMemPitch = 2 * atlas->size;
+        ComPtr<ID3D11Texture2D> skyAtlas;
+        ComPtr<ID3D11ShaderResourceView> skySRV;
+        Check(device->CreateTexture2D(&skyDesc, &atlasData, skyAtlas.GetAddressOf()), "sky atlas");
+        Check(device->CreateShaderResourceView(skyAtlas.Get(), nullptr, skySRV.GetAddressOf()), "sky atlas SRV");
+        std::vector<unsigned char> art(size_t(targetWidth) * targetHeight * 4);
+        for (int y = 0; y < targetHeight; ++y)
+            for (int x = 0; x < targetWidth; ++x) {
+                const bool dark = x < viewX + Width / 2;
+                const size_t i = (size_t(y) * targetWidth + x) * 4;
+                art[i] = dark ? 5 + y % 8 : 130 + y % 19;
+                art[i + 1] = dark ? 8 + x % 8 : 155 + x % 19;
+                art[i + 2] = dark ? 15 + y % 9 : 180 + y % 20;
+                art[i + 3] = 255;
+            }
+        unbind();
+        ctx->UpdateSubresource(original.Get(), 0, nullptr, art.data(), targetWidth * 4, 0);
+        ctx->CopyResource(color.Get(), original.Get());
+        ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
+        ctx->ClearDepthStencilView(dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, .87f, 0);
+        unbind();
+        read(color.Get(), colorCPU.Get(), before);
+        read(depth.Get(), depthCPU.Get(), depthBefore);
+        auto renderSky = [&](bool mm, int clouds, int stars, uint32_t tint,
+                             bool below = false, float yaw = 0.f,
+                             float elevation = .55f, unsigned storm = 0,
+                             uint16_t clock = 1311) {
+          unbind();
+          ctx->CopyResource(color.Get(), original.Get());
+          ctx->CopyResource(scene.Get(), color.Get());
+          Batch sky;
+          const float pitch = below ? -1.15f : elevation;
+          auto &u = sky.params;
+          u.rightX[0] = std::cos(yaw);
+          u.rightX[1] = -std::sin(yaw);
+          u.rightX[3] = 1.73205f * Height / Width;
+          u.upY[0] = -std::sin(yaw) * std::sin(pitch);
+          u.upY[1] = -std::cos(yaw) * std::sin(pitch);
+          u.upY[2] = std::cos(pitch);
+          u.upY[3] = 1.73205f;
+          u.forwardLight[0] = std::sin(yaw) * std::cos(pitch);
+          u.forwardLight[1] = std::cos(yaw) * std::cos(pitch);
+          u.forwardLight[2] = std::sin(pitch);
+          u.viewport[0] = float(viewX);
+          u.viewport[1] = float(targetHeight - viewTop - Height);
+          u.viewport[2] = float(Width);
+          u.viewport[3] = float(Height);
+          FieldSky::Build(sky, FieldSkyHost_Flags(storm, 1, mm, 0), 180, clock,
+                          tint, false, true, clouds, stars);
+          sky.params.wetness[2] = 2.f;
+          sky.RecordReceiverScissor(
+              0, FieldWater::ReceiverScissor{
+                     viewX, targetHeight - viewTop - Height, Width, Height});
+          Upload constants{sky.params, sky.shelter};
+          constants.params.Target(float(targetWidth), float(targetHeight),
+                                  true);
+          upload(cb.Get(), &constants, sizeof(constants));
+          ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), dsv.Get());
+          ctx->OMSetDepthStencilState(depthRead.Get(), 0);
+          ctx->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+          ctx->PSSetShader(skyPS.Get(), nullptr, 0);
+          ID3D11ShaderResourceView *views[] = {sceneSRV.Get(), nullptr,
+                                               waveSRV.Get(), skySRV.Get()};
+          ctx->PSSetShaderResources(0, 4, views);
+          D3D11_RECT stale{viewX + 11, viewTop + 7, viewX + Width - 9,
+                           viewTop + Height - 12};
+          ctx->RSSetScissorRects(1, &stale);
+          ctx->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
+          upload(vb.Get(), sky.vertices.data(),
+                 sky.vertices.size() * sizeof(Vertex));
+          FieldWater::DrawReceiverRanges(ctx.Get(), sky, targetHeight);
+          D3D11_RECT restored{};
+          UINT count = 1;
+          ctx->RSGetScissorRects(&count, &restored);
+          if (count != 1 || std::memcmp(&stale, &restored, sizeof(stale)) != 0)
+            throw std::runtime_error("sky leaked scissor");
+          unbind();
+          std::vector<unsigned char> pixels(before.size());
+          read(color.Get(), colorCPU.Get(), pixels);
+          read(depth.Get(), depthCPU.Get(), depthAfter);
+          if (depthAfter != depthBefore)
+            throw std::runtime_error("sky changed native depth/stencil");
+          return pixels;
+        };
+        const auto plain = renderSky(true, 0, 0, 0xffffff);
+        const auto stars = renderSky(true, 0, 100, 0xffffff);
+        const auto clouds = renderSky(true, 100, 0, 0xffffff);
+        const auto combined = renderSky(true, 100, 100, 0xffffff);
+        if (plain == stars || plain == clouds || stars == combined || clouds == combined)
+            throw std::runtime_error("sky independent strengths not visible");
+        unsigned dark = 0, bright = 0;
+        for (int y = 0; y < Height; ++y)
+            for (int x = 0; x < Width; ++x) {
+                size_t i = (size_t(y) * Width + x) * 4;
+                bool changed = std::memcmp(plain.data() + i, stars.data() + i, 3) != 0;
+                (x < Width / 2 ? dark : bright) += changed;
+            }
+        if (dark <= 20 || bright != 0 || renderSky(true, 100, 100, 0xff0808) != combined ||
+            renderSky(false, 100, 100, 0xff0808) == renderSky(false, 100, 100, 0x08ff08))
+            throw std::runtime_error("sky cloud mask or moon path failed");
+        // A one-LSB tolerance allows UNORM driver rounding at the pixel center.
+        const auto below = renderSky(true, 100, 100, 0xffffff, true);
+        for (size_t i = 0; i < below.size(); ++i)
+            if (std::abs(int(below[i]) - int(before[i])) > 1)
+                throw std::runtime_error("sky overwrote native color or sampled the "
+                                         "wrong coordinates below horizon");
+        // Full-viewport WARP coverage sweep; the offset case already tests
+        // exact scissor restoration and snapshot coordinates above.
+        if (viewX == 0 && viewTop == 0) {
+          for (unsigned step = 0; step < 9; ++step) {
+            const float yaw = float(step) * .7853981634f;
+            const float pitch = step == 8 ? 1.5707963268f : .55f;
+            const unsigned storm = step == 8 ? 180 : 0;
+            const auto off = renderSky(true, 0, 0, 0xffffff, false, yaw, pitch,
+                                       storm, 32768);
+            const auto on = renderSky(true, 100, 0, 0xffffff, false, yaw, pitch,
+                                      storm, 32768);
+            unsigned changed = 0;
+            for (size_t i = 0; i < off.size(); i += 4)
+              changed += std::abs(int(on[i]) - int(off[i])) > 1 ||
+                         std::abs(int(on[i + 1]) - int(off[i + 1])) > 1 ||
+                         std::abs(int(on[i + 2]) - int(off[i + 2])) > 1;
+            std::printf(
+                "WARP cloud coverage %u: %.1f%% of viewport changed (>1 LSB)\n",
+                step, 100.0 * changed / (Width * Height));
+            if (changed <= Width * Height / 20)
+              throw std::runtime_error(
+                  "sky cloud layer missing from a camera heading");
+          }
+        }
+        std::printf("PASS WARP %s artwork sky: %u dark-gap star pixels, %u "
+                    "bright-cloud pixels; native depth, scissor and moon parity\n",
+                    label, dark, bright);
+    }
     ctx->ClearState();
     ctx->Flush();
     std::printf(

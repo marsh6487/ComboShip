@@ -24,26 +24,28 @@ int main() {
     }
 
     bool ok = true;
-    for (bool fog : { false, true }) {
+    for (int mode : { 0, 1, 2 }) {
+        const bool fog = mode == 1, sky = mode == 2;
+        const char* name = sky ? "sky" : fog ? "fog" : "water";
         for (bool msaa : { false, true }) {
-            const std::string source = Fast::FieldWater::Source(true, msaa, fog);
+            const std::string source = Fast::FieldWater::Source(true, msaa, fog, sky);
             for (bool vertex : { true, false }) {
                 const char* entry = vertex ? "WaterVS" : "WaterPS";
                 const char* target = vertex ? (msaa ? "vs_4_1" : "vs_4_0") : (msaa ? "ps_4_1" : "ps_4_0");
                 ID3DBlob* bytecode = nullptr;
                 ID3DBlob* error = nullptr;
                 const HRESULT hr =
-                    compile(source.data(), source.size(), fog ? "field-fog.hlsl" : "field-water.hlsl", nullptr, nullptr,
+                    compile(source.data(), source.size(), name, nullptr, nullptr,
                             entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL2, 0, &bytecode, &error);
                 if (FAILED(hr) || !bytecode || !bytecode->GetBufferSize()) {
-                    std::fprintf(stderr, "FAIL %s %s %s: HRESULT 0x%08lx\n", fog ? "fog" : "water",
+                    std::fprintf(stderr, "FAIL %s %s %s: HRESULT 0x%08lx\n", name,
                                  msaa ? "MSAA" : "single-sample", target, static_cast<unsigned long>(hr));
                     if (error) {
                         std::fprintf(stderr, "%s\n", static_cast<const char*>(error->GetBufferPointer()));
                     }
                     ok = false;
                 } else {
-                    std::printf("PASS native D3DCompile %s %s %s\n", fog ? "fog" : "water",
+                    std::printf("PASS native D3DCompile %s %s %s\n", name,
                                 msaa ? "MSAA" : "single-sample", target);
                 }
                 if (error)

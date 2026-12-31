@@ -85,6 +85,9 @@ def compile_gl(vs, fs, waves, preview=None, fog=False, backend=None, surface_pre
             third_person_test = C.CDLL(str(backend)).field_third_person_gl_test
             third_person_test.restype, third_person_test.argtypes = None, []
             third_person_test()
+            sky_test = C.CDLL(str(backend)).field_sky_gl_backend_test
+            sky_test.restype, sky_test.argtypes = None, []
+            sky_test()
     else:
         assert g("GetAttribLocation", I, U, S)(prog, b"materialClass") >= 0
         print("PASS exact production GLSL 150 compilation, link and wet uniform/attribute interface")
@@ -1021,7 +1024,7 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     base=rgb[...,:3].astype(np.int16)
     def draw(amount=1., time=.0, light=None, wake=False, water=False, valid=True, cold=False, wake_map=None, profile=None, height_map=None,
              effects=0, strength=1., clock=.5, season=1, rain=.3, actors=(), height=1., flash=0., wind=(0.,0.), bearing=(.27,.96),
-             court=(), offset=(0.,0.,0.)):
+             court=(), offset=(0.,0.,0.), gains=None):
         terrain.fill(0.)
         terrain[...,2]=1. if valid else 0.
         terrain[...,1]=1. if water else 0.
@@ -1052,6 +1055,10 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
         loc=g("GetUniformLocation",I,U,S)(prog,b"coverData[0]")
         assert loc>=0
         g("Uniform4fv",None,I,I,P)(loc,14,lights.ctypes.data)
+        gains=np.ascontiguousarray(np.ones(16) if gains is None else gains,dtype=np.float32)
+        loc=g("GetUniformLocation",I,U,S)(prog,b"effectStrength[0]")
+        assert loc>=0
+        g("Uniform4fv",None,I,I,P)(loc,4,gains.ctypes.data)
         if effects:
             u[12:16,3]=(effects,clock,season,strength)
         loc=g("GetUniformLocation",I,U,S)(prog,b"params[0]")
@@ -1267,6 +1274,11 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
     assert (flame-actor(1.95))[clear & (pos[...,0]<-.5)].sum()>0
     assert (flame-actor(1.95))[clear & (pos[...,0]>.5)].sum()<0
     print("PASS moving light hue, opaque occluder, wet highlights, movement, indoor and off controls")
+    lamp_off=np.ones(16,dtype=np.float32)
+    lamp_off[0]=0.
+    assert np.array_equal(environment(1|2,gains=lamp_off),environment(2))
+    assert np.array_equal(environment(512,gains=lamp_off),environment(512))
+    print("PASS independent lamp strength leaves occlusion and seasonal grade intact")
     lit=environment(1)
     assert lit.sum()>control.sum()
     assert environment(2).sum()<control.sum()

@@ -1,5 +1,6 @@
 #pragma once
 #include "fast/FieldWater.h"
+#include "fast/FieldSkyHost.h"
 
 namespace Fast::FieldSky {
 constexpr float Material = 24.f;
@@ -50,7 +51,7 @@ inline std::shared_ptr<const FieldWater::IceLayers> Atlas() {
 }
 
 inline void Build(FieldWater::Batch& batch, unsigned flags, uint32_t frame, uint16_t clock, uint32_t rgb, bool invertY,
-                  bool d3d) {
+                  bool d3d, int cloudStrength = 100, int starStrength = 100) {
     batch.lightMode = true;
     batch.rainOverlay = true;
     batch.iceLayers = Atlas();
@@ -63,6 +64,8 @@ inline void Build(FieldWater::Batch& batch, unsigned flags, uint32_t frame, uint
     u.wetness[3] = float((flags >> 10) & 1u);
     u.lightPosition[0][0] = float(clock) / 65536.f;
     u.lightPosition[0][1] = float((flags >> 11) & 31u) / 31.f;
+    u.lightPosition[0][2] = Gain(cloudStrength);
+    u.lightPosition[0][3] = Gain(starStrength);
     u.lightColor[0][0] = float((rgb >> 16) & 255u) / 255.f;
     u.lightColor[0][1] = float((rgb >> 8) & 255u) / 255.f;
     u.lightColor[0][2] = float(rgb & 255u) / 255.f;

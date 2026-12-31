@@ -73,7 +73,7 @@ vec4 mistSurface(vec2 uv) {
         float beam=max(0.,dot(ray,normalize(vec3(coverData[9].zw,.68))));
         // Shift part of the omnidirectional flash into the beam. A low
         // bank should retain its detail instead of clipping to a blue strip.
-        ambient+=strike*(vec3(.135,.18,.25)*pow(beam,4.)*params[15].w-vec3(.22,.29,.465));
+        ambient+=strike*effectStrength[3].z*(vec3(.135,.18,.25)*pow(beam,4.)*params[15].w-vec3(.22,.29,.465));
     }
     bool lit=params[8].w>0. || params[9].w>0. || params[10].w>0. || params[11].w>0.;
     float opticalDepth=0.;

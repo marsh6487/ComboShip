@@ -7,6 +7,7 @@
 #include "../../../combo/render/RecoveryPickupEffectSettings.h"
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
 #include "../../../combo/gui/EnvironmentLightingMenu.h"
+#include <fast/FieldSkyHost.h>
 #include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "../../../combo/gameplay/SwordElementOverride.h"
 #include "../../../combo/render/SpinAttackStyle.h"
@@ -1397,9 +1398,23 @@ void SohMenu::AddMenuEnhancements() {
             "Animate supported waterfalls and spray. Also shows the custom Lake Hylia falls and splash when installed. "
             "Lake water and collision are independent."));
     AddWidget(path, "Dynamic Sky", WIDGET_CVAR_CHECKBOX)
-        .CVar("gEnhancements.Graphics.DynamicSky")
+        .CVar(FIELD_SKY_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Animated outdoor clouds, stars, galaxy and seasonal atmosphere. Keeps the native Majora's Mask moon."));
+            "Preserve the selected skybox artwork and add moving atmosphere, stars, galaxy and seasonal effects. "
+            "Keeps the native Majora's Mask moon."));
+    const auto showSkySettings = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(FIELD_SKY_CVAR, 0); };
+    AddWidget(path, "Sky Cloud Motion Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(FIELD_SKY_CLOUD_STRENGTH)
+        .RaceDisable(false)
+        .PreFunc(showSkySettings)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+            "Adjust moving atmospheric cloud layers without replacing the selected skybox."));
+    AddWidget(path, "Sky Celestial Detail Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(FIELD_SKY_STAR_STRENGTH)
+        .RaceDisable(false)
+        .PreFunc(showSkySettings)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+            "Adjust twinkling stars, galaxy, shooting stars and auroras independently of cloud motion."));
     AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DynamicFog"))
         .RaceDisable(false)
@@ -1438,12 +1453,19 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(showEnvironmentSettings)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
             "Adjust the selected effects indoors and outdoors. Set to zero to compare with the original lighting."));
+    unsigned effectIndex = 0;
     for (const auto& effect : EnvironmentLightingMenu::Effects) {
         AddWidget(path, effect.label, WIDGET_CVAR_CHECKBOX)
             .CVar(effect.cvar)
             .RaceDisable(false)
             .PreFunc(showEnvironmentSettings)
             .Options(CheckboxOptions().DefaultValue(true).Tooltip(effect.tooltip));
+        AddWidget(path, std::string(effect.label) + " Strength", WIDGET_CVAR_SLIDER_INT)
+            .CVar(Fast::FieldEnvironment::StrengthKeys[effectIndex++])
+            .RaceDisable(false)
+            .PreFunc(showEnvironmentSettings)
+            .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+                "Adjust this effect independently of the other effects and the master strength."));
     }
     AddWidget(path, "Draw Distance", WIDGET_SEPARATOR_TEXT).RaceDisable(false);
 #ifdef COMBO_BUILD

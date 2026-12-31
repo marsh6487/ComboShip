@@ -279,6 +279,42 @@ int main() {
                     "all native Great Fairy variants must support a moved Lost Woods tunnel in both OoT modes");
         }
     }
+    // Scene archives can use the generic grotto return for the two shared
+    // Great Fairy interiors. A fresh RETURN record resolves to entrance 0
+    // (Deku Tree), with grotto positioning inappropriate for that dungeon.
+    const std::array<std::pair<int, int>, 6> nativeFountains{{
+        {ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMT, ENTR_DEATH_MOUNTAIN_TRAIL_GREAT_FAIRY_EXIT},
+        {ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMC, ENTR_DEATH_MOUNTAIN_CRATER_GREAT_FAIRY_EXIT},
+        {ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_OGC_DD, ENTR_CASTLE_GROUNDS_GREAT_FAIRY_EXIT},
+        {ENTR_GREAT_FAIRYS_FOUNTAIN_SPELLS_FARORES_ZF, ENTR_ZORAS_FOUNTAIN_OUTSIDE_GREAT_FAIRY},
+        {ENTR_GREAT_FAIRYS_FOUNTAIN_SPELLS_DINS_HC, ENTR_CASTLE_GROUNDS_GREAT_FAIRY_EXIT},
+        {ENTR_GREAT_FAIRYS_FOUNTAIN_SPELLS_NAYRUS_COLOSSUS, ENTR_DESERT_COLOSSUS_GREAT_FAIRY_EXIT},
+    }};
+    for (const auto& [fountain, exterior] : nativeFountains) {
+        for (bool random : {false, true}) {
+            Reset(random);
+            Scene(gEntranceTable[fountain].scene, fountain, 0, gEntranceTable[fountain].spawn);
+            gSaveContext.respawn[RESPAWN_MODE_RETURN] = {};
+            Require(Resolve(ENTR_RETURN_GROTTO) == 1 &&
+                        play.nextEntranceIndex == (random ? ENTR_MARKET_DAY_4 : exterior) &&
+                        gSaveContext.respawnFlag == 0 && dynamicShuffled == (random ? 1 : 0),
+                    "Great Fairy generic return must resolve through its native or shuffled dynamic exit, not Deku Tree");
+            Reset(random);
+            Enter(fountain, 7);
+            gSaveContext.respawn[RESPAWN_MODE_RETURN] = {};
+            Require(Resolve(ENTR_RETURN_GROTTO) == 1 && play.nextEntranceIndex == ENTR_LOST_WOODS_SOUTH_EXIT &&
+                        gSaveContext.respawnFlag == 2 && gSaveContext.respawn[RESPAWN_MODE_RETURN].roomIndex == 7 &&
+                        shuffled == 0 && dynamicShuffled == 0,
+                    "active Lost Woods Fairy visit must recognize the generic return and retain the captured origin");
+        }
+    }
+    for (auto scene : {SCENE_FAIRYS_FOUNTAIN, SCENE_GROTTOS}) {
+        Reset(); Scene(scene, ENTR_HYRULE_FIELD_CENTER_EXIT);
+        gSaveContext.respawn[RESPAWN_MODE_RETURN].entranceIndex = ENTR_HYRULE_FIELD_CENTER_EXIT;
+        Require(Resolve(ENTR_RETURN_GROTTO) == 1 && play.nextEntranceIndex == ENTR_HYRULE_FIELD_CENTER_EXIT &&
+                    gSaveContext.respawnFlag == 2,
+                "ordinary Fairy fountains and grottos must retain their positioned return");
+    }
     Reset(); Enter();
     Scene(SCENE_HYRULE_FIELD, ENTR_HYRULE_FIELD_CENTER_EXIT);
     Scene(SCENE_GREAT_FAIRYS_FOUNTAIN_MAGIC, ENTR_GREAT_FAIRYS_FOUNTAIN_MAGIC_DMT);

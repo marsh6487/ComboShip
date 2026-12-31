@@ -226,7 +226,7 @@ int main(void) {
     strength = 0;
     Step();
     assert(Draw() == 9); // independent fog over a rain-exposed desert
-    play.sceneNum = SCENE_GERUDO_FORTRESS;
+    play.sceneNum = SCENE_GERUDOS_FORTRESS;
     Step();
     assert(Draw() == 9);
     play.sceneNum = SCENE_MARKET_DAY;

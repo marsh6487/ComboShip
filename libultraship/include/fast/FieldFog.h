@@ -2,6 +2,7 @@
 
 #include "fast/FieldWater.h"
 #include "fast/FieldMovingLights.h"
+#include "fast/FieldEnvironmentStrength.h"
 
 #include <array>
 #include <bitset>
@@ -211,6 +212,12 @@ struct Capture {
             batch.params.wetness[0] = 0.f;
     }
 
+    void SetEffectStrength(const std::array<float, 16>& values) {
+        if (!Capturing())
+            return;
+        batch.shelter.effectStrength = values;
+    }
+
     void WeatherWind(int x, int z) {
         if (!closed || !scoped || cavern || !Mist() || tick == driftTick)
             return;
@@ -239,7 +246,7 @@ struct Capture {
     // (1100, 2020, 200), the back wall at north 2000 and the side walls
     // at east 800/1400. Keep the pools inside the walls, clear of the gate.
     void CourtyardLights() {
-        if (!courtyard)
+        if (!courtyard || batch.shelter.effectStrength[0] <= 0.f)
             return;
         const float night = std::clamp((std::abs(clock - .5f) - .222f) * 12.f, 0.f, 1.f) * std::sqrt(strength);
         if (night <= 0.f)
@@ -295,8 +302,21 @@ struct Capture {
     }
 
     void Emitter(unsigned field, uint16_t lo, uint32_t payload, float t) {
-        if (closed && scoped && hasCamera)
+        if (closed && scoped && hasCamera) {
+            if (field == FIELD_EMITTER_COLOR) {
+                unsigned index = 10u;
+                const unsigned kind = lo & FIELD_EMITTER_MASK;
+                if (kind == FIELD_EMITTER_MAGIC)
+                    index = 11u;
+                if (kind == FIELD_EMITTER_FAIRY)
+                    index = 12u;
+                if (kind == FIELD_EMITTER_FORM)
+                    index = 13u;
+                const unsigned gain = unsigned(float(payload & 255u) * batch.shelter.effectStrength[index] + .5f);
+                payload = (payload & ~255u) | gain;
+            }
             moving.Read(field, lo, payload, t, batch.params);
+        }
     }
 
     template <typename Rain> void IlluminateRain(Rain& rain) const {
@@ -305,11 +325,11 @@ struct Capture {
         rain.moving = moving;
         rain.movingStrength = strength;
         rain.batch.light = std::max(rain.batch.light, batch.light);
-        if (!(environment & 1u))
+        if (!(environment & 1u) || batch.shelter.effectStrength[0] <= 0.f)
             return;
         auto lamps = batch.params;
         for (auto& lamp : lamps.lightPosition)
-            lamp[3] += (std::min(12.f, lamp[3] * 2.55f) - lamp[3]) * strength;
+            lamp[3] += (std::min(12.f, lamp[3] * 2.55f) - lamp[3]) * strength * batch.shelter.effectStrength[0];
         rain.Lamps(lamps, lightFields, batch.light);
     }
 
@@ -392,6 +412,12 @@ struct Capture {
         bool wins = c[2] == 0.f || h > c[0] || (h == c[0] && water);
         if (!cavern && !water && c[2] > 0.f && c[1] == 0.f && narrowTop[index] != narrow && std::abs(h - c[0]) <= 1.25f)
             wins = !narrow;
+        // Wide overhead portal geometry must not replace a floor around the
+        // player. Preserve narrow raised crossings and water/cliff behavior.
+        // The decision is symmetric in submission order.
+        if (!cavern && !water && c[2] > 0.f && c[1] == 0.f && !narrow && !narrowTop[index] &&
+            std::max(h, c[0]) > player.z + 2.5f && std::abs(std::min(h, c[0]) - player.z) <= 1.25f)
+            wins = h < c[0];
         if (wins) {
             c={h,water?1.f:0.f,1.f,0.f};
             narrowTop[index] = narrow;

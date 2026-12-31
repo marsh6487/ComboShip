@@ -1,5 +1,6 @@
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
 #include "../../../combo/gui/EnvironmentLightingMenu.h"
+#include <fast/FieldSkyHost.h>
 #include "../../../combo/gui/MedallionAppearanceMenu.h"
 #include "mods/pak_loader/pak_loader.h"
 #include "../../../combo/actors/PlayerFlexSkin.h"
@@ -1989,9 +1990,21 @@ void BenMenu::AddEnhancements() {
             "Add directional flowing water and foam to supported native waterfall surfaces. "
             "Preserves existing geometry and collision."));
     AddWidget(path, "Dynamic Sky", WIDGET_CVAR_CHECKBOX)
-        .CVar("gEnhancements.Graphics.DynamicSky")
+        .CVar(FIELD_SKY_CVAR)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Animated outdoor clouds, stars, galaxy and seasonal atmosphere. Keeps the native Majora's Mask moon."));
+            "Preserve the selected skybox artwork and add moving atmosphere, stars, galaxy and seasonal effects. "
+            "Keeps the native Majora's Mask moon."));
+    const auto showSkySettings = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(FIELD_SKY_CVAR, 0); };
+    AddWidget(path, "Sky Cloud Motion Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(FIELD_SKY_CLOUD_STRENGTH)
+        .PreFunc(showSkySettings)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+            "Adjust moving atmospheric cloud layers without replacing the selected skybox."));
+    AddWidget(path, "Sky Celestial Detail Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(FIELD_SKY_STAR_STRENGTH)
+        .PreFunc(showSkySettings)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+            "Adjust twinkling stars, galaxy, shooting stars and auroras independently of cloud motion."));
     AddWidget(path, "Interactive Fog", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.DynamicFog")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -2019,11 +2032,17 @@ void BenMenu::AddEnhancements() {
         .PreFunc(showEnvironmentSettings)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
             "Adjust the selected effects indoors and outdoors. Set to zero to compare with the original lighting."));
+    unsigned effectIndex = 0;
     for (const auto& effect : EnvironmentLightingMenu::Effects) {
         AddWidget(path, effect.label, WIDGET_CVAR_CHECKBOX)
             .CVar(effect.cvar)
             .PreFunc(showEnvironmentSettings)
             .Options(CheckboxOptions().DefaultValue(true).Tooltip(effect.tooltip));
+        AddWidget(path, std::string(effect.label) + " Strength", WIDGET_CVAR_SLIDER_INT)
+            .CVar(Fast::FieldEnvironment::StrengthKeys[effectIndex++])
+            .PreFunc(showEnvironmentSettings)
+            .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
+                "Adjust this effect independently of the other effects and the master strength."));
     }
     AddWidget(path, "Motion Blur", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Motion Blur Mode", WIDGET_CVAR_COMBOBOX)

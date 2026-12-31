@@ -511,6 +511,13 @@ int main(int argc, char** argv) {
             Fast::Reject(address);
         }
         puts("PASS null/low/unbound tagged addresses preserve current texture and command position");
+#if UINTPTR_MAX > 0xFFFFFFFFu
+        // The actual blended-texture crash reached this shared signature probe directly.
+        assert(Fast::gfx_check_image_signature(reinterpret_cast<const char*>(0x80000000ull)) == 0);
+        assert(Fast::gfx_check_image_signature(reinterpret_cast<const char*>(0xA0000000ull)) == 0);
+        assert(Fast::gfx_check_image_signature(gTestTexturePath) == 1);
+        puts("PASS N64 KSEG signature probes and valid OTR path");
+#endif
     }
     if (test == "all" || test == "valid") {
         Fast::ValidTextures();

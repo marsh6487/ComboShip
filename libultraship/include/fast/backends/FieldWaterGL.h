@@ -164,12 +164,21 @@ struct GLPass {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, ice.size, ice.size, 0, GL_RG, GL_UNSIGNED_BYTE, ice.rg.data());
                 glGenerateMipmap(GL_TEXTURE_2D);
+                GLint allocated = 0;
+                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &allocated);
+                if (allocated != GLint(ice.size)) {
+                    if (sky)
+                        skyFailed = true;
+                    return false;
+                }
                 loaded = b.iceLayers;
             }
         }
+        if (sky && !b.iceLayers)
+            return false;
         const auto lensCopies=LensSnapshotRects(b,w,h,false);
         const bool lens=lensCopies.count!=0;
-        if (!b.lightMode || lens) {
+        if (!b.lightMode || lens || sky) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER,saved.draw);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
             if (width!=w || height!=h) {
@@ -183,7 +192,11 @@ struct GLPass {
                 width=w; height=h;
             }
             glDisable(GL_SCISSOR_TEST);
-            if(lens) {
+            if (sky) {
+                // Preserve the native rendered sky, including Alt Assets and time/weather transitions.
+                // Color only: the depth buffer must not be copied or changed.
+                glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            } else if(lens) {
                 for(unsigned i=0;i<lensCopies.count;++i) {
                     const auto& r=lensCopies.rects[i];
                     glBlitFramebuffer(r.x0,r.y0,r.x1,r.y1,r.x0,r.y0,r.x1,r.y1,GL_COLOR_BUFFER_BIT,GL_NEAREST);
@@ -213,6 +226,7 @@ struct GLPass {
         if (fog) {
             // Fog has a private layout for actor lights, mist height, wind and strike bearing.
             glUniform4fv(fogActors, b.shelter.origin[3] > 0.f ? 14 : 10, b.shelter.origin);
+            glUniform4fv(glGetUniformLocation(fogProgram, "effectStrength[0]"), 4, b.shelter.effectStrength.data());
         } else if (!sky) {
             if (coverLocation == -2)
                 coverLocation = glGetUniformLocation(program, "coverData[0]");

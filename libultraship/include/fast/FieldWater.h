@@ -136,6 +136,8 @@ struct IceLayers {
 struct Shelter {
     float origin[4]{};
     float top[52]{};
+    // Additional fog-only constants; the original fourteen cover vectors stay unchanged.
+    std::array<float, 16> effectStrength{ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     void Begin(int x, int z) {
         origin[0] = float(x) * 1.5f;
         origin[1] = float(z) * 1.5f;
@@ -151,7 +153,7 @@ struct Upload {
     Uniforms params;
     Shelter shelter;
 };
-static_assert(sizeof(Upload) == 30 * 16);
+static_assert(sizeof(Upload) == 34 * 16);
 struct Batch {
     Shelter shelter{};
     bool rainOverlay = false;

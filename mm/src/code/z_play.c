@@ -1504,6 +1504,8 @@ void Play_DrawMain(PlayState* this) {
                         }
                     }
 
+                    // The shared sky pass samples the selected native skybox.
+                    // Environment_Draw still owns MM's sun and the native moon.
                     if (CVarGetInteger(FIELD_SKY_CVAR, 0) &&
                         (this->skyboxId == SKYBOX_NORMAL_SKY || this->skyboxId == SKYBOX_3) &&
                         !this->envCtx.skyboxDisabled && MMFieldEffects_IsOutdoorScene(this->sceneId) &&
