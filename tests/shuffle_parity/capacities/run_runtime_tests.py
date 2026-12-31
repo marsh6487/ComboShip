@@ -100,7 +100,12 @@ services = '''#include "global.h"
 #include "audio/PickupSfx.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #ifdef COMBO_BUILD
-bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity) {return false;}
+// The capacity fixture retains stock audio. The native and accelerated
+// accumulator paths now share a frame token in the SFX service.
+bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame) {
+    (void)frame;
+    return false;
+}
 #endif
 void GameInteractor_ExecuteOnFlagSet(FlagType,u32) {}
 void GameInteractor_ExecuteOnFlagUnset(FlagType,u32) {}

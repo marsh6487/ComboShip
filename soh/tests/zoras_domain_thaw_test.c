@@ -452,7 +452,16 @@ static void RoomSurfaces(void) {
     dynamicFalls = 0;
     gfx.polyXlu.p = translucent;
     SceneWater_DrawSurface(&play, scroll, false);
-    REQUIRE(gfx.polyXlu.p == translucent + 1);
+    REQUIRE(gfx.polyXlu.p == translucent + 4 && HasList(translucent, gfx.polyXlu.p, scroll));
+    REQUIRE((translucent[1].words.w0 & 65535) == FIELD_HIDE_LAKE_FALLS);
+    REQUIRE(((translucent[3].words.w0 >> 16) & 255) == 8);
+    // Disabling custom falls never disables the ordinary lake surface.
+    dynamicWater = 1;
+    gfx.polyXlu.p = translucent;
+    SceneWater_DrawSurface(&play, scroll, false);
+    REQUIRE(gfx.polyXlu.p == translucent + 4 && HasList(translucent, gfx.polyXlu.p, scroll));
+    REQUIRE((translucent[1].words.w0 & 65535) == (FIELD_HIDE_LAKE_FALLS | FIELD_ROOM_WATER));
+    dynamicWater = 0;
     dynamicFalls = 1;
     dynamicIce = 1;
     Configure(0, SEASON_WINTER, 0, 0);
@@ -468,7 +477,8 @@ static void RoomSurfaces(void) {
         play.sceneNum = scenes[i];
         cursor = translucent;
         REQUIRE(SceneWater_BeginRoom(&play, &cursor, 0) && cursor == translucent + 2);
-        REQUIRE((translucent[1].words.w0 & 65535) == FIELD_ROOM_DRY);
+        const u32 expected = FIELD_ROOM_DRY | (scenes[i] == SCENE_LAKE_HYLIA ? FIELD_HIDE_LAKE_FALLS : 0);
+        REQUIRE((translucent[1].words.w0 & 65535) == expected);
     }
     play.sceneNum = SCENE_GROTTOS;
     cursor = translucent;
@@ -551,33 +561,58 @@ static void RevisedCascadeDraw(void) {
             REQUIRE(!alive[type] && cascadeUsed > 0 && cascadeUsed < ARRAY_COUNT(cascadeVertices));
             REQUIRE(HasList(translucent, gfx.polyXlu.p,
                             type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460));
-            int active = 0, begins = 0, triangles = 0, pools = 0, coves = 0;
+            int active = 0, begins = 0, pools = 0, coves = 0, curtains = 0;
+            int sheetTriangles = 0, impactTriangles = 0, nativePools = 0;
+            const void* pool = type ? object_spot07_object_DL_000BE0 : object_spot07_object_DL_000460;
             for (Gfx* cmd = translucent; cmd < gfx.polyXlu.p; ++cmd) {
                 const unsigned op = (cmd->words.w0 >> 24) & 255;
                 if (op == G_FIELD_GRASS) {
                     const int field = (cmd->words.w0 >> 16) & 255;
                     if (field == 7) {
-                        REQUIRE(!active && (cmd->words.w0 & FIELD_SURFACE_ACTOR));
-                        REQUIRE(!!(cmd->words.w0 & FIELD_SURFACE_FALL) == (begins != 0));
+                        REQUIRE(!active && begins < 2 && (cmd->words.w0 & FIELD_SURFACE_ACTOR));
+                        REQUIRE(!!(cmd->words.w0 & FIELD_SURFACE_FALL) == (begins == 1));
+                        REQUIRE(!!(cmd->words.w0 & FIELD_SURFACE_ONLY) == (begins == 1));
                         active = 1;
                         ++begins;
                     } else if (field == FIELD_SURFACE_POLICY) {
-                        REQUIRE(active && begins == 1 && (cmd->words.w0 & FIELD_DOMAIN_POOL_ONLY));
-                        REQUIRE(!!(cmd->words.w0 & FIELD_ROOM_WATER) == dynamicWater);
-                        ++pools;
+                        REQUIRE(active);
+                        const u32 policy = cmd->words.w0 & 65535;
+                        if (begins == 1) {
+                            REQUIRE(policy ==
+                                    (FIELD_DOMAIN_POOL_ONLY | FIELD_ROOM_FALL | (dynamicWater ? FIELD_ROOM_WATER : 0)));
+                            ++pools;
+                        } else {
+                            REQUIRE(begins == 2 && policy == FIELD_DOMAIN_CURTAIN && nativePools == 1);
+                            ++curtains;
+                        }
                     } else if (field == 40) {
-                        REQUIRE(active && begins == 1);
+                        REQUIRE(active && begins == 1 && !(cmd->words.w0 & 65535) && !cmd->words.w1);
                         ++coves;
                     } else if (field == 8) {
                         REQUIRE(active);
                         active = 0;
                     }
+                } else if (op == G_DL && cmd->words.w1 == (uintptr_t)pool) {
+                    REQUIRE(active && begins == 1 && pools == 1);
+                    ++nativePools;
                 } else if (op == G_TRI2) {
-                    REQUIRE(active);
-                    ++triangles;
+                    // The sheet uses the curtain material; the textured splash
+                    // deliberately stays outside every framebuffer water scope.
+                    REQUIRE(begins == 2 && curtains == 1);
+                    if (active) {
+                        REQUIRE(impactTriangles == 0);
+                        ++sheetTriangles;
+                    } else {
+                        REQUIRE(sheetTriangles == (ZORA_CASCADE_ROWS - 1) * ZORA_CASCADE_LANES);
+                        ++impactTriangles;
+                    }
                 }
             }
-            REQUIRE(!active && begins == 3 && pools == 1 && coves == dynamicWater && triangles > 400);
+            REQUIRE(!active && begins == 2 && pools == 1 && nativePools == 1 && curtains == 1 && coves == dynamicWater);
+            REQUIRE(sheetTriangles == (ZORA_CASCADE_ROWS - 1) * ZORA_CASCADE_LANES);
+            REQUIRE(impactTriangles == (ZORA_IMPACT_BED_ROWS - 1) * (ZORA_IMPACT_BED_COLUMNS - 1) +
+                                           ZORA_IMPACT_SHEETS * (ZORA_IMPACT_ROWS - 1) * (ZORA_IMPACT_LANES - 1) +
+                                           4 * ZORA_IMPACT_DROPS);
             BgSpot07Taki_Destroy(&actor.dyna.actor, &play);
         }
     }
