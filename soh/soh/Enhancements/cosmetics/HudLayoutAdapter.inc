@@ -77,6 +77,8 @@ constexpr HudControl kOotHudControls[] = {
     OOT_HUD_CONTROL("Boss Title", "TitleCard.Boss", "TitleCard.Boss", ANCHOR_NONE, None, 80, 162, 160, 32),
     OOT_HUD_CONTROL("Enemy Health", "EnemyHealthBar", "EnemyHealthBar", ANCHOR_NONE, None, 120, 74, 80, 12),
     {}, // Current Season Graphic is positioned by the shared editor.
+    {}, // Music notification is positioned by the shared editor.
+    {}, // Item notification is positioned by the shared editor.
 };
 #undef OOT_HUD_CONTROL
 static_assert(std::size(kOotHudControls) == HUD_LAYOUT_COUNT);
