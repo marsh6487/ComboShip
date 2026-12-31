@@ -167,7 +167,10 @@ float envMotes(vec3 eye,vec3 ray,float d,float t) {
     }
     return sum;
 }
-// Follow the segment towards a moving source through the existing depth snapshot.
+)env";
+// Keep independent raw strings below MSVC C2026's 16,380-byte literal limit.
+inline constexpr char EnvironmentLighting[] =
+    R"env(// Follow the segment towards a moving source through the existing depth snapshot.
 // Only a nearby depth crossing blocks light. Remote foreground silhouettes are
 // handled separately by the camera ray, avoiding shadows dragged along by it.
 float envTrace(vec3 receiver,vec3 toLamp) {

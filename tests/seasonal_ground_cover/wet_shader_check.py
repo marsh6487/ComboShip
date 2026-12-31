@@ -10,6 +10,7 @@ from pathlib import Path
 import argparse
 import ctypes as C
 import os
+import re
 import subprocess
 import tempfile
 
@@ -1321,6 +1322,14 @@ def main():
     parser.add_argument("--puddle-motion",type=Path,help="optional production planted-foot contact clip frames")
     parser.add_argument("--architecture-preview",type=Path,help="production floor/roof/wall shader comparison PNG")
     args=parser.parse_args()
+    # MSVC rejects individual narrow string literals larger than 16,380 bytes.
+    # Check the production raw fragments even on Linux; allow room for CRLF.
+    for name in ("FieldWaterShader.h", "FieldEnvironmentShader.h", "FieldFogShader.h"):
+        text = (ROOT / "libultraship/include/fast" / name).read_text()
+        for match in re.finditer(r'R"([a-zA-Z0-9_]*)\((.*?)\)\1"', text, re.S):
+            size = len(match.group(2).replace("\n", "\r\n").encode("utf-8")) + 1
+            assert size <= 16380, f"{name}: oversized {match.group(1)} raw string ({size} bytes)"
+    print("PASS shader raw string sizes within MSVC limit")
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         # Keep native-independent contact, vegetation and fog packet/geometry

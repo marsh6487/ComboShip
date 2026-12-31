@@ -977,7 +977,10 @@ vec4 iceCascadeSurface(vec2 uv,vec3 world,float kind,float fragmentDepth,float c
             aerated=mix(aerated,params[6].xyz,smoothstep(29.,129.,d)*.80);
             return vec4(clamp(mix(base,aerated,river ? fade : min(1.,fade*1.19)),0.,1.),1.);
         }
-        // The native curtain remains the primary color and texture.
+)surface";
+// Append independently to avoid MSVC C2026; the generated shader stays contiguous.
+inline constexpr char IceCascadeFinish[] =
+    R"surface(        // The native curtain remains the primary color and texture.
         // All three spatial scales advect together at approximately .64
         // world-scale units/s. Keep fine highlights restrained to avoid flicker.
         // Stretch the vertical patterns so they read as long liquid ribbons
@@ -1154,6 +1157,7 @@ vec4 fogNoiseAt(vec2 q) { return textureLod(waveTex,q,0.); }
 float rsqrtCompat(float q) { return inversesqrt(q); }
 )fog";
         s += FieldFog::EnvironmentBody;
+        s += FieldFog::EnvironmentLighting;
         s += FieldFog::Body;
         s += dx ? "float4 WaterPS(Stream i):SV_TARGET { return mistSurface(i.pos.xy*params[4].zw); }"
                 : "void main(){ outputColor=mistSurface(gl_FragCoord.xy*params[4].zw); }";
@@ -1177,6 +1181,7 @@ uniform sampler2D iceTex;
 vec2 iceAt(vec2 q) { return texture(iceTex,q).rg; }
 )ice";
     s += IceCascade;
+    s += IceCascadeFinish;
     s += RainOverlay;
     s +=
         dx ? "float4 WaterPS(Stream i):SV_TARGET {float2 uv=i.pos.xy*params[4].zw; if(i.surfaceClass>12.5) return "
