@@ -125,7 +125,7 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    gal+=band*core*.22*vec3(.78,.90,1.);
    // Keep the band visible above the distant terrain in a downward view.
    float grey=dot(gal,vec3(.2126,.7152,.0722));
-   celestial=max(vec3(0.),mix(vec3(grey),gal,1.12))*skySmooth(.09,.315,h);
+   celestial=max(vec3(0.,0.,0.),mix(vec3(grey,grey,grey),gal,1.12))*skySmooth(.09,.315,h);
 
    // A single star catalog spans the full magnitude range. Every point
    // has the same optical point-spread model; bright stars are not a second
