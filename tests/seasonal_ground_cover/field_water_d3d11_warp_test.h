@@ -529,11 +529,12 @@ float4 NativePS(Input i) : SV_TARGET {
             throw std::runtime_error("sky independent strengths not visible");
         unsigned dark = 0, bright = 0, twinkling = 0;
         const auto later = renderSky(true, 0, 100, 0xffffff, false, 0.f, .55f, 0, 1311, 192);
-        for (int y = viewTop; y < viewTop + Height; ++y)
-            for (int x = viewX; x < viewX + Width; ++x) {
-                size_t i = (size_t(y) * targetWidth + x) * 4;
+        // read() already cropped each target row to the viewport and packed it at Width.
+        for (int y = 0; y < Height; ++y)
+            for (int x = 0; x < Width; ++x) {
+                const size_t i = (size_t(y) * Width + x) * 4;
                 bool changed = std::memcmp(plain.data() + i, stars.data() + i, 3) != 0;
-                (x < viewX + Width / 2 ? dark : bright) += changed;
+                (x < Width / 2 ? dark : bright) += changed;
                 twinkling += int(stars[i + 2]) - int(plain[i + 2]) > 40 &&
                              std::abs(int(later[i + 2]) - int(stars[i + 2])) > 10;
             }
