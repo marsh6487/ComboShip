@@ -150,6 +150,7 @@ s32 CVarGetInteger(const char* path, s32 value) {
 }
 f32 CVarGetFloat(const char*, f32 value) { return value; }
 s32 CustomForms_ActiveForm(void) { return CUSTOM_FORM_NONE; }
+u8 CustomForms_GerudoPoc14(void) { return 0; }
 const char* CustomForms_BasePath(void) { return nullptr; }
 f32 CustomForms_RootScale(void) { return 1.0f; }
 f32 CustomForms_RootDropBefore(void) { return 0.0f; }

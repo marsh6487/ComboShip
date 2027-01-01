@@ -264,6 +264,7 @@ struct WeatherColumns {
         // flash when wetness, lamps and interactive fog are all off.
         b.params.forwardLight[3] = std::max(batch.light, 1.f + strike);
         unsigned foregroundCount = 0;
+        std::array<size_t, MaxForeground> closeDrops;
         float copyBudget = b.params.viewport[2] * b.params.viewport[3] / 32.f;
         if (rain < .025f || !count)
             return;
@@ -361,10 +362,10 @@ struct WeatherColumns {
                                                     ? unsigned(7.f * ease((2.6f - depth) / 1.35f) + .5f)
                                                     : 0;
                         const float nearDetail = float(detail) / 7.f;
-                        const float wide = opticalWidth + nearDetail * (.005f + .0045f * size);
+                        const float wide = opticalWidth + nearDetail * (.0063f + .0048f * size);
                         const float width = mist ? opticalWidth : std::max(wide, pixelSupport);
                         const float length =
-                            mist ? .038f + .085f * life : speed * (.019f + .018f * size + .002f * blur);
+                            mist ? .038f + .085f * life : speed * (.019f + .018f * size + .002f * blur) * (1.f - .43f * nearDetail);
                         const float flash = .5f + .5f * std::sin(seed * 31.f + 2.8f * p[2] + t * 2.3f);
                         // Resolve nearby point lighting once per visible drop.
                         // Fractional class carries illumination and warmth without an extra stream.
@@ -378,12 +379,17 @@ struct WeatherColumns {
                             continue;
                         if (b.vertices.size() >= MaxQuads * 6)
                             return;
-                        const float alpha = mist ? opacity : opacity * wide / width;
+                        // Retain the original visibility cutoff so extra glints
+                        // cannot admit another site at the expense of far rain.
+                        const float shaped = fade * (1.f + .58f * std::min(illumination, 1.f)) *
+                                             (.29f + .28f * size + .15f * flash) * (1.f - .32f * blur) *
+                                             ease((age - .31f) / .14f);
+                        const float alpha = mist ? opacity : shaped * wide / width;
                         float material = mist ? Mist + .5f * life : StreakMaterial(illumination, warmth);
                         if (detail) {
                             const unsigned lightCode = unsigned((material - Streak) * 640.f + .5f);
                             material = Foreground + float(detail * 256 + lightCode) / 4096.f;
-                            ++foregroundCount;
+                            closeDrops[foregroundCount++] = b.vertices.size();
                             b.params.fog[3] = -2.f; // Reuse bounded, color-only lens copies.
                         }
                         std::array<FieldWater::Vertex, 4> quad;
@@ -415,6 +421,54 @@ struct WeatherColumns {
             }
         }
         Background(windX, windY, flip, d3d, scissor);
+        // Allocate every visible drop first. Spend only the remaining budget on
+        // extra sections, never on replacing distant streaks or impact mist.
+        auto& vertices = b.vertices;
+        constexpr size_t extra = 6 * (FieldWater::RainSections - 1);
+        size_t end = vertices.size();
+        size_t countToSplit = std::min<size_t>(foregroundCount, (MaxQuads * 6 - end) / extra);
+        if (!countToSplit)
+            return;
+        // One scissor covers this draw. Expand backwards to preserve blend
+        // order and move each intervening run only once, within reserve().
+        vertices.resize(end + extra * countToSplit);
+        b.receiverRanges.back().count = vertices.size();
+        for (size_t i = countToSplit; i > 0; --i) {
+            const size_t first = closeDrops[i - 1];
+            const std::array<FieldWater::Vertex, 4> quad{ vertices[first], vertices[first + 1],
+                                                          vertices[first + 2], vertices[first + 5] };
+            std::move_backward(vertices.begin() + first + 6, vertices.begin() + end, vertices.begin() + end + i * extra);
+            end = first;
+            size_t write = first + (i - 1) * extra;
+            // Clip-space interpolation before perspective division follows
+            // the flight vector. Stay within the reserved optical bounds.
+            constexpr float rows[] = { -1.f, -.80f, -.52f, -.19f, 1.f };
+            constexpr float widths[] = { .32f, 1.f, .94f, .64f, .21f };
+            static_assert(FieldWater::RainSections == 4);
+            auto sample = [&](unsigned row, float side) {
+                FieldWater::Vertex out{};
+                const float t = (rows[row] + 1.f) * .5f;
+                const float x = side * widths[row];
+                for (unsigned k = 0; k < 4; ++k) {
+                    const float l = quad[0].clip[k] * (1.f - t) + quad[3].clip[k] * t;
+                    const float r = quad[1].clip[k] * (1.f - t) + quad[2].clip[k] * t;
+                    out.clip[k] = .5f * ((1.f - x) * l + (1.f + x) * r);
+                }
+                out.world[0] = x;
+                out.world[1] = rows[row];
+                out.world[2] = quad[0].world[2];
+                out.material = quad[0].material;
+                return out;
+            };
+            auto leftEdge = sample(0, -1.f), rightEdge = sample(0, 1.f);
+            for (unsigned row = 1; row <= FieldWater::RainSections; ++row) {
+                auto nextLeft = sample(row, -1.f), nextRight = sample(row, 1.f);
+                for (const auto& v : { leftEdge, rightEdge, nextRight, leftEdge, nextRight, nextLeft })
+                    vertices[write++] = v;
+                leftEdge = nextLeft;
+                rightEdge = nextRight;
+            }
+        }
     }
 };
 } // namespace Fast::FieldRain

@@ -148,7 +148,12 @@ int MMFieldGrass_Begin(PlayState* play, Gfx** cursor) {
     Point((*cursor)++, 2, player->actor.world.pos);
     Point((*cursor)++, 3, player->bodyPartsPos[PLAYER_BODYPART_LEFT_FOOT]);
     Point((*cursor)++, 4, player->bodyPartsPos[PLAYER_BODYPART_RIGHT_FOOT]);
-    gSPFieldGrass((*cursor)++, 5, Brightness(play), distant >= 0 && distant <= 2 ? distant : 1);
+    u32 brightness = Brightness(play);
+    if ((play->sceneId == SCENE_24KEMONOMITI || play->sceneId == SCENE_26SARUNOMORI) &&
+        CVarGetInteger(MM_FIELD_GRASS_CVAR("LivingForest"), 0)) {
+        brightness |= FIELD_GRASS_LIVING_FOREST;
+    }
+    gSPFieldGrass((*cursor)++, 5, brightness, distant >= 0 && distant <= 2 ? distant : 1);
     GrottoMouths(play, cursor);
     return true;
 }

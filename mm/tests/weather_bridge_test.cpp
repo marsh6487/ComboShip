@@ -3,6 +3,7 @@
 #include "global.h"
 #include "BenPort.h"
 #include "ComboGameMode.h"
+#include "fast/FieldSkyHost.h"
 #include "mods/extended_inventory.h"
 #include "2s2h/Rando/Rando.h"
 #include "assets/misc/skyboxes/d2_cloud_static.h"

@@ -120,6 +120,7 @@ u8 Trident_GoldenArmor() { return 0; }
 s32 BossRemains_IsOdolwaWorn() { return odolwa; }
 s32 BossRemains_IsGohtWorn() { return goht; }
 s32 CustomForms_ActiveForm() { return form; }
+u8 CustomForms_GerudoPoc14() { return 0; }
 const char* CustomForms_BasePath() { return form == CUSTOM_FORM_RITO ? kRitoBase : nullptr; }
 s32 AdultLink_IsActive() { return 1; }
 const char *PakLoader_GetSeasonalSkeletonPath() {

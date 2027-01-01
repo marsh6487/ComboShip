@@ -540,11 +540,13 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
     params[0]=(*eye,.5); params[1]=(*right,sx); params[2]=(*up,sy)
     params[3]=(*forward,1.);params[4]=(A,Bz,1/w,1/h)
     params[5]=(.5,.5,.5,.5); params[6]=(.43,.47,.52,2.)
-    def draw(wet,rain=0.,material=2.,time=.5,lamp_x=None,contact=None,poison=False):
+    def draw(wet,rain=0.,material=2.,time=.5,lamp_x=None,contact=None,poison=False,celestial=None):
         verts[:,7]=material
         g("BufferData",None,U,C.c_ssize_t,P,U)(0x8892,verts.nbytes,verts.ctypes.data,0x88E8)
         params[0,3]=time; params[7]=(wet,rain,0,float(poison))
         params[8:]=0
+        if celestial is not None:
+            params[12:16,3]=celestial
         if lamp_x is not None:
             params[8]=(lamp_x,1.8,1.3,6.5)
             params[12]=(.85,.89,1.,0)
@@ -768,6 +770,45 @@ def pixel_fixture(g,prog,waves,preview=None,contact_motion=None,steep=False):
         assert np.array_equal(toxic,draw(0.,0.,0.,poison=True)), "paused poison"
         assert np.array_equal(clear,draw(0.,0.,0.)), "clear water after purification"
     print("PASS poison hue, motion, rain and clean reset in lightweight, full and reflective modes")
+    # Keep a fixed wave frame and change only the sky packet. Inspect both
+    # the screen-space reflection and the hemisphere beyond the camera.
+    params[3,3]=.37
+    oot=(0xcce6ff,1.,10.,0.)
+    mm=(-1.,1.,10.,0.)
+    night=draw(1.,material=0.,celestial=oot)
+    native=draw(1.,material=0.,celestial=mm)
+    clear=draw(0.,material=0.)
+    assert np.array_equal(night,draw(1.,material=0.,celestial=oot))
+    assert np.count_nonzero(np.max(abs(night-clear),axis=-1)>3)>100
+    starless=draw(1.,material=0.,celestial=(-1.,0.,10.,0.))
+    assert np.count_nonzero(np.max(abs(native-starless),axis=-1)>2)>25
+    assert np.count_nonzero(np.max(abs(night-native),axis=-1)>3)>8
+    assert np.array_equal(native,draw(1.,material=0.,celestial=(0.,1.,10.,0.)))
+    assert np.array_equal(draw(1.,material=0.,poison=True,celestial=oot),draw(0.,material=0.,poison=True))
+    for mode in (-1.,0.):
+        params[6,3]=mode
+        assert np.array_equal(draw(1.,material=0.,celestial=oot),draw(0.,material=0.))
+    params[6,3]=1.
+    assert np.array_equal(clear,draw(0.,material=0.))
+    print("PASS celestial sky response, stars, OoT moon tint, MM isolation, pause, poison and opt-outs")
+    if os.environ.get("BENCH_CELESTIAL_WATER") == "1":
+        # Alternate order to balance thermal drift. Include submission, texture
+        # sampling, draw and synchronized readback, not a gameplay GPU timer.
+        from time import perf_counter, process_time
+        timing=[[],[]]
+        cpu=[[],[]]
+        for i in range(44):
+            for state in (i%2,1-i%2):
+                start=perf_counter()
+                start_cpu=process_time()
+                draw(float(state),material=0.,time=.05*i,celestial=oot if state else None)
+                if i>=4:
+                    timing[state].append(1000*(perf_counter()-start))
+                    cpu[state].append(1000*(process_time()-start_cpu))
+        for state,samples in enumerate(timing):
+            median,p95=np.percentile(samples,[50,95])
+            print(f"Water GL {w}x{h}, celestial {state}, draw+readback n={len(samples)}, median {median:.3f} ms, p95 {p95:.3f} ms, process CPU median {np.median(cpu[state]):.3f} ms")
+    params[3,3]=1.
     params[6,3]=2.
     print("PASS rain impacts on lite, full and reflective water, wet film, turf, soil, puddles, pause and reset")
     # No rain: a planted contact must independently perturb the same
@@ -1214,6 +1255,15 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
         options.update(kw)
         return draw(effects=mask,**options)
     control=environment(0)
+    lite=np.ones(16,dtype=np.float32)
+    lite[15]=0.
+    cheap=environment(2,gains=lite)
+    assert np.any(cheap!=environment(2)) and np.any(cheap!=control)
+    assert np.all(cheap<=control) and np.array_equal(cheap,environment(2,gains=lite))
+    assert np.array_equal(environment(8|16,gains=lite),environment(8|16))
+    lite[1]=0.
+    assert np.array_equal(environment(2,gains=lite),control)
+    print("PASS lower-cost contact shadows, static replay, independent canopy and disabled strength")
     # The existing depth fixture, aligned to the native Z2_TOWN paving.
     # Check coverage in all four quadrants with no fog or native lights.
     anchors=[(x/60.,y/60.,z/60.,1.) for x,y,z in
@@ -1346,7 +1396,7 @@ def main():
         d = Path(d)
         # Keep native-independent contact, vegetation and fog packet/geometry
         # regressions on the existing environmental shader CI entry point.
-        for name in ("field_sky_test", "environment_capture_test", "wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
+        for name in ("field_sky_test", "celestial_water_test", "environment_capture_test", "wet_contact_test", "grass_lod_test", "fog_near_capture_test", "building_runoff_test"):
             test=d/name
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O2",
                             "-I"+str(ROOT), "-I"+str(ROOT/"libultraship/include"),

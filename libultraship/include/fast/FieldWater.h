@@ -440,6 +440,32 @@ struct Batch {
                             {v.wx/60.f, -v.wz/60.f, v.wy/60.f}, material});
     }
 };
+// Captured once per successful sky draw, reused by the current frame's
+// reflective pools only. No extra target, sky render or constant buffer.
+// In a liquid batch wetness.x is free and lightColor[].w is reserved.
+// Wet contacts, lens and fog have their own batches and distinct layouts.
+struct CelestialFrame {
+    float night = 0.f;
+    std::array<float, 4> optics{};
+
+    void Capture(const Uniforms& sky, uint32_t rgb) {
+        const float height = std::cos((sky.lightPosition[0][0] - .5f) * 6.2831853f);
+        const float day = std::clamp((height + .15f) / .34f, 0.f, 1.f);
+        night = 1.f - day * day * (3.f - 2.f * day);
+        // RGB24 fits exactly in float. MM's native moon is reflected only
+        // through the real scene capture, never through the OoT crescent.
+        optics = { sky.wetness[3] > .5f ? -1.f : float(rgb & 0xffffffu), sky.lightPosition[0][3], sky.eyeTime[3],
+                   sky.wetness[0] * sky.lightPosition[0][2] };
+    }
+
+    void Apply(Batch& water) const {
+        if (!water.active || !water.reflect || water.lightMode || water.ice || night <= .001f)
+            return;
+        water.params.wetness[0] = night;
+        for (size_t i = 0; i < optics.size(); ++i)
+            water.params.lightColor[i][3] = optics[i];
+    }
+};
 // Local waterfall and spray overlays read only the pixel they shade. Copy
 // their conservative raster bounds, not the whole target for every native
 // Fast3D flush. Ice, reflective/refractive water, wet SSR and fog require
@@ -458,6 +484,12 @@ struct LensCopies {
 };
 // Falling rain uses at most 2.5 pixels of displacement plus bilinear filtering.
 // Camera beads use a separate, resolution-dependent optical radius.
+// A split drop starts at the narrow tip. A compact drop spans [-1,1]
+// on its first edge. Both have exactly one refraction rectangle.
+inline constexpr size_t RainSections = 4;
+inline size_t RainVertexCount(const Vertex& first) {
+    return first.world[0] > -.5f ? 6 * RainSections : 6;
+}
 inline constexpr float RainCopyPadding = 4.f;
 inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool topLeft) {
     LensCopies out;
@@ -473,7 +505,9 @@ inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool top
         const bool foreground=b.rainOverlay && material>=19.f && material<19.5f;
         if (!foreground && (b.rainOverlay || material!=14.f)) continue;
         float xmin=float(width),ymin=float(height),xmax=0.f,ymax=0.f;
-        for(size_t i=first;i<first+6;++i) {
+        const size_t end=first+(foreground ? RainVertexCount(b.vertices[first]) : 6);
+        if(end>b.vertices.size()) return {};
+        for(size_t i=first;i<end;++i) {
             const auto& v=b.vertices[i];
             if(v.material!=material || !(v.clip[3]>.001f) ||
                (!foreground && v.clip[3]!=1.f) || !std::isfinite(v.clip[0]+v.clip[1]+v.clip[3])) return {};
@@ -483,6 +517,7 @@ inline LensCopies LensSnapshotRects(const Batch& b,int width,int height,bool top
             xmin=std::min(xmin,x);xmax=std::max(xmax,x);
             ymin=std::min(ymin,y);ymax=std::max(ymax,y);
         }
+        first=end-6;
         SnapshotRect box{int(std::floor(std::clamp(xmin-pad,0.f,float(width)))),
                          int(std::floor(std::clamp(ymin-pad,0.f,float(height)))),
                          int(std::ceil(std::clamp(xmax+pad,0.f,float(width)))),

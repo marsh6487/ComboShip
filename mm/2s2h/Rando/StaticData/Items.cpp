@@ -972,7 +972,8 @@ const char* GetIconTexturePath(RandoItemId randoItemId) {
         case RI_PROGRESSIVE_MAGIC:
             return (const char*)gItemIcons[ITEM_MAGIC_JAR_SMALL];
         case RI_HINT_DEFENSE_UPGRADE:
-            return (const char*)gItemIcons[ITEM_RECOVERY_HEART];
+            // ITEM_RECOVERY_HEART is beyond the inventory icon array.
+            return (const char*)gItemIcons[ITEM_HEART_CONTAINER];
         case RI_HINT_POWER_UPGRADE:
             return (const char*)gItemIcons[ITEM_SWORD_KOKIRI];
         case RI_HINT_SPEED_UPGRADE:

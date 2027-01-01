@@ -2018,6 +2018,9 @@ void Environment_DrawSkyboxFilters(PlayState* play) {
 
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, play->lightCtx.fogColor[0], play->lightCtx.fogColor[1],
                         play->lightCtx.fogColor[2], 255.0f * alpha);
+        if (CVarGetInteger(FIELD_SKY_CVAR, 0)) {
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_NATIVE_FILTER, 0, 0);
+        }
         gDPFillRectangle(POLY_OPA_DISP++, 0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1);
 
         CLOSE_DISPS(play->state.gfxCtx);

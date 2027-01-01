@@ -447,6 +447,8 @@ void func_80839978(PlayState* play,Player* p){}
 void func_80839A10(PlayState* play,Player* p){}
 s32 RocsFeatherVanilla_TryUse(PlayState* play,Player* p,s32 item){return 0;}
 u8 CustomForms_UseItem(Player* p,ItemId item){return 0;}
+u8 CustomForms_GerudoMovesetActive(Player* p){return 0;}
+static u8 sMedallionExplicitItemUse;
 void WolfLinkHost_OnUseItem(PlayState* play,Player* p,s32 item){}
 void WolfLinkHost_RestorePlayerInput(Player* p,Input* input){}
 void CustomItems_PutAwayHeldItems(Player* p,PlayState* play){++stows;}

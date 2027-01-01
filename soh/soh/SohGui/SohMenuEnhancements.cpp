@@ -1330,6 +1330,12 @@ void SohMenu::AddMenuEnhancements() {
             "the Graveyard, Zora's River, Lon Lon Ranch and Lake Hylia. "
             "Spring flower beds, summer grass, autumn fallen leaves and the original white winter grass. "
             "Decorative ground cover cannot be cut."));
+    AddWidget(path, "The Living Forest", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FieldGrass.LivingForest"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add windblown undergrowth in wooded areas with Dynamic Grass. For fireflies, "
+            "enable Drifting Motes in Environment Lighting Effects."));
     AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("FieldGrass.Density"))
         .RaceDisable(false)
@@ -1359,6 +1365,12 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Reflects visible scenery when Dynamic Water is enabled. Turn off to reduce GPU cost."));
+    AddWidget(path, "Celestial Waters", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.CelestialWaters")
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Reflect the night sky on open water. Requires Dynamic Sky, Dynamic Water and "
+            "Water Reflections. Turn off Lightweight Water."));
     AddWidget(path, "Lightweight Water", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FieldWater.Light"))
         .RaceDisable(false)
@@ -1457,6 +1469,12 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(showEnvironmentSettings)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
             "Adjust the selected effects indoors and outdoors. Set to zero to compare with the original lighting."));
+    AddWidget(path, "Lightweight Ambient Occlusion", WIDGET_CVAR_CHECKBOX)
+        .CVar(FIELD_ENV_CVAR("Occlusion.Light"))
+        .RaceDisable(false)
+        .PreFunc(showEnvironmentSettings)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use 10 depth samples instead of 20. Keeps the broad shadow radius with less detail around edges."));
     unsigned effectIndex = 0;
     for (const auto& effect : EnvironmentLightingMenu::Effects) {
         AddWidget(path, effect.label, WIDGET_CVAR_CHECKBOX)

@@ -1,5 +1,6 @@
 #pragma once
 #include "NotificationBannerDraw.h"
+#include "NotificationPickupIcons.h"
 #include <fast/Fast3dGui.h>
 #include <fast/resource/type/Texture.h>
 #include <ship/Context.h>
@@ -21,28 +22,25 @@ inline Icon FromInfo(const CwItemIconInfo& info, int owner) {
 }
 #endif
 inline Icon FindIcon(int host, int owner, const char* name, const char* fallback) {
+    for (const char* candidate : { name, fallback }) {
+        if (!candidate || !*candidate)
+            continue;
+        std::string clean = candidate;
+        const bool mm = clean.ends_with(" (MM)");
+        const bool oot = clean.ends_with(" (OOT)");
+        const int game = owner >= 0 ? owner : mm ? 1 : oot ? 0 : host;
+        if (mm || oot)
+            clean.resize(clean.size() - (mm ? 5 : 6));
+        if (auto icon = PickupIcon(game, clean); !icon.path.empty())
+            return icon;
 #ifdef COMBO_BUILD
-    if (owner < 0) {
-        const std::string s = name ? name : "";
-        owner = s.ends_with(" (MM)") ? 1 : s.ends_with(" (OOT)") ? 0 : host;
-    }
-    auto fn = reinterpret_cast<Fn_GetItemIconInfo>(Combo_ResolveSym(
-        owner == 0 ? "soh" : "2ship", owner == 0 ? "OOT_GetSeedItemIconInfo" : "MM_GetSeedItemIconInfo"));
-    if (fn) {
-        for (const char* candidate : { name, fallback }) {
-            if (!candidate || !*candidate)
-                continue;
-            std::string clean = candidate;
-            if (clean.ends_with(" (MM)"))
-                clean.resize(clean.size() - 5);
-            else if (clean.ends_with(" (OOT)"))
-                clean.resize(clean.size() - 6);
-            CwItemIconInfo info{};
-            if (fn(clean.c_str(), &info) == 1 && info.path)
-                return FromInfo(info, owner);
-        }
-    }
+        auto fn = reinterpret_cast<Fn_GetItemIconInfo>(Combo_ResolveSym(
+            game == 0 ? "soh" : "2ship", game == 0 ? "OOT_GetSeedItemIconInfo" : "MM_GetSeedItemIconInfo"));
+        CwItemIconInfo info{};
+        if (fn && fn(clean.c_str(), &info) == 1 && info.path)
+            return FromInfo(info, game);
 #endif
+    }
     return {};
 }
 inline Texture ResolveTexture(const std::shared_ptr<Fast::Fast3dGui>& gui, const Icon& icon, const char* legacy,
@@ -57,13 +55,18 @@ inline Texture ResolveTexture(const std::shared_ptr<Fast::Fast3dGui>& gui, const
     if (!path.starts_with("__OTR__"))
         return {};
     path.erase(0, 7);
+    // A game's item catalog can refer to the other game's native icon bank.
+    // Keep custom banks on their declared owner and honor explicit prefixes.
     if (path.starts_with("@oot:")) {
         owner = 0;
         path.erase(0, 5);
     } else if (path.starts_with("@mm:")) {
         owner = 1;
         path.erase(0, 4);
-    }
+    } else if (path.starts_with("textures/icon_item_static/") || path.starts_with("textures/icon_item_24_static/"))
+        owner = 0;
+    else if (path.starts_with("icon_item_static_yar/") || path.starts_with("icon_item_24_static_yar/"))
+        owner = 1;
     const std::string key = "ComboReceipt:" + std::to_string(owner) + ":" + path;
     if (!gui->HasTextureByName(key)) {
         auto manager = Ship::Context::GetRawInstance()->GetResourceManager();

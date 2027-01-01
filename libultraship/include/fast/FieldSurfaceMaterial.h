@@ -25,6 +25,10 @@
 // Native Domain actor list includes the pool as well as the replaced cascade.
 #define FIELD_DOMAIN_POOL_ONLY 8u
 
+// Grass packet 5 carries at most 510 brightness units. Its top bit requests
+// the wooded understory without changing the command count or distant mode.
+#define FIELD_GRASS_LIVING_FOREST 0x8000u
+
 // Kokiri deposits its dirt-road decals in POLY_XLU, after opaque turf.
 // Suspend, reopen for road-only capture, and emit the meadow once, in order.
 #define FIELD_GRASS_WAIT_ROAD 43u

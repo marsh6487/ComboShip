@@ -54,6 +54,7 @@ fixture = fixture.replace('item == ITEM_NONE ? PLAYER_IA_NONE : PLAYER_IA_SWORD_
 boundaries = r'''
 static s32 sZoraBoomerangActive,sDekuBubbleActive,sHeldItemButtonIsHeldDown;
 u8 Cane_UltrahandOwnsInput(PlayState*) {return 0;}
+static u8 sMedallionExplicitItemUse;
 static u16 sItemButtons[]={BTN_B,BTN_CLEFT,BTN_CDOWN,BTN_CRIGHT,BTN_DUP,BTN_DDOWN,BTN_DLEFT,BTN_DRIGHT};
 s32 Player_ItemIsInUse(Player* p,s32 item) {return Player_ItemToItemAction(item)==p->heldItemAction;}
 s32 func_8008F128(Player*) {return 0;}

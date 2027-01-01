@@ -19,6 +19,14 @@ int main() {
   const auto flags = FieldSkyHost_Flags(300, 3, 1, 40);
   assert(flags == 65535u);
   assert(FieldSkyHost_Flags(0, unsigned(-1), 0, 0) == 0u);
+  assert(FieldSkyHost_Weather(0, 30, 255) == 255);
+  assert(FieldSkyHost_Weather(15, 30, 32) == 127);
+  assert(FieldSkyHost_Weather(3, 60, 180) == 180);
+  assert(FieldSkyHost_Weather(80, 60, 0) == 255);
+  assert(FieldSkyHost_OotOvercast(0, 1, 3, 80) == 80);
+  assert(FieldSkyHost_OotOvercast(1, 0, 3, 80) == 175);
+  assert(FieldSkyHost_OotOvercast(1, 1, 0, 16) == 255);
+  assert(FieldSkyHost_OotOvercast(0, 1, 2, 255) == 0);
   FieldSky::MoonFallback moon;
   assert(!moon.Consume());
   moon.Record(false, false);
@@ -30,6 +38,16 @@ int main() {
   moon.Record(false, true);
   moon.Record(false, false);
   assert(!moon.Consume()); // a later failure cannot inherit success.
+  moon.Record(true, true);
+  assert(!moon.Consume() && moon.ConsumeFilter() && moon.ConsumeStars());
+  assert(!moon.ConsumeFilter() && !moon.ConsumeStars());
+  moon.Record(false, true);
+  assert(moon.Consume() && moon.ConsumeFilter() && !moon.ConsumeStars());
+  moon.Record(true, true, false, false);
+  assert(!moon.Consume() && !moon.ConsumeFilter() && !moon.ConsumeStars());
+  moon.Record(true, true);
+  moon.Record(false, false);
+  assert(!moon.Consume() && !moon.ConsumeFilter() && !moon.ConsumeStars());
   for (bool dx : {false, true}) {
     FieldWater::Batch batch;
     FieldSky::Build(batch, flags, 20, 32768, 0xff80aa, false, dx, 27, 81);

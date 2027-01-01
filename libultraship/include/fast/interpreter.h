@@ -639,6 +639,7 @@ class Interpreter {
     FieldWater::FrameProbe mFieldProbe;
     FieldWater::Batch mFieldWater;
     FieldSky::MoonFallback mFieldSkyMoon;
+    FieldWater::CelestialFrame mWaterSky;
     FieldWetness::Capture mFieldWetness;
     FieldRain::WeatherColumns mDynamicRain;
     bool mRoomHaze = false;

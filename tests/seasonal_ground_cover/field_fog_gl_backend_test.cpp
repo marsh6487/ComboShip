@@ -622,7 +622,8 @@ extern "C" void field_sky_gl_backend_test() {
     const auto combined = render(true, 100, 100, 0xffffff, 180, 1311);
     const auto moved = render(true, 100, 100, 0xffffff, 212, 1311);
     assert(plain != stars && plain != clouds && stars != combined && clouds != combined && combined != moved);
-    // The cloud-gap mask keeps bright authored cloud pixels free of star overlays.
+    // A bright authored sky must not extinguish the new celestial pass.
+    // At a fixed view and clock, individual high-contrast stars must also change over time.
     unsigned darkChanges = 0, brightChanges = 0;
     for (int y = Y; y < Y + VH; ++y)
         for (int x = X; x < X + VW; ++x) {
@@ -630,7 +631,69 @@ extern "C" void field_sky_gl_backend_test() {
             bool changed = !std::equal(plain.begin() + i, plain.begin() + i + 3, stars.begin() + i);
             (x < W / 2 ? darkChanges : brightChanges) += changed;
         }
-    assert(darkChanges > 20 && brightChanges == 0);
+    assert(darkChanges > 200 && brightChanges > 200);
+    const auto starsLater = render(true, 0, 100, 0xffffff, 192, 1311);
+    unsigned twinkling = 0;
+    for (int y = Y; y < Y + VH; ++y)
+        for (int x = X; x < X + VW; ++x) {
+            size_t i = (size_t(y) * W + x) * 4;
+            twinkling += int(stars[i + 2]) - int(plain[i + 2]) > 40 &&
+                         std::abs(int(starsLater[i + 2]) - int(stars[i + 2])) > 10;
+        }
+    assert(twinkling > 20);
+    for (bool mm : {false, true}) {
+        const auto rainyNative = render(mm, 0, 0, 0xffffff, 180, 1311, false, false, 0.f, .55f, 220);
+        const auto rainyClouds = render(mm, 100, 0, 0xffffff, 180, 1311, false, false, 0.f, .55f, 220);
+        const auto rainyNight = render(mm, 100, 100, 0xffffff, 180, 1311, false, false, 0.f, .55f, 220);
+        const auto rainyMoved = render(mm, 100, 0, 0xffffff, 212, 1311, false, false, 0.f, .55f, 220);
+        unsigned replaced = 0, moving = 0, celestial = 0;
+        for (size_t i = 0; i < rainyNight.size(); i += 4) {
+            replaced += std::abs(int(rainyClouds[i + 2]) - int(rainyNative[i + 2])) > 12;
+            moving += std::abs(int(rainyClouds[i + 2]) - int(rainyMoved[i + 2])) > 4;
+            celestial += int(rainyNight[i + 2]) - int(rainyClouds[i + 2]) > 5;
+        }
+        std::printf("GL %s rain: %u replaced, %u moving clouds, %u celestial pixels\n",
+                    mm ? "MM" : "OoT", replaced, moving, celestial);
+        assert(replaced > VW * VH / 5 && moving > VW * VH / 50 && celestial > VW * VH / 100);
+    }
+    // A sky-only, upward-looking test can miss the gameplay regression:
+    // at a slightly downward 60-degree camera, the star field occupies
+    // less than half the viewport. Require coherent multi-pixel pulses,
+    // not merely a changing one-pixel noise field or drifting nebula.
+    for (bool mm : {false, true}) {
+        constexpr float gameplayPitch = -.10f;
+        const auto onlyA = render(mm, 100, 0, 0xffffff, 180, 1311, false, false, 0.f, gameplayPitch, 220);
+        const auto onA = render(mm, 100, 100, 0xffffff, 180, 1311, false, false, 0.f, gameplayPitch, 220);
+        const auto onlyB = render(mm, 100, 0, 0xffffff, 192, 1311, false, false, 0.f, gameplayPitch, 220);
+        const auto onB = render(mm, 100, 100, 0xffffff, 192, 1311, false, false, 0.f, gameplayPitch, 220);
+        auto emission = [&](const auto& on, const auto& only, int x, int y) {
+            size_t i = (size_t(y) * W + x) * 4;
+            return std::max({int(on[i]) - int(only[i]), int(on[i + 1]) - int(only[i + 1]),
+                             int(on[i + 2]) - int(only[i + 2])});
+        };
+        unsigned coherent = 0;
+        for (int y = Y + VH * 3 / 5 + 4; y < Y + VH - 4; ++y) {
+            for (int x = X + 4; x < X + VW - 4; ++x) {
+                int a = emission(onA, onlyA, x, y), b = emission(onB, onlyB, x, y);
+                if (std::max(a, b) < 65 || std::abs(a - b) < 32) continue;
+                const auto& peak = a > b ? onA : onB;
+                const auto& only = a > b ? onlyA : onlyB;
+                int ring = emission(peak, only, x - 4, y) + emission(peak, only, x + 4, y) +
+                           emission(peak, only, x, y - 4) + emission(peak, only, x, y + 4);
+                if (std::max(a, b) - ring / 4 < 30) continue;
+                int sign = a > b ? 1 : -1;
+                int neighbours = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        neighbours += sign * (emission(onA, onlyA, x + dx, y + dy) -
+                                              emission(onB, onlyB, x + dx, y + dy)) > 16;
+                coherent += neighbours >= 6;
+            }
+        }
+        std::printf("GL %s 60-degree gameplay rain: %u coherent multi-pixel star-pulse centres\n",
+                    mm ? "MM" : "OoT", coherent);
+        assert(coherent >= 90);
+    }
     assert(render(true, 100, 100, 0xff0808, 180, 1311) == combined);
     assert(render(false, 100, 100, 0xff0808, 180, 1311) !=
            render(false, 100, 100, 0x08ff08, 180, 1311));
@@ -666,7 +729,7 @@ extern "C" void field_sky_gl_backend_test() {
         assert(changed > VW * VH / 20);
       }
     }
-    std::printf("PASS actual GL sky snapshot: %u dark-gap star pixels, %u bright-cloud star pixels; native depth and offset viewport unchanged, moon isolation and moving independent layers\n",
+    std::printf("PASS actual GL sky snapshot: %u dark-base star pixels, %u bright-base star pixels; native depth and offset viewport unchanged, moon isolation and moving independent layers\n",
                 darkChanges, brightChanges);
     pass.Release();
     glDisable(GL_SCISSOR_TEST);

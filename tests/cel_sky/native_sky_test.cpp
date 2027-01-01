@@ -21,6 +21,8 @@ struct PlayState {
     int skyboxId = 1;
     struct {
         bool skyboxDisabled = false, sunMoonDisabled = false, indoors = false;
+        bool customSkyboxFilter = false;
+        unsigned unk_17 = 0, unk_18 = 0, unk_19 = 0;
         int skyboxBlend = 0;
         unsigned unk_EE[3] = {};
     } envCtx;
@@ -136,6 +138,16 @@ int main() {
     assert(packets[0].value == play.gameplayFrames);
     assert(packets[1].command == FIELD_SKY_COLOR && packets[1].arg == gSaveContext.dayTime);
     assert(packets[1].value == 0xCCE6FFu);
+    play.envCtx.unk_18 = 1;
+    play.envCtx.unk_19 = 3;
+    play.envCtx.skyboxBlend = 191;
+    draw();
+    assert(packets.size() == 2 && packets[0].arg == FieldSkyHost_Flags(191, season, 0, strike));
+    play.envCtx.customSkyboxFilter = true;
+    draw();
+    assert(packets.empty() && !dynamicMoonCalls.front());
+    play.envCtx.customSkyboxFilter = false;
+    play.envCtx.unk_18 = play.envCtx.unk_19 = play.envCtx.skyboxBlend = 0;
     moonChanged = true;
     draw();
     assert(packets.size() == 2 && packets[1].value == 0xFF50AAu);

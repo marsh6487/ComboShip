@@ -1,5 +1,6 @@
 
 #include "Notification.h"
+#include "soh/Enhancements/randomizer/static_data.h"
 #include "../../../combo/hud/NotificationBannerAssets.h"
 #include "../../../combo/hud/HudLayoutNative.h"
 #include <libultraship/bridge/uivisibilitybridge.h>
@@ -29,6 +30,11 @@ ComboNotification::Icon IconForName(int owner, const char* name, const char* fal
     return ComboNotification::FindIcon(0, owner, name, fallback);
 }
 ComboNotification::Icon IconForItem(int id) {
+    if (id <= RG_NONE || id >= RG_MAX)
+        return {};
+    const auto& item = Rando::StaticData::RetrieveItem(static_cast<RandomizerGet>(id));
+    if (auto icon = ComboNotification::PickupIcon(0, item.GetName().GetEnglish()); !icon.path.empty())
+        return icon;
 #ifdef COMBO_BUILD
     CwItemIconInfo info{};
     if (OOT_GetReceiptIconInfoById(id, &info) == 1)

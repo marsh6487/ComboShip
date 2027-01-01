@@ -145,7 +145,105 @@ static void KokiriRoadTest() {
     std::puts("PASS Kokiri authored road mask: four seasons, near and distant, turf retained, height separation and reset");
 }
 
+static void ForestTest() {
+    // The optional height list is a broad phase only. It must resolve
+    // identical paving for a bridge, its ground and a player jumping past it.
+    DistantGround all;
+    GroundGrid<24, 2, true> split;
+    all.Begin({}, 14);
+    split.Begin({}, 14, 1.f);
+    for (float y : { -2.f, .28f, .7f, 1.f, 1.33f, 1.53f, 2.f, 4.f }) {
+        V a{ -1.f, y, -2.f }, b{ 4.f, y + .18f, 1.f }, c{ -1.f, y - .3f, 4.f };
+        all.Add(a, b, c);
+        split.Add(a, b, c);
+    }
+    for (int j = -45; j < 88; ++j)
+        for (int i = 0; i < 41; ++i) {
+            V p{ .11f * i, .05f * j, 1.f };
+            assert(all.NearHeight(p, .22f) == split.NearHeight(p, .22f));
+        }
+    for (bool mm : { false, true }) {
+        Meadow g;
+        auto start = [&](bool enabled) {
+            g.Command((20u << 16) | unsigned(mm), mm ? 100 : 85);
+            g.Command(2u | (14u << 2), 100);
+            for (unsigned i = 1; i <= 4; ++i)
+                g.Command(i << 16, 0);
+            g.Command((5u << 16) | 170u | (enabled ? FIELD_GRASS_LIVING_FOREST : 0u), 0);
+            assert(g.settings.livingForest == enabled && g.IsMM() == mm);
+            assert(std::abs(g.settings.light - 170.f / 205.f) < .0001f);
+            g.AddGround({ -12, 0, -12 }, { 12, 0, -12 }, { 12, 0, 12 });
+            g.AddGround({ -12, 0, -12 }, { 12, 0, 12 }, { -12, 0, 12 });
+            assert(g.Command(6u << 16, 0));
+        };
+        const Camera camera{ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, 1.02f, .58f };
+        auto draw = [&](float t, V player) {
+            Sample s{};
+            s.eye = { 0.f, 1.65f, 0.f };
+            s.player = player;
+            s.feet[0] = s.feet[1] = player;
+            int n = 0;
+            double sum = 0;
+            auto emit = [&](Vertex a, Vertex b, Vertex c) {
+                for (V v : { a.p, b.p, c.p }) {
+                    assert(std::isfinite(Sq(v)) && v.y > -.18f);
+                    sum += v.x * .35 + v.y * .56 + v.z * .44;
+                }
+                ++n;
+            };
+            const int count = g.DrawForest(camera, s, t, 1.f, emit);
+            assert(n == count && n <= g.NearBudget() / 10);
+            return sum;
+        };
+        start(false);
+        assert(draw(0, {}) == 0.);
+        start(true);
+        for (int season = 0; season < 4; ++season) {
+            g.settings.season = season;
+            double baseline = draw(.42f, {});
+            assert(baseline != 0. && draw(.42f, {}) == baseline);
+            assert(draw(.73f, {}) != baseline);
+        }
+        g.settings.season = 0;
+        const double baseline = draw(.42f, {});
+        bool touched = false;
+        for (int z = 1; z < 9 && !touched; ++z)
+            for (int x = -5; x < 6 && !touched; ++x)
+                touched = draw(.42f, { x + .5f, 0, z + .5f }) != baseline;
+        assert(touched);
+        g.AddKokiriRoad({ -12, .01f, -12 }, { 12, .01f, -12 }, { 12, .01f, 12 });
+        g.AddKokiriRoad({ -12, .01f, -12 }, { 12, .01f, 12 }, { -12, .01f, 12 });
+        assert(draw(.42f, {}) == 0.);
+        start(false);
+        assert(draw(.42f, {}) == 0.);
+    }
+    std::puts("PASS Living Forest in both packet families, height mask, seasonal wind, contact, road and budget");
+}
+
+static void CoverHeightTest() {
+    GroundGrid<24, 2, true> cover;
+    // Include both signs at grid seams, edge hits on adjacent tiles,
+    // heights outside the mask's central range and a clean frame reset.
+    for (int ix : { -3, -2, 0, 1 }) {
+        for (float y : { -17.f, -2.25f, 0.f, 2.25f, 22.f }) {
+            cover.Begin({}, 14);
+            assert(cover.CoverBands(ix, 0) == 0);
+            cover.Add({ ix + 1.1f, y, 0 }, { ix + 1.9f, y, 0 }, { ix + 1.1f, y, 1 });
+            const auto bands = cover.CoverBands(ix, 0);
+            assert(cover.CanCover(bands, y - .65f) && cover.CanCover(bands, y + .65f));
+            assert(cover.NearHeight({ ix + 1.2f, y - .21f, .1f }, .22f));
+            assert(!cover.NearHeight({ ix + 1.2f, y + .25f, .1f }, .22f));
+            assert(!cover.NearHeight({ ix + .7f, y, .1f }, .22f));
+            if (std::abs(y) >= 2.f)
+                assert(!cover.CanCover(bands, 0.f));
+        }
+    }
+    std::puts("PASS paving mask, cross-tile edges, stacked levels and frame reset");
+}
+
 int main() {
+    CoverHeightTest();
+    ForestTest();
     KokiriRoadTest();
     assert(IsGroundCover("scenes/shared/spot00_scene/stone_paver",false));
     assert(IsGroundCover("@mm:scenes/nonmq/Z2_F01/Z2_F01Tex_ABCDEFG",true));

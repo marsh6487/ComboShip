@@ -30,6 +30,7 @@ extern "C" u8 Randomizer_GetSettingValue(RandomizerSettingKey randoSettingKey);
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/SohGui/ImGuiUtils.h"
 #include "soh/Notification/Notification.h"
+#include "../../../../combo/hud/NotificationOotPickups.h"
 #include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
 #include "soh/ObjectExtension/ObjectExtension.h"
@@ -1950,6 +1951,7 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
                         .message = message,
                         .suffix = SohUtils::GetItemName(item00->itemEntry.itemId),
                         .kind = ComboNotification::Kind::Item,
+                        .icon = ComboNotification::OotPickupIcon(item00->itemEntry.itemId),
                     });
                 } else if (item00->itemEntry.modIndex == MOD_RANDOMIZER
 #ifdef COMBO_BUILD

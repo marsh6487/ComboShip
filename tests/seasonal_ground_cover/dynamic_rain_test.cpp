@@ -107,9 +107,10 @@ int main() {
     rain.ClearLamps();
     assert(u.lightPosition[0][3] == 0.f && rain.batch.light == 1.f);
     unsigned maxVerts = 0, streaks = 0, mist = 0, nearDrops = 0, copies = 0;
-    unsigned mixedOptics = 0;
+    unsigned mixedOptics = 0, compact = 0, split = 0;
     auto start = std::chrono::steady_clock::now();
     for (unsigned i = 0; i < 1000; ++i) {
+        rain.rain = i < 700 ? 1.f : .35f;
         u.eyeTime[3] = i * .05f;
         rain.Build(40, 18, false, true, { 0, 0, 1920, 1080 });
         maxVerts = std::max(maxVerts, unsigned(rain.batch.vertices.size()));
@@ -122,8 +123,37 @@ int main() {
             mist += v.material >= FieldRain::Mist && v.material < FieldRain::Foreground;
             nearVertices += v.material >= FieldRain::Foreground;
         }
-        assert(nearVertices % 6 == 0 && nearVertices / 6 <= rain.MaxForeground);
-        nearDrops += nearVertices;
+        size_t drops = 0;
+        if (!rain.batch.vertices.empty())
+            assert(rain.batch.receiverRanges.at(0).count == rain.batch.vertices.size());
+        for (size_t start = 0; start < rain.batch.vertices.size();) {
+            auto* v = &rain.batch.vertices[start];
+            if (v->material < FieldRain::Foreground) {
+                start += 6;
+                continue;
+            }
+            ++drops;
+            const size_t stride = FieldWater::RainVertexCount(*v);
+            assert(start + stride <= rain.batch.vertices.size());
+            assert(v[0].world[1] == -1.f && v[stride - 1].world[1] == 1.f);
+            if (stride == 6) {
+                assert(v[0].world[0] == -1.f && v[1].world[0] == 1.f);
+                assert(rain.batch.vertices.size() + 6 * (FieldWater::RainSections - 1) > rain.MaxQuads * 6);
+                ++compact;
+                start += stride;
+                continue;
+            }
+            ++split;
+            assert(v[2].world[0] > v[1].world[0] && v[2].world[0] > v[stride - 2].world[0]);
+            for (unsigned j = 6; j < stride; j += 6) {
+                assert(v[j].material == v[0].material);
+                assert(!std::memcmp(&v[j], &v[j - 1], sizeof(*v)));
+                assert(!std::memcmp(&v[j + 1], &v[j - 2], sizeof(*v)));
+            }
+            start += stride;
+        }
+        assert(drops <= rain.MaxForeground);
+        nearDrops += drops;
         assert(rain.batch.LensMode() == (nearVertices != 0));
         const auto regions = FieldWater::LensSnapshotRects(rain.batch, 1920, 1080, false);
         assert(regions.count <= rain.MaxForeground && regions.pixels * 32 <= 1920LL * 1080);
@@ -144,7 +174,9 @@ int main() {
             assert(regions.count == 0);
         }
     }
-    assert(mixedOptics > 0);
+    std::cout << "PASS counts " << split << " split and " << compact << " compact drops\n";
+    assert(mixedOptics > 0 && split > 0 && compact > 0);
+    rain.rain = 1.f;
     std::cout << "PASS individual GL/DX drop fallback, retained refraction on "
               << mixedOptics << " mixed frames\n";
     auto farDrops = [&]() {

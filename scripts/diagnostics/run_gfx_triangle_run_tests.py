@@ -170,6 +170,8 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             flags += ["-DGFX_HAS_FIELD_FOG=1"]
         if "mFieldGrass" in header:
             flags += ["-DGFX_HAS_FIELD_GRASS=1"]
+        if "FIELD_SKY_NATIVE_FILTER" in source:
+            flags += ["-DGFX_HAS_DYNAMIC_SKY_REPAIR=1"]
         if "mIndexedTrianglesEnabled" in header:
             flags += ["-DGFX_HAS_INDEXED_TRIANGLES=1"]
         if "CurrentModelOpacity()" in header:

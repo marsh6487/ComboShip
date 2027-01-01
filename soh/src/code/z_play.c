@@ -1720,6 +1720,12 @@ static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
     FieldGrass_Point(POLY_OPA_DISP++, 4, player->bodyPartsPos[PLAYER_BODYPART_R_FOOT]);
     // Keep the distant layer exclusive to the large field until the other scenes are reviewed.
     s32 distant = play->sceneNum == SCENE_HYRULE_FIELD ? CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.Distant"), 1) : 0;
+    if ((play->sceneNum == SCENE_KOKIRI_FOREST || play->sceneNum == SCENE_SACRED_FOREST_MEADOW ||
+         play->sceneNum == SCENE_LOST_WOODS) &&
+        GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100) &&
+        CVarGetInteger(CVAR_ENHANCEMENT("FieldGrass.LivingForest"), 0)) {
+        brightness |= FIELD_GRASS_LIVING_FOREST;
+    }
     gSPFieldGrass(POLY_OPA_DISP++, 5, brightness, (distant >= 0 && distant <= 2) ? distant : 1);
     FieldGrass_GrottoMouths(play, &POLY_OPA_DISP);
     CLOSE_DISPS(gfxCtx);
@@ -2259,21 +2265,24 @@ void Play_Draw(PlayState* play) {
         FrameTiming_EndNamedSpan("play_draw", "skybox", drawPhase);
         drawPhase = FrameTiming_BeginSpan();
 
-        // Composite over the native sky before drawing the sun and fallback moon.
+        // Draw the R5 dynamic atmosphere over the native fallback before sun/moon.
         const bool dynamicSky = CVarGetInteger(FIELD_SKY_CVAR, 0) && play->skyboxId == SKYBOX_NORMAL_SKY &&
                                 !play->envCtx.skyboxDisabled && !play->envCtx.sunMoonDisabled &&
+                                !play->envCtx.customSkyboxFilter &&
                                 (!play->envCtx.indoors || MarketWeather_IsExterior(play)) &&
                                 gSaveContext.gameMode == GAMEMODE_NORMAL && play->csCtx.state == 0 &&
                                 (HREG(80) != 10) && GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
         if (dynamicSky) {
             const int season = SeasonWeather_SeasonForPlay(play);
             const unsigned density = season == 3 || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
+            const unsigned overcast = FieldSkyHost_OotOvercast(play->envCtx.unk_17, play->envCtx.unk_18,
+                                                               play->envCtx.unk_19, play->envCtx.skyboxBlend);
+            const unsigned storm = FieldSkyHost_Weather(density, 30u, overcast);
             const Color_RGB8 moon =
                 CVarGetInteger(CVAR_COSMETIC("World.Moon.Changed"), 0)
                     ? CVarGetColor24(CVAR_COSMETIC("World.Moon.Value"), (Color_RGB8){ 204, 230, 255 })
                     : (Color_RGB8){ 204, 230, 255 };
-            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW,
-                          FieldSkyHost_Flags(density * 255u / 30u, season, 0, OotStormLight(play)),
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW, FieldSkyHost_Flags(storm, season, 0, OotStormLight(play)),
                           play->gameplayFrames);
             gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, gSaveContext.dayTime,
                           ((u32)moon.r << 16) | ((u32)moon.g << 8) | moon.b);

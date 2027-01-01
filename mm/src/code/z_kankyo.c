@@ -31,6 +31,7 @@ typedef struct {
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
 #include "fast/DynamicRainHost.h"
+#include "fast/FieldSkyHost.h"
 
 extern u16 MmStormLight(const PlayState* play);
 
@@ -2328,6 +2329,9 @@ void Environment_DrawSkyboxFilters(PlayState* play) {
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, play->lightCtx.fogColor[0] + 16, play->lightCtx.fogColor[1] + 16,
                             play->lightCtx.fogColor[2] + 16, 255.0f * D_801F4E74 * weatherAlpha);
         }
+        if (CVarGetInteger(FIELD_SKY_CVAR, 0)) {
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_NATIVE_FILTER, 0, 0);
+        }
         gSPDisplayList(POLY_OPA_DISP++, D_0E000000_TO_SEGMENTED(clearFillRect));
 
         CLOSE_DISPS(play->state.gfxCtx);
@@ -3293,6 +3297,9 @@ void Environment_SetupSkyboxStars(PlayState* play) {
     if ((sEnvSkyboxNumStars != 0) && (D_801F4F28 != 0.0f)) {
         OPEN_DISPS(play->state.gfxCtx);
 
+        if (CVarGetInteger(FIELD_SKY_CVAR, 0)) {
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_NATIVE_STARS, 0, 0);
+        }
         sSkyboxStarsDList = POLY_OPA_DISP;
 
         gSPNoOp(POLY_OPA_DISP++);

@@ -2452,13 +2452,14 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             meta.wetSurfaceFamily=family;
         }
         const auto material=meta.wetSurfaceMaterial;
-        if (!material || !mFieldWetness.Eligible(*v1,*v2,*v3,material) ||
-            mFieldWetness.ExteriorReceiver(*v1,*v2,*v3,material)!=FieldWetness::RoofFilm ||
+        FieldWetness::Capture::Receiver surface;
+        if (!material || !mFieldWetness.Eligible(*v1,*v2,*v3,material,&surface) ||
+            surface.kind!=FieldWetness::RoofFilm ||
             !mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) return;
         const auto& scissor=mRdp->scissor;
         const auto clip=mRapi->GetClipParameters();
         mFieldWetness.RecordEave(*v1,*v2,*v3,material,clip.invertY,clip.z_is_from_0_to_1,
-                                {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)});
+                                {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)}, &surface);
     };
 
     // if (rand()%2) return;
@@ -3051,13 +3052,14 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         }
         if (!material && mFieldWetness.materialMode == 4 && FieldWetness::CavernFloor(*v1, *v2, *v3))
             material = 6;
-        if (mFieldWetness.Eligible(*v1, *v2, *v3, material) &&
+        FieldWetness::Capture::Receiver surface;
+        if (mFieldWetness.Eligible(*v1, *v2, *v3, material, &surface) &&
             mFieldWetness.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
             auto& batch = mFieldWetness.batch;
             const size_t first = batch.vertices.size();
             const auto& scissor=mRenderingState.scissor;
             mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1,
-                              {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)});
+                              {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)}, &surface);
             batch.RecordReceiverScissor(first, mRenderingState.scissor);
         }
     }
@@ -5911,19 +5913,25 @@ static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
 bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     const auto& w = (*cmd0)->words;
     const unsigned field = (w.w0 >> 16) & 255;
-    if (field == FIELD_SKY_NATIVE_MOON) {
-        const bool skip = gfx->mFieldSkyMoon.Consume();
+    if (field == FIELD_SKY_NATIVE_MOON || field == FIELD_SKY_NATIVE_FILTER || field == FIELD_SKY_NATIVE_STARS) {
+        const bool skip = field == FIELD_SKY_NATIVE_MOON     ? gfx->mFieldSkyMoon.Consume()
+                          : field == FIELD_SKY_NATIVE_FILTER ? gfx->mFieldSkyMoon.ConsumeFilter()
+                                                             : gfx->mFieldSkyMoon.ConsumeStars();
         if (skip) {
             const auto next = (*(cmd0) + 1)->words.w0;
             const auto op = uint8_t(next >> 24);
-            // Only skip the immediate pushed native moon display list, never a branch.
-            if ((op == uint8_t(F3DEX2_G_DL) || op == uint8_t(F3DEX_G_DL)) && ((next >> 16) & 255u) == 0u)
+            // One immediate pushed native display list or OoT's fog fill rectangle.
+            // Never consume a branch, story filter, or any other rendering command.
+            const bool pushed =
+                (op == uint8_t(F3DEX2_G_DL) || op == uint8_t(F3DEX_G_DL)) && ((next >> 16) & 255u) == 0u;
+            if (pushed || (field == FIELD_SKY_NATIVE_FILTER && op == uint8_t(RDP_G_FILLRECT)))
                 ++(*cmd0);
         }
         return false;
     }
     if (field == FIELD_SKY_DRAW) {
         gfx->mFieldSkyMoon.Record(false, false);
+        gfx->mWaterSky = {};
         const auto flags = uint16_t(w.w0);
         const auto frame = uint32_t(w.w1);
         // Second inline packet is part of the same display-list command.
@@ -5939,9 +5947,10 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
         if (batch.Camera(gfx->mRsp->P_matrix, gfx->AdjXForAspectRatio(1.f), gfx->mRdp->viewport,
                          gfx->mRdp->fog_color)) {
             const auto clip = gfx->mRapi->GetClipParameters();
+            const int clouds = CVarGetInteger(FIELD_SKY_CLOUD_STRENGTH, 100);
+            const int stars = CVarGetInteger(FIELD_SKY_STAR_STRENGTH, 100);
             FieldSky::Build(batch, flags, frame, uint16_t(color.w0), uint32_t(color.w1), clip.invertY,
-                            clip.z_is_from_0_to_1, CVarGetInteger(FIELD_SKY_CLOUD_STRENGTH, 100),
-                            CVarGetInteger(FIELD_SKY_STAR_STRENGTH, 100));
+                            clip.z_is_from_0_to_1, clouds, stars);
             if (!batch.vertices.empty()) {
                 // The sky covers the native camera viewport, not the last
                 // skybox tile's scissor left by a replacement display list.
@@ -5957,7 +5966,9 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
                     gfx->mRdp->viewport_or_scissor_changed = false;
                 }
                 const bool drawn = gfx->mRapi->DrawFieldWater(batch);
-                gfx->mFieldSkyMoon.Record((flags & (1u << 10)) != 0, drawn);
+                gfx->mFieldSkyMoon.Record((flags & (1u << 10)) != 0, drawn, clouds > 0, stars > 0);
+                if (drawn && CVarGetInteger("gEnhancements.Graphics.CelestialWaters", 1))
+                    gfx->mWaterSky.Capture(batch.params, uint32_t(color.w1));
             }
         }
         return false;
@@ -6006,6 +6017,9 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
         std::array<float, 16> gains{};
         for (unsigned i = 0; i < FieldEnvironment::StrengthKeys.size(); ++i)
             gains[i] = FieldEnvironment::Gain(CVarGetInteger(FieldEnvironment::StrengthKeys[i], 100));
+        // The last vector component is reserved for AO quality, not a strength slider.
+        static_assert(FieldEnvironment::StrengthKeys.size() == 15);
+        gains[15] = CVarGetInteger(FIELD_ENV_CVAR("Occlusion.Light"), 0) ? 0.f : 1.f;
         gfx->mFieldFog.SetEffectStrength(gains);
         return false;
     }
@@ -6148,6 +6162,8 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
             gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
             gfx->mFieldFog.CopyLights(gfx->mFieldWater.params);
             gfx->mFieldWetness.CopyRain(gfx->mFieldWater);
+            if (!gfx->mFbActive)
+                gfx->mWaterSky.Apply(gfx->mFieldWater);
             if (gfx->mFieldWater.ice) {
                 gfx->mFieldWater.iceLayers = CavernIceLayers();
                 gfx->mFieldWater.params.wetness[2] = 3.f;
@@ -7837,6 +7853,7 @@ static void gfx_step(Interpreter* gfx) {
 
 void Interpreter::SpReset() {
     mFieldSkyMoon.Record(false, false);
+    mWaterSky = {};
     mRoomHaze = false;
     mDynamicRain.ClearLamps();
     mFieldGrass.ResetScope();

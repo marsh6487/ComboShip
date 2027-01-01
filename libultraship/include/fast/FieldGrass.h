@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace Fast::FieldGrass {
@@ -168,6 +169,7 @@ struct Settings {
     bool paused = false;
     float light = 1;
     int distant = 0; // 0=R2, 1=light distant cover, 2=dense cover
+    bool livingForest = false;
 };
 
 struct Plane {
@@ -183,16 +185,37 @@ struct Plane {
 
 // Rebuild only the nearby tile lists from this replay's submitted triangles.
 // Cached arrays retain capacity, never any game or resource pointers.
-template<int Radius, int CellSize = 1> class GroundGrid {
+template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGrid {
     static constexpr int Width = Radius*2+1;
     struct Entry { uint32_t plane; int next; };
+    // Kokiri bridge planks and fencing can share a tile with many grass
+    // clumps. Keep an accelerated list for height queries at the player's
+    // feet. Cross-level queries always retain the full list.
+    struct HeightEntry {
+        uint32_t plane;
+        int next, nextAtFeet;
+    };
+    std::array<int, SplitHeight ? Width * Width : 1> atFeet{};
+    // Canopies, elevated paths and roofs overlap the same ground cells.
+    // A coarse height mask rejects only empty bands, before walking the
+    // full chain for a root and both edges of every blade.
+    std::array<uint32_t, SplitHeight ? Width * Width : 1> occupied{};
+    float footY = 0.f;
+    int Band(float height) const {
+        return std::clamp(int(std::floor((height - footY) * 2.f)) + 16, 0, 31);
+    }
     std::array<int,Width*Width> first{};
-    std::vector<Entry> entries;
+    std::vector<std::conditional_t<SplitHeight, HeightEntry, Entry>> entries;
     std::vector<Plane> planes;
     int ox = 0, oz = 0, range = 0;
 
   public:
-    void Begin(V eye, int distance) {
+    void Begin(V eye, int distance, float playerY = 0.f) {
+        if constexpr (SplitHeight) {
+            footY = playerY;
+            atFeet.fill(-1);
+            occupied.fill(0);
+        }
         ox = int(std::floor(eye.x/CellSize));
         oz = int(std::floor(eye.z/CellSize));
         range = std::min((distance+CellSize-1)/CellSize+1, Radius);
@@ -217,11 +240,31 @@ template<int Radius, int CellSize = 1> class GroundGrid {
         // Store each world triangle plane once, even when it spans hundreds of tiles.
         const uint32_t planeIndex=uint32_t(planes.size());
         planes.push_back(p);
+        // Only the interval [footY-.5,footY+.5] is queried from this
+        // list. Pad for the barycentric edge tolerance and roundoff.
+        const bool nearFeet =
+            SplitHeight && std::min({ a.y, b.y, c.y }) <= footY + .56f && std::max({ a.y, b.y, c.y }) >= footY - .56f;
+        uint32_t bands = 0;
+        if constexpr (SplitHeight) {
+            // Pad .22 for paving tolerance plus .08 for roundoff. The outer bands also include
+            // everything beyond the grid's central sixteen units.
+            const int lo = Band(std::min({ a.y, b.y, c.y }) - .30f);
+            const int hi = Band(std::max({ a.y, b.y, c.y }) + .30f);
+            bands = (~0u << lo) & (~0u >> (31 - hi));
+        }
         for (int j=top; j<=bottom; ++j) {
             for (int i=left; i<=right; ++i) {
                 if (entries.size()>=32768) return;
-                int& head=first[(j+Radius)*Width+i+Radius];
-                entries.push_back({planeIndex,head});
+                const int cell = (j + Radius) * Width + i + Radius;
+                int& head = first[cell];
+                if constexpr (SplitHeight) {
+                    occupied[cell] |= bands;
+                    entries.push_back({ planeIndex, head, atFeet[cell] });
+                    if (nearFeet)
+                        atFeet[cell] = int(entries.size()) - 1;
+                } else {
+                    entries.push_back({ planeIndex, head });
+                }
                 head=int(entries.size())-1;
             }
         }
@@ -252,12 +295,43 @@ template<int Radius, int CellSize = 1> class GroundGrid {
         }
         return result;
     }
+    // A near grass clump and its edges remain inside a one-unit apron
+    // around the root tile. The furthest root offset is .377 and the
+    // maximum edge width is under .21. Slope is bounded by sqrt(.82),
+    // so two extra half-unit bands cover the full vertical displacement.
+    uint32_t CoverBands(int ix, int iz) const {
+        static_assert(SplitHeight && CellSize == 2);
+        const int left = int(std::floor((ix - 1.f) * .5f)) - ox;
+        const int top = int(std::floor((iz - 1.f) * .5f)) - oz;
+        uint32_t bits = 0;
+        for (int j = top; j <= top + 1; ++j)
+            for (int i = left; i <= left + 1; ++i)
+                if (std::abs(i) <= range && std::abs(j) <= range)
+                    bits |= occupied[(j + Radius) * Width + i + Radius];
+        return bits | (bits << 1) | (bits << 2) | (bits >> 1) | (bits >> 2);
+    }
+    bool CanCover(uint32_t bands, float y) const {
+        return bands && (bands & (1u << Band(y)));
+    }
     // Road receivers can overlap the turf geometry at nearly equal height.
     // Query the actual submitted road triangles, independent of draw order.
     bool NearHeight(V point, float tolerance) const {
         const int x=int(std::floor(point.x/CellSize))-ox, z=int(std::floor(point.z/CellSize))-oz;
         if (std::abs(x)>range || std::abs(z)>range) return false;
-        for (int i=first[(z+Radius)*Width+x+Radius];i>=0;i=entries[i].next) {
+        const int cell = (z + Radius) * Width + x + Radius;
+        if constexpr (SplitHeight) {
+            if (std::abs(point.y - footY) + tolerance <= .5f) {
+                for (int i = atFeet[cell]; i >= 0; i = entries[i].nextAtFeet) {
+                    const auto& p = planes[entries[i].plane];
+                    if (p.Contains(point.x, point.z) && std::abs(p.Y(point.x, point.z) - point.y) <= tolerance)
+                        return true;
+                }
+                return false;
+            }
+            if (tolerance <= .22f && !(occupied[cell] & (1u << Band(point.y))))
+                return false;
+        }
+        for (int i = first[cell]; i >= 0; i = entries[i].next) {
             const auto& p=planes[entries[i].plane];
             if (p.Contains(point.x,point.z) && std::abs(p.Y(point.x,point.z)-point.y)<=tolerance) return true;
         }
@@ -366,7 +440,7 @@ struct Meadow {
     bool IsMM() const { return (scene & 0x10000u)!=0; }
     Ground ground;
     DistantGround distantGround;
-    DistantGround kokiriRoad;
+    GroundGrid<24, 2, true> kokiriRoad;
     bool hasKokiriRoad=false;
     Trail trail;
     Sample input;
@@ -413,7 +487,7 @@ struct Meadow {
     }
     void AddKokiriRoad(V a,V b,V c) {
         if (!hasKokiriRoad) {
-            kokiriRoad.Begin(input.eye,settings.distant ? DistantRange() : settings.distance);
+            kokiriRoad.Begin(input.eye, settings.distant ? DistantRange() : settings.distance, input.player.y);
             hasKokiriRoad=true;
         }
         kokiriRoad.Add(a,b,c);
@@ -490,7 +564,8 @@ struct Meadow {
             else if (code==2) input.player=point;
             else input.feet[code-3]=point;
         } else if (code==5) {
-            settings.light=std::clamp(float(lo)/205.f,.34f,1.06f);
+            settings.livingForest = (lo & FIELD_GRASS_LIVING_FOREST) != 0;
+            settings.light = std::clamp(float(lo & ~FIELD_GRASS_LIVING_FOREST) / 205.f, .34f, 1.06f);
             settings.distant=w1<=2 ? int(w1) : 0;
             trail.Push(input);
             BeginGround(input.eye);
@@ -610,13 +685,150 @@ struct Meadow {
         return count;
     }
 
+    // The understory reuses the captured terrain, trail and dynamic vertex buffer.
+    // Charge whole plants to the existing near budget, prioritizing nearby rings.
+    template <class Emit> int DrawForest(const Camera& camera, const Sample& s, float t, float f, Emit& emit) const {
+        if (!settings.livingForest)
+            return 0;
+        const float radius = std::min(11.f, float(settings.distance));
+        const int budget = NearBudget() / 10;
+        const bool autumn = settings.season == 1;
+        const bool winter = settings.season == 2;
+        const V leafBase = autumn ? V{ .88f, .37f, .074f } : V{ .22f, .53f, .106f };
+        const V bark = V{ .26f, .177f, .084f } * settings.light;
+        const V up{ 0, 1, 0 };
+        const V wind{ .941f, 0, -.338f };
+        int count = 0;
+        auto tri = [&](V a, V b, V c, V ca, V cb, V cc) {
+            emit(Vertex{ a, ca }, Vertex{ b, cb }, Vertex{ c, cc });
+            ++count;
+        };
+        auto stem = [&](V a, V b, V edge, V col) {
+            V tip = edge * .56f;
+            tri(a - edge, a + edge, b + tip, col * .67f, col, col * 1.15f);
+            tri(a - edge, b + tip, b - tip, col * .67f, col * 1.15f, col * .79f);
+        };
+        auto leaf = [&](V p, V axis, V side, V col) {
+            const V mid = p + axis * .47f + up * (.19f * std::sqrt(Sq(axis)));
+            tri(p, mid - side, mid + side, col * .48f, col * .82f, col);
+            tri(mid - side, p + axis, mid + side, col * .82f, col * 1.26f, col);
+        };
+        ground.Visit([&](int ix, int iz, int head) {
+            // One repeatable world-space candidate per tile, including a sparse upper tier.
+            uint32_t seed = Hash(uint32_t(ix) * 0x8da6b343u ^ uint32_t(iz) * 0xd8163841u ^ 0xaef2b3c0u);
+            const bool tree = (seed & 31u) < 2u;
+            if (!tree && (winter || (seed & 31u) >= unsigned(5 + 2 * settings.density)))
+                return true;
+            Random rng{ seed | 1u };
+            const float x = ix + .14f + .72f * rng(), z = iz + .14f + .72f * rng();
+            const float range2 = Square(x - s.eye.x) + Square(z - s.eye.z);
+            if (range2 >= Square(radius))
+                return true;
+            const auto* plane = ground.At(head, x, z);
+            if (!plane || Square(plane->slopeX) + Square(plane->slopeZ) > .31f)
+                return true;
+            const V root{ x, plane->Y(x, z), z };
+            const V centre = root + up * (tree ? 1.33f : .36f) - s.eye;
+            const float margin = tree ? 1.85f : .79f;
+            const float d = Dot(centre, camera.forward);
+            if (d < -margin || std::abs(Dot(centre, camera.right)) > d * camera.tanX + margin ||
+                std::abs(Dot(centre, camera.up)) > d * camera.tanY + margin)
+                return true;
+            if (KokiriRoadExcluded(root) || GrottoExcluded(root, tree ? 2.12f : 1.32f))
+                return true;
+            // Reject the verge of paving, open banks and discontinuous slopes.
+            // Adjacent turf triangles at the same level may support the root.
+            const float reach = tree ? .37f : .34f;
+            for (V offset : { V{ reach, 0, 0 }, V{ -reach, 0, 0 }, V{ 0, 0, reach }, V{ 0, 0, -reach } }) {
+                offset.y = plane->slopeX * offset.x + plane->slopeZ * offset.z;
+                if (KokiriRoadExcluded(root + offset) || !ground.NearHeight(root + offset, .096f))
+                    return true;
+            }
+            const float range = std::sqrt(range2);
+            const float fade = Smooth((radius - range) * .44f);
+            const float size = (.74f + .26f * rng()) * fade;
+            const float detail = Smooth((5.5f - range) * .85f);
+            const float phase = .68f * x + 1.6f * z;
+            const float time = t - .21f * Dot(root, wind);
+            const float gust = Square(.5f + .5f * std::sin(2.11f * time + .38f * std::sin(phase + time)));
+            const float bend =
+                .09f + .12f * std::sin(2.78f * time + phase) + gust * (.82f + .19f * std::sin(5.7f * time));
+            const V contact = trail.Bend(root, s, f);
+            const float angle = rng() * 6.2831853f;
+            V dir{ std::cos(angle), 0, std::sin(angle) };
+            const V shade = leafBase * ((.69f + .34f * rng()) * settings.light);
+            if (tree) {
+                // Two crossed, tapered trunk strips and six spreading shoots. Keep
+                // the root fixed even when a passing player brushes the crown.
+                const int pairs = winter ? 0 : (range < 5.5f ? 4 : 2);
+                if (count + 8 + 6 * (4 + 4 * pairs) > budget)
+                    return true;
+                const V lean = wind * (.245f * bend) + V{ contact.x, 0, contact.z } * .035f;
+                const V knee = root + (up * 1.23f + dir * .105f + lean * .24f) * size;
+                const V crown = root + (up * 2.76f - dir * .092f + lean) * size;
+                for (V edge : { V{ .093f, 0, 0 }, V{ 0, 0, .093f } }) {
+                    stem(root - up * .019f, knee, edge * size, bark);
+                    stem(knee, crown, edge * (size * .56f), bark);
+                }
+                for (int b = 0; b < 6; ++b) {
+                    const V across{ -dir.z, 0, dir.x };
+                    // Keep lower-detail branch endpoints and colors invariant
+                    // when the inner leaf pairs finish fading out.
+                    Random branch{ Hash(seed + unsigned(b) * 971u) | 1u };
+                    const float flutter = std::sin(8.1f * time + phase + 2.7f * b);
+                    const V start = Mix(knee, crown, b * .2f);
+                    const V end = start + (dir * (.85f - .067f * b) + up * (.48f + .144f * branch()) +
+                                           wind * (.11f * bend + .047f * flutter)) *
+                                              size;
+                    stem(start, end, across * (.022f * size), bark);
+                    stem(start, end, up * (.021f * size), bark);
+                    for (int j = 0; j < pairs; ++j) {
+                        const V base = Mix(start, end, 1.f - .19f * j);
+                        for (float sign : { -1.f, 1.f }) {
+                            V axis = across * (sign * .29f) + dir * .17f + up * (.21f * rng() - .14f + .062f * flutter);
+                            const float extent = size * (j < 2 ? 1.f : detail);
+                            leaf(base, axis * extent, (dir + up * .36f) * (.082f * extent),
+                                 shade * (.89f + .24f * branch()));
+                        }
+                    }
+                    dir = dir * (-.73737f) + across * .67549f;
+                }
+            } else {
+                const int fronds = range < 5.5f ? 6 : 4;
+                if (count + fronds * 24 > budget)
+                    return true;
+                const V flex = wind * (.19f * bend) + V{ contact.x * .14f, -.32f * contact.y, contact.z * .14f };
+                for (int b = 0; b < fronds; ++b) {
+                    const V across{ -dir.z, 0, dir.x };
+                    V prev = root;
+                    const float span = size * (b < 4 ? 1.f : detail);
+                    const float h = .46f + .34f * rng();
+                    for (int j = 1; j <= 4; ++j) {
+                        const float u = j * .25f;
+                        const V tip =
+                            root + (dir * (.52f * u * u) + up * (h * u * (2.57f - 1.78f * u)) + flex * u) * span;
+                        stem(prev, tip, across * (.012f * span), shade * .8f);
+                        for (float sign : { -1.f, 1.f }) {
+                            const V axis = across * (sign * (.245f - .17f * u)) + dir * .11f + up * (.094f - .12f * u);
+                            leaf(tip, axis * span, dir * (.046f * span), shade * (.64f + .43f * u));
+                        }
+                        prev = tip;
+                    }
+                    dir = dir * (-.73737f) + across * .67549f;
+                }
+            }
+            return count + 32 <= budget;
+        });
+        return count;
+    }
+
     // Autumn litter is actual ground cover, rather than recolored grass.
     // Samples stay anchored to the verified turf triangle: no foliage on
     // roads, walls, shore, or swimming surfaces.
-    template<class Emit> int DrawAutumnLeaves(const Camera& camera, const Sample& s, float t,
-                                              float interpolation, Emit& emit) const {
+    template <class Emit>
+    int DrawAutumnLeaves(const Camera& camera, const Sample& s, float t, float interpolation, Emit& emit,
+                         int cap) const {
         const float radius = float(settings.distance);
-        const int cap = NearBudget();
         int count = 0;
         ground.Visit([&](int ix, int iz, int head) {
             const V cell{ix+.5f-s.eye.x, 0, iz+.5f-s.eye.z};
@@ -716,11 +928,13 @@ struct Meadow {
         const float t=(float(s.tick)+f)*.05f;
         const float radius=float(settings.distance);
         const int tier=settings.density;
-        if (settings.season==1) return DrawAutumnLeaves(camera,s,t,f,emit);
+        const int understory = DrawForest(camera, s, t, f, emit);
+        const int cap = NearBudget() - understory;
+        if (settings.season == 1)
+            return understory + DrawAutumnLeaves(camera, s, t, f, emit, cap);
         const bool spring=settings.season==3;
         const int clumps=spring ? (tier==1 ? 30 : tier==2 ? 58 : 85) : (tier==1 ? 44 : tier==2 ? 90 : 128);
         const int blades=spring ? (tier==1 ? 2 : 3) : (tier==1 ? 4 : tier==2 ? 6 : 7);
-        const int cap=NearBudget();
         // Wider views and longer ranges spread distant samples out. Keep
         // the full density around the player before hitting the hard cap.
         float spread=std::max(1.f,camera.tanX/.71f);
@@ -769,6 +983,7 @@ struct Meadow {
                 }
             }
             uint32_t seed=Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 331u);
+            const uint32_t paving = hasKokiriRoad ? kokiriRoad.CoverBands(ix, iz) : 0;
             bool nearTrail=false;
             for (int j=0;j<trail.count;++j) {
                 V q=trail.history[j].player;
@@ -787,7 +1002,8 @@ struct Meadow {
                 auto plane=ground.At(head,x,z);
                 if (!plane) continue;
                 V p{x,plane->Y(x,z),z};
-                if (KokiriRoadExcluded(p)) continue;
+                const bool checkCover = kokiriRoad.CanCover(paving, p.y);
+                if (checkCover && KokiriRoadExcluded(p)) continue;
                 V e=p-s.eye;
                 float d=Dot(e,camera.forward);
                 if (d<-.35f || std::abs(Dot(e,camera.right))>d*camera.tanX+.52f ||
@@ -856,7 +1072,7 @@ struct Meadow {
                     const float bladeBend=.14f+.44f*rng();
                     const float bladeWidth=.007f+.006f*rng();
                     const float bladeHue=rng();
-                    if (bladeCoverage <= 0.f || KokiriRoadExcluded(base)) continue;
+                    if (bladeCoverage <= 0.f || (checkCover && KokiriRoadExcluded(base))) continue;
                     float h=height*(bloom?1.42f:heightFactor);
                     if (spring && !bloom) h*=.57f;
                     V bend=wind+dir*bladeBend;
@@ -870,7 +1086,7 @@ struct Meadow {
                     if (bloom) width=(spring?.004f:.0025f)*widthScale;
                     float rotation=Dot(shift,camera.right)*4.5f*Sat(.45f-camera.forward.y);
                     V edge=(camera.right-camera.up*rotation)*(width/std::sqrt(1+rotation*rotation));
-                    if (KokiriRoadExcluded(base-edge) || KokiriRoadExcluded(base+edge)) continue;
+                    if (checkCover && (KokiriRoadExcluded(base-edge) || KokiriRoadExcluded(base+edge))) continue;
                     float hue=Sat(.49f+.26f*patch+.53f*(bladeHue-.5f)+.19f*gust);
                     V c=Mix(low,high,hue)*(shade*(.9f-.15f*dir.z+.32f*gust+.05f*flutter));
                     Vertex tip{top,c*1.18f+V{.092f,.089f,.043f}*settings.light};
@@ -987,7 +1203,7 @@ struct Meadow {
             }
             return true;
         });
-        return triangles+DrawDistant(camera,s,t,emit);
+        return understory + triangles + DrawDistant(camera, s, t, emit);
     }
 };
 } // namespace Fast::FieldGrass

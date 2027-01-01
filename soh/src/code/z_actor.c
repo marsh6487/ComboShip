@@ -3387,6 +3387,10 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
                 gSPToonShadowFlush(POLY_OPA_DISP++);
             }
         }
+        // A single draw pass uses one culling policy, including in crowded
+        // child rooms. Read it after world-light hooks and before traversal.
+        const bool extendedCulling = CVarGetInteger(CVAR_ENHANCEMENT("DisableDrawDistance"), 1) > 1 ||
+                                     CVarGetInteger(CVAR_ENHANCEMENT("WidescreenActorCulling"), 0);
         actorListEntry = &actorCtx->actorLists[0];
 
         for (i = 0; i < ARRAY_COUNT(actorCtx->actorLists); i++, actorListEntry++) {
@@ -3427,8 +3431,7 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
                 bool shipShouldDraw = false;
                 bool shipShouldUpdate = false;
                 if ((HREG(64) != 1) || ((HREG(65) != -1) && (HREG(65) != HREG(66))) || (HREG(70) == 0)) {
-                    if (CVarGetInteger(CVAR_ENHANCEMENT("DisableDrawDistance"), 1) > 1 ||
-                        CVarGetInteger(CVAR_ENHANCEMENT("WidescreenActorCulling"), 0)) {
+                    if (extendedCulling) {
                         Ship_CalcShouldDrawAndUpdate(play, actor, &actor->projectedPos, actor->projectedW,
                                                      &shipShouldDraw, &shipShouldUpdate);
 

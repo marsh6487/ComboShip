@@ -50,7 +50,11 @@ void FrameTiming_EndNamedSpan(const char*,const char*,FrameTimingSpan){}
 void FrameTiming_Count(const char* name,uint64_t count){metrics[name]=count;}
 struct { char* name; } actorEntry{(char*)"actor"};
 auto ActorDB_Retrieve(int){return &actorEntry;}
-int CVarGetInteger(const char*,int){return 0;}
+int policyReads=0;
+int CVarGetInteger(const char* key,int){
+ if(!std::strcmp(key,"DisableDrawDistance") || !std::strcmp(key,"WidescreenActorCulling")) ++policyReads;
+ return 0;
+}
 void SkinMatrix_Vec3fMtxFMultXYZW(int*,Vec3f* p,Vec3f* q,float* w){*q=*p;*w=1;}
 u8 TransformMasks_IsTransformed(){return transformed;}
 void Actor_UpdateFlaggedAudio(Actor* a){audio[a->id]++;}
@@ -92,7 +96,9 @@ int main(){
   floor.id=20;floor.receiver=true;floor.sfx=123;
   culled.id=40;culled.visible=false;
   play.actorCtx.actorLists[0].head=&player;play.actorCtx.actorLists[1].head=&floor;play.actorCtx.actorLists[2].head=&culled;
+  policyReads=0;
   Actor_DrawAll(&play,&play.actorCtx);
+  Require(policyReads==(shadows ? 4 : 2),"read the outer culling policy once per pass");
   Require(draws[10]==1&&draws[20]==1&&draws[30]==1&&draws[40]==0,"actors/lens/receiver draw exactly once; culled actor stays culled");
   Require(audio[10]==0&&audio[20]==1&&audio[30]==1,"transformed player SFX suppression and single receiver SFX retained");
   Require(metrics["actors_draw_visited"]==4&&metrics["actors_draw_culled"]==1&&metrics["actors_lens_queued"]==1,"host traversal/culling/lens metrics retained");

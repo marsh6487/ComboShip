@@ -128,6 +128,9 @@ PlayerExplosive Player_ExplosiveFromIA(Player*, PlayerItemAction) { return PLAYE
 void func_80839978(PlayState*, Player*) {}
 void func_80839A10(PlayState*, Player*) {}
 s32 RocsFeatherVanilla_TryUse(PlayState*, Player*, s32) { return 0; }
+static u8 sMedallionExplicitItemUse;
+u8 CustomForms_GerudoMovesetActive(Player*) { return 0; }
+bool Play_InCsMode(PlayState*) { return false; }
 u8 CustomForms_UseItem(Player*, ItemId) { return 0; }
 void WolfLinkHost_OnUseItem(PlayState*, Player*, s32) {}
 void CustomItems_PutAwayHeldItems(Player*, PlayState*) {}

@@ -411,7 +411,15 @@ struct Capture {
                (batch.vertices.size() < FieldWater::MaxWetTriangles * 3 ||
                 (ExtendedBuildings() && buildings.vertices.size() < MaxBuildingTriangles * 3));
     }
-    template <typename V> bool Eligible(const V& a,const V& b,const V& c,unsigned material) const {
+    // Stack-local to one submitted triangle. Never retain a classification
+    // across materials, views, scissor changes or adjacent triangles.
+    struct Receiver {
+        unsigned kind = 0;
+        std::array<float,4> normal{};
+    };
+    template <typename V> bool Eligible(const V& a,const V& b,const V& c,unsigned material,
+                                        Receiver* result = nullptr) const {
+        if (result) result->kind = 0;
         if (!material || !WantsSurface()) return false;
         auto valid = [](const V& v) {
             return std::isfinite(v.wx) && std::isfinite(v.wy) && std::isfinite(v.wz) &&
@@ -443,9 +451,8 @@ struct Capture {
             const float area=nx*nx+ny*ny+nz*nz;
             return std::isfinite(area) && area>.0001f;
         }
-        if (materialMode==5 || materialMode==6) {
-            if (materialMode == 6 && ExtendedBuildings() && IsBuilding(material))
-                return EnabledReceiver(ExteriorReceiver(a, b, c, material));
+        if ((materialMode==5 || materialMode==6) &&
+            !(materialMode==6 && ExtendedBuildings() && IsBuilding(material))) {
             if (material!=7u || lo > floor+450.f || hi < floor-400.f) return false;
             const float ux=b.wx-a.wx,uy=b.wy-a.wy,uz=b.wz-a.wz;
             const float vx=c.wx-a.wx,vy=c.wy-a.wy,vz=c.wz-a.wz;
@@ -458,7 +465,9 @@ struct Capture {
                    (lateral>4.f*ny*ny ? lateral>.0001f :
                     ny*ny>.0001f && lateral<=.12f*ny*ny && hi<=floor+120.f);
         }
-        return EnabledReceiver(ExteriorReceiver(a, b, c, material));
+        const unsigned kind = ExteriorReceiver(a,b,c,material,result ? &result->normal : nullptr);
+        if (result) result->kind = kind;
+        return EnabledReceiver(kind);
     }
     // Return a replay class using the native world-space normal (Y is up).
     // Winding is not consistent across room/HD meshes, so use its squared
@@ -534,32 +543,41 @@ struct Capture {
     }
     template <typename V>
     void RecordEave(const V& a, const V& b, const V& c, unsigned material, bool invertY, bool d3d,
-                    const FieldWater::ReceiverScissor& scissor) {
+                    const FieldWater::ReceiverScissor& scissor, const Receiver* surface = nullptr) {
         if (!WantsEaves() || !hasCamera || scissor.width<=0 || scissor.height<=0 ||
             std::min({a.wy,b.wy,c.wy})<=floor+90.f) return;
-        std::array<float,4> normal{};
-        if (ExteriorReceiver(a,b,c,material,&normal)==RoofFilm &&
+        Receiver local;
+        if (!surface) {
+            local.kind = ExteriorReceiver(a,b,c,material,&local.normal);
+            surface = &local;
+        }
+        const auto& normal = surface->normal;
+        if (surface->kind==RoofFilm &&
             normal[1]*normal[1]>.04f*normal[3] && normal[1]*normal[1]<.99f*normal[3])
             eaves.Add(a,b,c,scissor,invertY,d3d);
     }
     template <typename V>
     void Add(const V& a,const V& b,const V& c,unsigned material,bool invertY,bool d3d,
-             const FieldWater::ReceiverScissor& scissor = {}) {
+             const FieldWater::ReceiverScissor& scissor = {}, const Receiver* surface = nullptr) {
         if (!hasCamera) return;
         if (!explicitReceivers && batch.vertices.size()+3 > FieldWater::MaxWetTriangles*3) return;
         if (materialMode < 4 || (materialMode == 6 && ExtendedBuildings() && IsBuilding(material))) {
-            std::array<float, 4> normal{};
-            material = ExteriorReceiver(a, b, c, material, &normal);
+            Receiver local;
+            if (!surface) {
+                local.kind = ExteriorReceiver(a,b,c,material,&local.normal);
+                surface = &local;
+            }
+            material = surface->kind;
             if (!EnabledReceiver(material))
                 return;
             // Capture the sloped upper roof boundary before rejecting a
             // back-facing roof film. Drips can be visible from below.
-            if (material==RoofFilm) RecordEave(a,b,c,material,invertY,d3d,scissor);
+            if (material==RoofFilm) RecordEave(a,b,c,material,invertY,d3d,scissor,surface);
             // Reject the underside of tilted/near-horizontal receivers, not
             // an entire roof just because it is higher than the camera.
             // Orient the geometric normal upwards, independent of winding.
             // Vertical walls can be viewed from either side in exterior scope.
-            const auto [nx, ny, nz, area] = normal;
+            const auto [nx, ny, nz, area] = surface->normal;
             if (ny * ny >= .04f * area) {
                 const float dx = batch.params.eyeTime[0] * 60.f - a.wx;
                 const float dy = batch.params.eyeTime[2] * 60.f - a.wy;

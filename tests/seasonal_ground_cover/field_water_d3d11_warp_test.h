@@ -418,7 +418,7 @@ float4 NativePS(Input i) : SV_TARGET {
         }
     // Exercise the artwork-first sky against a real D3D11 color snapshot.
     // Synthetic native pixels intentionally vary in both axes, so incorrect
-    // snapshot UVs, Y inversion, or a procedural replacement cannot pass.
+    // snapshot UVs or Y inversion cannot pass the below-horizon fallback.
     {
         using namespace Fast;
         using FieldWater::Batch;
@@ -463,7 +463,7 @@ float4 NativePS(Input i) : SV_TARGET {
         auto renderSky = [&](bool mm, int clouds, int stars, uint32_t tint,
                              bool below = false, float yaw = 0.f,
                              float elevation = .55f, unsigned storm = 0,
-                             uint16_t clock = 1311) {
+                             uint16_t clock = 1311, uint32_t frame = 180) {
           unbind();
           ctx->CopyResource(color.Get(), original.Get());
           ctx->CopyResource(scene.Get(), color.Get());
@@ -484,7 +484,7 @@ float4 NativePS(Input i) : SV_TARGET {
           u.viewport[1] = float(targetHeight - viewTop - Height);
           u.viewport[2] = float(Width);
           u.viewport[3] = float(Height);
-          FieldSky::Build(sky, FieldSkyHost_Flags(storm, 1, mm, 0), 180, clock,
+          FieldSky::Build(sky, FieldSkyHost_Flags(storm, 1, mm, 0), frame, clock,
                           tint, false, true, clouds, stars);
           sky.params.wetness[2] = 2.f;
           sky.RecordReceiverScissor(
@@ -527,16 +527,35 @@ float4 NativePS(Input i) : SV_TARGET {
         const auto combined = renderSky(true, 100, 100, 0xffffff);
         if (plain == stars || plain == clouds || stars == combined || clouds == combined)
             throw std::runtime_error("sky independent strengths not visible");
-        unsigned dark = 0, bright = 0;
-        for (int y = 0; y < Height; ++y)
-            for (int x = 0; x < Width; ++x) {
-                size_t i = (size_t(y) * Width + x) * 4;
+        unsigned dark = 0, bright = 0, twinkling = 0;
+        const auto later = renderSky(true, 0, 100, 0xffffff, false, 0.f, .55f, 0, 1311, 192);
+        for (int y = viewTop; y < viewTop + Height; ++y)
+            for (int x = viewX; x < viewX + Width; ++x) {
+                size_t i = (size_t(y) * targetWidth + x) * 4;
                 bool changed = std::memcmp(plain.data() + i, stars.data() + i, 3) != 0;
-                (x < Width / 2 ? dark : bright) += changed;
+                (x < viewX + Width / 2 ? dark : bright) += changed;
+                twinkling += int(stars[i + 2]) - int(plain[i + 2]) > 40 &&
+                             std::abs(int(later[i + 2]) - int(stars[i + 2])) > 10;
             }
-        if (dark <= 20 || bright != 0 || renderSky(true, 100, 100, 0xff0808) != combined ||
+        if (dark <= 200 || bright <= 200 || twinkling <= 20 ||
+            renderSky(true, 100, 100, 0xff0808) != combined ||
             renderSky(false, 100, 100, 0xff0808) == renderSky(false, 100, 100, 0x08ff08))
-            throw std::runtime_error("sky cloud mask or moon path failed");
+            throw std::runtime_error("sky bright-base visibility, twinkle, or moon path failed");
+        for (bool mm : {false, true}) {
+            const auto nativeRain = renderSky(mm, 0, 0, 0xffffff, false, 0.f, .55f, 220);
+            const auto rainyClouds = renderSky(mm, 100, 0, 0xffffff, false, 0.f, .55f, 220);
+            const auto rainyNight = renderSky(mm, 100, 100, 0xffffff, false, 0.f, .55f, 220);
+            const auto rainyMoved = renderSky(mm, 100, 0, 0xffffff, false, 0.f, .55f, 220, 1311, 212);
+            unsigned replaced = 0, moving = 0, celestial = 0;
+            for (size_t i = 0; i < rainyNight.size(); i += 4) {
+                replaced += std::abs(int(rainyClouds[i + 2]) - int(nativeRain[i + 2])) > 12;
+                moving += std::abs(int(rainyClouds[i + 2]) - int(rainyMoved[i + 2])) > 4;
+                celestial += int(rainyNight[i + 2]) - int(rainyClouds[i + 2]) > 5;
+            }
+            if (replaced <= Width * Height / 5 || moving <= Width * Height / 50 ||
+                celestial <= Width * Height / 100)
+                throw std::runtime_error("storm sky replacement, motion or celestial visibility failed");
+        }
         // A one-LSB tolerance allows UNORM driver rounding at the pixel center.
         const auto below = renderSky(true, 100, 100, 0xffffff, true);
         for (size_t i = 0; i < below.size(); ++i)
@@ -567,8 +586,8 @@ float4 NativePS(Input i) : SV_TARGET {
                   "sky cloud layer missing from a camera heading");
           }
         }
-        std::printf("PASS WARP %s artwork sky: %u dark-gap star pixels, %u "
-                    "bright-cloud pixels; native depth, scissor and moon parity\n",
+        std::printf("PASS WARP %s artwork sky: %u dark-base star pixels, %u "
+                    "bright-base pixels; native depth, scissor and moon parity\n",
                     label, dark, bright);
     }
     ctx->ClearState();

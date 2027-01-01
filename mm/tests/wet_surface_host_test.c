@@ -28,7 +28,10 @@ static CollisionHeader fogCollision;
 static WaterBox fogBoxes[3];
 
 static unsigned actorLights, flash;
+static int measure;
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
+    if (strcmp(name, "gEnhancements.FieldWater.Measure") == 0)
+        return measure;
     if (strcmp(name, FIELD_ENV_CVAR("Enabled")) == 0)
         return environment;
     if (strcmp(name, FIELD_ENV_CVAR("Strength")) == 0)
@@ -188,7 +191,31 @@ static void AddLight(int index, u8 type, s16 x, s16 y, s16 z, s16 radius, u8 red
     play.lightCtx.listHead = &nodes[index];
 }
 
+static void TestPerformanceLog(void) {
+    Init();
+    option = 0;
+    const int routes[] = { SCENE_ICHIBA, SCENE_31MISAKI, SCENE_24KEMONOMITI, SCENE_26SARUNOMORI };
+    for (unsigned i = 0; i < sizeof(routes) / sizeof(*routes); ++i) {
+        play.sceneId = routes[i];
+        Gfx* cursor = commands;
+        measure = 0;
+        REQUIRE(!MMWetSurface_Begin(&play, &cursor) && cursor == commands);
+        measure = 1;
+        REQUIRE(!MMWetSurface_Begin(&play, &cursor) && cursor == commands + 1);
+        REQUIRE(Field(commands[0]) == 9 && Lo(commands[0]) == 512 && Tick() == (u32)play.sceneId);
+        play.pauseCtx.state = PAUSE_STATE_MAIN;
+        REQUIRE(!MMWetSurface_Begin(&play, &cursor) && cursor == commands + 1);
+        play.pauseCtx.state = PAUSE_STATE_OFF;
+        play.roomCtx.curRoom.num = -1;
+        REQUIRE(!MMWetSurface_Begin(&play, &cursor) && cursor == commands + 1);
+        play.roomCtx.curRoom.num = 0;
+    }
+    measure = 0;
+    puts("PASS opt-in MM timing packet for Clock Town, coast, road and woods, pause and room guards");
+}
+
 int main(void) {
+    TestPerformanceLog();
     Init();
     Step(1);
     REQUIRE(Draw() == 0); // dry and unlit

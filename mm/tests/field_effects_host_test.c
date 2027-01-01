@@ -15,7 +15,7 @@ static CollisionHeader header;
 static WaterBox boxes[40];
 static Gfx commands[108];
 static int season, grassEnabled, waterEnabled, density, distance, distant, reflections, lightweight;
-static int savedWinter, iceEnabled, fallsEnabled;
+static int savedWinter, iceEnabled, fallsEnabled, livingForest;
 u8 Seasons_SeasonCount(void) {
     return savedWinter ? 1 : 0;
 }
@@ -28,6 +28,8 @@ int32_t CVarGetInteger(const char* name, int32_t fallback) {
         return iceEnabled;
     if (!strcmp(name, FIELD_SURFACE_FALL_CVAR))
         return fallsEnabled;
+    if (!strcmp(name, MM_FIELD_GRASS_CVAR("LivingForest")))
+        return livingForest;
     if (!strcmp(name, MM_FIELD_GRASS_CVAR("Enabled")))
         return grassEnabled;
     if (!strcmp(name, MM_FIELD_GRASS_CVAR("Density")))
@@ -215,7 +217,19 @@ int main(void) {
     distant = 99;
     Grass(1);
     REQUIRE((Lo(commands[1]) & 127) == (2 | (14 << 2)) && commands[6].words.w1 == 1);
+    play.sceneId = SCENE_26SARUNOMORI;
+    Grass(1);
+    REQUIRE(Lo(commands[6]) == 170);
+    livingForest = 1;
+    Grass(1);
+    REQUIRE(Lo(commands[6]) == (170 | FIELD_GRASS_LIVING_FOREST));
+    play.sceneId = SCENE_24KEMONOMITI;
+    Grass(1);
+    REQUIRE(Lo(commands[6]) == (170 | FIELD_GRASS_LIVING_FOREST));
     play.sceneId = SCENE_ALLEY;
+    Grass(1);
+    REQUIRE(Lo(commands[6]) == 170);
+    livingForest = 0;
     Step(1);
     Grass(1);
     REQUIRE(commands[6].words.w1 == 0 && commands[1].words.w1 == 0);

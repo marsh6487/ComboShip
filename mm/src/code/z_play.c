@@ -1504,22 +1504,23 @@ void Play_DrawMain(PlayState* this) {
                         }
                     }
 
-                    // The shared sky pass samples the selected native skybox.
+                    // The shared sky pass composes the R5 atmosphere over the native fallback.
                     // Environment_Draw still owns MM's sun and the native moon.
                     if (CVarGetInteger(FIELD_SKY_CVAR, 0) &&
                         (this->skyboxId == SKYBOX_NORMAL_SKY || this->skyboxId == SKYBOX_3) &&
                         !this->envCtx.skyboxDisabled && MMFieldEffects_IsOutdoorScene(this->sceneId) &&
-                        !this->skyboxCtx.shouldDraw && gSaveContext.gameMode == GAMEMODE_NORMAL &&
-                        this->csCtx.state == CS_STATE_IDLE && !this->envCtx.customSkyboxFilter &&
+                        gSaveContext.gameMode == GAMEMODE_NORMAL && this->csCtx.state == CS_STATE_IDLE &&
+                        !this->envCtx.customSkyboxFilter &&
                         this->envCtx.lightSettingOverride == LIGHT_SETTING_OVERRIDE_NONE && GET_ACTIVE_CAM(this) &&
                         !(GET_ACTIVE_CAM(this)->stateFlags & CAM_STATE_UNDERWATER)) {
                         const int season = MMWeather_SeasonForPlay(this);
                         unsigned rain = this->envCtx.precipitation[PRECIP_RAIN_CUR];
                         if (MMWeather_RainDensity() > rain)
                             rain = MMWeather_RainDensity();
+                        const unsigned overcast = (unsigned)(255.0f * MMWeather_Overcast());
+                        const unsigned storm = FieldSkyHost_Weather(rain, 60u, overcast);
                         gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW,
-                                      FieldSkyHost_Flags(rain * 255u / 60u, season, 1, MmStormLight(this)),
-                                      this->gameplayFrames);
+                                      FieldSkyHost_Flags(storm, season, 1, MmStormLight(this)), this->gameplayFrames);
                         gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, CURRENT_TIME, 0xCCE6FFu);
                     }
                     Environment_Draw(this);

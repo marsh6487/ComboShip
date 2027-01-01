@@ -16,21 +16,40 @@ vec3 envVector(vec2 q) {
     vec2 s=(q-params[5].xy)/params[5].zw;
     return params[3].xyz+params[1].xyz*(s.x/params[1].w)+params[2].xyz*(s.y/params[2].w);
 }
-// A bounded spiral in projected world units avoids a fixed-pixel halo as
-// the camera zooms. Reject samples outside the contact radius in 3D.
+// A fixed spiral in projected world units. Integrate broad near-field shade
+// without a frame-varying kernel or a full-screen blur over silhouettes.
 float envContact(vec2 uv,vec3 relative,vec3 n,float z) {
-    vec2 dir=vec2(.815,.579);
-    vec2 radius=params[5].zw*vec2(params[1].w,params[2].w)*(.84/max(z,2.));
+    float fade=1.-smoothstep(18.,42.,z);
+    if(fade<=0. || dot(n,n)<.001) return 0.;
+    // A small, deterministic angular offset breaks up repeated silhouettes.
+    // Sample positions are stable for a stationary camera, with no clock seed.
+    float offset=fract(52.982*fract(dot(floor(uv/params[4].zw),vec2(.067111,.005837))));
+    float angle=.29+.68*offset;
+    vec2 dir=vec2(cos(angle),sin(angle));
+    vec2 pixels=params[4].zw;
+    vec2 proj=params[5].zw*vec2(params[1].w,params[2].w)/max(z,2.);
+    // Keep the radius and mean strength in both modes. The sample count
+    // is constant over the frame so camera movement cannot switch kernels.
+    bool lite=effectStrength[3].w<.5;
+    int taps=lite?10:20;
     float sum=0.;
-    for(int i=0;i<10;++i) {
-        vec2 q=envBound(uv+dir*radius*(.07+.089*float(i)));
-        vec3 v=envVector(q)*envDepth(q)-relative;
+    for(int i=0;i<taps;++i) {
+        float r=(float(i)+.5)/float(taps);
+        vec2 q=uv+dir*proj*(.08+1.51*r);
+        // Compare positions at the centers of the texels actually read.
+        // Off-viewport taps contribute unoccluded sky, not repeated edge taps.
+        q=(floor(q/pixels)+.5)*pixels;
+        vec2 bound=envBound(q);
+        float inside=1.-step(.25,length((bound-q)/pixels));
+        float depth=envDepth(bound);
+        vec3 v=envVector(bound)*depth-relative;
         float len2=dot(v,v);
-        float rise=max(0.,dot(n,v)-.014);
-        sum+=rise*rsqrtCompat(max(.0025,len2))*max(0.,1.-len2);
+        float facing=(dot(n,v)-.013)*rsqrtCompat(max(.004,len2));
+        float weight=1.-smoothstep(.13,4.41,len2);
+        sum+=inside*weight*smoothstep(.035,.83,facing);
         dir=vec2(-.73737*dir.x-.67549*dir.y,.67549*dir.x-.73737*dir.y);
     }
-    return min(.42,.172*sum)*(1.-smoothstep(18.,42.,z));
+    return .44*(1.-exp((lite?-.316:-.158)*sum))*fade;
 }
 // Fixed lamps use the last four vectors in the existing environment upload.
 // Follow the wet paving's half-vector for warm, angle-dependent highlights.
@@ -119,32 +138,68 @@ float envCaustics(vec3 p,vec3 n,float t) {
     float lineB=1.-smoothstep(.0,.045,abs(b-.54*a));
     return hit*(1.-.48*wall)*(.025+.45*lineA*lineA+.22*lineB*lineB);
 }
-// Project moving gaps in the canopy along the same direction as the beams.
+// Project each canopy opening into light space. Only small leaf detail moves.
+vec3 envGap(vec2 cell) {
+    vec2 seed=fogNoiseAt((cell*37.+vec2(61.5,19.5))/256.).rg;
+    return vec3((cell+.5+(seed-.5)*.44)*4.,.76+.31*seed.x);
+}
 float envLeaves(vec2 q,float t) {
-    vec2 wind=vec2(.022*t+.011*sin(t*.82+q.y),.008*sin(t+q.x));
-    vec4 broad=fogNoiseAt(q*.044+wind);
-    vec4 fine=fogNoiseAt(q*.167+2.1*wind+broad.rg*.048);
-    return smoothstep(.32,.72,.67*broad.b+.33*fine.b);
+    vec3 gap=envGap(floor(q*.25));
+    vec2 delta=(q-gap.xy)/gap.z;
+    float beam=max(0.,1.-dot(delta,delta));
+    float broad=fogNoiseAt(q*.044).b;
+    float fine=fogNoiseAt(q*.16+vec2(.0024*sin(.81*t+q.y),.0019*sin(t+q.x))).b;
+    return clamp(smoothstep(.31,.77,.65*broad+.35*fine)*.73+beam*beam*.72,0.,1.);
+}
+// Integral of (1-x*x)^2 over a clipped chord.
+float envChord(float x) {
+    x=clamp(x,-1.,1.);
+    return x*(1.+x*x*(-.66666667+.2*x*x));
+}
+// Light transmission can change a little without translating the silhouette.
+float envTransmission(vec2 aperture,float t) {
+    return .985+.015*sin(dot(aperture,vec2(.73,.51))+.91*t);
 }
 float envShafts(vec3 eye,vec3 ray,vec2 slope,float d,float t) {
-    // Integrate at most eleven world units. The first depth hit terminates
-    // each ray. Anchor the sample planes so far terrain cannot rephase them.
-    float sum=0.;
-    for(int i=0;i<12;++i) {
-        float start=float(i)*.9;
-        float stepLength=clamp(d-start,0.,.9);
-        if(stepLength<=0.) break;
-        vec3 v=eye+ray*(start+.5*stepLength);
-        vec2 q=v.xy-v.z*slope;
-        vec4 s=fogNoiseAt(q*.044+vec2(.022*t+.011*sin(t*.82+q.y),.008*sin(t+q.x)));
-        float beam=smoothstep(.64,.79,s.b);
-        sum+=beam*stepLength*smoothstep(.0,1.45,start);
+    vec2 q=eye.xy-eye.z*slope;
+    vec2 v=ray.xy-ray.z*slope;
+    float endT=min(d,10.8);
+    float speed=length(v);
+    if(speed<.0001) {
+        vec3 hole=envGap(floor(q*.25));
+        vec2 a=(q-hole.xy)/hole.z;
+        float k=max(0.,1.-dot(a,a));
+        return min(.60,.134*k*k*endT*envTransmission(hole.xy,t));
     }
-    return sum*.070;
+    vec2 dir=v/speed;
+    vec2 cell=floor(q*.25);
+    vec2 side=step(vec2(0.,0.),dir);
+    vec2 inc=2.*side-1.;
+    vec2 stride=4./max(abs(dir),vec2(.000001,.000001));
+    vec2 edge=abs(cell+side-q*.25)*stride;
+    float sum=0.;
+    // Projected span is bounded by the 10.8 unit depth limit and sun slope.
+    // Each radius fits inside its cell. No screen-space phase or depth steps.
+    for(int i=0;i<12;++i) {
+        vec3 gap=envGap(cell);
+        vec2 offset=gap.xy-q;
+        float centre=dot(offset,dir);
+        float crossD=dot(offset,vec2(dir.y,-dir.x))/gap.z;
+        float height=1.-crossD*crossD;
+        if(height>.00001) {
+            float halfSpan=gap.z*sqrt(height);
+            float mass=envChord((endT*speed-centre)/halfSpan)-envChord(-centre/halfSpan);
+            sum+=mass*height*height*halfSpan*envTransmission(gap.xy,t);
+        }
+        if(min(edge.x,edge.y)>=endT*speed) break;
+        if(edge.x<edge.y) { cell.x+=inc.x; edge.x+=stride.x; }
+        else { cell.y+=inc.y; edge.y+=stride.y; }
+    }
+    return min(.60,.134*sum/speed);
 }
 // Two sets of fixed world planes. Drift the motes within each cell, fade
 // near grazing incidence, and stop at the actual foreground depth.
-float envMotes(vec3 eye,vec3 ray,float d,float t) {
+float envMotes(vec3 eye,vec3 ray,float d,float t,float dusk) {
     float sum=0.;
     for(int i=0;i<6;++i) {
         bool east=i>=3;
@@ -161,8 +216,13 @@ float envMotes(vec3 eye,vec3 ray,float d,float t) {
         float phase=t*(.71+seed.r)+seed.b*41.;
         vec2 delta=fract(q)-.5-.21*vec2(sin(phase),cos(phase*.74))-.38*(seed.rg-.5);
         float r2=dot(delta,delta);
-        float halo=.22*exp(-r2*620.)+exp(-r2*7400.);
-        sum+=halo*smoothstep(.51,.68,seed.a)*(.64+.36*sin(phase*1.4))*
+        // Keep the flight path anchored to its cell. A subset glows after dusk.
+        // Vary the duty cycle by cell so the whole forest never blinks together.
+        float insect=dusk*smoothstep(.59,.76,seed.a);
+        float pulse=.5+.5*sin(phase*(1.4+.36*seed.g)+seed.a*15.);
+        float halo=.22*exp(-r2*mix(620.,87.,insect))+exp(-r2*mix(7400.,2850.,insect));
+        float brightness=mix(.64+.36*sin(phase*1.4),.08+1.85*pulse*pulse*pulse,insect);
+        sum+=halo*smoothstep(.51,.68,seed.a)*brightness*
              smoothstep(.18,.54,abs(dir))*smoothstep(.27,1.,along)*(1.-smoothstep(5.,8.,along));
     }
     return sum;
@@ -313,7 +373,7 @@ vec3 environmentColor(vec2 uv,vec3 original,vec3 rayVector,float z) {
             if(other>8. && abs(other-z)<.28*z)
                 color=mix(color,sceneAt(dest),hot*effectStrength[1].w);
         }
-        if((mask&2)!=0 && d<43.) color*=1.-envContact(uv,relative,n,z)*effectStrength[0].y;
+        if((mask&2)!=0 && d<43. && effectStrength[0].y>0.) color*=1.-envContact(uv,relative,n,z)*effectStrength[0].y;
         if((mask&512)!=0 && season<3.5) {
             vec3 grade=season<.5 ? vec3(.982,1.075,1.035) :
                        season<1.5 ? vec3(1.13,1.06,.94) :
@@ -352,7 +412,8 @@ vec3 environmentColor(vec2 uv,vec3 original,vec3 rayVector,float z) {
     if((mask&8)!=0 && sun>.01)
         color+=vec3(1.,.91,.56)*sun*envShafts(params[0].xyz,ray,slope,d,t)*effectStrength[0].w;
     if((mask&32)!=0 && rain<.65)
-        color+=vec3(1.,.84,.39)*envMotes(params[0].xyz,ray,d,t)*(1.-rain)*effectStrength[1].y;
+        color+=mix(vec3(.85,1.,.27),vec3(1.,.84,.39),day)*envMotes(params[0].xyz,ray,d,t,1.-day)*
+               (1.-rain)*effectStrength[1].y;
     return mix(original,clamp(color,0.,1.),params[15].w);
 }
 )env";

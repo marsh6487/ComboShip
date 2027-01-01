@@ -1,7 +1,7 @@
 #include "../../combo/hud/NotificationBannerDraw.h"
-#include <imgui_internal.h>
 #include <cassert>
 #include <cstdio>
+#include <imgui_internal.h>
 
 using namespace ComboNotification;
 struct Option {
@@ -32,6 +32,9 @@ int main() {
     };
     auto* list = ImGui::GetForegroundDrawList();
     const auto begin = list->VtxBuffer.Size;
+    Draw(entries, 1, 1.8f, .5f, true, resolver, { 0, 0 }, { 1280, 720 }, 0, 0, Kind::Music, true, false);
+    Draw(entries, 3, 1.8f, .5f, true, resolver, { 0, 0 }, { 1280, 720 }, 0, 0, Kind::Item, false, true);
+    assert(list->VtxBuffer.Size == begin && iconRequests == 0);
     Draw(entries, 1, 1.8f, .5f, true, resolver, { 0, 0 }, { 1280, 720 }, 0, 0, Kind::Music);
     assert(list->VtxBuffer.Size > begin && iconRequests == 0);
     const auto afterMusic = list->VtxBuffer.Size;
@@ -46,6 +49,6 @@ int main() {
     assert(list->VtxBuffer.Size == afterItem);
     ImGui::Render();
     ImGui::DestroyContext();
-    std::puts(
-        "PASS real ImGui soundtrack and item draw lists, hidden mode, actual texture submission and disabled banner");
+    std::puts("PASS real ImGui soundtrack and item draw lists, hidden mode, "
+              "actual texture submission and disabled banner");
 }

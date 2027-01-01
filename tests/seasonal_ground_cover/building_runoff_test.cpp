@@ -44,10 +44,12 @@ static void ClockTownBuildings() {
             cap.batch.params.eyeTime[1] = -8.f;
             cap.batch.params.eyeTime[2] = 6.f;
             assert(cap.Eligible(a, b, c, material));
-            assert(cap.Eligible(ra, rb, rc, material));
+            FieldWetness::Capture::Receiver roof;
+            assert(cap.Eligible(ra, rb, rc, material, &roof));
+            assert(roof.kind == FieldWetness::RoofFilm && roof.normal[3] > 0.f);
             assert(!cap.Eligible(a, b, floor, material));
             cap.Add(a, b, c, material, false, false, wallScissor);
-            cap.Add(ra, rb, rc, material, false, false, roofScissor);
+            cap.Add(ra, rb, rc, material, false, false, roofScissor, &roof);
             assert(cap.batch.vertices.empty() && cap.buildings.vertices.size() == 6);
             assert(cap.eaves.edges.size() == 3);
             cap.End();
@@ -107,8 +109,12 @@ static void ExpandedBuildings() {
     assert(!cap.Eligible(a, b, floor, material));
     assert(cap.Eligible(a, b, c, material) &&
            cap.Eligible(ra, rb, rc, material));
-    cap.Add(a, b, c, material, false, false, scissor);
-    cap.Add(ra, rb, rc, material, false, false, scissor);
+    FieldWetness::Capture::Receiver face;
+    assert(cap.Eligible(a,b,c,material,&face) && face.kind==FieldWetness::WallFilm);
+    cap.Add(a,b,c,material,false,false,scissor,&face);
+    assert(cap.Eligible(ra,rb,rc,material,&face) && face.kind==FieldWetness::RoofFilm);
+    cap.Add(ra,rb,rc,material,false,false,scissor,&face);
+    assert(!cap.Eligible(a,a,a,material,&face) && !face.kind);
     assert(cap.eaves.edges.size() == 3 && cap.buildings.vertices.size() == 6 &&
            cap.batch.vertices.empty());
     cap.End();

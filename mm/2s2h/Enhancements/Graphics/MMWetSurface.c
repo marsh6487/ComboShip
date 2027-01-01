@@ -269,10 +269,12 @@ int MMWetSurface_FootContact(PlayState* play, Player* player) {
 
 int MMWetSurface_Begin(PlayState* play, Gfx** cursor) {
     // No advancing simulation in draw, including interpolation and pause-buffer recapture.
-    // Existing opt-in FieldPerf log, now also available around Clock Town.
+    // Profile every normal room draw, including Great Bay and the forest routes.
     // Emit even with wetness disabled so on/off measurements share a scene.
-    if (play && cursor && *cursor && !IS_PAUSED(&play->pauseCtx) && MMFieldEffects_IsClockTown(play->sceneId) &&
-        CVarGetInteger("gEnhancements.FieldWater.Measure", 0)) {
+    if (play && cursor && *cursor && CVarGetInteger("gEnhancements.FieldWater.Measure", 0) &&
+        gSaveContext.gameMode == GAMEMODE_NORMAL && !IS_PAUSED(&play->pauseCtx) &&
+        play->gameOverCtx.state == GAMEOVER_INACTIVE && play->roomCtx.curRoom.num >= 0 &&
+        play->transitionTrigger == TRANS_TRIGGER_OFF && play->transitionMode == TRANS_MODE_OFF) {
         u32 mode = 512 | (CVarGetInteger(MM_WET_SURFACE_CVAR, 0) ? 1024 : 0);
         if (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0))
             mode |= CVarGetInteger(MM_FIELD_WATER_CVAR("Light"), 0)         ? 3

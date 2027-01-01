@@ -78,6 +78,7 @@ Gfx* gPlayerLeftHandClosedDLs[10]{};Gfx* gPlayerRightHandClosedDLs[10]{};
 std::string resolved;
 s32 AdultLink_IsActive(){return mode;}
 s32 CustomForms_ActiveForm(){return form;}
+u8 CustomForms_GerudoPoc14(){return 0;}
 f32 CustomForms_RootScale(){return .335f;}
 f32 CustomForms_RootDropBefore(){return 0;}
 f32 CustomForms_RootDropAfter(){return 0;}

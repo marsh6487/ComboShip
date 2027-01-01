@@ -564,7 +564,7 @@ extern "C" void AudioCollection_EmitSongNameNotification(s32 seqId) {
     const char* sequenceName = AudioCollection_GetSequenceName(seqId);
     if (sequenceName != NULL) {
         Notification::Emit({ .message = sequenceName,
-                             .remainingTime = (float)CVarGetInteger(CVAR_AUDIO("SeqNameOverlayDuration"), 5),
+                             .remainingTime = (float)CVarGetInteger(CVAR_AUDIO("SeqNameNotificationDuration"), 10),
                              .mute = true,
                              .kind = ComboNotification::Kind::Music });
     }

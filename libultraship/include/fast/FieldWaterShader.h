@@ -106,6 +106,72 @@ Stream WaterVS(float4 position : POSITION, float3 world : TEXCOORD0, float mater
 // Both backends use [0,1] depth snapshots. March in projected space where
 // reciprocal depth is linear, then refine the first crossing. Discard hits
 // beyond the viewport or in front of the water. Unseen sky uses a gradient.
+inline constexpr char CelestialWater[] = R"water(
+// Approximate the far hemisphere only when a wave looks outside the
+// captured sky. Use the R12 stereographic projection and the same galaxy
+// plane, star catalog and frame time, with a lower frequency dust field.
+float waterStarHash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+vec3 distantWaterSky(vec3 r,float fade) {
+    float h=max(r.z,0.);
+    float storm=params[15].w;
+    vec3 c=mix(vec3(.11,.19,.34),vec3(.013,.024,.083),pow(h,.60));
+    float gain=params[13].w*smoothstep(.05,.32,h);
+    if(gain<=0.) return c;
+    float t=params[14].w;
+    float ca=cos(t*.008),sa=sin(t*.008);
+    vec2 stellar=r.xy*(2.12/(1.+h));
+    vec2 q=vec2(ca*stellar.x+sa*stellar.y,-sa*stellar.x+ca*stellar.y);
+    vec3 axis=normalize(vec3(.66*ca+.40*sa,.66*sa-.40*ca,.47));
+    vec4 dust=waveAtLevel0(q*vec2(.25,.44)+vec2(.17,.41));
+    float lat=dot(r,axis)+(dust.b-.5)*.10;
+    float band=exp(-lat*lat*25.);
+    vec3 spectrum=mix(vec3(.07,.57,1.),vec3(.34,.20,1.),smoothstep(.22,.53,dust.a));
+    spectrum=mix(spectrum,vec3(1.,.21,.64),smoothstep(.50,.73,dust.a));
+    spectrum=mix(spectrum,vec3(.15,1.,.79),.65*smoothstep(.65,.95,dust.r));
+    c+=spectrum*band*(.09+.64*dust.b)*(1.-storm*.51)*gain;
+    // Subpixel points cannot survive grazing-distance wave filtering.
+    if(fade>.998) return c;
+    vec2 grid=stellar*46.;
+    vec2 id=floor(grid);
+    float star=waterStarHash(id+vec2(47.,11.));
+    if(star>.78) {
+        vec2 sep=fract(grid)-.34-.32*vec2(waterStarHash(id+2.),waterStarHash(id+5.));
+        float flux=.76+.24*sin(t*(2.1+star*2.6)+star*128.);
+        c+=vec3(.79,.88,1.)*gain*(1.-.75*storm)*smoothstep(.78,1.,star)*flux*
+            exp(-dot(sep,sep)*46.)*(1.-fade);
+    }
+    return c;
+}
+vec3 celestialWater(vec3 ray,float fade,vec2 bend) {
+    vec4 vp=params[5];
+    float along=dot(params[3].xyz,ray);
+    vec3 c=vec3(0.,0.,0.);
+    float inSky=0.;
+    if(along>.05) {
+        vec2 off=vec2(dot(params[1].xyz,ray)*params[1].w,dot(params[2].xyz,ray)*params[2].w)/along;
+        vec2 q=vp.xy+vp.zw*off;
+        if(!anyOutside(q,vp.xy,abs(vp.zw)) && readZ(q)>=.999999) {
+            inSky=1.-smoothstep(.83,.997,max(abs(off.x),abs(off.y)));
+            c=sceneAt(q);
+        }
+    }
+    if(inSky<1.) c=mix(distantWaterSky(ray,fade),c,inSky);
+    // OoT's crescent is at (-.08, .46) in the angular sky projection.
+    // Keep the silver path broken by the existing surface wave field.
+    if(params[12].w>=0. && ray.y>0. && abs(ray.x)<.40 && abs(ray.z-.40610)<.39) {
+        float az=dot(ray.xy,vec2(.9977786,.0666173));
+        float dy=ray.z-.40610;
+        float width=.033+.085*smoothstep(.0,.55,ray.z);
+        float path=exp(-az*az/(width*width)-dy*dy/.0182);
+        float glitter=pow(clamp(.51+4.5*bend.y+1.95*bend.x,0.,1.),5.);
+        float rgb=params[12].w;
+        vec3 moon=vec3(floor(rgb/65536.),floor(rgb/256.)-256.*floor(rgb/65536.),rgb-256.*floor(rgb/256.))/255.;
+        float visibility=mix(1.-.67*params[15].w,.25+.75*smoothstep(.22,.77,c.g),inSky);
+        c+=moon*visibility*path*(.12+3.15*glitter);
+    }
+    return c;
+}
+)water";
 inline constexpr char Surface[] = R"water(
 // The cross product measures world area per pixel. Its magnitude shrinks
 // near the camera and at higher resolutions. Only a degenerate face has
@@ -121,10 +187,10 @@ float distanceFromDepth(float depth) {
 float distanceAt(vec2 q) {
     return distanceFromDepth(readZ(q));
 }
-vec3 reflection(vec2 uv, vec3 ray, float d, vec3 fallback) {
+vec4 waterHit(vec2 uv, vec3 ray, float d, bool celestial) {
     vec4 vp=params[5];
     float along=dot(params[3].xyz,ray);
-    if (along<.05) return fallback;
+    if (along<.05) return vec4(0.,0.,0.,0.);
     vec2 endUV=vp.xy+vp.zw*vec2(dot(params[1].xyz,ray)*params[1].w,dot(params[2].xyz,ray)*params[2].w)/along;
     vec2 delta=endUV-uv;
     vec2 edge=min(vec2(.499,.499),abs(vp.zw));
@@ -138,7 +204,11 @@ vec3 reflection(vec2 uv, vec3 ray, float d, vec3 fallback) {
         float k=.98*min(1.,float(i)/budget);
         vec2 q=uv+delta*k;
         if (anyOutside(q,vp.xy,edge)) break;
-        float sceneD=distanceAt(q);
+        float depth=readZ(q);
+        // Clear depth is sky, not an opaque wall at the far plane. Leave
+        // those rays to the celestial sampler instead of refining a false hit.
+        if(celestial && depth>=.999999) { last=k; continue; }
+        float sceneD=distanceFromDepth(depth);
         if (sceneD>d-.035 && sceneD*(1.-k)<d) {
             for(int j=0;j<3;++j) {
                 float m=(last+k)*.5;
@@ -150,11 +220,11 @@ vec3 reflection(vec2 uv, vec3 ray, float d, vec3 fallback) {
             vec2 border=edge-abs(q-vp.xy);
             float confidence=smoothstep(.0,.033,min(border.x,border.y))*
                 (1.-smoothstep(.07,.4,abs(distanceAt(q)*(1.-k)/d-1.)));
-            return mix(fallback,sceneAt(q),confidence);
+            return vec4(sceneAt(q),confidence);
         }
         last=k;
     }
-    return fallback;
+    return vec4(0.,0.,0.,0.);
 }
 vec3 waterLocalGlint(vec3 worldPos,vec3 normal,vec3 viewDir) {
     vec3 glint=vec3(0.,0.,0.);
@@ -293,7 +363,20 @@ vec4 waterSurface(vec2 uv,vec3 worldPos) {
     vec3 sky=mix(vec3(.77,.89,.96),vec3(.24,.60,.86),clamp(viewDir.z,0.,1.))*illumination;
     if(params[6].w>.5 && viewDir.z>.001) {
         vec3 ray=reflect(-viewDir,normalize(vec3(bend*.31,1.)));
-        sky=reflection(uv,ray,d,sky);
+        // A successful dynamic sky packet supplies the night factor. Do
+        // not alter toxic pools or the cheaper non-reflective water modes.
+        float night=params[7].x;
+        bool celestial=night>.001 && !poison;
+        vec4 hit=waterHit(uv,ray,d,celestial);
+        if(celestial) {
+            // Opaque reflection fully covers the sky, skip all sky work.
+            if(hit.a<1.) sky=mix(sky,celestialWater(ray,fade,bend),night);
+            float depth=1.-exp(-.50*path);
+            color=mix(color,vec3(.011,.048,.115)+vec3(.008,.155,.144)*exp(-.32*path),night*depth*.81);
+            float grazing=pow(1.-clamp(viewDir.z,0.,1.),3.);
+            fresnel=mix(fresnel,.47+.48*grazing,night*(.42+.58*depth));
+        }
+        sky=mix(sky,hit.rgb,hit.a);
     }
     if(poison) {
         sky*=vec3(1.,.81,1.);
@@ -720,14 +803,14 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
                         (1.-smoothstep(.05-alongPixel*.25,1.,p.y));
             // A bright moving head and a softer tail share a finite exposure.
             float tip=1.-smoothstep(-.62,.77,p.y);
-            float sigma=.125+.078*tip;
+            float sigma=.095+.134*tip;
             float broad=sqrt(sigma*sigma+pixel*pixel*.0833);
             float x=p.x/broad;
             float core=exp(-.5*x*x)*sigma/broad;
             float halo=exp(-4.8*p.x*p.x);
             float glint=exp(-1.8*(x-.55)*(x-.55))*sigma/broad;
             float support=1.-smoothstep(.68,1.,abs(p.x));
-            float energy=(.76*core+.11*halo+.13*glint)*support*(.69+.47*tip);
+            float energy=(.77*core+.075*halo+.155*glint)*support*(.59+.75*tip);
             // Share the wet surface sky tint and light envelope. Local lamps
             // were resolved per drop, without a scene copy or per-pixel loop.
             float detail=0.;
@@ -750,19 +833,27 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
             tint=mix(tint,vec3(.69,.82,1.),(sceneLight-1.)*.65);
             vec4 streak=vec4(clamp(tint,0.,1.),min(.86,p.z*along*energy*sceneLight));
             if(detail>0.) {
-                // A slender curved, transparent exposure, not an opaque
-                // sphere at the end of a trail. Keep the optical body inside
-                // the original downward flight path.
-                vec2 q=vec2((p.x-.07*p.y*p.y)*1.52,p.y*1.38+.22);
+                // Match the four-section silhouette on compact quads when
+                // a full storm has no triangle budget left for subdivision.
+                float edge=p.y<-.80 ? .32+3.4*(p.y+1.) :
+                           p.y<-.52 ? 1.-(.06/.28)*(p.y+.80) :
+                           p.y<-.19 ? .94-(.30/.33)*(p.y+.52) :
+                                      .64-(.43/1.19)*(p.y+.19);
+                if(abs(p.x)>edge) return vec4(0.,0.,0.,0.);
+                // A short, convex falling head with a wet lower rim. The
+                // remaining path is shutter exposure, never a second bead.
+                vec2 q=vec2(p.x*1.32,(p.y+.678)*3.50);
+                q.x*=1.+.105*q.y;
                 float r=length(q);
-                float aa=clamp(.40*(length(dFdx(q))+length(dFdy(q))),.025,.32);
-                float body=1.-smoothstep(1.-aa,1.+aa*.35,r);
-                float rim=smoothstep(.48,.79,r)*(1.-smoothstep(.88,1.10,r));
-                float arc=(1.-smoothstep(.04,.21+aa*.3,abs(r-.78)))*
-                          smoothstep(.08,.68,-.66*q.x+.75*q.y);
-                float glint=.45*arc+.30*rim*smoothstep(.18,.80,q.x-.3*q.y);
-                vec3 color=mix(tint,vec3(.88,.96,1.),.35);
-                float alpha=body*p.z*(.055+glint+.15*rim);
+                float aa=clamp(.38*(pixel*1.32+alongPixel*3.5),.035,.38);
+                float body=1.-smoothstep(1.-aa,1.+aa*.38,r);
+                float rim=smoothstep(.48,.90,r);
+                float cap=(1.-smoothstep(.05,.27+aa*.32,abs(r-.75)))*
+                          smoothstep(.23,.82,dot(q,vec2(-.68,.73)));
+                float focus=exp(-dot((q-vec2(.22,-.51))*vec2(2.9,5.4),(q-vec2(.22,-.51))*vec2(2.9,5.4)));
+                float shine=clamp(.86*cap+.61*focus+.23*rim,0.,1.);
+                vec3 color=mix(tint*.66,vec3(.93,.99,1.),shine);
+                float alpha=body*p.z*(.12+.81*shine);
                 bool hasCopy=material<19.5 && params[6].w< -1.5;
                 if(hasCopy) {
                     // At most 2.5 pixels of distortion, within the existing
@@ -772,14 +863,17 @@ vec4 rainOverlay(vec2 uv,vec3 p,float material) {
                     vec2 low=params[5].xy-abs(params[5].zw)+params[4].zw*.5;
                     vec2 high=params[5].xy+abs(params[5].zw)-params[4].zw*.5;
                     vec3 through=sceneAt(clamp(uv+shift*params[4].zw,low,high));
-                    color=mix(through*(1.-.14*rim),color,clamp(glint+.08*rim,0.,1.));
-                    alpha=body*p.z*(.62+.18*rim);
+                    color=mix(through*(1.-.27*rim),color,shine);
+                    alpha=body*p.z*(.66+.29*shine);
                 }
                 // Avoid a visible change of material if a local copy was
                 // unavailable. Keep both a faint motion trail and the rim.
                 float optics=detail*(hasCopy ? .84 : .62);
                 vec3 refracted=mix(color,tint,min(.45,.18*lamp+.20*(sceneLight-1.)));
-                return mix(streak,vec4(refracted,alpha),optics);
+                float trail=streak.a*(1.-detail*(.21+.62*body));
+                float bead=alpha*optics;
+                float total=bead+trail*(1.-bead);
+                return vec4((refracted*bead+streak.rgb*trail*(1.-bead))/max(.001,total),min(.9,total));
             }
             return streak;
         }
@@ -1199,6 +1293,7 @@ bool anyOutside(vec2 q,vec2 centerUV,vec2 extent) {
     return max(gap.x,gap.y)>=0. || min(q.x,q.y)<=.001 || max(q.x,q.y)>=.999;
 }
 )water";
+    s += CelestialWater;
     s += Surface;
     s += WetSurface;
     s += WetPuddles;

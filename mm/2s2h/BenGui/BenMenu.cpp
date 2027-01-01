@@ -1938,6 +1938,11 @@ void BenMenu::AddEnhancements() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Decorative windblown grass in supported outdoor areas. Spring flower beds, summer grass, autumn "
             "fallen leaves and original white winter grass."));
+    AddWidget(path, "The Living Forest", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.FieldGrass.LivingForest")
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Add windblown undergrowth in wooded areas with Dynamic Grass. For fireflies, "
+            "enable Drifting Motes in Environment Lighting Effects."));
     AddWidget(path, "Grass Density", WIDGET_CVAR_SLIDER_INT)
         .CVar("gEnhancements.Graphics.FieldGrass.Density")
         .Options(IntSliderOptions().Min(1).Max(3).DefaultValue(2).Format("%d").Tooltip(
@@ -1965,6 +1970,11 @@ void BenMenu::AddEnhancements() {
         .CVar("gEnhancements.Graphics.FieldWater.Reflections")
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Reflects visible scenery when Dynamic Water is enabled. Turn off to reduce GPU cost."));
+    AddWidget(path, "Celestial Waters", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Graphics.CelestialWaters")
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Reflect the night sky on open water. Requires Dynamic Sky, Dynamic Water and "
+            "Water Reflections. Turn off Lightweight Water."));
     AddWidget(path, "Lightweight Water", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.FieldWater.Light")
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
@@ -2027,6 +2037,11 @@ void BenMenu::AddEnhancements() {
         .CVar(EnvironmentLightingMenu::FogHeight)
         .Options(IntSliderOptions().Min(35).Max(100).DefaultValue(65).Format("%d%%").Tooltip(
             EnvironmentLightingMenu::FogHeightTooltip));
+    AddWidget(path, "Log Field Performance", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.FieldWater.Measure")
+        .Options(
+            CheckboxOptions().DefaultValue(false).Tooltip("Write [FieldPerf] FPS, median and 95th percentile frame "
+                                                          "times to the log every 180 frames in the current scene."));
     AddWidget(path, "Light and Atmosphere", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Environment Lighting Effects", WIDGET_CVAR_CHECKBOX)
         .CVar(EnvironmentLightingMenu::Enabled)
@@ -2041,6 +2056,11 @@ void BenMenu::AddEnhancements() {
         .PreFunc(showEnvironmentSettings)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").Tooltip(
             "Adjust the selected effects indoors and outdoors. Set to zero to compare with the original lighting."));
+    AddWidget(path, "Lightweight Ambient Occlusion", WIDGET_CVAR_CHECKBOX)
+        .CVar(FIELD_ENV_CVAR("Occlusion.Light"))
+        .PreFunc(showEnvironmentSettings)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Use 10 depth samples instead of 20. Keeps the broad shadow radius with less detail around edges."));
     unsigned effectIndex = 0;
     for (const auto& effect : EnvironmentLightingMenu::Effects) {
         AddWidget(path, effect.label, WIDGET_CVAR_CHECKBOX)

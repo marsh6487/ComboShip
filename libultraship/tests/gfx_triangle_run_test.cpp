@@ -13,6 +13,14 @@
 #include "fast/interpreter.h"
 #include "fast/FieldCascade.h"
 #include "fast/shadow_eye_material.h"
+#ifdef GFX_HAS_DYNAMIC_SKY_REPAIR
+#include "fast/FieldSky.h"
+#endif
+
+// The extracted production field handler reads CVar defaults through this ABI.
+extern "C" int32_t CVarGetInteger(const char*, int32_t defaultValue) {
+    return defaultValue;
+}
 
 namespace Fast {
 struct ShaderProgram {
@@ -53,7 +61,19 @@ class RecordingBackend : public BackendDefaults {
     FieldWater::Uniforms fogParams{}, waterParams{};
     std::vector<std::array<float,4>> fogMap;
 #endif
+#ifdef GFX_HAS_DYNAMIC_SKY_REPAIR
+    size_t skyDraws = 0;
+    FieldWater::Uniforms skyParams{};
+#endif
     bool DrawFieldWater(const FieldWater::Batch& batch) override {
+#ifdef GFX_HAS_DYNAMIC_SKY_REPAIR
+        if (!batch.vertices.empty() && batch.vertices.front().material == FieldSky::Material) {
+            ++skyDraws;
+            skyParams = batch.params;
+            assert(batch.vertices.size() == 6 && batch.rainOverlay && batch.lightMode);
+            return acceptWater;
+        }
+#endif
         if (batch.OverlayMode()) {
             ++materialDraws;
             lakeTile = batch.shelter.origin[2] < 0.f && batch.iceLayers == FieldWater::CascadeTile();
@@ -3317,6 +3337,71 @@ static void fieldGrassTest() {
 }
 #endif
 
+#ifdef GFX_HAS_DYNAMIC_SKY_REPAIR
+static void fieldSkyDispatchTest() {
+    Fixture f;
+    configure(f, 1);
+    auto& g = f.gfx;
+    auto& rsp = *g.mRsp;
+    auto& r = *g.mRdp;
+    g.mCurDimensions.width = 1280;
+    g.mCurDimensions.height = 720;
+    r.viewport = { 0, 0, 1280, 720 };
+    rsp.P_matrix[0][0] = 1.3f;
+    rsp.P_matrix[1][1] = 1.73f;
+    rsp.P_matrix[2][2] = rsp.P_matrix[2][3] = -1.f;
+    rsp.P_matrix[3][2] = -12.f;
+    auto packet = [](unsigned field, unsigned low, uint32_t value) {
+        F3DGfx cmd{};
+        cmd.words.w0 = (unsigned(OTR_G_FIELD_GRASS) << 24) | (field << 16) | (low & 65535u);
+        cmd.words.w1 = value;
+        return cmd;
+    };
+    auto sky = [&](bool mm, bool backendSuccess) {
+        f.backend.acceptWater = backendSuccess;
+        F3DGfx packets[] = {
+            packet(FIELD_SKY_DRAW, FieldSkyHost_Flags(220, 1, mm, 0), 123),
+            packet(FIELD_SKY_COLOR, 0, 0xCCE6FFu),
+        };
+        auto* cursor = packets;
+        gfx_field_grass_handler_custom(&g, &cursor);
+        require(cursor == packets + 1, "sky command consumes its color packet");
+        require(f.backend.skyParams.wetness[0] == 220.f / 255.f &&
+                    f.backend.skyParams.wetness[3] == float(mm),
+                "sky packet preserves overcast and host identity");
+    };
+    auto overlay = [&](unsigned field, unsigned op, bool branch = false) {
+        F3DGfx packets[] = { packet(field, 0, 0), {} };
+        packets[1].words.w0 = (unsigned(uint8_t(op)) << 24) | (branch ? (1u << 16) : 0u);
+        auto* cursor = packets;
+        gfx_field_grass_handler_custom(&g, &cursor);
+        return cursor == packets + 1;
+    };
+    sky(false, true);
+    require(overlay(FIELD_SKY_NATIVE_MOON, F3DEX2_G_DL), "OoT replaces native moon on success");
+    require(overlay(FIELD_SKY_NATIVE_FILTER, RDP_G_FILLRECT), "OoT skips only the later native fog fill");
+    require(!overlay(FIELD_SKY_NATIVE_FILTER, RDP_G_FILLRECT), "fog skip is consumed once");
+    require(!overlay(FIELD_SKY_NATIVE_STARS, F3DEX2_G_DL), "OoT does not own MM star DL");
+    sky(true, true);
+    require(!overlay(FIELD_SKY_NATIVE_MOON, F3DEX2_G_DL), "MM retains native moon");
+    require(overlay(FIELD_SKY_NATIVE_STARS, F3DEX2_G_DL), "MM replaces static native stars on success");
+    require(overlay(FIELD_SKY_NATIVE_FILTER, F3DEX2_G_DL), "MM skips its native fog DL");
+    sky(false, false);
+    require(!overlay(FIELD_SKY_NATIVE_MOON, F3DEX2_G_DL) &&
+                !overlay(FIELD_SKY_NATIVE_FILTER, RDP_G_FILLRECT),
+            "failed sky draw preserves native moon and fog");
+    sky(true, false);
+    require(!overlay(FIELD_SKY_NATIVE_STARS, F3DEX2_G_DL) &&
+                !overlay(FIELD_SKY_NATIVE_FILTER, F3DEX2_G_DL),
+            "failed MM sky draw preserves native stars and fog");
+    sky(true, true);
+    require(!overlay(FIELD_SKY_NATIVE_FILTER, F3DEX2_G_DL, true), "never skip a branch display list");
+    require(!overlay(FIELD_SKY_NATIVE_FILTER, F3DEX2_G_DL), "malformed marker cannot leak to a later draw");
+    require(f.backend.skyDraws == 5, "all sky packets reached the actual draw backend");
+    std::cout << "PASS dynamic sky dispatch: overcast packets, both hosts, successful overlay replacement and failure fallback\n";
+}
+#endif
+
 int main(int argc, char** argv) {
     bool reference = false, bench = false, indexBench = false;
     for (int i = 1; i < argc; ++i) {
@@ -3337,6 +3422,9 @@ int main(int argc, char** argv) {
     if (!reference) fieldFogTest();
 #endif
 #endif
+#endif
+#ifdef GFX_HAS_DYNAMIC_SKY_REPAIR
+    if (!reference) fieldSkyDispatchTest();
 #endif
     if (!reference) indexedSubmissionTest();
 #ifdef GFX_HAS_MEDALLION_EYES
