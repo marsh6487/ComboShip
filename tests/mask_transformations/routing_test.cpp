@@ -51,7 +51,10 @@ int CVarGetInteger(const char* name, int fallback) {
 }
 u8 MmAssets_IsAvailable() { return mmAssets; }
 void TransformMasks_HandleMaskUse(PlayState*, Player*, s32 item) { handledItem = item; }
-u8 CustomForms_TrySkinItem(PlayState*, Player*, s32) { return 0; }
+static bool gerudoSkinAvailable = false;
+u8 CustomForms_TrySkinItem(PlayState*, Player*, s32 item) {
+    return gerudoSkinAvailable && item == ITEM_MASK_GERUDO;
+}
 /* PRODUCTION_MASK_ROUTING */
 
 static void expectUse(int item, TransformMaskId form, bool consumed) {
@@ -83,6 +86,23 @@ int main() {
         for (int item : {ITEM_MASK_SKULL, ITEM_MASK_SPOOKY, ITEM_MASK_TRUTH, ITEM_MASK_BUNNY})
             expectUse(item, TRANSFORM_MASK_NONE, false);
     }
+    // Switching to skin-only mode must still allow exiting an active Gerudo transformation.
+    cvars["gMods.GerudoMoveset"] = 0;
+    expectUse(ITEM_MASK_GERUDO, TRANSFORM_MASK_NONE, false);
+    gerudoSkinAvailable = true;
+    gFormState.state = MMFORM_STATE_ACTIVE;
+    gFormState.currentForm = MM_PLAYER_FORM_GERUDO;
+    expectUse(ITEM_MASK_GERUDO, TRANSFORM_MASK_GERUDO, true);
+    gFormState.state = MMFORM_STATE_INACTIVE;
+    gFormState.currentForm = MM_PLAYER_FORM_HUMAN;
+    PlayState play;
+    Player player;
+    handledItem = ITEM_NONE;
+    assert(TransformMasks_TryFormFromItem(&play, &player, ITEM_MASK_GERUDO));
+    assert(handledItem == ITEM_NONE);
+    gerudoSkinAvailable = false;
+    cvars["gMods.GerudoMoveset"] = 1;
+
     // Original MM forms still need the existing master toggle and resource pack.
     for (bool available : {false, true}) {
         mmAssets = available;

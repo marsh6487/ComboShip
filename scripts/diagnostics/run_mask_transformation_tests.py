@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def function(source, name):
-    match = re.search(r'^.*\b' + name + r'\([^;{}]*\)\s*\{', source, re.M)
+    match = re.search(r'^(?:(?:static|extern "C")\s+)?\w+\s+' + name + r'\([^;{}]*\)\s*\{', source, re.M)
     assert match, f'Missing production function: {name}'
     start = match.start()
     end = source.index('{', start) + 1
@@ -38,10 +38,14 @@ def main():
     source = source.replace('/* PRODUCTION_FORM_ENUM */', '\n'.join(enums))
     source = source.replace('/* PRODUCTION_SHADOW_CRYSTAL_ID */', crystal.group(0))
     actual = [function(forms, 'RitoMask_IsOwned'), function(forms, 'RitoItem_FormEnabled')]
-    actual += [function(form, name) for name in ('MmForm_MaskIdToForm', 'MmForm_GetMaskType', 'MmForm_IsEnabled',
-                                              'MmForm_FleetApplyForm')]
-    actual += [function(routing, name) for name in ('TransformMasks_GetMaskType', 'TransformMasks_IsEnabled',
-                                                   'MaskShipsOutsideMmAssets', 'TransformMasks_TryFormFromItem')]
+    actual += [function(form, name) for name in (
+        'MmForm_GetCurrentForm', 'MmForm_IsTransformedAny', 'MmForm_MaskIdToForm',
+        'MmForm_GetMaskType', 'MmForm_IsEnabled', 'MmForm_FleetApplyForm',
+    )]
+    actual += [function(routing, name) for name in (
+        'TransformMasks_IsTransformedAny', 'TransformMasks_GetMaskType', 'TransformMasks_IsEnabled',
+        'MaskShipsOutsideMmAssets', 'TransformMasks_TryFormFromItem',
+    )]
     source = source.replace('/* PRODUCTION_MASK_ROUTING */', '\n'.join(actual))
     with tempfile.TemporaryDirectory(prefix='mask-routing-') as folder:
         p = Path(folder)

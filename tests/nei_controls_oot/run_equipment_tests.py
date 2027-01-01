@@ -59,6 +59,7 @@ static int sEquipTimer;
 static int dpad=1,nativeUses;
 static s32 nativeItem;
 static Input* sControlInput;
+static u8 sMedallionExplicitItemUse;
 static s32 sZoraBoomerangActive,sDekuBubbleActive,sHeldItemButtonIsHeldDown;
 static u16 sItemButtons[]={BTN_B,BTN_CLEFT,BTN_CDOWN,BTN_CRIGHT,BTN_DUP,BTN_DDOWN,BTN_DLEFT,BTN_DRIGHT};
 extern "C" int32_t CVarGetInteger(const char*,int32_t) {return dpad;}
@@ -74,7 +75,11 @@ s32 Player_ItemIsItemAction(s32 item,s32 action) {return Player_ItemToItemAction
 s32 Player_ItemIsInUse(Player* player,s32 item) {return Player_ItemToItemAction(item)==player->heldItemAction;}
 extern "C" s32 func_8008F128(Player*) {return 0;}
 extern "C" u8 TransformMasks_HandleFormItemUse(PlayState*,Player*,s32) {return 0;}
-void Player_UseItem(PlayState*,Player*,s32 item) {++nativeUses;nativeItem=item;}
+void Player_UseItem(PlayState*,Player*,s32 item) {
+    assert(sMedallionExplicitItemUse);
+    ++nativeUses;
+    nativeItem=item;
+}
 '''
 production = "\n".join(function(buttons,name) for name in ("ExtButton_GetItem","ExtButton_SetItem","ExtButton_ClearItem"))
 production += "\n" + function(equipment,"ExtEquip_GetItemId")
@@ -120,6 +125,7 @@ int main(int argc,char** argv) {
         gSaveContext.equips.buttonItems[1]=ITEM_EXT_BOOTS_2;gSaveContext.equips.cButtonSlots[0]=SLOT_TRADE_ADULT;
         play.state.input[0].press.button=BTN_CLEFT;nativeUses=0;
         Player_ProcessItemButtons(&player,&play);
+        assert(!sMedallionExplicitItemUse && "explicit use must end when dispatch returns");
         assert(nativeUses==1 && nativeItem==ITEM_EXT_BOOTS_2 && "Pendant was misrouted to Climb Boots");
         puts("PASS OoT native player dispatch: all twelve equipment C/D toggles; Pendant keeps native item path");return 0;
     }
