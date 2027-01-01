@@ -110,7 +110,8 @@ for host in ("soh", "mm"):
     assert "PLAYER_STATE1_DEAD" in body(hydro, "u8 Hydromancer_WalksOnWater(")
     assert native.count("sMedallionExplicitItemUse = 1;") == 1
     assert native.count("sMedallionExplicitItemUse = 0;") == 1
-    assert re.search(r"sMedallionExplicitItemUse = 1;\s+Player_UseItem\(play, this, item\);\s+sMedallionExplicitItemUse = 0;", native)
+    assert re.search(r"sMedallionExplicitItemUse = 1;\s+if \(!FormChoice_Request\(play, this, item\)\) \{\s+"
+                     r"Player_UseItem\(play, this, item\);\s+\}\s+sMedallionExplicitItemUse = 0;", native)
     assert "sMedallionExplicitItemUse" not in body(native, "void Player_FinishItemChange(")
     quest_file = root / (("soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_collect.c") if host == "soh" else
                          "mm/src/overlays/kaleido_scope/ovl_kaleido_scope/z_kaleido_collect.c")

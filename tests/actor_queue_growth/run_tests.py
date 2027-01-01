@@ -13,7 +13,7 @@ CASES = ("growth", "sac", "lifecycle", "failure", "guards", "contacts", "wide", 
 
 
 def function(source, name):
-    match = re.search(r"^(?:static )?(?:void|s32|u8|f32) " + re.escape(name) + r"\([^;{}]*\)\s*\{", source, re.M)
+    match = re.search(r"^(?:static )?(?:inline )?(?:void|s32|u8|f32) " + re.escape(name) + r"\([^;{}]*\)\s*\{", source, re.M)
     if not match:
         raise ValueError(f"Missing production function {name}")
     opening = source.index("{", match.start())
@@ -70,7 +70,8 @@ def production():
     # unused shape dispatch entries are null in this focused native fixture.
     parts += ["static ColChkVsFunc sACVsFuncs[4][4] = { [1][1] = CollisionCheck_AC_CylVsCyl };",
               "static ColChkVsFunc sOCVsFuncs[4][4] = { [1][1] = CollisionCheck_OC_CylVsCyl };"]
-    parts += [function(collision, name) for name in ("CollisionCheck_AC", "CollisionCheck_AT", "CollisionCheck_OC")]
+    parts += [function(collision, name) for name in (
+        "CollisionCheck_CylindersApart", "CollisionCheck_AC", "CollisionCheck_AT", "CollisionCheck_OC")]
     parts += ["static ColChkLineFunc sOCLineCheckFuncs[4];", function(collision, "CollisionCheck_LineOC")]
     parts += [(ROOT / "tests/actor_queue_growth/queue_test.c").read_text()]
     return "\n\n".join(parts)

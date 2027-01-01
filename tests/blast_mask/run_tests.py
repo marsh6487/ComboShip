@@ -211,6 +211,7 @@ def collision(folder):
     collision_code += "\ntypedef void (*ColChkVsFunc)(PlayState*, CollisionCheckContext*, Collider*, Collider*);\n"
     collision_code += "static void BlastTest_UnsupportedShape(PlayState* p, CollisionCheckContext* c, Collider* a, Collider* b) { abort(); }\n"
     collision_code += dispatch + "\n" + "\n".join(definition(collision, x) for x in (
+        "static inline s32 CollisionCheck_CylindersApart(",
         "void CollisionCheck_AC(", "void CollisionCheck_AT(",
         "void CollisionCheck_ApplyDamage(", "void CollisionCheck_ApplyDamageCyl("))
     native = native.replace("/* NATIVE_COLLISION */", collision_code)

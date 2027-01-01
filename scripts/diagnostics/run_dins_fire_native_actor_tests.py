@@ -73,7 +73,7 @@ def main():
             collision = (ROOT / host / "src/code/z_collision_check.c").read_text()
             math = (ROOT / host / "src/code/sys_math3d.c").read_text()
             if host == "mm":
-                skip = ("CollisionCheck_IsElementNotAC", "CollisionCheck_IsElementNotAT")
+                skip = ("CollisionCheck_IsElementNotAC", "CollisionCheck_IsElementNotAT", "CollisionCheck_CylindersApart")
                 overlap = "Math3D_CylVsCylOverlapCenterDist"
             else:
                 skip = ("CollisionCheck_SkipBump", "CollisionCheck_SkipTouch")

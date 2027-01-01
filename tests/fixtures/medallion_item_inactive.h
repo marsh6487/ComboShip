@@ -13,6 +13,7 @@
     return 0;                                                                  \
   }
 
+MEDALLION_ITEM_INACTIVE(FormChoice_Request)
 MEDALLION_ITEM_INACTIVE(PyrebornUseItem)
 MEDALLION_ITEM_INACTIVE(NightstalkerUseItem)
 MEDALLION_ITEM_INACTIVE(ZephyrUseItem)

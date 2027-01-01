@@ -30,7 +30,8 @@ def gameplay_source():
         extract('src/code/sys_math3d.c', ['Math3D_CylVsCylOverlapCenterDist']),
         extract('src/code/z_collision_check.c', ['CollisionCheck_IsElementNotAT', 'CollisionCheck_IsElementNotAC',
                                                 'CollisionCheck_NoSharedFlags', 'CollisionCheck_SetBounce',
-                                                'CollisionCheck_SetATvsAC', 'CollisionCheck_AC_CylVsCyl']),
+                                                'CollisionCheck_SetATvsAC', 'CollisionCheck_CylindersApart',
+                                                'CollisionCheck_AC_CylVsCyl']),
         extract('src/code/din_fire_sword.c', ['DinFireSword_IsFireHit']),
         '\n'.join(functions(ice, ['ObjIcePoly_Init', 'func_80931A38', 'func_80931E58', 'func_80931EEC']).values()),
     ]

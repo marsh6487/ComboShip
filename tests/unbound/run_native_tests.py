@@ -4,10 +4,14 @@ from pathlib import Path
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(ROOT / "tests"))
+from dyna_registration import interaction_index
 
 
 def function(source, signature):
@@ -90,27 +94,34 @@ class NativeWidths(unittest.TestCase):
         constants = "\n".join(re.findall(r"^#define (?:BGCHECK_SCENE|BGACTOR_INVALID|BGACTOR_INITIAL_MAX)[^\n]+", header, re.M))
         body = '''#include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #define osSyncPrintf(...) ((void)0)
 #define MIN(a,b) ((a)<(b)?(a):(b))
 #define DYNAPOLY_INVALIDATE_LOOKUP 1
-using s32=int32_t;
+using s32=int32_t;using u32=uint32_t;
 struct Actor {};struct CollisionHeader {};struct PlayState {};
 struct BgActor { Actor* actor=nullptr; };
 struct DynaCollisionContext { s32 bgActorMax=0;std::vector<unsigned> bgActorFlags;std::vector<BgActor> bgActors;unsigned bitFlag=0; };
 static unsigned initialized=0;
 void DynaPoly_GrowBgActorTable(PlayState*,DynaCollisionContext* d,s32 n) { d->bgActorMax=n;d->bgActorFlags.resize(n);d->bgActors.resize(n); }
 void BgActor_SetActor(BgActor* b,Actor* a,CollisionHeader*) { b->actor=a;++initialized; }
-''' + constants + "\n" + function(source, "s32 DynaPoly_SetBgActor(")
+''' + constants + "\n" + interaction_index(source)
+        body += function(source, "void DynaPoly_SetInteractionContext(") + "\n"
+        body += function(source, "s32 DynaPoly_SetBgActor(")
         body += '''int main() {
     PlayState play;Actor actor;CollisionHeader header;DynaCollisionContext d;
     DynaPoly_GrowBgActorTable(&play,&d,64);std::fill(d.bgActorFlags.begin(),d.bgActorFlags.end(),1);
+    DynaPoly_SetInteractionContext(&d);
     assert(DynaPoly_SetBgActor(&play,&d,&actor,&header)==64 && d.bgActorMax==128);
+    assert(sInteractionSlots[DynaPoly_InteractionBucket(&actor)]==65);
     DynaPoly_GrowBgActorTable(&play,&d,16384);std::fill(d.bgActorFlags.begin(),d.bgActorFlags.end(),1);
     assert(DynaPoly_SetBgActor(&play,&d,&actor,&header)==16384 && d.bgActorMax==32767);
     std::fill(d.bgActorFlags.begin(),d.bgActorFlags.end(),1);unsigned before=initialized;
     assert(DynaPoly_SetBgActor(&play,&d,&actor,&header)==BGACTOR_INVALID);
     assert(d.bgActorMax==32767 && initialized==before);
+    assert(sInteractionSlots[DynaPoly_InteractionBucket(&actor)]==-1);
+    DynaPoly_SetInteractionContext(nullptr);
     d.bgActorFlags[100]=0;assert(DynaPoly_SetBgActor(&play,&d,&actor,&header)==100);
 }
 '''

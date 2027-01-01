@@ -60,6 +60,7 @@ static int dpad=1,nativeUses;
 static s32 nativeItem;
 static Input* sControlInput;
 static u8 sMedallionExplicitItemUse;
+static int FormChoice_Request(PlayState*, Player*, s32) { return 0; }
 static s32 sZoraBoomerangActive,sDekuBubbleActive,sHeldItemButtonIsHeldDown;
 static u16 sItemButtons[]={BTN_B,BTN_CLEFT,BTN_CDOWN,BTN_CRIGHT,BTN_DUP,BTN_DDOWN,BTN_DLEFT,BTN_DRIGHT};
 extern "C" int32_t CVarGetInteger(const char*,int32_t) {return dpad;}

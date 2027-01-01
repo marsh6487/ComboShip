@@ -240,7 +240,8 @@ int main() {
 dx = (BACKENDS / 'gfx_direct3d11.cpp').read_text()
 dx_internal = 'void GfxRenderingAPIDX11::DrawTrianglesInternal('
 state = function(dx, dx_internal if dx_internal in dx else 'void GfxRenderingAPIDX11::DrawTriangles(')
-state = state[:state.index('    if (mLastZmodeDecal != mCurrentZmodeDecal)')] + '\n}\n'
+# Keep the production decal cache update, stopping before rasterizer selection.
+state = state[:state.index('auto* raster = mRasterizerStates[')] + '\n}\n'
 if dx_internal in dx:
     state = function(dx, 'void GfxRenderingAPIDX11::DrawTriangles(') + '\n' + state
 run('direct3d-stencil-state-cache', common + r'''
@@ -270,7 +271,7 @@ struct GfxRenderingAPIDX11 {
 '''+state+r'''
 int main() {
  GfxRenderingAPIDX11 g; float data[1]{};
- auto draw=[&] {g.DrawTriangles(data,0,0); g.mLastZmodeDecal=g.mCurrentZmodeDecal;};
+ auto draw=[&] {g.DrawTriangles(data,0,0); assert(g.mLastZmodeDecal==g.mCurrentZmodeDecal);};
  draw(); assert(!g.context.bound->desc.StencilEnable);
  int binds=g.context.binds; draw(); assert(g.context.binds==binds);
  g.SetStencilMode((int)StencilMode::VolumeIncrDecr); draw();

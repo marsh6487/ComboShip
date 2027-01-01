@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Exercise authored production geometry against supplied real spot06 collision."""
-import argparse, os, re, struct, subprocess, tempfile, zipfile
+import argparse, os, re, struct, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(ROOT / "tests"))
+from dyna_registration import interaction_index
+
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--scene-dir','--evidence',dest='scene_dir',type=Path,help='Opt-in extracted scene tree for the full1050-poly evidence check')
 p.add_argument('--sanitize',action='store_true')
@@ -213,7 +217,7 @@ api=provider[provider.index('extern "C" int ComboLakeHyliaBridge_Get'):provider.
 production=body+register+'}\n'+api
 source=(ROOT/'tests/regional_passages/lake_bridge_test.cpp').read_text()
 dyna=(ROOT/'soh/src/code/z_bgcheck.c').read_text()
-native='\n'.join(function(dyna,signature) for signature in [
+native=interaction_index(dyna)+'\n'.join(function(dyna,signature) for signature in [
     'static u64 BgCheck_TableCapacityLimit(', 'static s32 BgCheck_NextTableCapacity(',
     'static void* BgCheck_ReallocTable(', 'void ScaleRotPos_Initialize(', 'void SSList_SetNull(',
     'void DynaLookup_ResetLists(', 'void DynaLookup_Reset(', 'void DynaLookup_ResetVtxStartIndex(',

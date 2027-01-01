@@ -15,6 +15,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 
+sys.path.insert(0, str(ROOT / "tests"))
+from dyna_registration import interaction_index
+
 
 def function(source, name):
     match = re.search(r"^[A-Za-z_][^\n{};]+\b" + re.escape(name) + r"\([^;{}]*\)\s*\{", source, re.M)
@@ -46,6 +49,8 @@ def native_unit(host, names):
              'bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t result, ...) { return result; }\n'
              if host == "soh" else '')
     defines = "\n".join(re.findall(r"^#define SS_NULL[^\n]*", source, re.M)) + "\n"
+    if "DynaPoly_SetBgActor" in names:
+        defines += interaction_index(source)
     return ('#include "global.h"\n#include "vt.h"\n#include <assert.h>\n#include <stdlib.h>\n' + hooks +
             '#undef osSyncPrintf\n#define osSyncPrintf(...) ((void)0)\n'
             '#undef LOG_HUNGUP_THREAD\n#define LOG_HUNGUP_THREAD() abort()\n' +

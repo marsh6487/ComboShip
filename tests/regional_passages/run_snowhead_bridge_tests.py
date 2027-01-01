@@ -7,6 +7,10 @@ parser.add_argument("--scene-dir",default=os.environ.get("COMBO_SCENE_EVIDENCE")
 parser.add_argument("--native-archive",default=os.environ.get("COMBO_NATIVE_OOT_ARCHIVE"))
 args=parser.parse_args()
 ROOT=Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(ROOT / "tests"))
+from dyna_registration import interaction_index
+
 with tempfile.TemporaryDirectory(prefix='snowhead-bridge-') as td:
     binary=Path(td)/'test'
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++20','-Wall','-Wextra','-Werror',
@@ -120,7 +124,7 @@ with tempfile.TemporaryDirectory(prefix='snowhead-bridge-') as td:
     math=(ROOT/'soh/src/code/sys_math3d.c').read_text()
     camera=(ROOT/'soh/src/code/z_camera.c').read_text()
     actor=(ROOT/'soh/src/code/z_bg_item.c').read_text()
-    native_bodies=[]
+    native_bodies=[interaction_index(collision)]
     for names,source in [(['BgCheck_ReallocTable','ScaleRotPos_Initialize','SSList_SetNull',
             'DynaLookup_ResetLists','DynaLookup_Reset','DynaLookup_ResetVtxStartIndex',
             'BgActor_Initialize','DynaPoly_GrowBgActorTable','DynaPoly_IsBgIdBgActor','DynaPoly_IsBgIdInTable',
