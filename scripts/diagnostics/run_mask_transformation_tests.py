@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def function(source, name):
-    match = re.search(r'^(?:(?:static|extern "C")\s+)?\w+\s+' + name + r'\([^;{}]*\)\s*\{', source, re.M)
+    # Match a definition at file scope, excluding comments and calls. Return types can include pointers.
+    match = re.search(r'^[A-Za-z_][^;{}(\n]*\b' + re.escape(name) + r'\([^;{}]*\)\s*\{', source, re.M)
     assert match, f'Missing production function: {name}'
     start = match.start()
     end = source.index('{', start) + 1
