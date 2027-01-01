@@ -912,7 +912,6 @@ bool CustomMessageManager::AddCustomMessageTable(const std::string& tableID) {
     return messageTables.try_emplace(tableID).second;
 }
 
-
 namespace {
 void OpenFormChoiceText(u16* text, bool* fromTable) {
     if (!text || !fromTable || *text != FORM_CHOICE_TEXT_ID)
@@ -920,8 +919,8 @@ void OpenFormChoiceText(u16* text, bool* fromTable) {
     const int kind = FormChoice_CurrentKind();
     if (!kind)
         return;
-    const std::string body = std::string(FormChoice_Title(kind)) + "\x01\x1B\x05\x42" +
-                             FormChoice_FullLabel(kind) + "\x01" + FormChoice_AppearanceLabel(kind) + "\x05\x40";
+    const std::string body = std::string(FormChoice_Title(kind)) + "\x01\x1B\x05\x42" + FormChoice_FullLabel(kind) +
+                             "\x01" + FormChoice_AppearanceLabel(kind) + "\x05\x40";
     CustomMessage message(body);
     message.AutoFormat();
     message.LoadIntoFont();

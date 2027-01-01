@@ -386,8 +386,7 @@ struct InterpolateCtx {
                     break;
 
                 case Op::MatrixRotate1Coord: {
-                    float v = interpolate_angle(old_op.matrix_rotate_1_coord.value,
-                                                new_op.matrix_rotate_1_coord.value);
+                    float v = interpolate_angle(old_op.matrix_rotate_1_coord.value, new_op.matrix_rotate_1_coord.value);
                     u8 mode = new_op.matrix_rotate_1_coord.mode;
                     switch (new_op.matrix_rotate_1_coord.coord) {
                         case 0:
@@ -437,16 +436,15 @@ struct InterpolateCtx {
                     break;
 
                 case Op::MatrixMtxFToMtx:
-                    interpolate_mtxf(new_replacement(new_op.matrix_mtxf_to_mtx.dest),
-                                     &old_op.matrix_mtxf_to_mtx.src, &new_op.matrix_mtxf_to_mtx.src);
+                    interpolate_mtxf(new_replacement(new_op.matrix_mtxf_to_mtx.dest), &old_op.matrix_mtxf_to_mtx.src,
+                                     &new_op.matrix_mtxf_to_mtx.src);
                     break;
 
                 case Op::MatrixToMtx: {
                     //*new_replacement(new_op.matrix_to_mtx.dest) = *Matrix_GetCurrent();
                     if (old_op.matrix_to_mtx.has_adjusted && new_op.matrix_to_mtx.has_adjusted) {
                         interpolate_mtxf(&tmp_mtxf, &old_op.matrix_to_mtx.src, &new_op.matrix_to_mtx.src);
-                        SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf,
-                                                new_replacement(new_op.matrix_to_mtx.dest));
+                        SkinMatrix_MtxFMtxFMult(&actor_mtx, &tmp_mtxf, new_replacement(new_op.matrix_to_mtx.dest));
                     } else {
                         interpolate_mtxf(new_replacement(new_op.matrix_to_mtx.dest), &old_op.matrix_to_mtx.src,
                                          &new_op.matrix_to_mtx.src);
@@ -455,16 +453,15 @@ struct InterpolateCtx {
                 }
 
                 case Op::MatrixReplaceRotation:
-                    interpolate_mtxf(&tmp_mtxf, &old_op.matrix_replace_rotation.mf,
-                                     &new_op.matrix_replace_rotation.mf);
+                    interpolate_mtxf(&tmp_mtxf, &old_op.matrix_replace_rotation.mf, &new_op.matrix_replace_rotation.mf);
                     Matrix_ReplaceRotation(&tmp_mtxf);
                     break;
 
                 case Op::MatrixRotateAxis:
                     lerp_vec3f(&tmp_vec3f, &old_op.matrix_rotate_axis.axis, &new_op.matrix_rotate_axis.axis);
                     Matrix_RotateAxis(
-                        interpolate_angle(old_op.matrix_rotate_axis.angle, new_op.matrix_rotate_axis.angle),
-                        &tmp_vec3f, new_op.matrix_rotate_axis.mode);
+                        interpolate_angle(old_op.matrix_rotate_axis.angle, new_op.matrix_rotate_axis.angle), &tmp_vec3f,
+                        new_op.matrix_rotate_axis.mode);
                     break;
 
                 case Op::SkinMatrixMtxFToMtx:

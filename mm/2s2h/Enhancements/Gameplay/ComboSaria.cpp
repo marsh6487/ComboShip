@@ -498,9 +498,9 @@ extern "C" void ComboSaria_Draw(Actor* actor, PlayState* play) {
     if (state.resources.custom && std::isfinite(drawScale) && drawScale >= .5f && drawScale <= 2.f && drawScale != 1.f)
         Matrix_Scale(drawScale, drawScale, drawScale, MTXMODE_APPLY);
     {
-        const DrawContext drawContext{ actor, state, eye,
-                                       play->sceneId == SCENE_00KEIKOKU && IsSongGiftParam(actor->params) &&
-                                           IsSeated(actor) };
+        const DrawContext drawContext{
+            actor, state, eye, play->sceneId == SCENE_00KEIKOKU && IsSongGiftParam(actor->params) && IsSeated(actor)
+        };
         const ScopedDrawContext scope(drawContext);
         SkelAnime_DrawFlexOpa(play, state.animation.skeleton, state.animation.jointTable, state.animation.dListCount,
                               Override, nullptr, actor);

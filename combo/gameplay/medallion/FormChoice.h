@@ -14,22 +14,26 @@ enum FormChoiceKind {
     FORM_CHOICE_GERUDO
 };
 
-enum FormChoiceDecision {
-    FORM_CHOICE_CANCEL = -1,
-    FORM_CHOICE_FULL = 0,
-    FORM_CHOICE_APPEARANCE = 1
-};
+enum FormChoiceDecision { FORM_CHOICE_CANCEL = -1, FORM_CHOICE_FULL = 0, FORM_CHOICE_APPEARANCE = 1 };
 
 static inline const char* FormChoice_Title(int kind) {
     switch (kind) {
-        case FORM_CHOICE_WATER: return "Become the Hydromancer?";
-        case FORM_CHOICE_LIGHT: return "Become the Luminary?";
-        case FORM_CHOICE_SPIRIT: return "Become the Soulweaver?";
-        case FORM_CHOICE_WIND: return "Become the Zephyr?";
-        case FORM_CHOICE_SHADOW: return "Become the Nightstalker?";
-        case FORM_CHOICE_FIRE: return "Become the Pyreborn?";
-        case FORM_CHOICE_GERUDO: return "Assume the Gerudo form?";
-        default: return "";
+        case FORM_CHOICE_WATER:
+            return "Become the Hydromancer?";
+        case FORM_CHOICE_LIGHT:
+            return "Become the Luminary?";
+        case FORM_CHOICE_SPIRIT:
+            return "Become the Soulweaver?";
+        case FORM_CHOICE_WIND:
+            return "Become the Zephyr?";
+        case FORM_CHOICE_SHADOW:
+            return "Become the Nightstalker?";
+        case FORM_CHOICE_FIRE:
+            return "Become the Pyreborn?";
+        case FORM_CHOICE_GERUDO:
+            return "Assume the Gerudo form?";
+        default:
+            return "";
     }
 }
 

@@ -9,8 +9,8 @@ namespace PlacedSariaLook {
 constexpr float kNoticeRadius = 180.0f;
 constexpr float kNoticeHeight = 100.0f;
 constexpr int kAttentionYaw = 0x6AAA; // 150 degrees; never twist through the rear seam.
-constexpr int kMaxYaw = 0x2400;      // ~51 degrees.
-constexpr int kMaxPitch = 0x1200;    // ~25 degrees.
+constexpr int kMaxYaw = 0x2400;       // ~51 degrees.
+constexpr int kMaxPitch = 0x1200;     // ~25 degrees.
 constexpr int kMaxStep = 0x0400;
 
 struct Angles {

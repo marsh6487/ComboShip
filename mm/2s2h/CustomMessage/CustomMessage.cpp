@@ -225,8 +225,8 @@ void CustomMessage::RegisterHooks() {
             if (!kind)
                 return;
             CustomMessage::Entry entry;
-            entry.msg = std::string(FormChoice_Title(kind)) + "\002\021\302" + FormChoice_FullLabel(kind) +
-                        "\021" + FormChoice_AppearanceLabel(kind);
+            entry.msg = std::string(FormChoice_Title(kind)) + "\002\021\302" + FormChoice_FullLabel(kind) + "\021" +
+                        FormChoice_AppearanceLabel(kind);
             CustomMessage::LoadCustomMessageIntoFont(entry);
             *fromTable = false;
         });

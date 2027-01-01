@@ -643,19 +643,18 @@ inline void VolatileCore(Mesh& m, const Basis& camera, float t, uint32_t edge, u
         const float lat = ring * Tau * .25f / rings;
         const float x = std::sin(lat) * std::cos(angle), y = std::sin(lat) * std::sin(angle);
         const float z = std::cos(lat);
-        const float a = profile == 0 ? 9 * y + 3 * x + t * 3
+        const float a = profile == 0   ? 9 * y + 3 * x + t * 3
                         : profile == 1 ? 7 * angle + 6 * y - t * 2
                         : profile == 2 ? 8 * x - 7 * y + 2 * std::sin(z * 11 + t) + t * 2
                         : profile == 3 ? 8 * y + 5 * z + t * 2
                         : profile == 4 ? 9 * x + 6 * z - t * 2
                                        : 9 * x + 6 * y + t * 2;
-        const float wave = std::sin(a + 1.8f * std::sin(8 * z + 5 * x - t) +
-                                    .9f * std::sin(16 * y + 8 * x + t * 3));
+        const float wave = std::sin(a + 1.8f * std::sin(8 * z + 5 * x - t) + .9f * std::sin(16 * y + 8 * x + t * 3));
         const float filament = std::pow(std::fmax(0.f, 1.f - std::abs(wave)), 6.f);
         const float pulse = .65f + .35f * std::sin(t * 3 + profile);
         const float fresnel = std::pow(1.f - z, 2.4f);
         uint32_t color = VolatileMix(base, dark ? 0x85140A : edge,
-                                    (dark ? .08f : .32f) * (wave + 1) * .5f + filament * (dark ? .16f : .43f));
+                                     (dark ? .08f : .32f) * (wave + 1) * .5f + filament * (dark ? .16f : .43f));
         color = VolatileMix(color, dark ? 0x25282E : hot, filament * pulse * (dark ? .24f : .68f));
         color = VolatileMix(color, 0xAEC6DF, fresnel * .49f);
         const float highlight = std::pow(std::fmax(0.f, x * -.32f + y * .41f + z * .85f), 22.f);

@@ -4741,8 +4741,8 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
     //                     1 << 10);
     f32 tileOffset = 204.0f / ((320.0f + (OTRGetDimensionFromRightEdge(0) * 2.0f)) / 320.0f);
     gSPWideTextureRectangle(gfx++, OTRGetRectDimensionFromLeftEdge(0) * 4, (XREG(77) + dy) * 4,
-                            OTRGetRectDimensionFromRightEdge(320) * 4, (XREG(77) + XREG(76) + dy) * 4, G_TX_RENDERTILE, 8,
-                            0, (u32)tileOffset - 1, 1 << 10);
+                            OTRGetRectDimensionFromRightEdge(320) * 4, (XREG(77) + XREG(76) + dy) * 4, G_TX_RENDERTILE,
+                            8, 0, (u32)tileOffset - 1, 1 << 10);
     // #endregion
     gDPPipeSync(gfx++);
     gDPSetCombineLERP(gfx++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0);

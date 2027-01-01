@@ -119,10 +119,12 @@ void Draw(const std::vector<Option>& notifications, int position, float configur
                                         shade(.98f));
         } else {
             const float mid = left + w * .52f, fade = left + w * .72f;
-            dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(mid, y2), shade(1), shade(.90f), shade(.90f), shade(1));
+            dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(mid, y2), shade(1), shade(.90f), shade(.90f),
+                                        shade(1));
             dl->AddRectFilledMultiColor(ImVec2(mid, top), ImVec2(fade, y2), shade(.90f), shade(.54f), shade(.54f),
                                         shade(.90f));
-            dl->AddRectFilledMultiColor(ImVec2(fade, top), ImVec2(x2, y2), shade(.54f), shade(0), shade(0), shade(.54f));
+            dl->AddRectFilledMultiColor(ImVec2(fade, top), ImVec2(x2, y2), shade(.54f), shade(0), shade(0),
+                                        shade(.54f));
         }
         dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(x2, top + scale), Color(1, 1, 1, .25f * alpha), 0, 0,
                                     Color(1, 1, 1, .25f * alpha));

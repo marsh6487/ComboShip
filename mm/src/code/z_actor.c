@@ -3705,7 +3705,8 @@ s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projected
                                  bool* shouldUpdate) {
     const s32 distance = CVarGetInteger("gEnhancements.Graphics.IncreaseActorDrawDistance", 1);
     const bool widescreen = CVarGetInteger("gEnhancements.Graphics.ActorCullingAccountsForWidescreen", 0) != 0;
-    return Actor_TestExtendedCulling(play, actor, projectedPos, projectedW, shouldDraw, shouldUpdate, distance, widescreen);
+    return Actor_TestExtendedCulling(play, actor, projectedPos, projectedW, shouldDraw, shouldUpdate, distance,
+                                     widescreen);
 }
 // #endregion
 

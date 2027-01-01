@@ -248,8 +248,8 @@ std::optional<Element> DescribeLayoutElement(HudLayoutId id, const Rect* live) {
         const int dx = MmTitleCard_OffsetX(id), dy = MmTitleCard_OffsetY(id);
         // Offer samples even when no title is currently visible. Both games'
         // native coordinate system is centered at x=160.
-        const Rect sample = boss ? Rect{ 80.f + dx, 162.f + dy, 160.f, 32.f }
-                                 : Rect{ 40.f + dx, 108.f + dy, 240.f, 24.f };
+        const Rect sample =
+            boss ? Rect{ 80.f + dx, 162.f + dy, 160.f, 32.f } : Rect{ 40.f + dx, 108.f + dy, 240.f, 24.f };
         return Element{ boss ? "Boss Title" : "Area Title", live ? *live : sample,
                         Position{ MmTitleCard_XKey(id), MmTitleCard_YKey(id), nullptr, dx, dy, 0 } };
     }
