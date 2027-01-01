@@ -8,6 +8,9 @@
 #include <vector>
 #include "global.h"
 #include "combo/actors/PlayerFlexSkin.h"
+#include "combo/actors/DinSwordArms.h"
+static const int16_t* swordPose;
+static int swordJoints;
 #include "combo/actors/SeasonalIdle.h"
 #include "combo/actors/PlayerFlexSkinPolicy.h"
 #ifdef PLAYER_SKIN_MM
@@ -201,6 +204,11 @@ void Matrix_Push(void) { stack.push_back(current); }
 void Matrix_Pop(void) { assert(!stack.empty()); current = stack.back(); stack.pop_back(); }
 void Matrix_Put(MtxF* matrix) { current = *matrix; }
 void Matrix_TranslateRotateZYX(Vec3f* pos, Vec3s* rot) {
+    if (swordPose && swordJoints++ > 0) {
+        assert(swordJoints <= 7);
+        assert(!std::memcmp(rot, swordPose + 3 * (swordJoints - 2), sizeof(Vec3s)));
+        return;
+    }
     assert(rot->y == 0 && rot->z == 0);
     if (idleMode && rot->x != 0) {
         assert(rot->x == -60 || rot->x == 80 || rot->x == 120);
@@ -537,6 +545,60 @@ static void CheckAnjuFittedDraw() {
 }
 #endif
 
+// Traverse the actual FlexLOD drawing code with both arm chains attached
+// to a single parent. Check rotations at the final matrix submission.
+static void CheckSwordDraw() {
+    static PlayState play{};
+    static GraphicsContext gfx{};
+    static Player player{};
+    Gfx opa[128]{}, xlu[128]{};
+    play.state.gfxCtx = &gfx;
+#ifdef PLAYER_SKIN_MM
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].first = &player.actor;
+    player.transformation = PLAYER_FORM_HUMAN;
+    player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_TWO_HANDED;
+#else
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].head = &player.actor;
+    player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_BIGGORON;
+#endif
+    player.actor.scale.y = .01f;
+    player.rightHandType = PLAYER_MODELTYPE_RH_CLOSED;
+    player.csAction = PLAYER_CSACTION_NONE;
+    Vec3s joints[PLAYER_LIMB_MAX]{};
+    player.skelAnime.jointTable = joints;
+    player.skelAnime.limbCount = PLAYER_LIMB_MAX;
+    LodLimb root{ {}, 13, LIMB_DONE, { rigid, rigid } }, arms[6]{};
+    void* skeleton[21]{ &root };
+    planFlag = failure = 0;
+    target = nullptr;
+    for (size_t k = 0; k < std::size(sDinTwoHandRigs); ++k) {
+        for (int j = 0; j < 6; ++j) {
+            std::memcpy(&arms[j].jointPos, sDinTwoHandRigs[k].joints[j], sizeof(Vec3s));
+            arms[j].child = j % 3 == 2 ? LIMB_DONE : 14 + j;
+            arms[j].sibling = j == 0 ? 16 : LIMB_DONE;
+            arms[j].dLists[0] = arms[j].dLists[1] = rigid;
+            skeleton[13 + j] = arms + j;
+        }
+        for (const auto& frame : DinSwordArms::sDinSwordArms[k]) {
+            swordPose = frame;
+            swordJoints = 0;
+            std::memcpy(joints + 14, frame, sizeof(frame));
+            used = 0;
+            values.clear();
+            segments.clear();
+            commands.clear();
+            gfx.polyOpa.p = opa;
+            gfx.polyOpa.d = opa + 128;
+            gfx.polyXlu.p = xlu;
+            gfx.polyXlu.d = xlu + 128;
+            SkelAnime_DrawFlexLodWithXlu(&play, skeleton, joints, 7, nullptr, nullptr, &player.actor, 0);
+            assert(swordJoints == 7 && stack.empty());
+        }
+    }
+    swordPose = nullptr;
+    std::puts("PASS sword arm rotations reach FlexLOD matrices on all ten Din rigs");
+}
+
 int main() {
     PlayState play{}; GraphicsContext gfx{}; Gfx opa[4096]{}, xlu[128]{};
     LodLimb root{{0, 0, 0}, 1, LIMB_DONE, {rigid, rigid}};
@@ -639,6 +701,7 @@ int main() {
     std::puts("PASS seasonal wrists: open alias uses continuous skinning with rigid rollback and equipment priority");
     std::puts("PASS native player FlexLOD: palette slots, callback/pose preservation, opaque+XLU binding, arena fallback, packing rollback, nested scope");
     idleMode = rootMode = false;
+    CheckSwordDraw();
     CheckNpcDraw();
 #ifdef PLAYER_SKIN_MM
     CheckAnjuDraw();

@@ -44,6 +44,9 @@ u8 PakLoader_HasActiveModel(void);
  */
 void PakLoader_SwapSkeleton(Player* player);
 
+// Borrow the local draw rig without swapping the player's animation skeleton.
+void** PakLoader_GetDrawSkeleton(const Player* player);
+
 /* Actual selected o2r skeleton path for optional weighted player companions.
  * Raw PAK/ZOBJ models return NULL and retain ordinary rigid Flex rendering. */
 const char* PakLoader_GetSkinSkeletonPath(void** skeleton);

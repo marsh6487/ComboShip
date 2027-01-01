@@ -2689,6 +2689,21 @@ extern "C" Gfx* PakLoader_GetSeasonalOpenHand(u8 left) {
     return hand == slots.end() ? nullptr : hand->second;
 }
 
+extern "C" void** PakLoader_GetDrawSkeleton(const Player* player) {
+    if (!player || !gPlayState || player != GET_PLAYER(gPlayState) || PakLoader_IsRemoteRenderActive())
+        return nullptr;
+    if (!sBodySelectionEnabled() && sForcedModelIndex < 0)
+        return player->skelAnime.skeleton;
+    const s32 index = sGetActiveIndex();
+    if (index < 0 || index >= (s32)sModels.size())
+        return player->skelAnime.skeleton;
+    const PakModel& model = sModels[index];
+    if (model.source != PAK_SOURCE_O2R)
+        return nullptr;
+    const auto* flex = LINK_AGE_IN_YEARS == YEARS_ADULT ? model.o2rAdultSkel : model.o2rChildSkel;
+    return flex && flex->sh.limbCount == 21 ? flex->sh.segment : nullptr;
+}
+
 extern "C" void PakLoader_SwapSkeleton(Player* player) {
     if (sGetActiveIndex() < 0 || sGetActiveIndex() >= (s32)sModels.size())
         return;

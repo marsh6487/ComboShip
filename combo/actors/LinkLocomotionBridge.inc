@@ -1,5 +1,6 @@
 // Each host supplies its native animation header, player eligibility and age.
 #include "LinkLocomotion.h"
+#include "DinSwordArms.h"
 #include "LinkLocomotionPolicy.h"
 #include "mods/pak_loader/pak_loader.h"
 #include <ship/Context.h>
@@ -109,12 +110,24 @@ extern "C" int LinkLocomotion_UsesArmedStride(PlayState* play, Player* player) {
 extern "C" void LinkLocomotion_CopyArmedStride(PlayState* play, void* original, int frame, int limbCount,
                                               void* frameTable) {
     if (!play || play != gPlayState || !original || limbCount != PLAYER_LIMB_MAX || !frameTable || frame < 0 ||
-        frame >= LinkLocomotion::Frames(true) || !ResourceMgr_OTRSigCheck(static_cast<char*>(original)) ||
-        !LinkLocomotion::IsArmedRun(static_cast<const char*>(original))) {
+        !ResourceMgr_OTRSigCheck(static_cast<char*>(original))) {
         return;
     }
     Player* player = GET_PLAYER(play);
-    if (!LinkLocomotion_UsesArmedStride(play, player) ||
+    const auto path = LinkLocomotion::CanonicalPath(static_cast<const char*>(original));
+    int swordRig = -1;
+    // Inject the six fitted joints before interpolation. The stride copy below
+    // only replaces lower-body joints and never owns the weapon animation.
+    if (player && player->heldItemAction != PLAYER_IA_DEKU_STICK && ZeldaRun_UsesDinGrip(player) &&
+        player->skelAnime.limbCount == PLAYER_LIMB_MAX && LinkLocomotion_CanUseSeasonalPose(play, player) &&
+        (frameTable == player->skelAnime.jointTable || frameTable == player->skelAnime.morphTable ||
+         ZeldaRun_IsLocomotionBlendTable(player, frameTable))) {
+        const int sample = DinSwordArms::Sample(path, frame);
+        if (sample >= 0)
+            swordRig = DinSwordArms::Copy(ZeldaRun_SwordSkeleton(player), sample, static_cast<Vec3s*>(frameTable));
+    }
+    if (frame >= LinkLocomotion::Frames(true) || !LinkLocomotion::IsArmedRun(path) ||
+        !LinkLocomotion_UsesArmedStride(play, player) ||
         (frameTable != player->skelAnime.jointTable && frameTable != player->skelAnime.morphTable &&
          !ZeldaRun_IsLocomotionBlendTable(player, frameTable))) {
         return;
@@ -123,19 +136,21 @@ extern "C" void LinkLocomotion_CopyArmedStride(PlayState* play, void* original, 
     constexpr char freeRun[] = "__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_run_free";
     const char* outfit = PakLoader_GetSeasonalSkeletonPath();
     const auto* clip = LinkLocomotion_LoadPrivate(LinkCycle::Run, ZeldaRun_Adult(), outfit);
+    const bool useDinPivot = !clip && swordRig >= 0;
     if (!clip) {
         clip = reinterpret_cast<const PrivateLinkAnimationHeader*>(ResourceMgr_LoadAnimByName(freeRun));
     }
-    if (!clip || clip->common.frameCount != LinkLocomotion::Frames(true) || !LinkLocomotion_FrameData(clip))
-        return;
-
     // Keep root translation, held grip, and expression from the weapon animation.
     // The free-run pivot and leg joints use the same phase as the native weapon cycle.
     constexpr size_t frameSize = sizeof(Vec3s) * PLAYER_LIMB_MAX + sizeof(int16_t);
     constexpr size_t start = PLAYER_LIMB_ROOT * sizeof(Vec3s);
     constexpr size_t size = (kLinkLocomotionUpperPivot + 1 - PLAYER_LIMB_ROOT) * sizeof(Vec3s);
-    const auto* source = static_cast<const char*>(LinkLocomotion_FrameData(clip));
-    std::memcpy(static_cast<char*>(frameTable) + start, source + frame * frameSize + start, size);
+    if (clip && clip->common.frameCount == LinkLocomotion::Frames(true) && LinkLocomotion_FrameData(clip)) {
+        const auto* source = static_cast<const char*>(LinkLocomotion_FrameData(clip));
+        std::memcpy(static_cast<char*>(frameTable) + start, source + frame * frameSize + start, size);
+    }
+    if (useDinPivot)
+        static_cast<Vec3s*>(frameTable)[kLinkLocomotionUpperPivot] = DinSwordArms::RunPivots(swordRig)[frame];
 }
 
 extern "C" int LinkLocomotion_UsesFittedHeldCycles(PlayState* play, Player* player) {

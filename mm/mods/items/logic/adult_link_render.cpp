@@ -1087,6 +1087,23 @@ extern "C" s32 AdultLink_IsActive(void) {
     return Nei_Save()->timeGateAdultMode != 0 || CVarGetInteger("gAdultLink.ForceOn", 0) != 0;
 }
 
+extern "C" void** AdultLink_GetDrawSkeleton(const Player* player) {
+    if (!player || !gPlayState || player != GET_PLAYER(gPlayState) || player->transformation != PLAYER_FORM_HUMAN ||
+        CustomForms_ActiveForm() != CUSTOM_FORM_NONE)
+        return nullptr;
+    // The native MM joint table always belongs to the human rig. The overlay
+    // owns both adult models and seasonal child models.
+    const bool adult = AdultLink_IsActive();
+    const bool seasonal = PakLoader_GetSeasonalSkeletonPath() != nullptr;
+    if (adult || seasonal) {
+        if (!sReady || !sSkel || sSkel->sh.limbCount != 21 || (sIsForm && !sIsSeasonalRig) ||
+            sIsSeasonalRig != seasonal || sIsChildRig == adult)
+            return nullptr;
+        return sSkel->sh.segment;
+    }
+    return player->skelAnime.skeleton;
+}
+
 extern "C" s32 AdultLink_UsesAdultPresentation(const Player* player) {
     // sSkel belongs to the local overlay; peers keep their own native skelAnime skeleton.
     return player != nullptr && gPlayState != nullptr && player == GET_PLAYER(gPlayState) &&

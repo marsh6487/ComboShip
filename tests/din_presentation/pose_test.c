@@ -50,6 +50,7 @@ enum {
 #define GET_PLAYER(play) ((play)->player)
 #define DIN_TWO_HAND_HUMAN(player) (!(player)->otherForm)
 #include "../../combo/actors/DinPickup.h"
+#include "../../combo/actors/DinSwordArmData.inc"
 #include "../../combo/actors/DinTwoHandDraw.inc"
 
 typedef struct {
@@ -81,9 +82,10 @@ static void checkRods(void) {
 }
 
 static void checkRigs(void) {
-  Vec3s joints[22] = {[14] = {5449, -184, 25613}, {2617, 6490, -6736},
-                      {9572, -11591, -18170},     {-4751, 396, -31947},
-                      {3650, 4169, -11665},       {-1005, -2788, -13181}};
+  const Vec3s original[22] = {
+      [14] = {5449, -184, 25613}, {2617, 6490, -6736},  {9572, -11591, -18170},
+      {-4751, 396, -31947},       {3650, 4169, -11665}, {-1005, -2788, -13181}};
+  Vec3s joints[22];
   Player p = {.skelAnime = {joints, 22},
               .actor.scale.y = 0.01f,
               .rightHandType = PLAYER_MODELTYPE_RH_CLOSED};
@@ -92,6 +94,7 @@ static void checkRigs(void) {
   LodLimb arms[6];
   for (size_t k = 0; k < sizeof(sDinTwoHandRigs) / sizeof(*sDinTwoHandRigs);
        k++) {
+    memcpy(joints, original, sizeof(joints));
     const DinTwoHandRig *rig = &sDinTwoHandRigs[k];
     for (int i = 0; i < 6; i++) {
       memcpy(&arms[i].jointPos, rig->joints[i], sizeof(Vec3s));
@@ -119,6 +122,40 @@ static void checkRigs(void) {
     p.itemAction = p.heldItemAction = 0;
     DinTwoHand_Prepare(&play, &p, skeleton, joints, &skip);
     p.itemAction = p.heldItemAction = DIN_TWO_HAND_SWORD;
+    // Include the seam and all cross-cycle blends, even unsynchronised
+    // walk/run phases. The draw solver must never replace a fitted pose.
+    const size_t samples =
+        sizeof(sDinSwordArms[k]) / sizeof(sDinSwordArms[k][0]);
+    // Limit right-arm channel changes to 3.5 degrees per source frame
+    // through the walk and run loops, including the last-to-first step.
+    for (int i = 1; i < 50; ++i) {
+      int next = i == 29 ? 1 : i == 49 ? 30 : i + 1;
+      for (int axis = 9; axis < 18; ++axis) {
+        s16 delta =
+            (s16)(sDinSwordArms[k][next][axis] - sDinSwordArms[k][i][axis]);
+        assert(delta > -637 && delta < 637);
+      }
+    }
+    for (size_t a = 0; a < samples; ++a) {
+      for (size_t b = 0; b < samples; ++b) {
+        for (int t = 0; t < 4; ++t) {
+          s16 blended[18];
+          for (int i = 0; i < 18; ++i) {
+            int start = sDinSwordArms[k][a][i];
+            s16 delta = (s16)(sDinSwordArms[k][b][i] - start);
+            blended[i] = (s16)(start + delta * t / 4);
+          }
+          memcpy(joints + 14, blended, sizeof(blended));
+          DinTwoHandDraw fitted = {0};
+          DinTwoHand_Prepare(&play, &p, skeleton, joints, &fitted);
+          if (fitted.leadActive || fitted.supportActive)
+            fprintf(stderr, "rig %zu samples %zu -> %zu t=%d\n", k, a, b, t);
+          assert(!fitted.leadActive && !fitted.supportActive);
+          assert(!memcmp(fitted.arm, blended, sizeof(blended)));
+        }
+      }
+    }
+    memcpy(joints, original, sizeof(joints));
     arms[0].jointPos.x++;
     DinTwoHand_Prepare(&play, &p, skeleton, joints, &skip);
     assert(!skip.leadActive && !skip.supportActive);

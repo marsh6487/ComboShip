@@ -34,6 +34,9 @@ void AdultLink_SetAdultMode(s32 adult);
 // 1 if adult mode is currently ON (reads Nei_Save()->timeGateAdultMode).
 s32 AdultLink_IsActive(void);
 
+// Resolve the arm rig against the overlay used for local drawing.
+void** AdultLink_GetDrawSkeleton(const Player* player);
+
 // Read-only fit query for the local overlay's ready human rig; peers use their native rig.
 s32 AdultLink_UsesAdultPresentation(const Player* player);
 

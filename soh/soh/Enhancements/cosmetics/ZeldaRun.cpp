@@ -1,4 +1,5 @@
 #include "global.h"
+#include "mods/pak_loader/pak_loader.h"
 #include "mods/o2r_loader/o2r_loader.h"
 #include <cstring>
 #include "soh/ResourceManagerHelpers.h"
@@ -26,7 +27,11 @@ static bool ZeldaRun_Eligible(Player* player) {
 static bool ZeldaRun_UsesDinGrip(const Player* player) {
     if (player->itemAction != player->heldItemAction || player->meleeWeaponState != 0)
         return false;
-    return player->itemAction == (ZeldaRun_Adult() ? PLAYER_IA_SWORD_BIGGORON : PLAYER_IA_DEKU_STICK);
+    return player->itemAction == PLAYER_IA_SWORD_BIGGORON ||
+           (!ZeldaRun_Adult() && player->itemAction == PLAYER_IA_DEKU_STICK);
+}
+static void** ZeldaRun_SwordSkeleton(const Player* player) {
+    return PakLoader_GetDrawSkeleton(player);
 }
 static bool ZeldaRun_IsLocomotionBlendTable(const Player* player, const void* destination) {
     return destination == reinterpret_cast<const void*>(ALIGN16(reinterpret_cast<uintptr_t>(player->blendTable)));

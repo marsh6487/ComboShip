@@ -212,6 +212,27 @@ static inline float DinGrip_ContactWeight(const DinGripRotation pose[6]) {
     return distance < 0.001f ? 1.0f : 1.0f - DinGrip_Smooth(sqrtf(distance / 0.33f));
 }
 
+// Measured centers of the curled sword grips. Test the resulting pose instead
+// of keeping a last-frame flag across morphs, scene loads or player changes.
+static inline bool DinGrip_HasSwordContact(const DinGripVec joints[6], bool adult, const DinGripRotation arm[6]) {
+    // Both elbows in the fitted clips are hinges with under 7 degrees of
+    // off-axis rotation. Legacy ready poses can also have aligned palms.
+    for (int i = 1; i <= 4; i += 3) {
+        if (arm[i].x < -1536 || arm[i].x > 1536 || arm[i].y < -1536 || arm[i].y > 1536)
+            return false;
+    }
+    const DinGripArm left = DinGrip_Forward(joints, arm);
+    const DinGripArm right = DinGrip_Forward(joints + 3, arm + 3);
+    if (DinGrip_Dot(left.hand.axis[0], right.hand.axis[0]) < 0.98f)
+        return false;
+    const DinGripVec handle = adult ? (DinGripVec){ -424, 455, -165 } : (DinGripVec){ -326, 313, -120 };
+    const DinGripVec palm = adult ? (DinGripVec){ 0, 470, 160 } : (DinGripVec){ 0, 340, 123 };
+    const DinGripVec target = DinGrip_Add(left.wrist, DinGrip_Transform(left.hand, handle));
+    const DinGripVec grip = DinGrip_Add(right.wrist, DinGrip_Transform(right.hand, palm));
+    // Allow the small arc between sampled frames during native angle interpolation.
+    return DinGrip_Length(DinGrip_Sub(target, grip)) < (adult ? 100.0f : 76.0f);
+}
+
 static inline void DinGrip_Retarget(const DinGripVec joints[6], bool adult, bool swing, DinTwoHandDraw* draw) {
     const DinGripArm lead = DinGrip_Forward(joints, draw->arm);
     const DinGripArm support = DinGrip_Forward(joints + 3, draw->arm + 3);
