@@ -3,6 +3,7 @@
 #include "2s2h/Enhancements/Gameplay/ComboForestActors.h"
 #include "2s2h/Enhancements/Gameplay/ComboForestEpona.h"
 #include "actors/PlacedSariaABI.h"
+#include "actors/PlacedSariaLook.h"
 #include "actors/ForestGiParticles.h"
 #include "../../soh/soh/Enhancements/randomizer/NeiGiRender.h"
 #include "entrances/ForestActorPlacements.h"
@@ -36,6 +37,9 @@ static bool playerInCsMode;
 static Vec3f lastFloorProbe;
 static Actor spawned;
 static unsigned skeletonDraws;
+static Gfx* lastHead;
+static unsigned headYawCalls, headPitchCalls;
+static s16 lastHeadYaw, lastHeadPitch;
 static float modelMatrixScale = .01f, lastSkeletonScale;
 static std::vector<float> matrixScaleStack;
 static unsigned lastPose;
@@ -222,6 +226,10 @@ void ActorShape_Init(ActorShape*, f32, ActorShadowFunc, f32) {
 }
 void ActorShadow_DrawCircle(Actor*, Lights*, PlayState*) {
 }
+s16 Math_Vec3f_Pitch(Vec3f* a, Vec3f* b) {
+    return static_cast<s16>(std::atan2(a->y - b->y, std::hypot(b->x - a->x, b->z - a->z)) *
+                            (32768.0f / 3.14159265358979323846f));
+}
 void Actor_SetFocus(Actor* a, f32 height) {
     a->focus.pos = a->world.pos;
     a->focus.pos.y += height;
@@ -298,9 +306,22 @@ void Matrix_Pop() {
     matrixScaleStack.pop_back();
 }
 void Matrix_Translate(f32 x, f32 y, f32 z, MatrixMode mode) {
-    CHECK(mode == MTXMODE_NEW);
-    shimmerOrigin = { x, y, z };
-    modelMatrixScale = 1.f;
+    if (mode == MTXMODE_NEW) {
+        shimmerOrigin = { x, y, z };
+        modelMatrixScale = 1.f;
+    } else {
+        CHECK(mode == MTXMODE_APPLY);
+    }
+}
+void Matrix_RotateXS(s16 angle, MatrixMode mode) {
+    CHECK(mode == MTXMODE_APPLY);
+    lastHeadYaw = angle;
+    ++headYawCalls;
+}
+void Matrix_RotateZS(s16 angle, MatrixMode mode) {
+    CHECK(mode == MTXMODE_APPLY);
+    lastHeadPitch = angle;
+    ++headPitchCalls;
 }
 Mtx* Matrix_Finalize(GraphicsContext*) {
     static Mtx matrix;
@@ -318,9 +339,17 @@ void EffectSsKirakira_SpawnDispersed(PlayState*, Vec3f* pos, Vec3f*, Vec3f*, Col
     sparkleEnv = *env;
     CHECK(scale > 0 && scale <= 600 && life == 24);
 }
-void SkelAnime_DrawFlexOpa(PlayState*, void**, Vec3s*, s32, OverrideLimbDrawOpa, PostLimbDrawOpa, Actor*) {
+void SkelAnime_DrawFlexOpa(PlayState* play, void**, Vec3s*, s32, OverrideLimbDrawOpa overrideLimb, PostLimbDrawOpa,
+                           Actor* actor) {
     ++skeletonDraws;
     lastSkeletonScale = modelMatrixScale;
+    // Native flex traversal invokes the override synchronously within Draw.
+    lastHead = nullptr;
+    headYawCalls = headPitchCalls = 0;
+    lastHeadYaw = lastHeadPitch = 0;
+    Vec3f pos{ 900.0f, 0.0f, 0.0f };
+    Vec3s rot{};
+    CHECK(overrideLimb && !overrideLimb(play, 16, &lastHead, &pos, &rot, actor));
 }
 }
 
@@ -380,9 +409,14 @@ int main() {
     CHECK(state.eye == 1 && sStates.at(&second)->eye == 0 && oc == 1);
     ComboSaria_Update(&first, &play);
     CHECK(state.eye == 2);
-    Gfx* display = nullptr;
-    Override(&play, 16, &display, nullptr, nullptr, &first);
-    CHECK(reinterpret_cast<const char*>(display) == state.resources.heads[2]);
+    auto drawHead = [&](Actor& actor) {
+        gfx.polyOpa.p = commands;
+        gfx.polyXlu.p = hexCommands;
+        ComboSaria_Draw(&actor, &play);
+        CHECK(!sDrawContext);
+        return reinterpret_cast<const char*>(lastHead);
+    };
+    CHECK(drawHead(first) == state.resources.heads[2] && headYawCalls == 0 && headPitchCalls == 0);
     const float previousFrame = state.animation.curFrame;
     alt = 1;
     ComboSaria_Update(&first, &play);
@@ -412,9 +446,7 @@ int main() {
     CHECK(lastPose == 1 && waiting.resources.custom);
     for (unsigned eye : { 0u, 1u, 2u, 0u }) {
         CHECK(waiting.eye == eye);
-        Gfx* head = nullptr;
-        Override(&play, 16, &head, nullptr, nullptr, &second);
-        CHECK(reinterpret_cast<const char*>(head) == waiting.resources.heads[eye]);
+        CHECK(drawHead(second) == waiting.resources.heads[eye]);
         waiting.blinkTimer = 1;
         ComboSaria_Update(&second, &play);
     }
@@ -540,10 +572,22 @@ int main() {
     CHECK(sitting.joints[0].y == 900 && gift.focus.pos.y == gift.world.pos.y + 20);
     for (unsigned eye : { 0u, 1u, 2u }) {
         sitting.eye = eye;
-        Gfx* head = nullptr;
-        Override(&play, 16, &head, nullptr, nullptr, &gift);
-        CHECK(reinterpret_cast<const char*>(head) == sitting.resources.heads[eye]);
+        CHECK(drawHead(gift) == sitting.resources.heads[eye]);
+        CHECK(headYawCalls == 1 && headPitchCalls == 1);
     }
+    // A nearby player turns the gift NPC's head, never the scenery copy.
+    gift.xzDistToPlayer = seated.xzDistToPlayer = 50.0f;
+    gift.yawTowardsPlayer = seated.yawTowardsPlayer = 0x1800;
+    player.actor.focus.pos = { 30.0f, 50.0f, 40.0f };
+    ComboSaria_Update(&gift, &play);
+    ComboSaria_Update(&seated, &play);
+    CHECK(sitting.look.yaw > 0 && sitting.look.pitch < 0);
+    drawHead(gift);
+    CHECK(headYawCalls == 1 && headPitchCalls == 1 && lastHeadYaw == sitting.look.yaw &&
+          lastHeadPitch == sitting.look.pitch);
+    drawHead(seated);
+    CHECK(headYawCalls == 0 && headPitchCalls == 0);
+    gift.xzDistToPlayer = seated.xzDistToPlayer = 0.0f;
     auto talkAndClose = [&](Actor& actor) {
         const size_t queued = interactor.events.size();
         textState = TEXT_STATE_EVENT;
@@ -678,9 +722,7 @@ int main() {
             CHECK(vertex.p.y > 1 && vertex.p.y < 52);
         }
         if (((params >> 4) & 15) == 2) {
-            Gfx* head = nullptr;
-            Override(&play, 16, &head, nullptr, nullptr, &magical);
-            CHECK(reinterpret_cast<const char*>(head) == sStates.at(&magical)->resources.heads[2]);
+            CHECK(reinterpret_cast<const char*>(lastHead) == sStates.at(&magical)->resources.heads[2]);
         }
         const auto previous = shimmerMesh.vertices[0].p;
         ++play.gameplayFrames;
