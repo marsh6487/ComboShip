@@ -40,12 +40,14 @@ def macro(path, name):
 
 def function(path, name, optional=False):
     text = source(path)
-    match = re.search(r"^(?:static\s+)?(?:bool|void|u8|u16|ItemId|s32) " + name + r"\(", text, re.M)
+    # Skip forward declarations in z_player_lib.c.
+    signature = r"^(?:static\s+)?(?:bool|void|u8|u16|ItemId|s32|PlayerItemAction|PlayerBButtonSword) "
+    match = re.search(signature + name + r"\([^;{]*\)\s*\{", text, re.M)
     if not match:
         if optional:
             return ""
         raise ValueError(f"Missing function {name} in {path}")
-    opening = text.index("{", match.end())
+    opening = match.end() - 1
     depth, end = 1, opening + 1
     while depth:
         depth += (text[end] == "{") - (text[end] == "}")
@@ -64,9 +66,13 @@ for path, name in [
     (item, "EquipmentType"), (item, "ItemId"), (interface, "EquipSlot"),
     (interface, "DpadEquipSlot"), (interface, "DoAction"),
     (interface, "DoActionSegmentIndex"), (player, "PlayerTransformation"),
-    (player, "PlayerItemAction"),
+    (player, "PlayerItemAction"), (player, "PlayerCsAction"), (save, "MinigameStatus"),
 ]:
     constants += declaration(path, name)
+constants += macro(player, "GET_B_SWORD_FROM_IA")
+constants += declaration(player, "PlayerBButtonSword")
+constants += macro(player, "PLAYER_IA_SWORD_MASTER")
+constants += macro(player, "PLAYER_STATE1_DEAD")
 constants += macro(player, "GET_MASK_FROM_IA")
 constants += declaration(player, "PlayerMask")
 constants += declaration(save, "ButtonStatus")
@@ -87,6 +93,8 @@ for path, name in [
     ("mm/src/code/z_inventory.c", "Inventory_GetEquippedBItem"),
     ("mm/src/code/z_parameter.c", "Interface_SetBButtonPlayerDoAction"),
     ("mm/src/code/z_inventory.c", "Inventory_GetBtnBItem"),
+    ("mm/src/overlays/actors/ovl_player_actor/z_player.c", "Player_ItemToItemAction"),
+    ("mm/src/code/z_player_lib.c", "Player_BButtonSwordFromIA"),
     ("mm/src/code/z_player_lib.c", "Player_GetItemOnButton"),
 ]:
     functions += function(path, name)

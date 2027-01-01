@@ -20,12 +20,21 @@ typedef struct {
     Actor actor;
     u8 currentMask, transformation;
     s16 blastMaskTimer;
+    PlayerCsAction csAction;
+    uint32_t stateFlags1;
 } Player;
 typedef struct {
     ActionLabel* doActionSegment;
     s16 bButtonPlayerDoActionActive, bButtonPlayerDoAction;
 } InterfaceContext;
-typedef struct { InterfaceContext interfaceCtx; Player* player; int actorCtx; } PlayState;
+typedef struct { bool isOverrideInputOn; } ActorContext;
+typedef struct {
+    InterfaceContext interfaceCtx;
+    Player* player;
+    ActorContext actorCtx;
+    bool inCsMode;
+    s16 bButtonAmmoPlusOne;
+} PlayState;
 #define GET_PLAYER(play) ((play)->player)
 static struct {
     struct {
@@ -35,13 +44,21 @@ static struct {
             struct { u8 buttonItems[4][4]; } equips;
         } saveInfo;
     } save;
+    MinigameStatus minigameStatus;
     u8 bButtonStatus, buttonStatus[6];
 } gSaveContext;
 static char actionLabels[DO_ACTION_MAX][1];
 static char* doActionTbl[DO_ACTION_MAX];
 static EnBom bomb;
 static unsigned spawned, marched, danced, checks, failed;
-static bool spawnFails, riding, ultrahand;
+static bool spawnFails, riding, ultrahand, gerudo;
+static u8 CustomForms_GerudoMovesetActive(Player* player) { (void)player; return gerudo; }
+static bool Play_InCsMode(PlayState* play) { return play->inCsMode; }
+static PlayerItemAction ExtPlayer_GetItemAction(ItemId item) {
+    if (item == ITEM_SWORD_GILDED)
+        return PLAYER_IA_SWORD_GILDED;
+    abort();
+}
 static int hookItemOverride = -1;
 enum { VB_GET_ITEM_ON_BUTTON = 1, VB_SET_BLAST_MASK_COOLDOWN_TIMER,
        ACTOR_EN_BOM, BOMB_EXPLOSIVE_TYPE_BOMB, BOMB_TYPE_BODY };
@@ -63,7 +80,7 @@ static int GameInteractor_Should(int event, int original, ...) {
     va_end(args);
     return original;
 }
-static Actor* Actor_Spawn(int* context, PlayState* play, int id, float x, float y, float z,
+static Actor* Actor_Spawn(ActorContext* context, PlayState* play, int id, float x, float y, float z,
                          int rx, int ry, int rz, int params) {
     if (context != &play->actorCtx || id != ACTOR_EN_BOM || rx != BOMB_EXPLOSIVE_TYPE_BOMB ||
         ry || rz || params != BOMB_TYPE_BODY || x != 1.0f || y != 2.0f || z != 3.0f)
@@ -107,7 +124,7 @@ static void Reset(PlayState* play, Player* player, ActionLabel* labels, int form
     gSaveContext.buttonStatus[EQUIP_SLOT_B] = BTN_ENABLED;
     gSaveContext.bButtonStatus = BTN_ENABLED;
     spawned = marched = danced = 0;
-    spawnFails = riding = ultrahand = false;
+    spawnFails = riding = ultrahand = gerudo = false;
     hookItemOverride = -1;
     bomb.timer = 99;
 }
@@ -117,6 +134,35 @@ int main(void) {
     PlayState play;
     Player player;
     ActionLabel labels[DO_ACTION_SEG_MAX];
+
+    Reset(&play, &player, labels, PLAYER_FORM_HUMAN, ITEM_NONE, PLAYER_MASK_NONE);
+    play.interfaceCtx.bButtonPlayerDoActionActive = false;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "native empty B", ITEM_NONE, 0);
+    gerudo = true;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_SWORD_KOKIRI, "Gerudo fallback", ITEM_NONE, 0);
+    Check(Inventory_GetEquippedBItem() == ITEM_NONE, "fallback leaves inventory alone", ITEM_NONE, 0);
+    gSaveContext.minigameStatus = MINIGAME_STATUS_ACTIVE;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "minigame owns B", ITEM_NONE, 0);
+    gSaveContext.minigameStatus = MINIGAME_STATUS_END;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_SWORD_KOKIRI, "minigame ended", ITEM_NONE, 0);
+    play.inCsMode = true;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "cutscene owns B", ITEM_NONE, 0);
+    play.inCsMode = false;
+    player.csAction = PLAYER_CSACTION_1;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "player cutscene", ITEM_NONE, 0);
+    player.csAction = PLAYER_CSACTION_NONE;
+    player.stateFlags1 = PLAYER_STATE1_DEAD;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "dead player", ITEM_NONE, 0);
+    player.stateFlags1 = 0;
+    play.actorCtx.isOverrideInputOn = true;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "override input", ITEM_NONE, 0);
+    play.actorCtx.isOverrideInputOn = false;
+    play.bButtonAmmoPlusOne = 1;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_NONE, "ammo owns B", ITEM_NONE, 0);
+    play.bButtonAmmoPlusOne = 0;
+    BUTTON_ITEM_EQUIP(CUR_FORM, EQUIP_SLOT_B) = ITEM_SWORD_GILDED;
+    Check(Player_GetItemOnButton(&play, &player, EQUIP_SLOT_B) == ITEM_SWORD_GILDED, "keep sword", ITEM_SWORD_GILDED, 0);
+
     const struct { int item; bool allowed; } items[] = {
         { ITEM_SWORD_KOKIRI, true }, { ITEM_SWORD_RAZOR, true }, { ITEM_SWORD_GILDED, true },
         { ITEM_NONE, true }, { ITEM_DEKU_NUT, true },

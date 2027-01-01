@@ -28,6 +28,11 @@ int MmForm_GetCurrentForm(){return pikachu?MM_PLAYER_FORM_PIKACHU:0;}
 
 
 bool GameInteractor_Should(GIVanillaBehavior,uint32_t result,...){return result;}
+// This fixture exercises C/D dispatch only. Sword resolution is covered by mm_mask_actions.
+u8 CustomForms_GerudoMovesetActive(Player*){return false;}
+bool Play_InCsMode(PlayState*){abort();}
+PlayerItemAction Player_ItemToItemAction(Player*,ItemId){abort();}
+PlayerBButtonSword Player_BButtonSwordFromIA(Player*,PlayerItemAction){abort();}
 s32 Inventory_GetBtnBItem(PlayState*){return BUTTON_ITEM_EQUIP(CUR_FORM,EQUIP_SLOT_B);}
 Vec3f gSfxDefaultPos{};f32 gSfxDefaultFreqAndVolScale=1;s8 gSfxDefaultReverb;
 void Audio_PlaySoundGeneral(u16,Vec3f*,u8,f32*,f32*,s8*){}
