@@ -7,6 +7,11 @@
 
 namespace ComboNotification {
 enum class Kind { Generic, Music, Item };
+inline constexpr char kItemBannerCvar[] = "gCombo.Hud.ItemNotificationBanners";
+inline constexpr char kMusicBannerCvar[] = "gAudioEditor.SeqNameNotification";
+inline constexpr bool BannerEnabled(Kind kind, bool showItems, bool showMusic) {
+    return kind == Kind::Generic || (kind == Kind::Item ? showItems : showMusic);
+}
 struct Icon {
     std::string path;
     int owner = -1; // -1 = current game's archive, 0 = OoT, 1 = MM

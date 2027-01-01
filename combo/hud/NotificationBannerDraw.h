@@ -36,7 +36,8 @@ inline void Text(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImVec4 co
 // survive True Hidden UI; generic notices keep their original text colors and never intercept input.
 template <typename Option, typename Resolve>
 void Draw(const std::vector<Option>& notifications, int position, float configuredSize, float opacity, bool hidden,
-          Resolve resolve, ImVec2 min, ImVec2 max, int dx, int dy, Kind kind) {
+          Resolve resolve, ImVec2 min, ImVec2 max, int dx, int dy, Kind kind, bool showItems = true,
+          bool showMusic = true) {
     if (position < 0 || position >= 4 || notifications.empty())
         return;
     auto* vp = ImGui::GetMainViewport();
@@ -58,7 +59,7 @@ void Draw(const std::vector<Option>& notifications, int position, float configur
     for (auto it = notifications.rbegin(); it != notifications.rend(); ++it) {
         const auto& n = *it;
         if ((n.kind != kind && !(kind == Kind::Item && n.kind == Kind::Generic)) || !Visible(n.kind, hidden) ||
-            n.remainingTime <= 0)
+            !BannerEnabled(n.kind, showItems, showMusic) || n.remainingTime <= 0)
             continue;
         const bool modern = n.kind != Kind::Generic;
         const bool music = n.kind == Kind::Music;

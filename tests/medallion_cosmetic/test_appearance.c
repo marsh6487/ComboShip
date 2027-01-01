@@ -39,6 +39,8 @@ int main(void) {
                         int water = visible == MEDALLION_APPEARANCE_WATER &&
                                     !(flags & MEDALLION_COSMETIC_NO_FOOTSTEPS);
                         assert(MedallionAppearance_UsesWaterFootsteps(visible, flags) == water);
+                        assert(MedallionAppearance_UsesWaterWalking(visible) ==
+                               (visible == MEDALLION_APPEARANCE_WATER));
                     }
                 }
             }
@@ -58,6 +60,18 @@ int main(void) {
         assert(MedallionAppearance_ResolveVisible(selected, mask, 1, 0) == selected);
     }
 
-    puts("PASS all ownership/selection/visibility/material/footstep combinations");
+    static const int questForms[] = { MEDALLION_APPEARANCE_WIND,   MEDALLION_APPEARANCE_FIRE,
+                                      MEDALLION_APPEARANCE_WATER,  MEDALLION_APPEARANCE_SPIRIT,
+                                      MEDALLION_APPEARANCE_SHADOW, MEDALLION_APPEARANCE_LIGHT };
+    for (int point = -1; point <= 6; ++point) {
+        const int form = point >= 0 && point < 6 ? questForms[point] : MEDALLION_APPEARANCE_NONE;
+        assert(MedallionAppearance_FromQuestPoint(point) == form);
+        for (int selected = 0; selected <= 6; ++selected) {
+            assert(MedallionAppearance_ToggleQuestPoint(selected, point, 0) == selected);
+            assert(MedallionAppearance_ToggleQuestPoint(selected, point, 1) ==
+                   (form == 0 ? selected : (selected == form ? 0 : form)));
+        }
+    }
+    puts("PASS all ownership/selection/visibility/material/footsteps/water-walking/quest selection combinations");
     return 0;
 }

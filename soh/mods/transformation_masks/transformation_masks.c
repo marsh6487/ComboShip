@@ -615,6 +615,11 @@ static u8 MaskShipsOutsideMmAssets(s32 item) {
 }
 
 u8 TransformMasks_TryFormFromItem(PlayState* play, Player* player, s32 item) {
+    // Finish an already active full transformation before switching modes.
+    // Otherwise use the existing skin-only model route for Gerudo.
+    if (item == ITEM_MASK_GERUDO && !TransformMasks_IsTransformedAny() && CustomForms_TrySkinItem(play, player, item)) {
+        return 1;
+    }
     if (TransformMasks_IsEnabled() || MaskShipsOutsideMmAssets(item)) {
         if (TransformMasks_GetMaskType(item) != TRANSFORM_MASK_NONE) {
             TransformMasks_HandleMaskUse(play, player, item);

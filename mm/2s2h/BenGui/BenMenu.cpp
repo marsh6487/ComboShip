@@ -1,3 +1,4 @@
+#include "../../../combo/hud/NotificationBannerState.h"
 #include "../../../combo/gameplay/PlayerGraphicsPreferences.h"
 #include "../../../combo/gui/EnvironmentLightingMenu.h"
 #include <fast/FieldSkyHost.h>
@@ -863,6 +864,14 @@ void BenMenu::AddSettings() {
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", "Overlay", 2);
     AddWidget(path, "Notifications", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Item Notification Banners", WIDGET_CVAR_CHECKBOX)
+        .CVar(ComboNotification::kItemBannerCvar)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Show the animated item receipt cards. Does not change rewards or generic system messages."));
+    AddWidget(path, "Music Now Playing", WIDGET_CVAR_CHECKBOX)
+        .CVar(ComboNotification::kMusicBannerCvar)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Show the animated song title card when music changes. Shares the Audio Editor setting."));
     AddWidget(path, "Position", WIDGET_CVAR_COMBOBOX)
         .CVar("gNotifications.Position")
         .Options(ComboboxOptions()
@@ -2143,12 +2152,17 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, "Garo Mask Transforms", WIDGET_CVAR_CHECKBOX)
         .CVar("gForms.Garo")
         .Options(CheckboxOptions().Tooltip("Wearing the Garo Mask transforms you into a Garo.").DefaultValue(true));
-    AddWidget(path, "Gerudo Form (MHR dual blades)", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Gerudo Form", WIDGET_CVAR_CHECKBOX)
         .CVar("gForms.Gerudo")
-        .Options(CheckboxOptions()
-                     .Tooltip("Enables the Gerudo form: dual scimitars, sprint on A, forward slash, aerial slash "
-                              "and Urbosa's Fury on R+B once the rage bar has charge.")
-                     .DefaultValue(true));
+        .Options(
+            CheckboxOptions()
+                .Tooltip(
+                    "Enables the Gerudo transformation. Use Gerudo Moveset to choose native gameplay or dual blades.")
+                .DefaultValue(true));
+    AddWidget(path, "Gerudo Moveset", WIDGET_CVAR_CHECKBOX)
+        .CVar("gForms.GerudoMoveset")
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Off keeps the Gerudo appearance with native human gameplay."));
     AddWidget(path, "Force Form", WIDGET_CVAR_COMBOBOX)
         .CVar("gForms.ForceForm")
         .Options(ComboboxOptions()
@@ -3847,6 +3861,10 @@ void BenMenu::AddNEI() {
     AddWidget(masksPath, "Gerudo Mask Transform", WIDGET_CVAR_CHECKBOX)
         .CVar("gMods.GerudoMaskTransform")
         .Options(CheckboxOptions().Tooltip("Gerudo mask transforms the player."));
+    AddWidget(masksPath, "Gerudo Moveset", WIDGET_CVAR_CHECKBOX)
+        .CVar("gMods.GerudoMoveset")
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Off keeps the Gerudo appearance with native Link gameplay. Re-equip the mask after changing."));
     AddWidget(masksPath, "Garo Mask Transform", WIDGET_CVAR_CHECKBOX)
         .CVar("gMods.GaroMaskTransform")
         .Options(CheckboxOptions().DefaultValue(true).Tooltip("Garo mask transforms the player."));

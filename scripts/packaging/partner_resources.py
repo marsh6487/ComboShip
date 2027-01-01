@@ -96,7 +96,7 @@ def _central_records(stream, count):
     return records
 
 
-def _write_merged(archive, temporary, additions):
+def _write_merged(archive, temporary, additions, replaced=()):
     # Never reserialize existing ZipInfo records. Python3.14 clears UTF-8 flags
     # for ASCII filenames on central serialization, leaving ZAPD's local header
     # flags unchanged and making an appended archive internally inconsistent.
@@ -111,7 +111,10 @@ def _write_merged(archive, temporary, additions):
     with zipfile.ZipFile(archive) as original, zipfile.ZipFile(added) as extra:
         local_size = original.start_dir
         added_local_size = extra.start_dir
-        count = len(original.infolist()) + len(extra.infolist())
+        replaced = set(replaced)
+        if not replaced <= set(original.namelist()) or not replaced <= additions.keys():
+            raise ValueError("Invalid replacement resource names")
+        count = len(original.infolist()) - len(replaced) + len(extra.infolist())
         added.seek(added_local_size)
         extra_central = _central_records(added, len(extra.infolist()))
         with archive.open('rb') as source, temporary.open('wb') as output:
@@ -127,8 +130,9 @@ def _write_merged(archive, temporary, additions):
             original_central = _central_records(source, len(original.infolist()))
             output.write(added.getbuffer()[:added_local_size])
             central_offset = output.tell()
-            for record in original_central:
-                output.write(record)
+            for info, record in zip(original.infolist(), original_central):
+                if info.filename not in replaced:
+                    output.write(record)
             for record in extra_central:
                 patched = bytearray(record)
                 offset = struct.unpack_from('<I', patched, 42)[0] + local_size

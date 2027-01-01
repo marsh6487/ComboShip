@@ -50,6 +50,37 @@ static inline int MedallionAppearance_Material(int form) {
     }
 }
 
+/* Native OoT quest medallion points are save-stable in both hosts. */
+static inline int MedallionAppearance_FromQuestPoint(int point) {
+    switch (point) {
+        case 0:
+            return MEDALLION_APPEARANCE_WIND;
+        case 1:
+            return MEDALLION_APPEARANCE_FIRE;
+        case 2:
+            return MEDALLION_APPEARANCE_WATER;
+        case 3:
+            return MEDALLION_APPEARANCE_SPIRIT;
+        case 4:
+            return MEDALLION_APPEARANCE_SHADOW;
+        case 5:
+            return MEDALLION_APPEARANCE_LIGHT;
+        default:
+            return MEDALLION_APPEARANCE_NONE;
+    }
+}
+
+static inline int MedallionAppearance_ToggleQuestPoint(int selected, int point, int owned) {
+    int form = MedallionAppearance_FromQuestPoint(point);
+    if (!owned || form == MEDALLION_APPEARANCE_NONE)
+        return selected;
+    return selected == form ? MEDALLION_APPEARANCE_NONE : form;
+}
+
+static inline int MedallionAppearance_UsesWaterWalking(int resolved) {
+    return resolved == MEDALLION_APPEARANCE_WATER;
+}
+
 static inline int MedallionAppearance_UsesWaterFootsteps(int resolved, unsigned flags) {
     return resolved == MEDALLION_APPEARANCE_WATER && !(flags & MEDALLION_COSMETIC_NO_FOOTSTEPS);
 }

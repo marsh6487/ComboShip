@@ -10,7 +10,7 @@ assert hashlib.sha256(motion).hexdigest()=='be5036ae036d6617fcb7f0887330ebe8dec9
 print('PASS built-in motion matches the accepted POC8 byte for byte',flush=True)
 
 def block(source,name):
-    match=re.search(r'static bool '+name+r'\([^{}]*\)\s*\{',source)
+    match=re.search(r'static (?:bool|void\*) '+name+r'\([^{}]*\)\s*\{',source)
     assert match,name
     end=match.end();depth=1
     while depth:
@@ -21,7 +21,7 @@ for host in ['soh','mm']:
     source=bridge.read_text()
     with tempfile.TemporaryDirectory(prefix='zelda-run-') as tmp:
         work=Path(tmp)
-        (work/'native_eligibility.inc').write_text('\n'.join(block(source,name) for name in ('ZeldaRun_Adult','ZeldaRun_Eligible','ZeldaRun_UsesDinGrip','ZeldaRun_IsLocomotionBlendTable')))
+        (work/'native_eligibility.inc').write_text('\n'.join(block(source,name) for name in ('ZeldaRun_Adult','ZeldaRun_GerudoPoc14','ZeldaRun_Eligible','ZeldaRun_UsesDinGrip','ZeldaRun_IsLocomotionBlendTable')))
         private=(ROOT/'combo/actors/LinkLocomotionBridge.inc').read_text()
         gait = source[source.index('static const void* LinkLocomotion_FrameData'):source.index('#include "../../../../combo/actors/LinkLocomotionBridge.inc"')]
         (work/'private_locomotion.inc').write_text(gait + private[private.index('namespace {'):])

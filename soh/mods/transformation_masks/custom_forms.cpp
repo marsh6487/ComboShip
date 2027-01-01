@@ -94,6 +94,10 @@ extern "C" const CustomFormDef gCustomForms[] = {
 extern "C" const s32 gCustomFormCount = (s32)(sizeof(gCustomForms) / sizeof(gCustomForms[0]));
 
 static const CustomFormDef* sActiveSkin = nullptr;
+static const CustomFormDef sGerudoSkin = {
+    "gerudo", "Gerudo", CUSTOM_FORM_SKIN, "gMods.GerudoMaskTransform", 0, { ITEM_MASK_GERUDO, ITEM_NONE, ITEM_NONE },
+    1.0f
+};
 
 extern "C" const CustomFormDef* CustomForms_ByName(const char* modelName) {
     if (modelName == nullptr)
@@ -133,6 +137,10 @@ static bool GateOn(const CustomFormDef* def) {
 }
 
 extern "C" const CustomFormDef* CustomForms_SkinByItem(s32 itemId) {
+    if (itemId == ITEM_MASK_GERUDO &&
+        (sActiveSkin == &sGerudoSkin || (GateOn(&sGerudoSkin) && !CVarGetInteger("gMods.GerudoMoveset", 1)))) {
+        return &sGerudoSkin;
+    }
     const CustomFormDef* def = CustomForms_ByItem(itemId);
     if (def == nullptr || def->kind != CUSTOM_FORM_SKIN)
         return nullptr;

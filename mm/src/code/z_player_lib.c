@@ -13,6 +13,7 @@
 #include "mods/items/logic/adult_link_render.h"
 #include "mods/items/logic/weapon_upgrades.h"
 #include "mods/forms/custom_forms.h"
+#include "../../../combo/actors/GerudoPoc14Blade.h"
 /**
  * File: z_player_lib.c
  * Description: Set of library functions to interact with the Player system
@@ -908,6 +909,9 @@ ItemId Player_Dpad_GetItemOnButton(PlayState* play, Player* player, DpadEquipSlo
 }
 // #endregion
 
+PlayerItemAction Player_ItemToItemAction(Player* player, ItemId item);
+PlayerBButtonSword Player_BButtonSwordFromIA(Player* player, PlayerItemAction itemAction);
+
 ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot) {
     // mods/actors/cane_pacci.c — while Ultrahand mode is up the D-pad rotates and
     // moves the held object, so it must not also fire whatever is equipped there.
@@ -938,6 +942,17 @@ ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot) {
         ItemId item = Inventory_GetBtnBItem(play);
 
         GameInteractor_Should(VB_GET_ITEM_ON_BUTTON, item, slot, &item);
+
+        // A Gerudo's own scimitars need a sword action even with an empty
+        // native B slot. This is a lookup override, not an inventory grant.
+        if (CustomForms_GerudoMovesetActive(player) && player->csAction == PLAYER_CSACTION_NONE &&
+            !(player->stateFlags1 & PLAYER_STATE1_DEAD) && !Play_InCsMode(play) && !play->actorCtx.isOverrideInputOn &&
+            play->bButtonAmmoPlusOne == 0 &&
+            (gSaveContext.minigameStatus == MINIGAME_STATUS_END ||
+             gSaveContext.minigameStatus == MINIGAME_STATUS_INACTIVE) &&
+            Player_BButtonSwordFromIA(player, Player_ItemToItemAction(player, item)) == PLAYER_B_SWORD_NONE) {
+            return ITEM_SWORD_KOKIRI;
+        }
 
         if (item >= ITEM_FD) {
             return item;
@@ -3967,6 +3982,15 @@ Vec3f D_801C0B90[D_801F59B0_LEN] = {
 void func_8012669C(PlayState* play, Player* player, Vec3f* arg2, Vec3f* arg3) {
     Vec3f sp3C;
     Vec3f sp30;
+    Vec3f gerudoTips[3], gerudoBases[3];
+    bool gerudo = CustomForms_GerudoMovesetActive(player) && CustomForms_GerudoPoc14();
+    if (gerudo) {
+        GerudoPoc14_BladePoints(AdultLink_IsActive(), false, &gerudoTips[0], &gerudoBases[0]);
+        gerudoTips[1] = gerudoTips[2] = gerudoTips[0];
+        gerudoBases[1] = gerudoBases[2] = gerudoBases[0];
+        arg2 = gerudoTips;
+        arg3 = gerudoBases;
+    }
 
     Matrix_MultVec3f(arg2, &sp3C);
     Matrix_MultVec3f(arg3, &sp30);
@@ -3986,7 +4010,8 @@ void func_8012669C(PlayState* play, Player* player, Vec3f* arg2, Vec3f* arg3) {
             func_80126440(play, &player->meleeWeaponQuads[0], &player->meleeWeaponInfo[1], &sp3C, &sp30);
             Matrix_MultVec3f(&arg2[2], &sp3C);
             Matrix_MultVec3f(&arg3[2], &sp30);
-            func_80126440(play, &player->meleeWeaponQuads[1], &player->meleeWeaponInfo[2], &sp3C, &sp30);
+            if (!gerudo)
+                func_80126440(play, &player->meleeWeaponQuads[1], &player->meleeWeaponInfo[2], &sp3C, &sp30);
         }
     } else {
         Math_Vec3f_Copy(&player->meleeWeaponInfo[0].tip, &sp3C);

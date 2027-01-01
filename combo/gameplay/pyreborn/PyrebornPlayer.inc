@@ -79,7 +79,8 @@ static void PyrebornReset(Player* p) {
 static int PyrebornUseItem(PlayState* play,Player* p,s32 item) {
     if(p!=GET_PLAYER(play)||!HydroEnabled()||(play->state.input[0].cur.button&BTN_L))return 0;
     if(item!=ITEM_MEDALLION_FIRE){
-        if(item!=ITEM_NONE&&PyrebornActive(p))PyrebornReset(p);
+        if (sMedallionExplicitItemUse && item != ITEM_NONE && PyrebornActive(p))
+            PyrebornReset(p);
         return 0;
     }
     if(PyrebornActive(p)){Player_PlaySfx(p,NA_SE_EV_BURN_OUT);PyrebornReset(p);return 1;}

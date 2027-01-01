@@ -137,6 +137,27 @@ struct CheckboxOptions {
                                     else f'.CVar("gEnhancements.Graphics.{suffix}")')
                     self.assertEqual(source.count(registration), 1, registration)
 
+    def test_recent_notification_and_visual_accents(self):
+        accents = (ROOT / "combo/gui/WhatsNew.h").read_text()
+        for key in ("gEnhancements.Graphics.DynamicSky",
+                    "gEnhancements.Graphics.DynamicBuildingWetness",
+                    "gEnhancements.Graphics.DynamicSceneLighting",
+                    "gEnhancements.Graphics.RainCameraDrops",
+                    "gEnhancements.Graphics.MagicSpellNotches",
+                    "gMods.GerudoMoveset", "gForms.GerudoMoveset",
+                    "gCombo.Hud.ItemNotificationBanners", "gAudioEditor.SeqNameNotification"):
+            self.assertEqual(accents.count(f'"{key}"'), 1)
+        self.assertIn('"Medallion Appearance", Kind::New', accents)
+        for menu, renderer in (
+            ("soh/soh/SohGui/SohMenuSettings.cpp", "soh/soh/Notification/Notification.cpp"),
+            ("mm/2s2h/BenGui/BenMenu.cpp", "mm/2s2h/BenGui/Notification.cpp"),
+        ):
+            source = (ROOT / menu).read_text()
+            draw = (ROOT / renderer).read_text()
+            for key, default in (("kItemBannerCvar", 1), ("kMusicBannerCvar", 0)):
+                self.assertIn(f".CVar(ComboNotification::{key})", source)
+                self.assertIn(f"CVarGetInteger(ComboNotification::{key}, {default})", draw)
+
     def test_native_toggle_registration(self):
         for path in ("soh/soh/SohGui/SohMenuSettings.cpp", "mm/2s2h/BenGui/BenMenu.cpp"):
             with self.subTest(host=path), tempfile.TemporaryDirectory() as temporary:

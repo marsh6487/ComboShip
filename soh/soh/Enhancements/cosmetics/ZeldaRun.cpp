@@ -1,4 +1,6 @@
 #include "global.h"
+#include "mods/o2r_loader/o2r_loader.h"
+#include <cstring>
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/resource/type/PlayerAnimation.h"
 #include "mods/transformation_masks/transformation_masks.h"
@@ -7,6 +9,14 @@
 
 static bool ZeldaRun_Adult() {
     return LINK_AGE_IN_YEARS == YEARS_ADULT;
+}
+static void* ZeldaRun_GerudoPoc14(Player* player) {
+    const char* form = O2rLoader_GetForcedName();
+    if (!form || std::strcmp(form, "gerudo") != 0 || GerudoMhr_ForcesFighter(player) || player->meleeWeaponState != 0)
+        return nullptr;
+    const char* path = ZeldaRun_Adult() ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/FreeRun"
+                                        : "__OTR__objects/forms/gerudo/object_link_child/POC14/FreeRun";
+    return ResourceMgr_FileExists(path + 7) ? ResourceMgr_LoadPlayerAnimAsHeader(path) : nullptr;
 }
 static bool ZeldaRun_Eligible(Player* player) {
     // Wolf shares the transformation state machine. Its renderer can stay selected after the form ends.

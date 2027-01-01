@@ -26,6 +26,7 @@ s32 KaleidoScope_UpdateQuestStatusPoint(PauseContext* pauseCtx, s16 point);
 #include "2s2h/CustomMessage/PauseItemDescriptions.h" // NEI: C-Up descriptions for the SW97 medallions
 #include "2s2h/Rando/NeiResourceRouting.h"
 #include "mods/nei_save.h"
+#include "combo/gameplay/MedallionAppearance.h"
 #include "mods/extended_inventory.h"
 #include "mods/spiritual_stones/spiritual_stones.h" // SpiritualStone_IsPassiveActive (stone dimming)
 
@@ -543,7 +544,11 @@ void KaleidoScope_DrawOotQuestStatus(PlayState* play) {
             if (tex != NULL) {
                 gDPPipeSync(POLY_OPA_DISP++);
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
-                gDPSetEnvColor(POLY_OPA_DISP++, sMedR[i], sMedG[i], sMedB[i], 0);
+                if (Nei_Save()->medallionAppearance == MedallionAppearance_FromQuestPoint(i)) {
+                    gDPSetEnvColor(POLY_OPA_DISP++, 255, 230, 120, 0);
+                } else {
+                    gDPSetEnvColor(POLY_OPA_DISP++, sMedR[i], sMedG[i], sMedB[i], 0);
+                }
                 OotQuest_DrawIcon(gfxCtx, vtx, i, tex, 24, 24);
             }
         }
@@ -888,7 +893,14 @@ static void OotQuest_HandleSelect(PlayState* play, Input* input) {
 
     // Medallions (0..5): equip to a C button (C-left/down/right), or to a D-pad slot when the
     // DpadEquips enhancement is on. Item id comes from the table (medallions are NOT contiguous).
-    if (point <= 5 && OotQuest_Has(point)) {
+    if (point >= 0 && point <= 5 && OotQuest_Has(point)) {
+        if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
+            Nei_Save()->medallionAppearance =
+                MedallionAppearance_ToggleQuestPoint(Nei_Save()->medallionAppearance, point, true);
+            input->press.button &= ~BTN_A;
+            Audio_PlaySfx(NA_SE_SY_DECIDE);
+            return;
+        }
         u8 item = sOotMedallionItemIds[point];
 
         // C-Up reads the medallion out, the way it does on the item page. This page is the only

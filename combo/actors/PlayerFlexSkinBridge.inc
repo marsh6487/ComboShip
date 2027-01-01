@@ -73,6 +73,7 @@ struct PlayerSkinEntry {
     std::vector<PlayerSkinVolumeRow> volume;
     std::unique_ptr<PlayerSkinSourcePlan> source;
     std::array<std::shared_ptr<Fast::DisplayList>, 32> rigid;
+    bool gerudoPoc14 = false;
 };
 std::map<std::tuple<std::string, uintptr_t, uintptr_t, bool>, PlayerSkinEntry> playerSkinCache;
 struct PlayerSkinSpringState {
@@ -140,9 +141,11 @@ std::vector<PlayerSkinVolumeRow> PlayerSkinLoadVolume(const std::string& path, c
 
 // The source format uses the same 16-byte OARR/v0 archive records on both
 // hosts, even where the native Vtx struct holds padded s32 positions.
-std::optional<PlayerSkinSourceCommands> PlayerSkinReadSourceList(
-    const Fast::DisplayList& display, bool wrapper, const std::map<uint64_t, unsigned>& meshIds,
-    uint64_t vertexHash, unsigned vertexCount, uint64_t materialHash, unsigned bufferId) {
+std::optional<PlayerSkinSourceCommands> PlayerSkinReadSourceList(const Fast::DisplayList& display, bool wrapper,
+                                                                 const std::map<uint64_t, unsigned>& meshIds,
+                                                                 uint64_t vertexHash, unsigned vertexCount,
+                                                                 uint64_t materialHash, unsigned bufferId,
+                                                                 bool gerudoPoc14 = false) {
     constexpr unsigned MaxInstructions = 100000;
     const auto& words = display.Instructions;
     if (display.UCode != ucode_f3dex2 || words.empty() || words.size() > MaxInstructions)
@@ -193,6 +196,9 @@ std::optional<PlayerSkinSourceCommands> PlayerSkinReadSourceList(
                 result.instructions.push_back(words[i]);
                 continue;
             }
+        } else if (opcode == 0xFD && gerudoPoc14 && !wrapper && command.words.w0 == 0xFD1801FF &&
+                   (command.words.w1 == 0x08000001 || command.words.w1 == 0x09000001)) {
+            // Gerudo face charts use the host-bound native eye and mouth segments.
         } else if (opcode == 0xDA) {
             // The exact skin draws in waist slot zero and restores one of the
             // 18 ordinary Link matrices on return.
@@ -204,10 +210,9 @@ std::optional<PlayerSkinSourceCommands> PlayerSkinReadSourceList(
                 return {};
             result.instructions.push_back(command);
             return result;
-        } else if (wrapper || (opcode != 0x05 && opcode != 0x06 && opcode != 0x39 && opcode != 0xD7 &&
-                             opcode != 0xD9 && opcode != 0xE2 && opcode != 0xE3 && opcode != 0xE6 &&
-                             opcode != 0xE7 && opcode != 0xF2 && opcode != 0xF4 && opcode != 0xF5 &&
-                             opcode != 0xFA && opcode != 0xFC)) {
+        } else if (wrapper || (opcode != 0x05 && opcode != 0x06 && opcode != 0x39 && opcode != 0xD7 && opcode != 0xD9 &&
+                               opcode != 0xE2 && opcode != 0xE3 && opcode != 0xE6 && opcode != 0xE7 && opcode != 0xF2 &&
+                               opcode != 0xF4 && opcode != 0xF5 && opcode != 0xFA && opcode != 0xFC)) {
             return {};
         }
         result.instructions.push_back(command);
@@ -300,7 +305,7 @@ std::unique_ptr<PlayerSkinSourcePlan> PlayerSkinLoadSource(const std::string& pa
             return nullptr;
         const auto materialHash = PlayerSkinSourceMaterial(meshPath, root);
         auto parsed = PlayerSkinReadSourceList(*dl, false, meshIds, CRC64(vertexPath.c_str()), binding.count,
-                                               materialHash, index);
+                                               materialHash, index, entry.gerudoPoc14);
         if (!parsed)
             return nullptr;
         source->buffers.push_back({ { original, original + binding.count }, std::move(*parsed) });
@@ -363,6 +368,7 @@ const void* PlayerSkinResolve(void** skeleton, int matrixCount, const std::strin
     auto plan = PlayerFlexSkin::Decode(words, matrixCount);
     if (!plan) return nullptr;
     PlayerSkinEntry entry{ resource, rig, std::move(*plan), {}, {}, {}, {}, {} };
+    entry.gerudoPoc14 = path.starts_with("objects/forms/gerudo/");
     bool any = false;
     for (int i = 0; i < rig->limbCount; ++i) {
         char suffix[32];
@@ -398,6 +404,14 @@ extern "C" void PlayerFlexSkin_ClearCache(void) {
 
 static const void* PlayerSkinFindPlan(void** skeleton, s32 matrixCount) {
     if (!skeleton || matrixCount < 1 || matrixCount > 32) return nullptr;
+    // The form archive is mounted under its own exact namespace, not registered as a vanilla rig.
+    if (matrixCount == 18) {
+        for (const char* path : { "objects/forms/gerudo/object_link_boy/gLinkAdultSkel",
+                                  "objects/forms/gerudo/object_link_child/gLinkChildSkel" }) {
+            if (const void* plan = PlayerSkinResolve(skeleton, matrixCount, path))
+                return plan;
+        }
+    }
     // A private PAK/o2r skeleton must use its own source, never a vanilla alias
     // left in SkeletonPatcher after the draw-time skeleton swap.
     if (const char* path = PakLoader_GetSkinSkeletonPath(skeleton)) {
@@ -413,6 +427,11 @@ static const void* PlayerSkinFindPlan(void** skeleton, s32 matrixCount) {
     }
     return nullptr;
 }
+extern "C" bool PlayerFlexSkin_IsGerudoPoc14(void** skeleton, s32 matrixCount) {
+    const auto* entry = static_cast<const PlayerSkinEntry*>(PlayerSkinFindPlan(skeleton, matrixCount));
+    return entry && entry->gerudoPoc14;
+}
+
 extern "C" s32 PlayerFlexSkin_MatrixCount(const void* opaque) {
     return opaque ? static_cast<const PlayerSkinEntry*>(opaque)->plan.blends.size() : 0;
 }
@@ -512,11 +531,10 @@ extern "C" bool NpcFlexSkin_PrepareSprings(const void* opaque, PlayState* play, 
 
 extern "C" bool PlayerFlexSkin_PrepareSprings(const void* opaque, PlayState* play, const void* actor,
                                               const Vec3s* joints, const MtxF* native, Vec3f* offsets) {
-    if (!play || play != gPlayState || !actor || actor != GET_PLAYER(play) || !joints ||
-        joints != GET_PLAYER(play)->skelAnime.jointTable)
-        return false;
-
     const auto* entry = static_cast<const PlayerSkinEntry*>(opaque);
+    if (!play || play != gPlayState || !actor || actor != GET_PLAYER(play) || !joints ||
+        (joints != GET_PLAYER(play)->skelAnime.jointTable && !(entry && entry->gerudoPoc14)))
+        return false;
     if (!entry || !entry->springs || !native || !CVarGetInteger(PLAYER_JIGGLE_PHYSICS_CVAR, 0) ||
         !PlayerFlexSkin_SpringHostEligible(*GET_PLAYER(play))) {
         if (playerSprings.entry)
@@ -584,10 +602,11 @@ extern "C" Gfx* PlayerFlexSkin_SourceLimb(const void* opaque, void* draw, Gfx* w
 
 extern "C" void* PlayerFlexSkin_PrepareSource(const void* opaque, PlayState* play, const void* actor,
                                               const Vec3s* joints, const MtxF* native, const Vec3f* offsets) {
-    if (!opaque || !play || play != gPlayState || !actor || actor != GET_PLAYER(play) ||
-        !joints || joints != GET_PLAYER(play)->skelAnime.jointTable || !native)
+    if (!opaque || !play || play != gPlayState || !actor || actor != GET_PLAYER(play) || !joints || !native)
         return nullptr;
     const auto& entry = *static_cast<const PlayerSkinEntry*>(opaque);
+    if (joints != GET_PLAYER(play)->skelAnime.jointTable && !entry.gerudoPoc14)
+        return nullptr;
     if (!entry.source)
         return nullptr;
 

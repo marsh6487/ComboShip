@@ -63,7 +63,8 @@ static void LuminaryError(void) {
 static int LuminaryUseItem(PlayState* play, Player* p, s32 item) {
     if (p != GET_PLAYER(play) || !HydroEnabled() || (play->state.input[0].cur.button & BTN_L)) return 0;
     if (item != ITEM_MEDALLION_LIGHT) {
-        if (item != ITEM_NONE && LuminaryActive(p)) LuminaryReset(p);
+        if (sMedallionExplicitItemUse && item != ITEM_NONE && LuminaryActive(p))
+            LuminaryReset(p);
         return 0;
     }
     if (LuminaryActive(p)) {

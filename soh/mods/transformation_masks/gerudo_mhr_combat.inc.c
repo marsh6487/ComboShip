@@ -1,3 +1,4 @@
+#include "../../../combo/actors/GerudoPoc14Run.h"
 /**
  * gerudo_mhr_combat.inc.c — Gerudo "Monster Hunter Rise / Dual Blades" moveset.
  *
@@ -991,6 +992,33 @@ static s16 MmForm_GerudoGroupFrames(const GMhrGroupBinding* b) {
     return (out < 2) ? 2 : out;
 }
 
+static LinkAnimationHeader* MmForm_GerudoPoc14Run(LinkAnimationHeader* carry, bool sprint) {
+    if (!carry || carry->common.frameCount != 20 || !carry->segment || MmForm_GerudoDemon())
+        return carry;
+    const char* path = LINK_IS_ADULT ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/FreeRun"
+                                     : "__OTR__objects/forms/gerudo/object_link_child/POC14/FreeRun";
+    if (!ResourceMgr_FileExists(path + 7))
+        return carry;
+    LinkAnimationHeader* gait = ResourceMgr_LoadPlayerAnimAsHeader(path);
+    if (!gait || gait->common.frameCount != 20 || !gait->segment)
+        return carry;
+    // Stable memory for animation tasks which retain the selected header.
+    static s16 data[2][2][20 * 67];
+    static LinkAnimationHeader header[2][2];
+    const int age = LINK_IS_ADULT ? 1 : 0;
+    const char* armedPath = LINK_IS_ADULT ? (sprint ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/CombatSprint"
+                                                    : "__OTR__objects/forms/gerudo/object_link_boy/POC14/CombatRun")
+                                          : (sprint ? "__OTR__objects/forms/gerudo/object_link_child/POC14/CombatSprint"
+                                                    : "__OTR__objects/forms/gerudo/object_link_child/POC14/CombatRun");
+    LinkAnimationHeader* armed =
+        ResourceMgr_FileExists(armedPath + 7) ? ResourceMgr_LoadPlayerAnimAsHeader(armedPath) : nullptr;
+    const s16* armedData = armed && armed->common.frameCount == 20 ? (const s16*)armed->segment : nullptr;
+    GerudoPoc14_ComposeRun((const s16*)gait->segment, (const s16*)carry->segment, armedData, data[age][sprint]);
+    header[age][sprint].common.frameCount = 20;
+    header[age][sprint].segment = data[age][sprint];
+    return &header[age][sprint];
+}
+
 void MmForm_GerudoInstallAnims(void) {
     if (sMhrTables.installed)
         return;
@@ -999,6 +1027,8 @@ void MmForm_GerudoInstallAnims(void) {
         const GMhrGroupBinding* b = &MmForm_GerudoGroupTable()[i];
         LinkAnimationHeader* anim = ResourceMgr_LoadPlayerAnimAsHeaderInPlaceRange(b->path, 0, b->srcStart, b->srcEnd,
                                                                                    MmForm_GerudoGroupFrames(b));
+        if (b->group == PLAYER_ANIMGROUP_run)
+            anim = MmForm_GerudoPoc14Run(anim, false);
         for (s32 col = 0; col < PLAYER_ANIMTYPE_MAX; col++) {
             sMhrTables.savedGroup[i][col] = ExtPlayer_GetAnimGroupAnim(b->group, col);
             if ((anim != NULL) && (GMHR_FIGHTER_COLUMNS_MASK & (1 << col))) {
@@ -1771,6 +1801,7 @@ static void MmForm_GerudoTickSprintRow(void) {
         MmForm_GerudoDemon() ? (sGerudoSprinting ? GMHR_DEMON_SPRINT_CLIP : GMHR_DEMON_WALK_CLIP)
                              : (sGerudoSprinting ? GMHR_SPRINT_CLIP : GMHR_WALK_CLIP),
         0, -1, -1, GMHR_RUN_FRAMES);
+    clip = MmForm_GerudoPoc14Run(clip, sGerudoSprinting != 0);
     if (clip == NULL)
         return;
     for (s32 col = 0; col < PLAYER_ANIMTYPE_MAX; col++) {

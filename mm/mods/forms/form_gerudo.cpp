@@ -5,6 +5,9 @@
  * Urbosa's Fury). Every table write has a restore on the way out of the form.
  */
 #include "forms_internal.h"
+#include "BenPort.h"
+#include "../../../combo/actors/GerudoPoc14Blade.h"
+#include "../../../combo/actors/GerudoPoc14Run.h"
 
 #define MHRP(n) "__OTR__misc/link_animetion/gMonsterHunterRise_DualBlade_" n
 #define MHRW(n) "__OTR__misc/link_animetion/gPlayerAnim_mhr_" n
@@ -151,6 +154,11 @@ static struct {
     s16 cylHeight;
 } sMhr;
 
+// Draw her form-local weapon through MM's native held-item state machine.
+// Do not put the proxy sword in inventory or overwrite the saved B slot.
+static u8 sGerudoNeedsDraw;
+static u8 sGerudoVirtualBlade;
+
 static ColliderCylinder sCyl;
 static u8 sCylInited;
 static ColliderCylinderInit sCylInit = {
@@ -165,11 +173,11 @@ static ColliderCylinderInit sCylInit = {
 };
 
 static u8 GerudoForm_IsActive(void) {
-    return CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO;
+    return gPlayState != NULL && CustomForms_GerudoMovesetActive(GET_PLAYER(gPlayState));
 }
 
 static u8 GerudoForm_Fighter(Player* player) {
-    return Player_GetMeleeWeaponHeld(player) != PLAYER_MELEEWEAPON_NONE && player->heldItemAction != PLAYER_IA_HAMMER;
+    return Player_GetHeldBButtonSword(player) != PLAYER_B_SWORD_NONE;
 }
 
 static s32 GerudoForm_Round(f32 v) {
@@ -237,6 +245,27 @@ static void GerudoForm_InstallGroupRow(const GerudoGroupBinding* b, PlayerAnimat
     }
 }
 
+static PlayerAnimationHeader* GerudoForm_Poc14Run(PlayerAnimationHeader* carry, bool sprint) {
+    if (!CustomForms_GerudoPoc14() || !carry || carry->common.frameCount != 20 || !carry->segmentVoid)
+        return carry;
+    const char* path = "__OTR__objects/forms/gerudo/object_link_boy/POC14/FreeRun";
+    PlayerAnimationHeader* gait = ResourceMgr_LoadPlayerAnimAsHeader(path);
+    if (!gait || gait->common.frameCount != 20 || !gait->segmentVoid)
+        return carry;
+    static s16 data[2][2][20 * 67];
+    static PlayerAnimationHeader headers[2][2];
+    const int age = Forms_IsAdultAge() ? 1 : 0;
+    const char* armedPath = sprint ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/CombatSprint"
+                                   : "__OTR__objects/forms/gerudo/object_link_boy/POC14/CombatRun";
+    PlayerAnimationHeader* armed =
+        ResourceMgr_FileExists(armedPath + 7) ? ResourceMgr_LoadPlayerAnimAsHeader(armedPath) : nullptr;
+    const s16* armedData = armed && armed->common.frameCount == 20 ? (const s16*)armed->segmentVoid : nullptr;
+    GerudoPoc14_ComposeRun((const s16*)gait->segmentVoid, (const s16*)carry->segmentVoid, armedData, data[age][sprint]);
+    headers[age][sprint].common.frameCount = 20;
+    headers[age][sprint].segmentVoid = data[age][sprint];
+    return &headers[age][sprint];
+}
+
 static void GerudoForm_InstallTables(void) {
     if (sTables.installed) {
         return;
@@ -249,6 +278,14 @@ static void GerudoForm_InstallTables(void) {
     }
     sTables.runNormal = Forms_LoadAnimRange(MHRP("ForwardCombatRun"), -1, -1, GMHR_RUN_FRAMES);
     sTables.runSprint = Forms_LoadAnimRange(MHRP("ForwardCombatRun_Variant02"), -1, -1, GMHR_RUN_FRAMES);
+    sTables.runNormal = GerudoForm_Poc14Run(sTables.runNormal, false);
+    sTables.runSprint = GerudoForm_Poc14Run(sTables.runSprint, true);
+    if (sTables.runNormal) {
+        for (s32 col = 0; col < PLAYER_ANIMTYPE_MAX; ++col) {
+            if (GMHR_FIGHTER_COLUMNS & (1 << col))
+                ExtPlayer_SetAnimGroupAnim(PLAYER_ANIMGROUP_run, col, sTables.runNormal);
+        }
+    }
     sTables.frontSlash = Forms_LoadAnim(sFrontSlashClip.path);
     sTables.aerial = Forms_LoadAnim(sAerialClip.path);
     sTables.fury = Forms_LoadAnim(sFuryClip.path);
@@ -788,6 +825,22 @@ static u8 GerudoForm_TryTriggers(PlayState* play, Player* player) {
 
 u8 GerudoForm_Update(Player* player, PlayState* play) {
     GerudoForm_InstallTables();
+    if (sGerudoNeedsDraw && Forms_CanAct(player) && Forms_OnGround(player) && play->pauseCtx.state == PAUSE_STATE_OFF &&
+        play->msgCtx.msgMode == MSGMODE_NONE && gSaveContext.jinxTimer == 0 && player->heldActor == NULL &&
+        !(player->stateFlags3 & PLAYER_STATE3_START_CHANGING_HELD_ITEM)) {
+        if (GerudoForm_Fighter(player)) {
+            sGerudoNeedsDraw = 0;
+        } else if (player->itemAction == player->heldItemAction) {
+            s32 realB = Inventory_GetBtnBItem(play);
+            ItemId blade = Player_GetItemOnButton(play, player, EQUIP_SLOT_B);
+            if (Player_BButtonSwordFromIA(player, Player_ItemToItemAction(player, blade)) != PLAYER_B_SWORD_NONE) {
+                sGerudoVirtualBlade = blade != realB;
+                player->heldItemButton = EQUIP_SLOT_B;
+                Player_UseItem(play, player, blade);
+                sGerudoNeedsDraw = 0;
+            }
+        }
+    }
     if (Forms_OnGround(player)) {
         sMhr.airFrames = 0;
     } else if (sMhr.airFrames < 1000) {
@@ -831,7 +884,7 @@ u8 GerudoForm_OwnsAction(void) {
 
 // ---- visuals --------------------------------------------------------------------------------------
 u8 GerudoForm_SwordsOut(Player* player) {
-    return Player_GetMeleeWeaponHeld(player) != PLAYER_MELEEWEAPON_NONE;
+    return GerudoForm_Fighter(player);
 }
 
 // One display list serves both hands and both ages: the right-hand bone matrix is mirrored, and the
@@ -840,10 +893,19 @@ Gfx* GerudoForm_HandDL(Player* player, s32 limbIndex) {
     if (limbIndex != PLAYER_LIMB_LEFT_HAND && limbIndex != PLAYER_LIMB_RIGHT_HAND) {
         return NULL;
     }
-    if (!GerudoForm_SwordsOut(player) || !ResourceMgr_FileExists(GERUDO_SWORD_DL + 7)) {
+    if (!GerudoForm_SwordsOut(player))
         return NULL;
+    if (CustomForms_GerudoPoc14()) {
+        const bool left = limbIndex == PLAYER_LIMB_LEFT_HAND;
+        const char* path = Forms_IsAdultAge()
+                               ? (left ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/LeftBladeDL"
+                                       : "__OTR__objects/forms/gerudo/object_link_boy/POC14/RightBladeDL")
+                               : (left ? "__OTR__objects/forms/gerudo/object_link_child/POC14/LeftBladeDL"
+                                       : "__OTR__objects/forms/gerudo/object_link_child/POC14/RightBladeDL");
+        if (ResourceMgr_FileExists(path + 7))
+            return ResourceMgr_LoadGfxByName(path);
     }
-    return ResourceMgr_LoadGfxByName(GERUDO_SWORD_DL);
+    return ResourceMgr_FileExists(GERUDO_SWORD_DL + 7) ? ResourceMgr_LoadGfxByName(GERUDO_SWORD_DL) : NULL;
 }
 
 // The vanilla trail and quads hang off the LEFT hand only; the right blade gets its own trail and
@@ -876,6 +938,8 @@ void GerudoForm_PostLimb(PlayState* play, Player* player, s32 limbIndex) {
     }
     Vec3f tipLocal = { 5000.0f, 400.0f, 0.0f };
     Vec3f baseLocal = { 0.0f, 400.0f, 0.0f };
+    if (CustomForms_GerudoPoc14())
+        GerudoPoc14_BladePoints(Forms_IsAdultAge(), true, &tipLocal, &baseLocal);
     Vec3f tip;
     Vec3f base;
     Matrix_MultVec3f(&tipLocal, &tip);
@@ -889,6 +953,10 @@ void GerudoForm_PostLimb(PlayState* play, Player* player, s32 limbIndex) {
     }
     Vec3f quadTipLocal = { 5000.0f, 1400.0f, -1000.0f };
     Vec3f quadBaseLocal = { 0.0f, 1400.0f, -1000.0f };
+    if (CustomForms_GerudoPoc14()) {
+        quadTipLocal = tipLocal;
+        quadBaseLocal = baseLocal;
+    }
     Vec3f quadTip;
     Vec3f quadBase;
     Matrix_MultVec3f(&quadTipLocal, &quadTip);
@@ -898,10 +966,22 @@ void GerudoForm_PostLimb(PlayState* play, Player* player, s32 limbIndex) {
 
 // ---- lifecycle ------------------------------------------------------------------------------------
 void GerudoForm_Enter(void) {
+    sGerudoNeedsDraw = 1;
+    sGerudoVirtualBlade = 0;
     memset(&sMhr, 0, sizeof(sMhr));
     sMhr.state = GERUDO_IDLE;
     sMhr.furyPrevFrame = -1.0f;
     GerudoForm_InstallTables();
+}
+
+void GerudoForm_ReleaseVirtualBlade(Player* player, PlayState* play) {
+    if (player != NULL && play != NULL && player->heldItemId == ITEM_SWORD_KOKIRI &&
+        (sGerudoVirtualBlade || Inventory_GetBtnBItem(play) != ITEM_SWORD_KOKIRI)) {
+        // Release the local proxy, leaving the real B slot untouched.
+        Player_UseItem(play, player, ITEM_NONE);
+    }
+    sGerudoNeedsDraw = 0;
+    sGerudoVirtualBlade = 0;
 }
 
 // Rage cannot survive leaving the form: the tables are restored on the way out.

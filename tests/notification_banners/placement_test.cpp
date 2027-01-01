@@ -4,6 +4,14 @@
 #include <iostream>
 using namespace ComboNotification;
 int main() {
+    for (bool items : { false, true }) {
+        for (bool music : { false, true }) {
+            assert(BannerEnabled(Kind::Item, items, music) == items);
+            assert(BannerEnabled(Kind::Music, items, music) == music);
+            assert(BannerEnabled(Kind::Generic, items, music));
+        }
+    }
+    assert(std::strcmp(kItemBannerCvar, kMusicBannerCvar));
     for (int host = 0; host < 2; ++host) {
         assert(std::strcmp(OffsetX(host, Kind::Music), OffsetX(host, Kind::Item)));
         assert(std::strcmp(OffsetY(host, Kind::Music), OffsetY(host, Kind::Item)));

@@ -304,14 +304,25 @@ static Gfx* AdultLink_LoadModelDL(const char* otrPath, int* auraModel = nullptr)
 static Gfx* AdultLink_SeasonalNativeEquipment(Gfx* nativeDL, Player* swordOwner = nullptr) {
     // A native hand may already be a resolved DL or a compound owned by
     // another item renderer. Only its original canonical asset can opt in.
-    if (!sIsSeasonalRig || !nativeDL || ResourceMgr_OTRSigCheck(reinterpret_cast<char*>(nativeDL)) != 1)
+    if ((!sIsSeasonalRig && !CustomForms_GerudoPoc14()) || !nativeDL ||
+        ResourceMgr_OTRSigCheck(reinterpret_cast<char*>(nativeDL)) != 1)
         return nullptr;
     const char* path = reinterpret_cast<const char*>(nativeDL);
     constexpr char prefix[] = ALC("");
     if (std::strncmp(path, prefix, sizeof(prefix) - 1) != 0)
         return nullptr;
     int auraModel = -1;
-    Gfx* dl = AdultLink_LoadModelDL(path, swordOwner != nullptr ? &auraModel : nullptr);
+    Gfx* dl = nullptr;
+    if (CustomForms_GerudoPoc14() && sIsChildRig) {
+        std::string symbol = path + sizeof(prefix) - 1;
+        if (symbol == "gLinkHumanLeftHandClosedDL")
+            symbol = "gLinkChildLeftHandClosedNearDL";
+        else if (symbol == "gLinkHumanRightHandClosedDL")
+            symbol = "gLinkChildRightHandClosedNearDL";
+        dl = AdultLink_LoadModelDL(symbol.c_str(), swordOwner != nullptr ? &auraModel : nullptr);
+    } else {
+        dl = AdultLink_LoadModelDL(path, swordOwner != nullptr ? &auraModel : nullptr);
+    }
     if (swordOwner != nullptr && auraModel >= 0)
         DinFireSword_SetHandModel(swordOwner, dl, auraModel);
     return dl;
@@ -588,11 +599,15 @@ static s32 AdultLink_Setup(void) {
 
     if (sIsChildRig) {
         sDL_LHOpen = NULL;
-        sDL_LHClosed = sIsSeasonalRig ? AdultLink_LoadModelDL(ALC("gLinkHumanLeftHandClosedDL")) : nullptr;
+        sDL_LHClosed = CustomForms_GerudoPoc14() ? AdultLink_LoadModelDL(ALC("gLinkChildLeftHandClosedNearDL"))
+                       : sIsSeasonalRig          ? AdultLink_LoadModelDL(ALC("gLinkHumanLeftHandClosedDL"))
+                                                 : nullptr;
         sDL_LHSword = NULL;
         sDL_LHBgs = NULL;
         sDL_RHOpen = NULL;
-        sDL_RHClosed = sIsSeasonalRig ? AdultLink_LoadModelDL(ALC("gLinkHumanRightHandClosedDL")) : nullptr;
+        sDL_RHClosed = CustomForms_GerudoPoc14() ? AdultLink_LoadModelDL(ALC("gLinkChildRightHandClosedNearDL"))
+                       : sIsSeasonalRig          ? AdultLink_LoadModelDL(ALC("gLinkHumanRightHandClosedDL"))
+                                                 : nullptr;
         sDL_RHShield = NULL;
         sDL_RHBow = NULL;
         sDL_RHOcarina = NULL;
@@ -754,6 +769,8 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
             if (sIsChildRig) {
                 if (Gfx* gear = AdultLink_SeasonalNativeEquipment(*dList, p)) {
                     *dList = gear;
+                } else if (CustomForms_GerudoPoc14() && p->leftHandType == PLAYER_MODELTYPE_LH_CLOSED && sDL_LHClosed) {
+                    *dList = sDL_LHClosed;
                 } else if (p->leftHandType == PLAYER_MODELTYPE_LH_OPEN ||
                            p->leftHandType == PLAYER_MODELTYPE_LH_CLOSED) {
                     *dList = skelDL;
@@ -810,6 +827,9 @@ static s32 AdultLink_OverrideLimb(PlayState* play, s32 limbIndex, Gfx** dList, V
                         : AdultLink_SeasonalNativeEquipment(*dList);
                 if (gear != nullptr) {
                     *dList = gear;
+                } else if (CustomForms_GerudoPoc14() && p->rightHandType == PLAYER_MODELTYPE_RH_CLOSED &&
+                           sDL_RHClosed) {
+                    *dList = sDL_RHClosed;
                 } else if (p->rightHandType == PLAYER_MODELTYPE_RH_OPEN ||
                            p->rightHandType == PLAYER_MODELTYPE_RH_CLOSED) {
                     *dList = skelDL;
@@ -1204,7 +1224,7 @@ extern "C" void AdultLink_Draw(PlayState* play, Player* player) {
     f32 savedAgeScale = 0.0f;
     if (player->ageProperties != NULL) {
         savedAgeScale = player->ageProperties->unk_08;
-        if (!sIsChildRig || CustomForms_RootScale() != 1.0f) {
+        if (!sIsChildRig || CustomForms_RootScale() != 1.0f || CustomForms_GerudoPoc14()) {
             player->ageProperties->unk_08 = 1.0f;
         }
     }

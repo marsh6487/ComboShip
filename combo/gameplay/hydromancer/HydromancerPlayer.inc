@@ -64,7 +64,9 @@ static int HydroBodyReady(Player* p) {
     return Hydromancer_IsActive(p) && sHydro.actions.gathering <= HYDRO_GATHER_TICKS / 2;
 }
 u8 Hydromancer_WalksOnWater(Player* p) {
-    return Hydromancer_IsActive(p);
+    return Hydromancer_IsActive(p) ||
+           (p && !(p->stateFlags1 & PLAYER_STATE1_DEAD) &&
+            MedallionAppearance_UsesWaterWalking(MedallionCosmeticAppearance(gPlayState, p)));
 }
 /* These input owners take priority over medallion forms, just as they do
  * for Banjo. Unlike Banjo, water and light intentionally allow the pure
@@ -132,7 +134,8 @@ static int HydroUseItem(PlayState* play, Player* p, s32 item) {
     if (p != GET_PLAYER(play) || !HydroEnabled() ||
         (play->state.input[0].cur.button & BTN_L)) return 0;
     if (item != ITEM_MEDALLION_WATER) {
-        if (item != ITEM_NONE && Hydromancer_IsActive(p)) HydroReset(p);
+        if (sMedallionExplicitItemUse && item != ITEM_NONE && Hydromancer_IsActive(p))
+            HydroReset(p);
         return 0;
     }
     /* Never fall through to the old water spell with the alternative selected. */

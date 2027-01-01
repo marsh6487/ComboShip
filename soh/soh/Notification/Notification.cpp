@@ -57,7 +57,9 @@ void Window::Draw() {
             CVarGetFloat(CVAR_SETTING("Notifications.BgOpacity"), .5f), UiVisibility_IsHidden(),
             [&](const Options& n) { return ComboNotification::ResolveTexture(gui, n.icon, n.itemIcon, 0); }, image.min,
             image.max, CVarGetInteger(ComboNotification::OffsetX(0, kind), 0),
-            CVarGetInteger(ComboNotification::OffsetY(0, kind), 0), kind);
+            CVarGetInteger(ComboNotification::OffsetY(0, kind), 0), kind,
+            CVarGetInteger(ComboNotification::kItemBannerCvar, 1) != 0,
+            CVarGetInteger(ComboNotification::kMusicBannerCvar, 0) != 0);
     }
 }
 

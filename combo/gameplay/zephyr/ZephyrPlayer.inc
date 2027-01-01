@@ -67,7 +67,8 @@ static void ZephyrReset(Player* p) {
 static int ZephyrUseItem(PlayState* play,Player* p,s32 item) {
     if(p!=GET_PLAYER(play)||!HydroEnabled()||(play->state.input[0].cur.button&BTN_L))return 0;
     if(item!=ITEM_MEDALLION_FOREST){
-        if(item!=ITEM_NONE&&ZephyrActive(p))ZephyrReset(p);
+        if (sMedallionExplicitItemUse && item != ITEM_NONE && ZephyrActive(p))
+            ZephyrReset(p);
         return 0;
     }
     if(ZephyrActive(p)){Player_PlaySfx(p,NA_SE_PL_MAGIC_WIND_VANISH);ZephyrReset(p);return 1;}

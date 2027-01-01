@@ -8,9 +8,17 @@
 extern "C" u8 WolfLinkForm_IsSelected(void);
 extern "C" int ResourceMgr_OTRSigCheck(char* path);
 extern "C" AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path);
+extern "C" PlayerAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeader(const char* path);
 
 static bool ZeldaRun_Adult() {
     return AdultLink_IsActive() != 0;
+}
+static void* ZeldaRun_GerudoPoc14(Player* player) {
+    if (!CustomForms_GerudoPoc14() || CustomForms_GerudoMovesetActive(player) ||
+        player->transformation != PLAYER_FORM_HUMAN || player->meleeWeaponState != 0)
+        return nullptr;
+    const char* path = "__OTR__objects/forms/gerudo/object_link_boy/POC14/FreeRun";
+    return ResourceMgr_LoadPlayerAnimAsHeader(path);
 }
 static bool ZeldaRun_Eligible(Player* player) {
     return player && gPlayState && player == GET_PLAYER(gPlayState) && player->transformation == PLAYER_FORM_HUMAN &&

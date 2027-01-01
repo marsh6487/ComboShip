@@ -83,7 +83,8 @@ static int NightstalkerCanAct(PlayState* play,Player* p) {
 static int NightstalkerUseItem(PlayState* play,Player* p,s32 item) {
     if(p!=GET_PLAYER(play)||!HydroEnabled()||(play->state.input[0].cur.button&BTN_L))return 0;
     if(item!=ITEM_MEDALLION_SHADOW){
-        if(item!=ITEM_NONE&&NightstalkerActive(p))NightstalkerReset(p);
+        if (sMedallionExplicitItemUse && item != ITEM_NONE && NightstalkerActive(p))
+            NightstalkerReset(p);
         return 0;
     }
     if(NightstalkerActive(p)){Player_PlaySfx(p,NA_SE_EN_PO_DISAPPEAR);NightstalkerReset(p);return 1;}

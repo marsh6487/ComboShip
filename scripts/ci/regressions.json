@@ -1155,6 +1155,12 @@
   },
   {
     "suite": "equipment",
+    "origin": "gate",
+    "name": "Gerudo POC14 R5 native expressions, grips, springs, and both packaged archives",
+    "run": "python3 -B tests/gerudo_moveset/run_tests.py"
+  },
+  {
+    "suite": "equipment",
     "origin": "nei",
     "name": "scripts/diagnostics/run_gerudo_mask_tests.py",
     "run": "python3 -B scripts/diagnostics/run_gerudo_mask_tests.py"

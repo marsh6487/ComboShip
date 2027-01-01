@@ -67,6 +67,9 @@ for appearance, owned_fn, active_fn, form, item in names:
     assert "if (" + owned_fn + "())" in resolver
     assert active_fn + "(p)" in resolver
     gameplay_src = next((root / "combo/gameplay" / form).glob("*Player.inc")).read_text()
+    # The old nonmatching-item teardown should run only for deliberate button input.
+    assert re.search(r"if\s*\(sMedallionExplicitItemUse && item != ITEM_NONE &&\s*" + re.escape(active_fn) +
+                     r"\(p\)\)", gameplay_src)
     ownership = body(gameplay_src, "static int " + owned_fn + "(void)")
     assert "CHECK_QUEST_ITEM(QUEST_MEDALLION_" + item in ownership
     assert "OOT_QUEST_MEDALLION_" + item in ownership
@@ -103,6 +106,17 @@ for host in ("soh", "mm"):
     assert native.count("MedallionCosmeticAppearance(play, this)") == 1
     boots = (root / host / "mods/equipment/behaviors/equip_roc_boots.c").read_text()
     assert "Hydromancer_WalksOnWater(p)" in boots
+    assert "MedallionAppearance_UsesWaterWalking(MedallionCosmeticAppearance(gPlayState, p))" in hydro
+    assert "PLAYER_STATE1_DEAD" in body(hydro, "u8 Hydromancer_WalksOnWater(")
+    assert native.count("sMedallionExplicitItemUse = 1;") == 1
+    assert native.count("sMedallionExplicitItemUse = 0;") == 1
+    assert re.search(r"sMedallionExplicitItemUse = 1;\s+Player_UseItem\(play, this, item\);\s+sMedallionExplicitItemUse = 0;", native)
+    assert "sMedallionExplicitItemUse" not in body(native, "void Player_FinishItemChange(")
+    quest_file = root / (("soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_collect.c") if host == "soh" else
+                         "mm/src/overlays/kaleido_scope/ovl_kaleido_scope/z_kaleido_collect.c")
+    quest = quest_file.read_text()
+    assert "MedallionAppearance_ToggleQuestPoint(" in quest and "input->press.button &= ~BTN_A;" in quest
+    assert "MedallionAppearance_FromQuestPoint(" in quest
     assert "MedallionCosmetic" not in boots
     menu = root / ("soh/soh/SohGui/SohMenuEnhancements.cpp" if host == "soh" else "mm/2s2h/BenGui/BenMenu.cpp")
     menu_src = menu.read_text()

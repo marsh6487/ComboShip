@@ -944,6 +944,10 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(SHADOW_PLAYER_OOT_CVAR)
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(ShadowPlayer_GetLegacyEnabled()).Tooltip(SHADOW_PLAYER_TOOLTIP));
+    AddWidget(path, "Gerudo Moveset", WIDGET_CVAR_CHECKBOX)
+        .CVar("gMods.GerudoMoveset")
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Off keeps the Gerudo appearance with native Link gameplay. Re-equip the mask after changing."));
     AddWidget(path, "Medallion Appearance", WIDGET_CUSTOM).RaceDisable(false).CustomFunction([](WidgetInfo&) {
 #ifdef COMBO_BUILD
         if (!::Combo_OotIsForeground()) {

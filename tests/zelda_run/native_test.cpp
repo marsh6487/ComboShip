@@ -36,6 +36,23 @@ extern "C" int32_t CVarGetInteger(const char *key, int32_t fallback) {
 extern "C" int ResourceMgr_OTRSigCheck(char *path) {
   return path && !std::strncmp(path, "__OTR__", 7);
 }
+static bool gerudoAsset, gerudoFighter;
+static const char* forcedForm;
+static LinkAnimationHeader gerudoRun = { { 20 }, { nullptr } };
+#ifdef ZELDA_TEST_MM
+extern "C" u8 CustomForms_GerudoPoc14() { return form == CUSTOM_FORM_GERUDO && gerudoAsset; }
+extern "C" u8 CustomForms_GerudoMovesetActive(Player* who) { return who == &player && gerudoFighter; }
+#else
+extern "C" const char* O2rLoader_GetForcedName() { return forcedForm; }
+extern "C" u8 GerudoMhr_ForcesFighter(Player* who) { return who == &player && gerudoFighter; }
+extern "C" uint8_t ResourceMgr_FileExists(const char* path) {
+  return gerudoAsset && std::strstr(path, "/POC14/FreeRun");
+}
+#endif
+extern "C" LinkAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeader(const char* path) {
+  assert(gerudoAsset && std::strstr(path, "/POC14/FreeRun"));
+  return &gerudoRun;
+}
 #include "native_eligibility.inc"
 #include "combo/actors/ZeldaRunBridge.inc"
 
@@ -382,6 +399,24 @@ int main() {
   enabled = false;
   assert(ZeldaRun_Select(&player, run) == run);
   assert(ages == ZeldaRun::Both); // Off does not erase preference
+  // Cosmetic Gerudo uses her accepted free gait independently of the Zelda Run toggle.
+  gerudoAsset = true;
+#ifdef ZELDA_TEST_MM
+  form = CUSTOM_FORM_GERUDO;
+#else
+  forcedForm = "gerudo";
+#endif
+  assert(ZeldaRun_Select(&player, run) == &gerudoRun);
+  assert(ZeldaRun_Select(&other, run) == run);
+  assert(ZeldaRun_Select(&player, sword) == sword);
+  gerudoFighter = true;
+  assert(ZeldaRun_Select(&player, run) == run);
+  gerudoFighter = false;
+  player.meleeWeaponState = 1;
+  assert(ZeldaRun_Select(&player, run) == run);
+  player.meleeWeaponState = 0;
+  gerudoAsset = false;
+  assert(ZeldaRun_Select(&player, run) == run);
   puts("PASS Zelda run: native ages/forms, original fallback, exact clip "
        "filter, 20-frame header, built-in clip and Alt path");
 }

@@ -313,6 +313,8 @@ static void HydroBeginInput(PlayState* play, Player* p);
 static void HydroEndInput(PlayState* play, Player* p);
 static void HydroFootstep(Player* p, int heavy);
 static int MedallionCosmeticAppearance(PlayState* play, Player* p);
+// Only the native button dispatcher may intentionally exit a medallion form.
+static u8 sMedallionExplicitItemUse;
 static int MedallionCosmeticWaterSteps(Player* p);
 static void HydroDraw(PlayState* play, Player* p, int localBody);
 u8 Hydromancer_IsActive(Player* p);
@@ -3168,7 +3170,9 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
             // Returns 1 if the form handled or blocked the item (skip Player_UseItem).
             // Returns 0 to fall through to normal OOT item use.
             else if (!TransformMasks_HandleFormItemUse(play, this, item)) {
+                sMedallionExplicitItemUse = 1;
                 Player_UseItem(play, this, item);
+                sMedallionExplicitItemUse = 0;
             }
         }
     }

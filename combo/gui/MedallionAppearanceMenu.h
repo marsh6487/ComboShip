@@ -67,8 +67,9 @@ inline void Draw(uint8_t& selected, uint8_t& flags, unsigned ownershipMask) {
     }
     ImGui::EndDisabled();
 
-    ImGui::TextWrapped("Appearance only. Your selection resumes when an active spell form ends. "
-                       "Changes are stored with this file when you save the game.");
+    ImGui::TextWrapped("Select or remove an owned appearance with A on the OoT Quest Status medallion. "
+                       "C/D-pad equips the spell. Water appearance retains water walking. Active spells take priority; "
+                       "cosmetic selection resumes on exit. Saved with this file.");
     ImGui::PopID();
 }
 

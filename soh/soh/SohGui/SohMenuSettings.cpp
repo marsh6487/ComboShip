@@ -1,3 +1,4 @@
+#include "../../../combo/hud/NotificationBannerState.h"
 #include "../../../combo/gui/WhatsNew.h"
 #include "../../../combo/ComboGameMode.h"
 #include "SohMenu.h"
@@ -552,6 +553,16 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Notifications";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", path.sidebarName, 3);
+    AddWidget(path, "Item Notification Banners", WIDGET_CVAR_CHECKBOX)
+        .CVar(ComboNotification::kItemBannerCvar)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Show the animated item receipt cards. Does not change rewards or generic system messages."));
+    AddWidget(path, "Music Now Playing", WIDGET_CVAR_CHECKBOX)
+        .CVar(ComboNotification::kMusicBannerCvar)
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Show the animated song title card when music changes. Shares the Audio Editor setting."));
     AddWidget(path, "Position", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("Notifications.Position"))
         .RaceDisable(false)

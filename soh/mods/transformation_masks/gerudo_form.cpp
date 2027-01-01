@@ -38,6 +38,7 @@
  */
 
 #include "gerudo_form.h"
+#include "custom_forms.h"
 #include "mods/transformation_masks/transformation_masks.h" // MmPlayerTransformation, MM_PLAYER_FORM_GERUDO
 #include "mods/o2r_loader/o2r_loader.h"
 
@@ -233,7 +234,11 @@ extern "C" u8 GerudoForm_IsActive(void) {
     if (MmForm_GetCurrentForm() == MM_PLAYER_FORM_GERUDO) {
         return 1;
     }
-    if (!CVarGetInteger(CVAR_GERUDO_TRANSFORM, 0)) {
+    if (!CVarGetInteger(CVAR_GERUDO_TRANSFORM, 0) || !CVarGetInteger("gMods.GerudoMoveset", 1)) {
+        return 0;
+    }
+    const char* skin = CustomForms_ActiveSkin();
+    if (skin != nullptr && std::strcmp(skin, "gerudo") == 0) {
         return 0;
     }
     const char* cur = O2rLoader_GetForcedName();
@@ -495,6 +500,10 @@ extern "C" Gfx* GerudoForm_GetSwordDL_L(void) {
     // scimitars go away and MmForm_PostLimbDraw draws the axe. Skijer's NEI
     if (GerudoMhr_RageActive())
         return nullptr;
+    const char* path = LINK_IS_ADULT ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/LeftBladeDL"
+                                     : "__OTR__objects/forms/gerudo/object_link_child/POC14/LeftBladeDL";
+    if (Gfx* blade = SafeLoadGfx(path))
+        return blade;
     return SafeLoadGfx(kGerudoSword);
 }
 
@@ -513,6 +522,10 @@ extern "C" Gfx* GerudoForm_GetSwordDL_R(void) {
     //
     // Same DL as the left hand — the right-hand bone matrix mirrors it, so the
     // second blade orients correctly on its own.
+    const char* path = LINK_IS_ADULT ? "__OTR__objects/forms/gerudo/object_link_boy/POC14/RightBladeDL"
+                                     : "__OTR__objects/forms/gerudo/object_link_child/POC14/RightBladeDL";
+    if (Gfx* blade = SafeLoadGfx(path))
+        return blade;
     return SafeLoadGfx(kGerudoSword);
 }
 

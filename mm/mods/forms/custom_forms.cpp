@@ -79,14 +79,36 @@ extern "C" s32 CustomForms_ActiveForm(void) {
     return (worn >= 0 && worn < CUSTOM_FORM_MAX) ? worn : CUSTOM_FORM_NONE;
 }
 
+// The saved form and renderer remain active in skin-only mode. Combat and
+// gameplay property dispatch use this separate resolved view.
+static s32 CustomForms_GameplayForm(void) {
+    const s32 form = CustomForms_ActiveForm();
+    if (form == CUSTOM_FORM_GERUDO && !CVarGetInteger("gForms.GerudoMoveset", 1)) {
+        return CUSTOM_FORM_NONE;
+    }
+    return form;
+}
+
+extern "C" u8 CustomForms_GerudoMovesetActive(Player* player) {
+    return gPlayState != NULL && player == GET_PLAYER(gPlayState) && player->transformation == PLAYER_FORM_HUMAN &&
+           CustomForms_GameplayForm() == CUSTOM_FORM_GERUDO;
+}
+
 extern "C" const char* CustomForms_BasePath(void) {
     s32 form = CustomForms_ActiveForm();
     return (form != CUSTOM_FORM_NONE) ? sForms[form].basePath : NULL;
 }
 
 extern "C" const CustomFormProps* CustomForms_Props(void) {
-    s32 form = CustomForms_ActiveForm();
+    s32 form = CustomForms_GameplayForm();
     return (form != CUSTOM_FORM_NONE) ? &sForms[form].props : NULL;
+}
+
+extern "C" u8 CustomForms_GerudoPoc14(void) {
+    if (CustomForms_ActiveForm() != CUSTOM_FORM_GERUDO)
+        return 0;
+    return ResourceMgr_FileExists(Forms_IsAdultAge() ? "objects/forms/gerudo/object_link_boy/POC14/FreeRun"
+                                                     : "objects/forms/gerudo/object_link_child/POC14/FreeRun");
 }
 
 extern "C" f32 CustomForms_RootScale(void) {
@@ -96,7 +118,7 @@ extern "C" f32 CustomForms_RootScale(void) {
         return adult ? KEATON_ROOT_SCALE_ADULT : KEATON_ROOT_SCALE_CHILD;
     }
     if (form == CUSTOM_FORM_GERUDO && !adult) {
-        return GERUDO_ROOT_SCALE_CHILD;
+        return CustomForms_GerudoPoc14() ? 0.7036f : GERUDO_ROOT_SCALE_CHILD;
     }
     // The authored mesh uses MM Human root proportions, even on the adult mirror.
     if (form == CUSTOM_FORM_RITO)
@@ -105,7 +127,7 @@ extern "C" f32 CustomForms_RootScale(void) {
 }
 
 extern "C" f32 CustomForms_RootDropBefore(void) {
-    return (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO) ? GERUDO_ROOT_DROP : 0.0f;
+    return (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO && !CustomForms_GerudoPoc14()) ? GERUDO_ROOT_DROP : 0.0f;
 }
 
 extern "C" f32 CustomForms_RootDropAfter(void) {
@@ -243,6 +265,7 @@ static void CustomForms_ExitForm(Player* player, s32 form, PlayState* play) {
             KeatonForm_Reset(play);
             break;
         case CUSTOM_FORM_GERUDO:
+            GerudoForm_ReleaseVirtualBlade(player, play);
             GerudoForm_Exit();
             break;
         case CUSTOM_FORM_GARO:
@@ -283,7 +306,7 @@ static void CustomForms_EnterForm(Player* player, s32 form, PlayState* play) {
 }
 
 static void CustomForms_TrackTransition(Player* player, PlayState* play) {
-    s32 form = CustomForms_ActiveForm();
+    s32 form = CustomForms_GameplayForm();
     if (form == sLastForm) {
         return;
     }
@@ -313,7 +336,7 @@ extern "C" void CustomForms_FilterInput(Player* player, Input* input) {
     if (player->transformation != PLAYER_FORM_HUMAN) {
         return;
     }
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KEATON:
             KeatonForm_FilterInput(player, input);
             break;
@@ -334,10 +357,10 @@ extern "C" void CustomForms_FilterInput(Player* player, Input* input) {
 // Runs AFTER Player_UpdateCommon (KiteSurf precedent): the pad and the stick are current, the
 // per-frame clears already happened, so a pause raised here survives to the gate that reads it.
 extern "C" void CustomForms_Update(Player* player, PlayState* play) {
-    s32 form = CustomForms_ActiveForm();
+    s32 form = CustomForms_GameplayForm();
     u8 dead = (player->stateFlags1 & PLAYER_STATE1_DEAD) != 0;
 
-    if (form != CUSTOM_FORM_NONE && dead && !sWasDead) {
+    if (CustomForms_ActiveForm() != CUSTOM_FORM_NONE && dead && !sWasDead) {
         CustomForms_OnDeath(player, play);
     }
     sWasDead = dead;
@@ -371,7 +394,7 @@ extern "C" void CustomForms_Update(Player* player, PlayState* play) {
 }
 
 extern "C" u8 CustomForms_OwnsPlayerAction(void) {
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KEATON:
             return KeatonForm_OwnsAction();
         case CUSTOM_FORM_GERUDO:
@@ -386,7 +409,7 @@ extern "C" u8 CustomForms_OwnsPlayerAction(void) {
 }
 
 extern "C" u8 CustomForms_SuppressRoll(Player* player) {
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KAFEI:
             return KafeiForm_SuppressRoll(player);
         case CUSTOM_FORM_GERUDO:
@@ -401,11 +424,11 @@ extern "C" u8 CustomForms_SuppressRoll(Player* player) {
 }
 
 extern "C" u8 CustomForms_ReplacesJumpslash(Player* player) {
-    return (CustomForms_ActiveForm() == CUSTOM_FORM_KAFEI) && (player->transformation == PLAYER_FORM_HUMAN);
+    return (CustomForms_GameplayForm() == CUSTOM_FORM_KAFEI) && (player->transformation == PLAYER_FORM_HUMAN);
 }
 
 extern "C" f32 CustomForms_RunSpeedMul(void) {
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KAFEI:
             return KafeiForm_RunSpeedMul();
         case CUSTOM_FORM_GERUDO:
@@ -416,7 +439,7 @@ extern "C" f32 CustomForms_RunSpeedMul(void) {
 }
 
 extern "C" f32 CustomForms_RunAnimRateMul(void) {
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KAFEI:
             return KafeiForm_RunAnimRateMul();
         case CUSTOM_FORM_GERUDO:
@@ -427,25 +450,25 @@ extern "C" f32 CustomForms_RunAnimRateMul(void) {
 }
 
 extern "C" s32 CustomForms_NextComboMwa(Player* player, s32 requested) {
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO) {
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_GERUDO) {
         return GerudoForm_NextComboMwa(player, requested);
     }
     return requested;
 }
 
 extern "C" u8 CustomForms_OwnsComboRow(Player* player) {
-    return (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO) && GerudoForm_OwnsComboRow();
+    return (CustomForms_GameplayForm() == CUSTOM_FORM_GERUDO) && GerudoForm_OwnsComboRow();
 }
 
 extern "C" u8 CustomForms_StartMeleeSwing(Player* player, PlayState* play) {
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_KAFEI) {
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_KAFEI) {
         return KafeiForm_StartMovingSlash(player);
     }
     return 0;
 }
 
 extern "C" void CustomForms_ScanMeleeHits(Player* player) {
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KEATON:
             KeatonForm_ScanBlock(player);
             break;
@@ -458,11 +481,11 @@ extern "C" void CustomForms_ScanMeleeHits(Player* player) {
 }
 
 extern "C" u8 CustomForms_HoldsChargeWindow(Player* player) {
-    return (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO) && GerudoForm_HoldsChargeWindow(player);
+    return (CustomForms_GameplayForm() == CUSTOM_FORM_GERUDO) && GerudoForm_HoldsChargeWindow(player);
 }
 
 extern "C" f32 CustomForms_ChargeRateMul(Player* player) {
-    return (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO) ? 3.0f : 1.0f;
+    return (CustomForms_GameplayForm() == CUSTOM_FORM_GERUDO) ? 3.0f : 1.0f;
 }
 
 // The Gerudo Mask has no MM item id: it is a slot of NEI's OoT mask wheel, so its C-button press
@@ -487,7 +510,7 @@ extern "C" u8 CustomForms_UseItem(Player* player, ItemId item) {
 }
 
 extern "C" void CustomForms_AdjustJumpSlash(Player* player) {
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO && player->transformation == PLAYER_FORM_HUMAN) {
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_GERUDO && player->transformation == PLAYER_FORM_HUMAN) {
         GerudoForm_AdjustJumpSlash(player);
     }
 }
@@ -502,21 +525,21 @@ extern "C" void CustomForms_ScaleIncomingDamage(Player* player) {
 }
 
 extern "C" void CustomForms_OnDeath(Player* player, PlayState* play) {
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_GARO) {
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_GARO) {
         GaroForm_OnDeath(player, play);
     }
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_RITO)
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_RITO)
         RitoForm_Reset(player, play);
 }
 
 extern "C" u8 CustomForms_BlocksShieldButton(void) {
-    s32 form = CustomForms_ActiveForm();
+    s32 form = CustomForms_GameplayForm();
     return (form == CUSTOM_FORM_KEATON || form == CUSTOM_FORM_GARO) &&
            (gPlayState != NULL && GET_PLAYER(gPlayState)->transformation == PLAYER_FORM_HUMAN);
 }
 
 extern "C" u8 CustomForms_WantsClimbableSurface(void) {
-    return (CustomForms_ActiveForm() == CUSTOM_FORM_KEATON) && KeatonForm_ClimbActive();
+    return (CustomForms_GameplayForm() == CUSTOM_FORM_KEATON) && KeatonForm_ClimbActive();
 }
 
 // Voice: Keaton borrows the Deku bank (soh MmForm_PlayAttackVoice), Garo speaks Igos du Ikana's lines,
@@ -526,7 +549,7 @@ extern "C" u8 CustomForms_VoiceOverride(u16 sfxId, u16* outSfxId) {
         return 0;
     }
     *outSfxId = 0;
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KEATON:
             *outSfxId = sfxId + sPlayerAgeProperties[PLAYER_FORM_DEKU].voiceSfxIdOffset;
             return 1;
@@ -543,14 +566,14 @@ extern "C" u8 CustomForms_VoiceOverride(u16 sfxId, u16* outSfxId) {
 // ---- renderer seams -------------------------------------------------------------------------------
 extern "C" Gfx* CustomForms_HandDL(Player* player, s32 limbIndex, u8* claimed) {
     *claimed = 0;
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_RITO) {
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_RITO) {
         const char* path = limbIndex == PLAYER_LIMB_LEFT_HAND
                                ? "objects/forms/rito/object_link_boy/gLinkAdultLeftHandNearDL"
                                : "objects/forms/rito/object_link_boy/gLinkAdultRightHandNearDL";
         *claimed = 1;
         return ResourceMgr_LoadGfxByName(path);
     }
-    if (CustomForms_ActiveForm() != CUSTOM_FORM_GERUDO) {
+    if (CustomForms_GameplayForm() != CUSTOM_FORM_GERUDO) {
         return NULL;
     }
     Gfx* dl = GerudoForm_HandDL(player, limbIndex);
@@ -560,12 +583,12 @@ extern "C" Gfx* CustomForms_HandDL(Player* player, s32 limbIndex, u8* claimed) {
 
 // Keaton and Gerudo carry none of Link's back equipment (the Gerudo's blades are in her hands).
 extern "C" u8 CustomForms_HidesSheath(Player* player) {
-    s32 form = CustomForms_ActiveForm();
+    s32 form = CustomForms_GameplayForm();
     return form == CUSTOM_FORM_GERUDO || form == CUSTOM_FORM_KEATON || form == CUSTOM_FORM_RITO;
 }
 
 extern "C" void CustomForms_PostLimb(PlayState* play, Player* player, s32 limbIndex) {
-    switch (CustomForms_ActiveForm()) {
+    switch (CustomForms_GameplayForm()) {
         case CUSTOM_FORM_KEATON:
             KeatonForm_PostLimb(play, player, limbIndex);
             break;
@@ -581,10 +604,10 @@ extern "C" void CustomForms_PostLimb(PlayState* play, Player* player, s32 limbIn
 }
 
 extern "C" void CustomForms_DrawWorld(PlayState* play, Player* player) {
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_GARO) {
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_GARO) {
         GaroForm_DrawWorld(play, player);
     }
-    if (CustomForms_ActiveForm() == CUSTOM_FORM_RITO)
+    if (CustomForms_GameplayForm() == CUSTOM_FORM_RITO)
         RitoForm_DrawWorld(play, player);
 }
 
@@ -642,7 +665,7 @@ void RegisterCustomForms() {
     });
     COND_ID_HOOK(OnActorInit, ACTOR_EN_BOM_CHU, true, [](Actor* actor) { KafeiLandmine_OnSpawn(actor); });
     COND_HOOK(OnActorUpdate, true, [](Actor* actor) {
-        if (CustomForms_ActiveForm() == CUSTOM_FORM_KEATON) {
+        if (CustomForms_GameplayForm() == CUSTOM_FORM_KEATON) {
             KeatonForm_OnActorUpdate(actor);
         }
     });

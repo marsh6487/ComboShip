@@ -31,6 +31,11 @@ extern "C" {
 
 // z_player.c internals (non-static in the decomp, undeclared in headers).
 void Player_SetAction(PlayState* play, Player* player, PlayerActionFunc actionFunc, s32 arg3);
+void Player_UseItem(PlayState* play, Player* player, ItemId item);
+PlayerItemAction Player_ItemToItemAction(Player* player, ItemId item);
+PlayerBButtonSword Player_BButtonSwordFromIA(Player* player, PlayerItemAction itemAction);
+PlayerBButtonSword Player_GetHeldBButtonSword(Player* player);
+ItemId Player_GetItemOnButton(PlayState* play, Player* player, EquipSlot slot);
 void Player_Action_84(Player* player, PlayState* play);
 void Player_Action_25(Player* player, PlayState* play);
 void Player_Action_26(Player* player, PlayState* play);
@@ -121,6 +126,7 @@ void KeatonForm_OnActorUpdate(Actor* actor);
 
 void GerudoForm_Enter(void);
 void GerudoForm_Exit(void);
+void GerudoForm_ReleaseVirtualBlade(Player* player, PlayState* play);
 void GerudoForm_FilterInput(Player* player, Input* input);
 u8 GerudoForm_Update(Player* player, PlayState* play);
 u8 GerudoForm_OwnsAction(void);

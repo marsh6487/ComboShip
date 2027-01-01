@@ -6,6 +6,8 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "mods/extended_inventory.h"
+#include "mods/nei_save.h"
+#include "combo/gameplay/MedallionAppearance.h"
 #include "mods/spiritual_stones/spiritual_stones.h"
 #include "expansions/sw97/sw97_config.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -297,6 +299,14 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
             // C-button equips the hovered medallion. The shoulder button belongs to the MM/OoT layout
             // flip now (Skijer 2026-07-29) — it no longer toggles an arrow mode here.
             if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) && (pauseCtx->cursorSpecialPos == 0)) {
+                // A selects a saved appearance; C/D-pad still equips the spell.
+                if (sp216 >= 0 && sp216 < 6 && CHECK_QUEST_ITEM(sp216) && CHECK_BTN_ALL(input->press.button, BTN_A)) {
+                    Nei_Save()->medallionAppearance =
+                        MedallionAppearance_ToggleQuestPoint(Nei_Save()->medallionAppearance, sp216, true);
+                    input->press.button &= ~BTN_A;
+                    Audio_PlaySoundGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                           &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                }
                 Sw97_TryEquipMedallion(play, input);
                 // Spiritual stones: A toggles passive buff, C/DPad equips for warp use.
                 SpiritualStone_TryToggleAtCursor(play, input);
@@ -474,7 +484,11 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
 
         if (CHECK_QUEST_ITEM(sp218)) {
             gDPPipeSync(POLY_OPA_DISP++);
-            gDPSetEnvColor(POLY_OPA_DISP++, D_8082A0D8[sp218], D_8082A0E4[sp218], D_8082A0F0[sp218], 0);
+            if (Nei_Save()->medallionAppearance == MedallionAppearance_FromQuestPoint(sp218)) {
+                gDPSetEnvColor(POLY_OPA_DISP++, 255, 230, 120, 0);
+            } else {
+                gDPSetEnvColor(POLY_OPA_DISP++, D_8082A0D8[sp218], D_8082A0E4[sp218], D_8082A0F0[sp218], 0);
+            }
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->questVtx[sp21A], 4, 0);
 
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);

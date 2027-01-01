@@ -29,6 +29,8 @@
 #include "macros.h"
 #include "functions.h"
 #include "variables.h"
+#include "../../../combo/actors/PlayerFlexSkin.h"
+#include "../../../combo/actors/GerudoPoc14Blade.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "mods/transformation_masks/gerudo_form.h"
 #include "mods/transformation_masks/assets/mm_asset_loader.h"
@@ -763,16 +765,41 @@ static const char sZoraMouthClosed[] = "__OTR__objects/object_link_zora/gLinkZor
 // raw pixels lose the HD resource's RGBA32 flags and scale metadata.
 // Segmented texture resolution reserves the low pointer bit, so each path
 // starts at an even address.
-alignas(2) static const char sGerudoEyeTextures[2][3][128] = {
+alignas(2) static const char sGerudoEyeTextures[2][8][128] = {
     {
         "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesOpenTex",
         "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesHalfTex",
         "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesClosedfTex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesRollLeftTex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesRollRightTex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesShockTex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesUnk1Tex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildEyesUnk2Tex",
     },
     {
         "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesOpenTex",
         "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesHalfTex",
         "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesClosedfTex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesRollLeftTex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesRollRightTex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesShockTex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesUnk1Tex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultEyesUnk2Tex",
+    },
+};
+
+alignas(2) static const char sGerudoMouthTextures[2][4][128] = {
+    {
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildMouth1Tex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildMouth2Tex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildMouth3Tex",
+        "__OTR__objects/forms/gerudo/object_link_child/gLinkChildMouth4Tex",
+    },
+    {
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultMouth1Tex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultMouth2Tex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultMouth3Tex",
+        "__OTR__objects/forms/gerudo/object_link_boy/gLinkAdultMouth4Tex",
     },
 };
 
@@ -15365,7 +15392,10 @@ static s32 MmForm_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, 
                 // skeleton/joints come out higher than the actor matrix expects,
                 // so we compress to ~Child-Link proportions (40/56 ≈ 0.71). This
                 // mirrors how Deku's 0.3f scale brings the small body down to ground.
-                if (form == MM_PLAYER_FORM_GERUDO && LINK_IS_CHILD) {
+                const bool poc14 =
+                    form == MM_PLAYER_FORM_GERUDO &&
+                    PlayerFlexSkin_IsGerudoPoc14(gFormState.formSkelAnime.skeleton, gFormState.formDListCount);
+                if (form == MM_PLAYER_FORM_GERUDO && LINK_IS_CHILD && !poc14) {
                     scale = 0.71f;
                 }
                 // Gerudo hovers a little in EVERY pose: her rig's legs do not reach as far
@@ -15374,7 +15404,7 @@ static s32 MmForm_OverrideLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, 
                 // OOT's, is positioned through it — so she is dropped by a fixed amount
                 // here instead of per-clip. Model units: the player matrix is 0.01, so 100
                 // of these is one world unit. Skijer's NEI
-                if (form == MM_PLAYER_FORM_GERUDO) {
+                if (form == MM_PLAYER_FORM_GERUDO && !poc14) {
                     pos->y -= GERUDO_ROOT_DROP;
                 }
                 // Rito is the mirror case: its rig IS OOT's child skeleton (same
@@ -16563,6 +16593,14 @@ static void MmForm_PostLimbDraw(PlayState* play, s32 limbIndex, Gfx** dList, Vec
             Matrix_MultVec3f(&D_801260A4[0], &swordBases[0]);
             Matrix_MultVec3f(&D_801260A4[1], &swordBases[1]);
             Matrix_MultVec3f(&D_801260A4[2], &swordBases[2]);
+            if (PlayerFlexSkin_IsGerudoPoc14(gFormState.formSkelAnime.skeleton, gFormState.formDListCount)) {
+                Vec3f tipLocal, baseLocal;
+                GerudoPoc14_BladePoints(LINK_IS_ADULT, limbIndex == PLAYER_LIMB_R_HAND, &tipLocal, &baseLocal);
+                for (int i = 0; i < 3; ++i) {
+                    Matrix_MultVec3f(&tipLocal, &swordTips[i]);
+                    Matrix_MultVec3f(&baseLocal, &swordBases[i]);
+                }
+            }
 
             if (limbIndex == PLAYER_LIMB_L_HAND) {
                 // L trail + meleeWeaponInfo[0] (OOT's wall probe reads this one).
@@ -18321,7 +18359,11 @@ TransformMaskId MmForm_GetMaskType(s32 item) {
         // is OFF, falls through to TRANSFORM_MASK_NONE so the mask stays a
         // cosmetic OOT mask (vanilla behavior — gerudo NPC friendliness only).
         case ITEM_MASK_GERUDO:
-            result = CVarGetInteger("gMods.GerudoMaskTransform", 0) ? TRANSFORM_MASK_GERUDO : TRANSFORM_MASK_NONE;
+            result =
+                CVarGetInteger("gMods.GerudoMaskTransform", 0) &&
+                        (CVarGetInteger("gMods.GerudoMoveset", 1) || MmForm_GetCurrentForm() == MM_PLAYER_FORM_GERUDO)
+                    ? TRANSFORM_MASK_GERUDO
+                    : TRANSFORM_MASK_NONE;
             break;
         // Rito Mask: full transformation (cutscene + flash + form state) into the
         // Link-rigged rito body in soh.o2r. Everything else stays vanilla Link, the
@@ -18976,8 +19018,18 @@ void MmForm_Draw(PlayState* play, Player* player) {
                 eyeIdx = 0;
 
             if (form == MM_PLAYER_FORM_GERUDO) {
-                const char* eyePath = sGerudoEyeTextures[LINK_IS_ADULT ? 1 : 0][eyeIdx < 3 ? eyeIdx : 0];
-                gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)eyePath);
+                const s32 age = LINK_IS_ADULT ? 1 : 0;
+                s32 eyes = eyeIdx < 3 ? eyeIdx : 0;
+                if (PlayerFlexSkin_IsGerudoPoc14(gFormState.formSkelAnime.skeleton, gFormState.formDListCount)) {
+                    const s32 face = player->skelAnime.jointTable[22].x;
+                    const s32 authoredEye = (face & 0xF) - 1;
+                    const s32 authoredMouth = (face >> 4) - 1;
+                    if (authoredEye >= 0 && authoredEye < 8)
+                        eyes = authoredEye;
+                    const s32 mouth = authoredMouth >= 0 && authoredMouth < 4 ? authoredMouth : 0;
+                    gSPSegment(POLY_OPA_DISP++, 0x09, (uintptr_t)sGerudoMouthTextures[age][mouth]);
+                }
+                gSPSegment(POLY_OPA_DISP++, 0x08, (uintptr_t)sGerudoEyeTextures[age][eyes]);
             } else {
                 const char* customEye = MmForm_ResolveCustomBlinkEye(form, eyeIdx);
                 if (customEye != NULL) {
@@ -19356,9 +19408,16 @@ void MmForm_Draw(PlayState* play, Player* player) {
                 Matrix_Push();
                 Matrix_RotateY(BINANG_TO_RAD((s16)gFormState.dekuSpinRotAccum), MTXMODE_APPLY);
             }
-            SkelAnime_DrawFlexOpa(play, gFormState.formSkelAnime.skeleton, gFormState.formSkelAnime.jointTable,
-                                  gFormState.formDListCount, MmForm_OverrideLimbDraw, MmForm_PostLimbDraw,
-                                  &player->actor);
+            if (gFormState.currentForm == MM_PLAYER_FORM_GERUDO &&
+                PlayerFlexSkin_IsGerudoPoc14(gFormState.formSkelAnime.skeleton, gFormState.formDListCount)) {
+                SkelAnime_DrawFlexLodWithXlu(play, gFormState.formSkelAnime.skeleton,
+                                             gFormState.formSkelAnime.jointTable, gFormState.formDListCount,
+                                             MmForm_OverrideLimbDraw, MmForm_PostLimbDraw, &player->actor, 0);
+            } else {
+                SkelAnime_DrawFlexOpa(play, gFormState.formSkelAnime.skeleton, gFormState.formSkelAnime.jointTable,
+                                      gFormState.formDListCount, MmForm_OverrideLimbDraw, MmForm_PostLimbDraw,
+                                      &player->actor);
+            }
             if (isDekuSpinning) {
                 Matrix_Pop();
             }

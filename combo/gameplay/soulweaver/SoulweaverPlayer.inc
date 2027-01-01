@@ -66,7 +66,8 @@ static void SoulweaverReset(Player* p) {
 static int SoulweaverUseItem(PlayState* play, Player* p, s32 item) {
     if (p != GET_PLAYER(play) || !HydroEnabled() || (play->state.input[0].cur.button&BTN_L)) return 0;
     if (item != ITEM_MEDALLION_SPIRIT) {
-        if (item != ITEM_NONE && SoulweaverActive(p)) SoulweaverReset(p);
+        if (sMedallionExplicitItemUse && item != ITEM_NONE && SoulweaverActive(p))
+            SoulweaverReset(p);
         return 0;
     }
     if (SoulweaverActive(p)) { Player_PlaySfx(p,NA_SE_OC_SECRET_WARP_OUT); SoulweaverReset(p); return 1; }

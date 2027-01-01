@@ -38,6 +38,7 @@ typedef struct CustomFormProps {
 } CustomFormProps;
 
 s32 CustomForms_ActiveForm(void);
+u8 CustomForms_GerudoMovesetActive(Player* player);
 const char* CustomForms_BasePath(void);
 void CustomForms_Toggle(s32 formId);
 void CustomForms_Deactivate(void);
@@ -45,6 +46,7 @@ const CustomFormProps* CustomForms_Props(void);
 
 // Placement of the animation root (soh MmForm_OverrideLimbDraw root branch): drop BEFORE the scale
 // (Gerudo 200), multiply (Keaton 0.335 adult / 0.476 child, Gerudo child 0.71), drop AFTER (Keaton 500).
+u8 CustomForms_GerudoPoc14(void);
 f32 CustomForms_RootScale(void);
 f32 CustomForms_RootDropBefore(void);
 f32 CustomForms_RootDropAfter(void);

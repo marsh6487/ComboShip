@@ -220,6 +220,8 @@ static void HydroBeginInput(PlayState* play, Player* p);
 static void HydroEndInput(PlayState* play, Player* p);
 static void HydroFootstep(Player* p, int heavy);
 static int MedallionCosmeticAppearance(PlayState* play, Player* p);
+// Only the native button dispatcher may intentionally exit a medallion form.
+static u8 sMedallionExplicitItemUse;
 static int MedallionCosmeticWaterSteps(Player* p);
 static void HydroDraw(PlayState* play, Player* p, int localBody);
 u8 Hydromancer_IsActive(Player* p);
@@ -4433,7 +4435,10 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
 
     if (((this->actor.id == ACTOR_PLAYER) && (this->itemAction >= PLAYER_IA_FISHING_ROD)) &&
         !(((Player_GetHeldBButtonSword(this) == PLAYER_B_SWORD_NONE) || (gSaveContext.jinxTimer == 0)) &&
-          (Player_ItemIsInUse(this, (IREG(1) != 0) ? ITEM_FISHING_ROD : Inventory_GetBtnBItem(play)) ||
+          (Player_ItemIsInUse(this, (IREG(1) != 0) ? ITEM_FISHING_ROD
+                                    : CustomForms_GerudoMovesetActive(this)
+                                        ? Player_GetItemOnButton(play, this, EQUIP_SLOT_B)
+                                        : Inventory_GetBtnBItem(play)) ||
            // #region 2S2H [Dpad]
            (CVarGetInteger("gEnhancements.Dpad.DpadEquips", 0) &&
             (Player_ItemIsInUse(this, DPAD_BTN_ITEM(EQUIP_SLOT_D_RIGHT)) ||
@@ -4542,7 +4547,9 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
             }
         } else {
             this->heldItemButton = i;
+            sMedallionExplicitItemUse = 1;
             Player_UseItem(play, this, item);
+            sMedallionExplicitItemUse = 0;
         }
     }
 }
