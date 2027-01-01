@@ -153,6 +153,9 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
             names.insert(0, "RestoreShadowTextures")
         elif "RestoreShadowEyeTextures(" in source:
             names.insert(0, "RestoreShadowEyeTextures")
+        if "const bool captureWorld =" in source:
+            names += ["Interpreter::SelectToonLight", "Interpreter::GfxSpVertex", "gfx_set_toon_key_handler_custom"]
+            generated = "namespace Ship::Math { using std::clamp; }\n#define GFX_HAS_WORLD_CAPTURE_TEST 1\n" + generated
         generated += "\n".join(function(source, name) for name in names)
         generated += source[source.index("class UcodeHandler {"):source.index("static constexpr UcodeHandler rdpHandlers")]
         generated += "\n}\n"

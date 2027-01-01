@@ -1727,6 +1727,18 @@ static void FieldGrass_Begin(PlayState* play, GraphicsContext* gfxCtx) {
         brightness |= FIELD_GRASS_LIVING_FOREST;
     }
     gSPFieldGrass(POLY_OPA_DISP++, 5, brightness, (distant >= 0 && distant <= 2) ? distant : 1);
+    const u16 rooms = (u8)play->roomCtx.curRoom.num | ((u16)(u8)play->roomCtx.prevRoom.num << 8);
+    const u32 environment = (u8)gSaveContext.sceneLayer | ((u32)(u8)gSaveContext.linkAge << 8) |
+                            (gSaveContext.nightFlag ? 1u << 16 : 0) | (play->envCtx.unk_EE[1] ? 1u << 17 : 0) |
+                            (play->envCtx.unk_EE[2] ? 1u << 18 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_RAISED_LAKE_HYLIA_WATER) ? 1u << 19 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_DRAINED_WELL_IN_KAKARIKO) ? 1u << 20 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_BONGO_BONGO_ESCAPED_FROM_WELL) ? 1u << 21 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_USED_FOREST_TEMPLE_BLUE_WARP) ? 1u << 22 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_USED_FIRE_TEMPLE_BLUE_WARP) ? 1u << 23 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_USED_WATER_TEMPLE_BLUE_WARP) ? 1u << 24 : 0) |
+                            (Flags_GetEventChkInf(EVENTCHKINF_USED_DEKU_TREE_BLUE_WARP) ? 1u << 25 : 0);
+    gSPFieldGrass(POLY_OPA_DISP++, FIELD_GRASS_CONTEXT, rooms, environment);
     FieldGrass_GrottoMouths(play, &POLY_OPA_DISP);
     CLOSE_DISPS(gfxCtx);
 }

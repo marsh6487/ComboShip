@@ -2764,6 +2764,8 @@ u32 D_80116068[ACTORCAT_MAX] = {
     PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_IN_ITEM_CS,
 };
 
+void DynaPoly_SetInteractionContext(DynaCollisionContext* dyna);
+
 void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
     FrameTimingSpan updateAllSpan = FrameTiming_BeginSpan();
     uint64_t actorsVisited = 0;
@@ -2818,6 +2820,7 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
         sp74 = player->talkActor;
     }
 
+    DynaPoly_SetInteractionContext(&play->colCtx.dyna);
     for (i = 0; i < ARRAY_COUNT(actorCtx->actorLists); i++, sp80++) {
         unkCondition = (*sp80 & player->stateFlags1);
 
@@ -2939,6 +2942,8 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
             DynaPoly_Setup(play, &play->colCtx.dyna);
         }
     }
+
+    DynaPoly_SetInteractionContext(NULL);
 
     actor = player->focusActor;
 
@@ -3404,11 +3409,6 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
                     continue;
                 }
                 actorsVisited++;
-                char* actorName = ActorDB_Retrieve(actor->id)->name;
-
-                gDPNoOpString(POLY_OPA_DISP++, actorName, i);
-                gDPNoOpString(POLY_XLU_DISP++, actorName, i);
-
                 HREG(66) = i;
 
                 if ((HREG(64) != 1) || ((HREG(65) != -1) && (HREG(65) != HREG(66))) || (HREG(68) == 0)) {
@@ -3461,6 +3461,10 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
                     if ((actor->init == NULL) && (actor->draw != NULL) &&
                         ((actor->flags & (ACTOR_FLAG_DRAW_CULLING_DISABLED | ACTOR_FLAG_INSIDE_CULLING_VOLUME)) ||
                          shipShouldDraw)) {
+                        // Avoid a database lookup and two display-list markers for non-drawing actors.
+                        char* actorName = ActorDB_Retrieve(actor->id)->name;
+                        gDPNoOpString(POLY_OPA_DISP++, actorName, i);
+                        gDPNoOpString(POLY_XLU_DISP++, actorName, i);
                         // #endregion
                         if ((actor->flags & ACTOR_FLAG_REACT_TO_LENS) &&
                             ((play->roomCtx.curRoom.lensMode == LENS_MODE_HIDE_ACTORS) || play->actorCtx.lensActive ||

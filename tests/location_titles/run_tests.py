@@ -93,7 +93,17 @@ HARNESS = r"""
 Save gSaveContext;
 f32 sNESFontWidths[160];
 static int option, nativeAsset, altAsset, altEnabled, fontAsset, missingGlyph, fontProbes, nativeFontAsset, builtinAsset;
-int CVarGetInteger(const char* key, int def) { (void)key; (void)def; return option; }
+static int layoutX, layoutY;
+int CVarGetInteger(const char* key, int def) {
+    if (!strcmp(key, "gEnhancements.Graphics.OotLocationTitleCards")) return option;
+    if (!strcmp(key, MM_MAP_TITLE_X)) return layoutX;
+    if (!strcmp(key, MM_MAP_TITLE_Y)) return layoutY;
+    return def;
+}
+void MmHudLayout_Record(HudLayoutId id, float x, float y, float w, float h) {
+    assert(id == HUD_LAYOUT_MAP_TITLE && w > 0 && h > 0);
+    (void)x; (void)y;
+}
 int OotLocationTitle_HasTexture(const char* p) {
     if (strstr(p,"custom/oot_location_titles/v1/")) return builtinAsset;
     assert(strstr(p,"custom/mm_location_titles/"));
@@ -122,6 +132,7 @@ static void init(const char* text) {
     // excluding it from the reported glyph/control-stream length.
     p.msgCtx.decodedTextLen=strlen(text);
     p.msgCtx.decodedBuffer.schar[p.msgCtx.decodedTextLen]=MESSAGE_END;
+    layoutX=layoutY=0;
     option=1; nativeAsset=altAsset=altEnabled=fontAsset=fontProbes=nativeFontAsset=builtinAsset=0; missingGlyph=-1;
     memset(&p.actorCtx.titleCtx, 0x42, sizeof(p.actorCtx.titleCtx));
     OotLocationTitle_Reset();
@@ -455,6 +466,16 @@ def main():
         }}
     }}
     assert(cards==1 && rectangles==1); // halo is baked, never drawn five times
+    layoutX=13; layoutY=-19;
+    n=draw(); rectangles=0;
+    for(int i=0;i<n;++i) {{
+        if(commands[i].kind==4) {{
+            ++rectangles;
+            assert(commands[i].a==53*4 && commands[i].b==89*4);
+            assert(commands[i].c==293*4-4 && commands[i].d==113*4-1);
+        }}
+    }}
+    assert(rectangles==1);
 ''')
         cases.append('''
     init("AB"); builtinAsset=nativeAsset=1; OotLocationTitle_Begin(&p);
@@ -464,7 +485,7 @@ def main():
         (tmp / "test.c").write_text(source + "\n" + function(actor, "TitleCard_Update") + "\n" + harness)
         binary = tmp / "test"
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        "-Wno-unused-parameter", "-fsanitize=address,undefined", "-I", str(tmp),
+                        "-Wno-unused-parameter", "-fsanitize=address,undefined", "-I", str(tmp), "-I", str(ROOT / "combo"),
                         str(tmp / "test.c"), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True, env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0"})
         check_resources(tmp, (ROOT / "mm/2s2h/Enhancements/Graphics/OotLocationTitleResources.cpp").read_text())
@@ -533,3 +554,4 @@ def check_resources(tmp, source):
 
 if __name__ == "__main__":
     main()
+    subprocess.run(["python3", str(ROOT / "tests/location_titles/layout_test.py")], check=True)

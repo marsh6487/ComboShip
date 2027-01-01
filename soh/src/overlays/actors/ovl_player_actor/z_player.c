@@ -315,6 +315,12 @@ static void HydroFootstep(Player* p, int heavy);
 static int MedallionCosmeticAppearance(PlayState* play, Player* p);
 // Only the native button dispatcher may intentionally exit a medallion form.
 static u8 sMedallionExplicitItemUse;
+static int FormChoice_Request(PlayState* play, Player* p, s32 item);
+static void FormChoice_BeginTick(PlayState* play, Player* p);
+static void FormChoice_FilterPad(PlayState* play, Player* p, Input* input);
+static void FormChoice_EndTick(PlayState* play, Player* p);
+static void FormChoice_Release(PlayState* play, Player* p, int close);
+
 static int MedallionCosmeticWaterSteps(Player* p);
 static void HydroDraw(PlayState* play, Player* p, int localBody);
 u8 Hydromancer_IsActive(Player* p);
@@ -3171,7 +3177,9 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
             // Returns 0 to fall through to normal OOT item use.
             else if (!TransformMasks_HandleFormItemUse(play, this, item)) {
                 sMedallionExplicitItemUse = 1;
-                Player_UseItem(play, this, item);
+                if (!FormChoice_Request(play, this, item)) {
+                    Player_UseItem(play, this, item);
+                }
                 sMedallionExplicitItemUse = 0;
             }
         }
@@ -14819,6 +14827,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
     s32 pad;
     Input input;
 
+    FormChoice_BeginTick(play, this);
     HydroBeginInput(play, this);
     LuminaryBeginInput(play, this);
     SoulweaverBeginInput(play, this);
@@ -15019,6 +15028,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
         // input passed into Player_UpdateCommon, which consumes the result this frame.
         GameInteractor_Should(VB_SM64_PLAYER_PRE_UPDATE_COMMON, true, play, this, &input);
 
+        FormChoice_FilterPad(play, this, &input);
         Player_UpdateCommon(this, play, &input);
 
         // SM64 MARIO: Generate animation/mesh at Link's position (visual only).
@@ -15232,6 +15242,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
     SoulweaverEndInput(play, this);
     LuminaryEndInput(play, this);
     HydroEndInput(play, this);
+    FormChoice_EndTick(play, this);
 }
 
 typedef struct BunnyEarKinematics {
@@ -15751,6 +15762,7 @@ void Player_Destroy(Actor* thisx, PlayState* play) {
     Player* this = (Player*)thisx;
 
     if (this == GET_PLAYER(play)) {
+        FormChoice_Release(play, this, 0);
         GustJar_StopSfx();
         Beetle_ResetTransient(this, play);
         Whip_ResetTransient(this, play);
@@ -20221,4 +20233,5 @@ static Actor* NightstalkerNativeTarget(Player* p) {
 #include "combo/gameplay/nightstalker/NightstalkerPlayer.inc"
 #include "combo/gameplay/pyreborn/PyrebornPlayer.inc"
 #include "combo/gameplay/medallion/MedallionCosmeticPlayer.inc"
+#include "combo/gameplay/medallion/FormChoicePlayer.inc"
 #include "combo/render/MedallionLighting.h"

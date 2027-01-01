@@ -140,6 +140,32 @@ inline Layers Sample(int profile, uint32_t frame, const Basis& camera = {},
             NeiGi::Band(layers.energy, dir * 3, dir * (12 * pulse), .5f * pulse, color.edge, hot, camera, 100);
         }
     }
+    // R4 receipt accents: a forged hot ridge, faceted frost, and the
+    // golden sun mount. Keep the selected arrow model and native tip position.
+    const Point axis = NeiGi::Unit(Point{ 15.f, 18.f, 0.f });
+    const Point side = NeiGi::Unit(NeiGi::Cross(axis, { 0, 0, 1 }));
+    if (profile == 1) {
+        for (int edge = -1; edge <= 1; edge += 2) {
+            const Point a = axis * -9.f;
+            const Point b = axis * 7.f + side * (edge * 5.f);
+            NeiGi::Band(layers.energy, a, b, .75f, color.edge, hot, camera, 210);
+            NeiGi::Band(layers.energy, b, axis * 2.f, .45f, color.edge, hot, camera, 170);
+        }
+    } else if (profile == 2) {
+        for (int edge = -1; edge <= 1; ++edge)
+            NeiGi::IceCrystal(layers.energy, side * (edge * 3.5f) + axis * (edge ? 2.f : -1.f),
+                              axis * -1.f + side * (edge * .55f), edge ? 9.f : 17.f,
+                              edge ? 1.9f : 3.2f, .2f + edge * .5f, 220, camera);
+    } else {
+        const auto center = axis * 4.f + camera.forward * 4.f;
+        for (int j = 0; j < 12; ++j) {
+            const float a = NeiGi::Tau * j / 12, b = NeiGi::Tau * (j + 1) / 12;
+            auto p = [&](float angle, float r) { return center + side * (r * std::cos(angle)) +
+                                                        axis * (r * std::sin(angle)); };
+            NeiGi::Band(layers.energy, p(a, 7), p(b, 7), .55f, color.edge, hot, camera, 230);
+            NeiGi::Band(layers.energy, p(a, 7), p(a, j % 2 ? 9.f : 11.f), .38f, color.edge, hot, camera, 205);
+        }
+    }
     // The accepted veil artwork is monochrome. Vertex color gives it a hot
     // center and elemental edge, including live primary/secondary picker edits.
     for (size_t i = 0; i < layers.veil.count; ++i) {

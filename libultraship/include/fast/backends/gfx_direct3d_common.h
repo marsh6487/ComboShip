@@ -23,7 +23,7 @@ static_assert(sizeof(PerFrameCB) == 16, "PerFrameCB must match HLSL register pac
 
 // SOH [Enhancement] Toon lighting: the per-object dominant light + frame-global ramp shape. Kept in
 // its own constant buffer (register b3) rather than PerFrameCB so that buffer stays purely frame-global;
-// this one is re-uploaded per toon draw. The padding keeps each float3 on a 16-byte boundary so the
+// upload only when the packed data changes. The padding keeps each float3 on a 16-byte boundary so the
 // layout matches the HLSL cbuffer packing rules. Total size 64 bytes (multiple of 16).
 struct PerToonCB {
     float toon_light_dir[3];
@@ -68,6 +68,9 @@ struct TextureData {
 };
 
 struct FramebufferDX11 {
+    // The two optional scaled decal modes are a function of render target height.
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> scaledDecal[2];
+    uint32_t decalHeight = 0;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> render_target_view;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depth_stencil_view;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> depth_stencil_srv;
@@ -179,7 +182,6 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
         Microsoft::WRL::ComPtr<ID3D11SamplerState> border, wrap;
         Microsoft::WRL::ComPtr<ID3D11BlendState> alpha;
         Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth, noDepth;
-        Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster;
         UINT width = 0, height = 0;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
         bool msaa = false, failed = false, fogFailed = false, skyFailed = false;
@@ -213,7 +215,18 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
 
     uint32_t mMsaaNumQualityLevels[D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT];
 
-    Microsoft::WRL::ComPtr<ID3D11RasterizerState> mRasterizerState;
+    enum RasterPreset { Solid, Decal, CullFront, CullBack, Wire, Field, FieldMSAA, RasterCount };
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> mRasterizerStates[RasterCount];
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> mBoundRasterizer;
+    int mDecalMode = 0;
+    void InitRasterizers();
+    void PrepareScaledDecals(FramebufferDX11& fb, uint32_t height);
+    // Filter (point/linear) and the resolved U/V wrap, mirror or clamp modes.
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> mSamplerPool[2][3][3];
+    bool mSamplerBound[SHADER_MAX_TEXTURES] = {};
+    bool mMedallionSamplersBound = false;
+    bool mToonUploaded = false;
+    bool mTextureInfoUploaded = false;
     // Cache includes depth test/write, decal compare and the stencil mode.
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> mDepthStencilStates[64];
     int mLastStencilMode = -1;
@@ -238,7 +251,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
 #endif
 
     PerFrameCB mPerFrameCbData;
-    PerDrawCB mPerDrawCbData;
+    PerDrawCB mPerDrawCbData{};
     PerPrimDepthCB mPerPrimDepthCbData;
     PerToonCB mPerToonCbData{};
 

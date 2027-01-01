@@ -222,6 +222,12 @@ static void HydroFootstep(Player* p, int heavy);
 static int MedallionCosmeticAppearance(PlayState* play, Player* p);
 // Only the native button dispatcher may intentionally exit a medallion form.
 static u8 sMedallionExplicitItemUse;
+static int FormChoice_Request(PlayState* play, Player* p, s32 item);
+static void FormChoice_BeginTick(PlayState* play, Player* p);
+static void FormChoice_FilterPad(PlayState* play, Player* p, Input* input);
+static void FormChoice_EndTick(PlayState* play, Player* p);
+static void FormChoice_Release(PlayState* play, Player* p, int close);
+
 static int MedallionCosmeticWaterSteps(Player* p);
 static void HydroDraw(PlayState* play, Player* p, int localBody);
 u8 Hydromancer_IsActive(Player* p);
@@ -4548,7 +4554,9 @@ void Player_ProcessItemButtons(Player* this, PlayState* play) {
         } else {
             this->heldItemButton = i;
             sMedallionExplicitItemUse = 1;
-            Player_UseItem(play, this, item);
+            if (!FormChoice_Request(play, this, item)) {
+                Player_UseItem(play, this, item);
+            }
             sMedallionExplicitItemUse = 0;
         }
     }
@@ -14975,6 +14983,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
     u16 pikachuAttackPress = 0;
     s32 pad2;
 
+    FormChoice_BeginTick(play, this);
     HydroBeginInput(play, this);
     LuminaryBeginInput(play, this);
     SoulweaverBeginInput(play, this);
@@ -15144,6 +15153,7 @@ void Player_Update(Actor* thisx, PlayState* play) {
     CustomForms_FilterInput(this, &input);
     pikachuAttackPress = PikachuForm_FilterInput(play, this, &input);
 
+    FormChoice_FilterPad(play, this, &input);
     Player_UpdateCommon(this, play, &input);
     Player_UpdateCouplesMask(this, play);
 
@@ -15211,6 +15221,7 @@ skipUpdate:
     SoulweaverEndInput(play, this);
     LuminaryEndInput(play, this);
     HydroEndInput(play, this);
+    FormChoice_EndTick(play, this);
 }
 
 #define LINK_RAG_DOLL_HOST_MM
@@ -15913,6 +15924,7 @@ void Player_Destroy(Actor* thisx, PlayState* play) {
     HydroReset((Player*)thisx);
     Player* this = (Player*)thisx;
     if (this == GET_PLAYER(play)) {
+        FormChoice_Release(play, this, 0);
         WolfLinkHost_Destroy(play, this);
         PikachuForm_Destroy(play);
         CustomItems_ResetTransientTools(this, play);
@@ -24387,5 +24399,6 @@ static Actor* NightstalkerNativeTarget(Player* p) {
 #include "combo/gameplay/nightstalker/NightstalkerPlayer.inc"
 #include "combo/gameplay/pyreborn/PyrebornPlayer.inc"
 #include "combo/gameplay/medallion/MedallionCosmeticPlayer.inc"
+#include "combo/gameplay/medallion/FormChoicePlayer.inc"
 #include "combo/render/MedallionLighting.h"
 #undef HYDRO_HOST_MM

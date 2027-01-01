@@ -8,6 +8,7 @@ from mm_draw_test import function
 
 ROOT=Path(__file__).resolve().parents[2]
 fixture=(ROOT/'tests/ui_visibility/mm_interface_fixture.c').read_text().split('/* PRODUCTION */')[0]
+fixture+='#include "hud/MMTitleCardLayout.h"\n'
 fixture+='Gfx* Gfx_SetupDL52_NoCD(Gfx* p) { return p+1; }\n'
 fixture+=function((ROOT/'mm/src/code/z_lib.c').read_text(),'Math_StepToS')
 actor=(ROOT/'mm/src/code/z_actor.c').read_text()

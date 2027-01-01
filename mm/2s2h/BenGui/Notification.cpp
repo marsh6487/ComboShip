@@ -57,7 +57,7 @@ void Window::Draw() {
             notifications, ComboNotification::Corner(CVarGetInteger("gNotifications.Position", 3), kind),
             CVarGetFloat("gNotifications.Size", 1.8f), CVarGetFloat("gNotifications.BgOpacity", .5f),
             UiVisibility_IsHidden(),
-            [&](const Options& n) { return ComboNotification::ResolveTexture(gui, n.icon, n.itemIcon, 1); }, image.min,
+            [&](const Options& n) { return ComboNotification::ResolveReceiptTexture(gui, n, 1); }, image.min,
             image.max, CVarGetInteger(ComboNotification::OffsetX(1, kind), 0),
             CVarGetInteger(ComboNotification::OffsetY(1, kind), 0), kind,
             CVarGetInteger(ComboNotification::kItemBannerCvar, 1) != 0,

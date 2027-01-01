@@ -106,9 +106,9 @@ static void Grass(int expected) {
     REQUIRE(result == expected);
     if (result) {
         MMFieldGrass_End(&cursor);
-        REQUIRE(cursor - commands == 8);
+        REQUIRE(cursor - commands == 9);
         REQUIRE(Field(commands[0]) == 20 && Lo(commands[0]) == 1 && commands[0].words.w1 == play.sceneId);
-        REQUIRE(Field(commands[1]) == 0 && Field(commands[7]) == 6);
+        REQUIRE(Field(commands[1]) == 0 && Field(commands[7]) == FIELD_GRASS_CONTEXT && Field(commands[8]) == 6);
     } else {
         REQUIRE(cursor == commands);
     }
@@ -147,12 +147,12 @@ static void GrottoMouthChecks(void) {
     list->length = 11;
     Gfx* cursor = commands;
     REQUIRE(MMFieldGrass_Begin(&play, &cursor));
-    REQUIRE(cursor - commands == 10);
-    for (int i = 7; i < 10; ++i) {
+    REQUIRE(cursor - commands == 11);
+    for (int i = 8; i < 11; ++i) {
         REQUIRE(Field(commands[i]) == 21 && (s16)Lo(commands[i]) == -125 && commands[i].words.w1 == 0xfff1005fu);
     }
     MMFieldGrass_End(&cursor);
-    REQUIRE(Field(commands[10]) == 6);
+    REQUIRE(Field(commands[11]) == 6);
     list->length = 40;
     // Reset previously filtered actors to exercise the hard packet limit.
     for (int i = 0; i < 40; ++i) {
@@ -165,7 +165,7 @@ static void GrottoMouthChecks(void) {
     }
     cursor = commands;
     REQUIRE(MMFieldGrass_Begin(&play, &cursor));
-    REQUIRE(cursor - commands == 7 + 32);
+    REQUIRE(cursor - commands == 8 + 32);
 }
 
 static int Water(int room) {
@@ -233,6 +233,20 @@ int main(void) {
     Step(1);
     Grass(1);
     REQUIRE(commands[6].words.w1 == 0 && commands[1].words.w1 == 0);
+    play.sceneId = SCENE_30GYOSON;
+    play.roomCtx.prevRoom.num = -1;
+    play.roomCtx.curRoom.num = 2;
+    gSaveContext.save.day = 3;
+    gSaveContext.save.isNight = 1;
+    Grass(1);
+    REQUIRE(Lo(commands[7]) == 0xff02 && (commands[7].words.w1 & 0x1ff00) == 0x10300);
+    u32 original = commands[7].words.w1;
+    WEEKEVENTREG(WEEKEVENTREG_CLEARED_GREAT_BAY_TEMPLE >> 8) ^= WEEKEVENTREG_CLEARED_GREAT_BAY_TEMPLE & 0xff;
+    Grass(1);
+    REQUIRE((original ^ commands[7].words.w1) == (1u << 21));
+    WEEKEVENTREG(WEEKEVENTREG_CLEARED_GREAT_BAY_TEMPLE >> 8) ^= WEEKEVENTREG_CLEARED_GREAT_BAY_TEMPLE & 0xff;
+    play.roomCtx.prevRoom.num = play.roomCtx.curRoom.num = 0;
+    gSaveContext.save.day = gSaveContext.save.isNight = 0;
     play.sceneId = SCENE_INSIDETOWER;
     Grass(0);
     play.sceneId = SCENE_00KEIKOKU;

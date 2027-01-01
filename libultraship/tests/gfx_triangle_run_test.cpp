@@ -3177,6 +3177,11 @@ static void fieldGrassTest() {
             command(1,0,60<<16);
             for (int j=2;j<=4;++j) command(j,-12,65536-150);
             command(5,205,distant);
+            if (mm) {
+                command(FIELD_GRASS_CONTEXT, 0xff03, 1u << 21);
+                require(g.mFieldGrass.hasCoverContext && g.mFieldGrass.coverContext.rooms == 0xff03 &&
+                        g.mFieldGrass.coverContext.environment == (1u << 21), "MM grass context dispatch");
+            }
             require(g.mFieldGrass.active && g.mFieldGrass.input.player.z<0, "signed world packet");
             texture->init->Path="redirected/field.png";
             g.GfxDpSetTextureImage(G_IM_FMT_RGBA,G_IM_SIZ_32b,64,path,0,loaded.raw_tex_metadata,nullptr);
@@ -3402,6 +3407,55 @@ static void fieldSkyDispatchTest() {
 }
 #endif
 
+#ifdef GFX_HAS_WORLD_CAPTURE_TEST
+static void worldCaptureTest() {
+    Fixture f;
+    auto& gfx = f.gfx;
+    auto& rsp = *gfx.mRsp;
+    rsp.modelview_matrix_stack_size = 1;
+    auto& mv = rsp.modelview_matrix_stack[0];
+    mv[0][0] = 2;
+    mv[1][1] = -1;
+    mv[2][2] = 3;
+    mv[3][0] = 4;
+    mv[3][1] = 5;
+    mv[3][2] = 6;
+    rsp.current_num_lights = 1;
+    F3DVtx v{};
+    v.v.ob[0] = 2;
+    v.v.ob[1] = 3;
+    v.v.ob[2] = -4;
+    for (int mask = 0; mask < 8; ++mask) {
+        rsp.geometry_mode = G_LIGHTING | ((mask & 1) ? G_LIGHTING_POSITIONAL : 0);
+        gfx.mFieldGrass.active = (mask & 2) != 0;
+        gfx.mRdp->toon = (mask & 4) != 0;
+        auto& dst = rsp.loaded_vertices[0];
+        dst.wx = dst.wy = dst.wz = 55;
+        gfx.GfxSpVertex(1, 0, &v);
+        require((mask & 6) ? dst.wx == 8 && dst.wy == 2 && dst.wz == -6
+                           : dst.wx == 55 && dst.wy == 55 && dst.wz == 55, "world capture scope/position");
+    }
+    F3DGfx cmd{};
+    F3DGfx* cursor = &cmd;
+    cmd.words.w0 = 0x4DFF7F00;
+    cmd.words.w1 = 0x1280FF;
+    gfx_set_toon_key_handler_custom(&gfx, &cursor);
+    require(rsp.toon_key_valid && rsp.lights_changed && rsp.toon_key_dir[0] == -1.f/127.f, "first key");
+    rsp.lights_changed = false;
+    gfx.mIndexedVertexMask = 1;
+    gfx_set_toon_key_handler_custom(&gfx, &cursor);
+    require(!rsp.lights_changed && gfx.mIndexedVertexMask == 1, "identical key retains batch");
+    rsp.lights_changed = true;
+    gfx_set_toon_key_handler_custom(&gfx, &cursor);
+    require(gfx.mIndexedVertexMask == 0, "ambient change separates batch");
+    gfx.mIndexedVertexMask = 1;
+    rsp.lights_changed = false;
+    cmd.words.w1 ^= 1;
+    gfx_set_toon_key_handler_custom(&gfx, &cursor);
+    require(rsp.lights_changed && gfx.mIndexedVertexMask == 0, "changed key separates batch");
+}
+#endif
+
 int main(int argc, char** argv) {
     bool reference = false, bench = false, indexBench = false;
     for (int i = 1; i < argc; ++i) {
@@ -3409,6 +3463,9 @@ int main(int argc, char** argv) {
         bench |= std::string(argv[i]) == "--benchmark";
         indexBench |= std::string(argv[i]) == "--index-benchmark";
     }
+#ifdef GFX_HAS_WORLD_CAPTURE_TEST
+    if (!reference) worldCaptureTest();
+#endif
     if (bench) { benchmark(); commandBenchmark(); return 0; }
     if (indexBench) { indexedBenchmark(); return 0; }
 #ifdef GFX_HAS_FIELD_GRASS

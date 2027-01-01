@@ -4,6 +4,7 @@
 #include "../../../combo/hud/CurrentSeasonHudControls.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/HudLayoutEditor.h"
+#include "../../../combo/hud/MMTitleCardLayout.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
 #include "gui/UiVisibility.h"
 #include <algorithm>
@@ -242,6 +243,16 @@ Rect ResolveLayoutRect(const HudEditorElement& element, Rect rect, bool keyStrip
 }
 
 std::optional<Element> DescribeLayoutElement(HudLayoutId id, const Rect* live) {
+    if (id == HUD_LAYOUT_MAP_TITLE || id == HUD_LAYOUT_BOSS_TITLE) {
+        const bool boss = id == HUD_LAYOUT_BOSS_TITLE;
+        const int dx = MmTitleCard_OffsetX(id), dy = MmTitleCard_OffsetY(id);
+        // Offer samples even when no title is currently visible. Both games'
+        // native coordinate system is centered at x=160.
+        const Rect sample = boss ? Rect{ 80.f + dx, 162.f + dy, 160.f, 32.f }
+                                 : Rect{ 40.f + dx, 108.f + dy, 240.f, 24.f };
+        return Element{ boss ? "Boss Title" : "Area Title", live ? *live : sample,
+                        Position{ MmTitleCard_XKey(id), MmTitleCard_YKey(id), nullptr, dx, dy, 0 } };
+    }
     const auto* sample = GetLayoutSample(id);
     if (!sample) {
         return std::nullopt;

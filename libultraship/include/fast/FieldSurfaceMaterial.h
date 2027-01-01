@@ -29,6 +29,10 @@
 // the wooded understory without changing the command count or distant mode.
 #define FIELD_GRASS_LIVING_FOREST 0x8000u
 
+// Optional after grass field 5. Low 16 bits hold current and fading room
+// numbers, one byte each. The payload carries native environment flags.
+#define FIELD_GRASS_CONTEXT 62u
+
 // Kokiri deposits its dirt-road decals in POLY_XLU, after opaque turf.
 // Suspend, reopen for road-only capture, and emit the meadow once, in order.
 #define FIELD_GRASS_WAIT_ROAD 43u

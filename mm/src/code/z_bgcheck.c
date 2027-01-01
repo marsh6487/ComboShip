@@ -4,6 +4,8 @@
 #include "vt.h"
 
 #include <stdio.h>
+#include <stdint.h>
+#include <string.h>
 #include "2s2h/BenPort.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -2707,6 +2709,33 @@ void DynaPoly_Alloc(PlayState* play, DynaCollisionContext* dyna) {
     DynaSSNodeList_Alloc(play, &dyna->polyNodes, dyna->polyNodesMax);
 }
 
+// The schedule can remove and respawn actors at the same address. Build a new
+// index after half-day setup, then account for registrations during this pass.
+// Entries encode slot + 1. Zero is empty and -1 requires an ordered scan.
+static DynaCollisionContext* sInteractionOwner;
+static s32 sInteractionSlots[512];
+
+static u32 DynaPoly_InteractionBucket(const Actor* actor) {
+    return ((u32)((uintptr_t)actor >> 3) * 2654435761u) >> 23;
+}
+
+static void DynaPoly_IndexInteraction(Actor* actor, s32 bgId) {
+    s32* slot = &sInteractionSlots[DynaPoly_InteractionBucket(actor)];
+    *slot = (*slot == 0) ? bgId + 1 : -1;
+}
+
+void DynaPoly_SetInteractionContext(DynaCollisionContext* dyna) {
+    sInteractionOwner = dyna;
+    if (dyna != NULL) {
+        memset(sInteractionSlots, 0, sizeof(sInteractionSlots));
+        for (s32 i = 0; i < BG_ACTOR_MAX; i++) {
+            if ((dyna->bgActorFlags[i] & BGACTOR_IN_USE) && dyna->bgActors[i].actor != NULL) {
+                DynaPoly_IndexInteraction(dyna->bgActors[i].actor, i);
+            }
+        }
+    }
+}
+
 /**
  * Set BgActor
  * original name: DynaPolyInfo_setActor
@@ -2728,6 +2757,9 @@ s32 DynaPoly_SetBgActor(PlayState* play, DynaCollisionContext* dyna, Actor* acto
     }
 
     BgActor_SetActor(&dyna->bgActors[bgId], actor, colHeader);
+    if (dyna == sInteractionOwner) {
+        DynaPoly_IndexInteraction(actor, bgId);
+    }
     dyna->bitFlag |= DYNAPOLY_INVALIDATE_LOOKUP;
 
     dyna->bgActorFlags[bgId] &= ~BGACTOR_1;
@@ -3092,6 +3124,22 @@ void DynaPoly_AddBgActorToLookup(PlayState* play, DynaCollisionContext* dyna, s3
 void DynaPoly_UnsetAllInteractFlags(PlayState* play, DynaCollisionContext* dyna, Actor* actor) {
     DynaPolyActor* dynaActor;
     s32 i;
+
+    // The live lookup rejects deleted slots. Never cache a collider, a
+    // transformation or the result of an interaction across actor updates.
+    if (dyna == sInteractionOwner && dyna == &play->colCtx.dyna) {
+        s32 slot = sInteractionSlots[DynaPoly_InteractionBucket(actor)];
+        if (slot == 0) {
+            return;
+        }
+        if (slot > 0) {
+            dynaActor = DynaPoly_GetActor(&play->colCtx, slot - 1);
+            if (dynaActor != NULL && &dynaActor->actor == actor) {
+                DynaPolyActor_UnsetAllInteractFlags(dynaActor);
+            }
+            return;
+        }
+    }
 
     for (i = 0; i < BG_ACTOR_MAX; i++) {
         if ((dyna->bgActorFlags[i] & BGACTOR_IN_USE)) {

@@ -154,6 +154,18 @@ int MMFieldGrass_Begin(PlayState* play, Gfx** cursor) {
         brightness |= FIELD_GRASS_LIVING_FOREST;
     }
     gSPFieldGrass((*cursor)++, 5, brightness, distant >= 0 && distant <= 2 ? distant : 1);
+    // The same room can change independently of its scene ID during a cycle.
+    // Sample flags once on the game thread. Interpolated replays consume this copy.
+    const u16 rooms = (u8)play->roomCtx.curRoom.num | ((u16)(u8)play->roomCtx.prevRoom.num << 8);
+    const u32 environment = (u8)gSaveContext.sceneLayer | ((u32)(u8)gSaveContext.save.day << 8) |
+                            (gSaveContext.save.isNight ? 1u << 16 : 0) |
+                            (play->envCtx.precipitation[PRECIP_RAIN_CUR] ? 1u << 17 : 0) |
+                            (play->envCtx.precipitation[PRECIP_SNOW_CUR] ? 1u << 18 : 0) |
+                            (CHECK_WEEKEVENTREG(WEEKEVENTREG_CLEARED_WOODFALL_TEMPLE) ? 1u << 19 : 0) |
+                            (CHECK_WEEKEVENTREG(WEEKEVENTREG_CLEARED_SNOWHEAD_TEMPLE) ? 1u << 20 : 0) |
+                            (CHECK_WEEKEVENTREG(WEEKEVENTREG_CLEARED_GREAT_BAY_TEMPLE) ? 1u << 21 : 0) |
+                            (CHECK_WEEKEVENTREG(WEEKEVENTREG_CLEARED_STONE_TOWER_TEMPLE) ? 1u << 22 : 0);
+    gSPFieldGrass((*cursor)++, FIELD_GRASS_CONTEXT, rooms, environment);
     GrottoMouths(play, cursor);
     return true;
 }

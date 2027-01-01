@@ -113,6 +113,7 @@ int main() {
             expectUse(ITEM_MASK_ZORA, TRANSFORM_MASK_ZORA, master && available);
             expectUse(ITEM_MM_MASK_GORON, TRANSFORM_MASK_GORON, master && available);
             expectUse(ITEM_MM_MASK_ZORA, TRANSFORM_MASK_ZORA, master && available);
+            expectUse(ITEM_MASK_GERUDO, TRANSFORM_MASK_GERUDO, true);
             // Both Keaton copies keep their independent existing opt-out.
             for (int keaton : {0, 1}) {
                 cvars["gMods.KeatonMaskTransform"] = keaton;

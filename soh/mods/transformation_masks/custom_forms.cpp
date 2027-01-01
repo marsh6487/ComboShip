@@ -399,6 +399,10 @@ static uint8_t OotMaskWheel_OwnsItem(s32 item, uint8_t allowVanillaMasks) {
                            static_cast<RandomizerInf>(RAND_INF_CHILD_TRADES_HAS_WEIRD_EGG + item - ITEM_WEIRD_EGG));
 }
 
+extern "C" u8 CustomForms_GerudoOwned(void) {
+    return OotMaskWheel_OwnsItem(ITEM_MASK_GERUDO, 0);
+}
+
 extern "C" uint8_t OotMaskWheel_Neighbor(int32_t direction, uint8_t allowVanillaMasks) {
     const int nativeCount = ITEM_MASK_TRUTH - ITEM_WEIRD_EGG + 1;
     const int count = nativeCount + 1;

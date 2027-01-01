@@ -62,6 +62,142 @@ static Result DrawField(int tier, int season, int distant, bool near, bool mm = 
     return result;
 }
 
+// Compare replay reuse with a fresh grid through invalidation, truncation,
+// reordered geometry, the cache size limit, and fallback to uncached scenes.
+static void CoverReplayTest() {
+    CoverGrid replay;
+    GroundGrid<24, 2, true> reference;
+    auto compare = [&]() {
+        for (int z = -4; z <= 4; ++z) {
+            for (int x = -5; x <= 6; ++x) {
+                assert(replay.CoverBands(x, z) == reference.CoverBands(x, z));
+                for (float y : { -1.f, 0.f, .25f, 1.f, 6.f }) {
+                    V p{ x + .1f, y, z + .1f };
+                    assert(replay.NearHeight(p, .22f) == reference.NearHeight(p, .22f));
+                }
+            }
+        }
+    };
+    auto run = [&](V eye, float height, int distance, int count, int change, bool cache) {
+        replay.Begin(eye, distance, height, cache);
+        reference.Begin(eye, distance, height);
+        for (int j = 0; j < count; ++j) {
+            int index = j == change ? 5 : j % 6;
+            float x = float(index - 3), y = index < 3 ? 0.f : 1.f;
+            V a{ x, y, -1 }, b{ x + .8f, y, -1 }, c{ x, y, 2 };
+            // Extra degenerate triangles count toward the cap without filling the grid.
+            if (j >= 6 && j < count - 1)
+                b = a;
+            replay.Add(a, b, c);
+            reference.Add(a, b, c);
+        }
+        compare();
+    };
+    for (bool cache : { true, false, true }) {
+        for (int n : { 6, 6, 2, 4, 0, 6, 16384, 16385, 3, 6 }) {
+            run({}, 0, 6, n, -1, cache);
+            run({}, 0, 6, n, 1, cache);
+        }
+        run({ -15, 0, 0 }, 0, 6, 6, -1, cache);
+        run({ -15, 0, 0 }, 0, 20, 6, -1, cache);
+        run({ -15, 0, 0 }, 1, 20, 6, -1, cache);
+    }
+}
+
+static void CoverRollbackTest() {
+    CoverGrid replay;
+    GroundGrid<24, 2, true> raw;
+    // Use the exact same acceleration origin for band comparisons. Also
+    // compare live queries against a fresh grid anchored on the moving player.
+    GroundGrid<24, 2, true> moving;
+    const CoverKey context{ 0x10037, 0xff00, 1u << 8, 0 };
+    float anchor = 0.f;
+    auto check = [&](float playerY, bool reuse, int count, int edited, bool saturated) {
+        assert(replay.Begin({}, 20, playerY, true, context) == reuse);
+        if (!reuse) anchor = playerY;
+        raw.Begin({}, 20, anchor);
+        moving.Begin({}, 20, playerY);
+        for (int i = 0; i < count; ++i) {
+            float x = float((i * 13) % 17 - 8);
+            float z = float((i * 7) % 13 - 6);
+            float y = i == edited ? 6.2f : ((i % 5) - 2) * .31f;
+            V a{ x, y, z }, b{ x + 3.f, y, z }, c{ x, y, z + 3.f };
+            if (saturated) {
+                a = { -30, y, -30 };
+                b = { 40, y, -30 };
+                c = { -30, y, 40 };
+            }
+            if (i % 13 == 3) b = a; // no cells appended
+            replay.Add(a, b, c);
+            raw.Add(a, b, c);
+            moving.Add(a, b, c);
+        }
+        if (saturated && count > 100) assert(raw.EntryCount() == 32768);
+        for (int z = -10; z <= 10; ++z) {
+            for (int x = -10; x <= 10; ++x) {
+                assert(replay.CoverBands(x, z) == raw.CoverBands(x, z));
+                for (float y : { -.62f, -.21f, 0.f, .21f, .62f, 6.2f }) {
+                    V point{ x + .11f, y, z + .13f };
+                    bool hit = replay.NearHeight(point, .22f);
+                    assert(hit == raw.NearHeight(point, .22f));
+                    assert(hit == moving.NearHeight(point, .22f));
+                    assert(!hit || replay.CanCover(replay.CoverBands(x, z), y));
+                }
+            }
+        }
+    };
+    check(0, false, 1200, -1, false);
+    check(.01f, true, 1200, 1198, false);
+    check(-.25f, true, 1199, 1198, false);
+    check(.25f, true, 1187, -1, false);
+    check(.26f, false, 1187, -1, false);
+    check(.26f, true, 150, -1, true);
+    check(.21f, true, 150, 98, true);
+    check(.21f, true, 52, -1, true);
+    check(.21f, true, 51, 48, true);
+    check(.21f, true, 105, 48, true);
+    check(.21f, true, 0, -1, false);
+    check(.21f, false, 3, -1, false);
+}
+
+static void CoverContextTest() {
+    Meadow m;
+    CoverGrid grid;
+    auto packet = [&](unsigned game, unsigned scene, unsigned rooms, unsigned env, unsigned season, bool hit) {
+        m.Command((20u << 16) | game, scene);
+        m.Command((14u << 2) | (season << 7), 123);
+        for (unsigned i = 1; i <= 5; ++i)
+            m.Command(i << 16, 0);
+        assert(!m.Command((FIELD_GRASS_CONTEXT << 16) | rooms, env));
+        assert(m.active && m.hasCoverContext);
+        assert(grid.Begin({}, 14, 0, true, m.coverContext) == hit);
+        grid.Add({ 0, 0, 0 }, { 1, 0, 0 }, { 0, 0, 1 });
+        assert(grid.NearHeight({ .1f, 0, .1f }, .1f));
+        assert(m.Command(6u << 16, 0));
+        assert(!m.hasCoverContext);
+    };
+    // Same scene number across games, then Great Bay, both Swamps and all five Clock Town districts.
+    packet(0, 0x37, 0xff00, 0, 0, false);
+    for (unsigned scene : { 0x37u, 0x38u, 0x45u, 0u, 0x6cu, 0x6du, 0x6eu, 0x6fu, 0x70u }) {
+        packet(1, scene, 0xff00, 0, 0, false);
+        packet(1, scene, 0xff00, 0, 0, true);
+        packet(1, scene, 0xff01, 0, 0, false);
+        packet(1, scene, 1, 0, 0, false);
+        packet(1, scene, 1, 0, 3, false);
+        for (unsigned bit : { 0u, 8u, 16u, 17u, 18u, 19u, 20u, 21u, 22u }) {
+            packet(1, scene, 1, 1u << bit, 3, false);
+            packet(1, scene, 1, 1u << bit, 3, true);
+            packet(1, scene, 1, 0, 3, false);
+        }
+        packet(1, scene, 0xff00, 0, 0, false);
+    }
+    assert(!m.Command(FIELD_GRASS_CONTEXT << 16, 0) && !m.hasCoverContext);
+    m.Command(0, 1);
+    for (unsigned i = 1; i <= 5; ++i)
+        m.Command(i << 16, 0);
+    assert(!m.Command(FIELD_GRASS_CONTEXT << 16, 0) && !m.hasCoverContext);
+}
+
 static void KokiriRoadTest() {
     assert(IsKokiriRoad("__OTR__@oot:alt/scenes/shared/spot04_scene/s04_01_road_01r_5400"));
     assert(!IsKokiriRoad("@mm:scenes/shared/spot04_scene/s04_01_road_01r_5400"));
@@ -241,9 +377,57 @@ static void CoverHeightTest() {
     std::puts("PASS paving mask, cross-tile edges, stacked levels and frame reset");
 }
 
+// A hot cache must produce the same ordered bytes as a fresh cache after
+// camera motion, terrain edits, tile aliasing and setting changes.
+static void PlantReplayTest() {
+    Meadow hot;
+    const Camera camera{ { 1, 0, 0 }, { 0, .98f, .2f }, { 0, -.2f, .98f }, .94f, .57f };
+    using Tri = std::array<Vertex, 3>;
+    static_assert(sizeof(Tri) == 18 * sizeof(float));
+    std::vector<Tri> cached, fresh;
+    for (int tick = 0; tick < 24; ++tick) {
+        Meadow cold;
+        const float x = tick % 6 == 4 ? 32.f : 0.f;
+        const float y = tick % 3 == 2 ? .17f : 0.f;
+        hot.settings = { 1 + (tick / 3) % 3, 12, tick / 6, tick % 6 == 5, .8f + .01f * tick, tick % 3 };
+        hot.input.tick = tick;
+        hot.input.eye = { x, 1.2f, -.4f };
+        hot.input.player = { x + .12f * (tick % 3), 0, 1 };
+        hot.input.feet[0] = hot.input.feet[1] = hot.input.player;
+        hot.trail.Push(hot.input);
+        cold.settings = hot.settings;
+        cold.input = hot.input;
+        cold.trail = hot.trail;
+        for (Meadow* m : { &hot, &cold }) {
+            m->BeginGround(m->input.eye);
+            const V a{ x - 9, 0, 0 }, b{ x + 9, 0, 0 }, c{ x + 9, y, 14 }, d{ x - 9, 0, 14 };
+            m->AddGround(a, b, c);
+            m->AddGround(a, c, d);
+            if (tick % 3 == 1) m->AddGround({ x - 3, .1f, 2 }, { x, .2f, 4 }, { x + 3, .1f, 2 });
+            if (tick & 1) m->AddKokiriRoad({ x - 1, 0, 1 }, { x + 1, 0, 1 }, { x, 0, 6 });
+        }
+        for (float f : { .33333334f, .6666667f, 1.f }) {
+            auto draw = [&](Meadow& m, std::vector<Tri>& out) {
+                out.clear();
+                const int count = m.Draw(camera, f, [&](Vertex a, Vertex b, Vertex c) { out.push_back({ a, b, c }); });
+                assert(count > 0 && size_t(count) == out.size());
+            };
+            draw(hot, cached);
+            draw(cold, fresh);
+            assert(fresh.size() == cached.size());
+            assert(std::memcmp(cached.data(), fresh.data(), cached.size() * sizeof(Tri)) == 0);
+        }
+    }
+    std::puts("PASS plant cache replay, edits, tile aliases, seasons, density, pause and fractional poses");
+}
+
 int main() {
+    PlantReplayTest();
     CoverHeightTest();
     ForestTest();
+    CoverReplayTest();
+    CoverRollbackTest();
+    CoverContextTest();
     KokiriRoadTest();
     assert(IsGroundCover("scenes/shared/spot00_scene/stone_paver",false));
     assert(IsGroundCover("@mm:scenes/nonmq/Z2_F01/Z2_F01Tex_ABCDEFG",true));

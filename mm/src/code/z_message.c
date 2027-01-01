@@ -14,6 +14,7 @@
 #include "ComboItemReceiptRender.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/Enhancements/Graphics/OotLocationTitleCard.h"
+#include "hud/MMTitleCardLayout.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 #include "assets/archives/schedule_dma_static/schedule_dma_static_yar.h"
 #include "assets/archives/icon_item_static/icon_item_static_yar.h"
@@ -4721,6 +4722,8 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
         return;
     MessageContext* msgCtx = &play->msgCtx;
     Gfx* gfx;
+    const int dx = MmTitleCard_OffsetX(HUD_LAYOUT_MAP_TITLE);
+    const int dy = MmTitleCard_OffsetY(HUD_LAYOUT_MAP_TITLE);
 
     gfx = *gfxP;
     Gfx_SetupDL39_Ptr(&gfx);
@@ -4737,8 +4740,8 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
     // gSPTextureRectangle(gfx++, 0, XREG(77) << 2, 320 << 2, (XREG(77) + XREG(76)) << 2, G_TX_RENDERTILE, 0, 0, 204,
     //                     1 << 10);
     f32 tileOffset = 204.0f / ((320.0f + (OTRGetDimensionFromRightEdge(0) * 2.0f)) / 320.0f);
-    gSPWideTextureRectangle(gfx++, OTRGetRectDimensionFromLeftEdge(0) << 2, XREG(77) << 2,
-                            OTRGetRectDimensionFromRightEdge(320) << 2, (XREG(77) + XREG(76)) << 2, G_TX_RENDERTILE, 8,
+    gSPWideTextureRectangle(gfx++, OTRGetRectDimensionFromLeftEdge(0) * 4, (XREG(77) + dy) * 4,
+                            OTRGetRectDimensionFromRightEdge(320) * 4, (XREG(77) + XREG(76) + dy) * 4, G_TX_RENDERTILE, 8,
                             0, (u32)tileOffset - 1, 1 << 10);
     // #endregion
     gDPPipeSync(gfx++);
@@ -4748,8 +4751,17 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
     if ((msgCtx->currentTextId < 0x1BB2) || (msgCtx->currentTextId >= 0x1BB7)) {
         msgCtx->unk11FF8 = XREG(75);
     }
+    // Do not accumulate offsets during repeated draws or modify the stored
+    // decoder origin used by later title messages.
     msgCtx->unk11FFA = XREG(74);
+    const s16 oldX = msgCtx->unk11FF8;
+    const s16 oldY = msgCtx->unk11FFA;
+    msgCtx->unk11FF8 += dx;
+    msgCtx->unk11FFA += dy;
+    MmHudLayout_Record(HUD_LAYOUT_MAP_TITLE, 40.f + dx, XREG(77) + dy, 240.f, XREG(76));
     Message_DrawTextNES(play, &gfx, 0);
+    msgCtx->unk11FF8 = oldX;
+    msgCtx->unk11FFA = oldY;
     *gfxP = gfx++;
 }
 

@@ -169,12 +169,15 @@ void Lights_BindDirectional(Lights* lights, LightParams* params, Vec3f* vec) {
  * available in the Lights group. This is at most 7 slots for a new group, but could be less.
  */
 void Lights_BindAll(Lights* lights, LightNode* listHead, Vec3f* vec) {
-    LightsBindFunc bindFuncs[] = { Lights_BindPoint, Lights_BindDirectional, Lights_BindPoint };
-    LightInfo* info;
+    // The first seven eligible nodes win. Further bind calls can only fail to allocate a slot.
+    while (listHead != NULL && lights->numLights < 7) {
+        LightInfo* info = listHead->info;
 
-    while (listHead != NULL) {
-        info = listHead->info;
-        bindFuncs[info->type](lights, &info->params, vec);
+        if (info->type == LIGHT_DIRECTIONAL) {
+            Lights_BindDirectional(lights, &info->params, vec);
+        } else if (vec != NULL) {
+            Lights_BindPoint(lights, &info->params, vec);
+        }
         listHead = listHead->next;
     }
 }

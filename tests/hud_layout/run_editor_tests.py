@@ -48,3 +48,7 @@ with tempfile.TemporaryDirectory(prefix="hud-editor-") as directory:
                     "-fno-pie", "-no-pie", ROOT / "tests/notification_banners/draw_test.cpp", *objects,
                     "-o", banner], check=True)
     subprocess.run([banner], check=True)
+
+# The receipt resolver is exercised separately in both build modes, including
+# invalid GUI handles and a failed Alt texture upload.
+subprocess.run(["python3", str(ROOT / "tests/notification_banners/resource_test.py")], check=True)

@@ -1,6 +1,7 @@
 // Built-in native OoT location artwork with native timing and exact decoded
 // MM title eligibility. Optional HD packs replace these same native resources.
 #include "OotLocationTitleCard.h"
+#include "hud/MMTitleCardLayout.h"
 #include "message_data_fmt_nes.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <stdio.h>
@@ -269,6 +270,8 @@ int OotLocationTitle_Draw(PlayState* play, Gfx** gfxP) {
     if (!sCard.alpha)
         return 1;
     MessageContext* msg = &play->msgCtx;
+    const int dx = MmTitleCard_OffsetX(HUD_LAYOUT_MAP_TITLE);
+    const int dy = MmTitleCard_OffsetY(HUD_LAYOUT_MAP_TITLE);
     Gfx* gfx = *gfxP;
     Gfx_SetupDL39_Ptr(&gfx);
     gDPSetTextureFilter(gfx++, G_TF_BILERP);
@@ -276,17 +279,25 @@ int OotLocationTitle_Draw(PlayState* play, Gfx** gfxP) {
     gDPSetEnvColor(gfx++, 0, 0, 0, 255);
     if (sUseTexture) {
         const s16 width = sUseTexture == 2 ? 240 : 192;
-        const s16 left = 160 - width / 2;
+        const s16 left = 160 - width / 2 + dx;
+        const s16 top = 108 + dy;
+        MmHudLayout_Record(HUD_LAYOUT_MAP_TITLE, left, top, width, 24);
         gDPSetPrimColor(gfx++, 0, 0, sCard.intensity, sCard.intensity, sCard.intensity, sCard.alpha);
         gDPLoadTextureBlock(gfx++, sTexturePath, G_IM_FMT_IA, G_IM_SIZ_8b, width, 24, 0, G_TX_NOMIRROR | G_TX_WRAP,
                             G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-        gSPTextureRectangle(gfx++, left * 4, 108 * 4, (left + width) * 4 - 4, 132 * 4 - 1, G_TX_RENDERTILE, 0, 0,
+        gSPTextureRectangle(gfx++, left * 4, top * 4, (left + width) * 4 - 4, (top + 24) * 4 - 1, G_TX_RENDERTILE, 0, 0,
                             1 << 10, 1 << 10);
     } else {
         unsigned glyph = 0, line = 0;
-        s16 x = 160 - sWidths[0] / 2;
+        s16 x = 160 - sWidths[0] / 2 + dx;
         s16 lineHeight = sUseFont == 2 ? 24 : 18;
-        s16 y = 120 - (sUseFont == 2 ? sLines * 24 : sLines * 18 - 2) / 2;
+        s16 y = 120 - (sUseFont == 2 ? sLines * 24 : sLines * 18 - 2) / 2 + dy;
+        int widest = 0;
+        for (unsigned i = 0; i < sLines; ++i)
+            if (sWidths[i] > widest)
+                widest = sWidths[i];
+        MmHudLayout_Record(HUD_LAYOUT_MAP_TITLE, 160 - widest / 2 + dx - 1, y - 1,
+                           widest + (sUseFont == 2 ? 24 : 16) + 2, sLines * lineHeight + 2);
         for (unsigned i = 0; i < msg->decodedTextLen; ++i) {
             u8 ch = (u8)msg->decodedBuffer.schar[i];
             if (ch == MESSAGE_END)
@@ -294,7 +305,7 @@ int OotLocationTitle_Draw(PlayState* play, Gfx** gfxP) {
             if (IsIgnoredControl(ch))
                 continue;
             if (ch == MESSAGE_NEWLINE || ch == MESSAGE_CARRIAGE_RETURN) {
-                x = 160 - sWidths[++line] / 2;
+                x = 160 - sWidths[++line] / 2 + dx;
                 y += lineHeight;
             } else if (ch == ' ') {
                 x += sUseFont == 2 ? 5 : 6;

@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 #include <type_traits>
 #include <vector>
@@ -187,13 +188,16 @@ struct Plane {
 // Cached arrays retain capacity, never any game or resource pointers.
 template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGrid {
     static constexpr int Width = Radius*2+1;
+    static constexpr size_t MaxEntries = 32768;
     struct Entry { uint32_t plane; int next; };
     // Kokiri bridge planks and fencing can share a tile with many grass
     // clumps. Keep an accelerated list for height queries at the player's
     // feet. Cross-level queries always retain the full list.
     struct HeightEntry {
-        uint32_t plane;
+        // There are at most 32768 entries and 49 x 49 cover cells.
+        uint16_t plane, cell;
         int next, nextAtFeet;
+        uint32_t previousBands;
     };
     std::array<int, SplitHeight ? Width * Width : 1> atFeet{};
     // Canopies, elevated paths and roofs overlap the same ground cells.
@@ -210,6 +214,30 @@ template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGr
     int ox = 0, oz = 0, range = 0;
 
   public:
+    // Each accepted plane contributes at least one entry. Reserve both
+    // hard limits once at renderer construction, never on a room change.
+    GroundGrid() {
+        static_assert(Width * Width <= 65536);
+        entries.reserve(MaxEntries);
+        planes.reserve(MaxEntries);
+    }
+
+    uint16_t EntryCount() const { return uint16_t(entries.size()); }
+
+    // Undo only the discarded suffix, in reverse insertion order. A checkpoint
+    // always ends on a triangle boundary, including the final capped triangle.
+    void Truncate(uint16_t keep) {
+        static_assert(SplitHeight);
+        while (entries.size() > keep) {
+            const auto& e = entries.back();
+            first[e.cell] = e.next;
+            atFeet[e.cell] = e.nextAtFeet;
+            occupied[e.cell] = e.previousBands;
+            entries.pop_back();
+        }
+        planes.resize(entries.empty() ? 0 : size_t(entries.back().plane) + 1);
+    }
+
     void Begin(V eye, int distance, float playerY = 0.f) {
         if constexpr (SplitHeight) {
             footY = playerY;
@@ -224,6 +252,13 @@ template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGr
         planes.clear();
     }
     void Add(V a, V b, V c) {
+        if (entries.size() >= MaxEntries) return;
+        // Same half-open cells as the floor/clamp bounds below. Off-grid
+        // scenery needs neither slope division nor a plane record.
+        const float x0 = float((ox - range) * CellSize), x1 = float((ox + range + 1) * CellSize);
+        const float z0 = float((oz - range) * CellSize), z1 = float((oz + range + 1) * CellSize);
+        if ((a.x < x0 && b.x < x0 && c.x < x0) || (a.x >= x1 && b.x >= x1 && c.x >= x1) ||
+            (a.z < z0 && b.z < z0 && c.z < z0) || (a.z >= z1 && b.z >= z1 && c.z >= z1)) return;
         if (!(Sq(a)<1.e8f && Sq(b)<1.e8f && Sq(c)<1.e8f)) return;
         V u=b-a, v=c-a;
         float det=u.x*v.z-u.z*v.x;
@@ -236,7 +271,7 @@ template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGr
         int right = std::min(range, int(std::floor(std::max({a.x,b.x,c.x})/CellSize))-ox);
         int top = std::max(-range, int(std::floor(std::min({a.z,b.z,c.z})/CellSize))-oz);
         int bottom = std::min(range, int(std::floor(std::max({a.z,b.z,c.z})/CellSize))-oz);
-        if (left>right || top>bottom || entries.size()>=32768) return;
+        if (left>right || top>bottom) return;
         // Store each world triangle plane once, even when it spans hundreds of tiles.
         const uint32_t planeIndex=uint32_t(planes.size());
         planes.push_back(p);
@@ -254,12 +289,12 @@ template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGr
         }
         for (int j=top; j<=bottom; ++j) {
             for (int i=left; i<=right; ++i) {
-                if (entries.size()>=32768) return;
+                if (entries.size()>=MaxEntries) return;
                 const int cell = (j + Radius) * Width + i + Radius;
                 int& head = first[cell];
                 if constexpr (SplitHeight) {
+                    entries.push_back({ uint16_t(planeIndex), uint16_t(cell), head, atFeet[cell], occupied[cell] });
                     occupied[cell] |= bands;
-                    entries.push_back({ planeIndex, head, atFeet[cell] });
                     if (nearFeet)
                         atFeet[cell] = int(entries.size()) - 1;
                 } else {
@@ -282,6 +317,11 @@ template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGr
                 std::abs(Dot(cell,camera.up))<=(d+pad)*camera.tanY+pad) return true;
         }
         return false;
+    }
+    const Plane& NextPlane(int& head) const {
+        const auto& e = entries[head];
+        head = e.next;
+        return planes[e.plane];
     }
     const Plane* At(int head, float x, float z) const {
         const Plane* result=nullptr;
@@ -353,6 +393,107 @@ template <int Radius, int CellSize = 1, bool SplitHeight = false> class GroundGr
 
 using Ground = GroundGrid<21>;
 using DistantGround = GroundGrid<24,2>;
+
+// Interpolated draws often submit the same paving and building surfaces many times.
+// Match the exact ordered input, including rejected triangles (the grid has an
+// insertion cap). Never cache a resource pointer, actor, or generated plant.
+struct CoverKey {
+    unsigned scene = 0;
+    unsigned rooms = 0;
+    uint32_t environment = 0;
+    int season = 0;
+    bool operator==(const CoverKey&) const = default;
+};
+
+class CoverGrid {
+    CoverKey key{};
+    struct Triangle {
+        V a, b, c;
+    };
+    static_assert(sizeof(Triangle) == 9 * sizeof(float) && std::is_trivially_copyable_v<Triangle>);
+    static constexpr size_t MaxCached = 16384;
+    using Grid = GroundGrid<24, 2, true>;
+    mutable Grid grid;
+    mutable std::vector<Triangle> history;
+    // Entry counts fit in 16 bits, including the 32768 cap. Keep these
+    // separate so a hit only touches the packed triangle stream.
+    std::vector<uint16_t> checkpoints;
+    mutable size_t matched = 0;
+    int cellX = 0, cellZ = 0, range = 0;
+    float height = 0;
+    bool streaming = false;
+
+    // Matching input already has the right cell chains. A short stream
+    // or late edit never needs to insert that prefix a second time.
+    void ResolvePrefix() const {
+        if (matched == history.size())
+            return;
+        if (matched == 0)
+            grid.Begin({ float(cellX * 2), 0, float(cellZ * 2) }, range, height);
+        else
+            grid.Truncate(checkpoints[matched - 1]);
+        history.resize(matched);
+    }
+
+  public:
+    CoverGrid() : checkpoints(MaxCached) {
+        history.reserve(MaxCached);
+    }
+
+    bool Begin(V eye, int distance, float playerY, bool cache, CoverKey context = {}) {
+        const int x = int(std::floor(eye.x / 2)), z = int(std::floor(eye.z / 2));
+        // Height is an acceleration origin only. Keep the original anchor for
+        // small steps. NearHeight uses the full chain outside its safe interval.
+        const bool reuse = cache && !streaming && !history.empty() && key == context && x == cellX && z == cellZ &&
+                           distance == range && std::abs(playerY - height) <= .25f;
+        if (!reuse) {
+            key = context;
+            cellX = x;
+            cellZ = z;
+            range = distance;
+            height = playerY;
+            history.clear();
+            grid.Begin(eye, distance, playerY);
+        }
+        matched = 0;
+        streaming = !cache;
+        return reuse;
+    }
+    void Add(V a, V b, V c) {
+        if (!streaming) {
+            const Triangle t{ a, b, c };
+            if (matched < history.size()) {
+                if (std::memcmp(&t, &history[matched], sizeof(t)) == 0) {
+                    ++matched;
+                    return;
+                }
+                ResolvePrefix();
+            }
+            if (matched == MaxCached) {
+                streaming = true;
+                history.clear();
+                matched = 0;
+            } else {
+                grid.Add(a, b, c);
+                history.push_back(t);
+                checkpoints[matched++] = grid.EntryCount();
+                return;
+            }
+        }
+        grid.Add(a, b, c);
+    }
+    bool NearHeight(V p, float tolerance) const {
+        ResolvePrefix();
+        return grid.NearHeight(p, tolerance);
+    }
+    uint32_t CoverBands(int ix, int iz) const {
+        ResolvePrefix();
+        return grid.CoverBands(ix, iz);
+    }
+    bool CanCover(uint32_t bands, float y) const {
+        return grid.CanCover(bands, y);
+    }
+};
 
 struct Trail {
     std::array<Sample,34> history{};
@@ -431,7 +572,150 @@ struct Random {
     }
 };
 
+// Cache only the deterministic part of a ground sample. Each tile compares
+// exactly the ordered plane coefficients used by GroundGrid::At (first 32).
+// The world coordinates, season and density then fully determine jitter,
+// plane choice, angle and patch. Never reuse visibility or animated vertices.
+class PlantCache {
+    friend struct Meadow;
+    struct Root {
+        V point;
+        uint32_t state;
+        unsigned slot;
+        int plane;
+        bool prepared, flower;
+        float angle, dx, dz, patch, height;
+    };
+    static constexpr unsigned Batch = 16;
+    struct Block {
+        unsigned count = 0;
+        int owner = -1;
+        std::array<Root, Batch> roots;
+    };
+    struct Tile {
+        int x = 0, z = 0, season = -1, density = 0, count = 0;
+        bool leaves = false;
+        std::array<Plane, 32> planes;
+        // 309 autumn samples at maximum density. Larger future counts
+        // use the same math with a temporary root.
+        std::array<int, 20> slots;
+    };
+    std::vector<Tile> tiles{ 1024 };
+    std::vector<Block> blocks{ 2048 };
+    unsigned next = 0;
+
+    // The saved xorshift state follows the angle sample. That exact state
+    // determines both the golden-angle sequence and the five draws per blade.
+    // Keep only visible clumps and validate the full state on slot reuse.
+    struct Blade {
+        float dx, dz, scatter, height, bend, width, hue;
+    };
+    struct Clump {
+        uint32_t state = 0;
+        int count = 0;
+        std::array<Blade, 7> blades;
+    };
+    std::vector<Clump> clumps{ 4096 };
+    unsigned nextClump = 0;
+
+    const auto& Blades(Root& r, int count) {
+        const auto& cached = clumps[r.slot];
+        if (cached.state == r.state && cached.count >= count) return cached.blades;
+        r.slot = nextClump;
+        nextClump = (nextClump + 1) % clumps.size();
+        auto& c = clumps[r.slot];
+        c.state = r.state;
+        c.count = count;
+        Random rng{ r.state };
+        float dx = r.dx, dz = r.dz;
+        for (int j = 0; j < count; ++j) {
+            c.blades[j] = { dx, dz, rng(), .64f + .64f * rng(), .14f + .44f * rng(), .007f + .006f * rng(), rng() };
+            const float old = dx;
+            dx = -.737394f * dx - .675463f * dz;
+            dz = .675463f * old - .737394f * dz;
+        }
+        return c.blades;
+    }
+
+  public:
+    Tile& Begin(const Ground& grid, int head, int x, int z, const Settings& settings, bool leaves) {
+        Tile& tile = tiles[(unsigned(x) & 31) + 32 * (unsigned(z) & 31)];
+        bool same = tile.x == x && tile.z == z && tile.season == settings.season &&
+                    tile.density == settings.density && tile.leaves == leaves;
+        int n = 0;
+        while (head >= 0 && n < 32) {
+            const auto& plane = grid.NextPlane(head);
+            if (!same || n >= tile.count || std::memcmp(&tile.planes[n], &plane, sizeof(Plane))) {
+                tile.planes[n] = plane;
+                same = false;
+            }
+            ++n;
+        }
+        if (!same || tile.count != n) {
+            tile.leaves = leaves;
+            tile.x = x;
+            tile.z = z;
+            tile.season = settings.season;
+            tile.density = settings.density;
+            tile.count = n;
+            tile.slots.fill(-1);
+        }
+        return tile;
+    }
+
+    // Bounded FIFO. Blocks are assigned only as the visible prefix grows.
+    // The reverse link is an index, so a copied Meadow owns its own cache.
+    template <bool Leaves>
+    Root& Get(Tile& tile, int i, uint32_t seed, Root& scratch) {
+        const unsigned page = unsigned(i) / Batch;
+        Root* result = &scratch;
+        if (page < tile.slots.size()) {
+            auto& slot = tile.slots[page];
+            if (slot < 0) {
+                slot = int(next);
+                next = (next + 1) % blocks.size();
+                auto& b = blocks[slot];
+                if (b.owner >= 0) {
+                    auto& prior = tiles[b.owner / 20].slots[b.owner % 20];
+                    if (&prior != &slot && prior == slot) prior = -1;
+                }
+                b.owner = int(&tile - tiles.data()) * 20 + int(page);
+                b.count = 0;
+            }
+            auto& b = blocks[slot];
+            const unsigned at = unsigned(i) % Batch;
+            result = &b.roots[at];
+            if (at < b.count) return *result;
+            // Calls visit a tile's samples in strictly increasing order.
+            b.count = at + 1;
+        }
+        auto& r = *result;
+        Random rng{ Hash(seed + uint32_t(i)) | 1u };
+        constexpr float jitter = Leaves ? .08f : .07f;
+        const float ux = (seed & 1023) * (1.f / 1024) + i * .75487767f + jitter * rng();
+        const float uz = ((seed >> 10) & 1023) * (1.f / 1024) + i * .56984029f + jitter * rng();
+        // Preserve the original rounding for the two placement formulas.
+        const float x = Leaves ? tile.x + ux - std::floor(ux) : tile.x + (ux - std::floor(ux));
+        const float z = Leaves ? tile.z + uz - std::floor(uz) : tile.z + (uz - std::floor(uz));
+        r.plane = -1;
+        for (int j = 0; j < tile.count; ++j) {
+            const auto& p = tile.planes[j];
+            if (!p.Contains(x, z)) continue;
+            const float y = p.Y(x, z);
+            if (r.plane < 0 || y > r.point.y) {
+                r.point = { x, y, z };
+                r.plane = j;
+            }
+        }
+        r.slot = 0;
+        r.state = rng.state;
+        r.prepared = false;
+        return r;
+    }
+};
+
 struct Meadow {
+    mutable PlantCache plants;
     bool active=false;
     bool waitingForRoad=false, roadOnly=false;
     int slot=0;
@@ -440,7 +724,9 @@ struct Meadow {
     bool IsMM() const { return (scene & 0x10000u)!=0; }
     Ground ground;
     DistantGround distantGround;
-    GroundGrid<24, 2, true> kokiriRoad;
+    CoverGrid kokiriRoad;
+    CoverKey coverContext{};
+    bool fullScene = false, hasCoverContext = false;
     bool hasKokiriRoad=false;
     Trail trail;
     Sample input;
@@ -487,7 +773,9 @@ struct Meadow {
     }
     void AddKokiriRoad(V a,V b,V c) {
         if (!hasKokiriRoad) {
-            kokiriRoad.Begin(input.eye, settings.distant ? DistantRange() : settings.distance, input.player.y);
+            // Legacy and incomplete packets stream normally without sharing a grid.
+            kokiriRoad.Begin(input.eye, settings.distant ? DistantRange() : settings.distance, input.player.y,
+                             hasCoverContext, coverContext);
             hasKokiriRoad=true;
         }
         kokiriRoad.Add(a,b,c);
@@ -497,6 +785,7 @@ struct Meadow {
     }
     void ResetScope(bool retainGrottos=false) {
         active=false; waitingForRoad=false; roadOnly=false; slot=0; hasPendingScene=false;
+        fullScene = hasCoverContext = false;
         if (!retainGrottos) grottoCount=0;
     }
     // Road decals use depth compare without depth write, and may alpha blend.
@@ -537,6 +826,15 @@ struct Meadow {
             }
             return false;
         }
+        if (code == FIELD_GRASS_CONTEXT) {
+            if (active && slot == 6 && fullScene && !roadOnly && !hasKokiriRoad && !hasCoverContext) {
+                coverContext = { scene, lo, w1, settings.season };
+                hasCoverContext = true;
+            } else {
+                hasCoverContext = false;
+            }
+            return false;
+        }
         // 21: optional complete signed XYZ mouth packet, repeated only
         // inside an initialized grass scope. Never advance the 0-6 sequence.
         if (code==21) {
@@ -547,7 +845,9 @@ struct Meadow {
         }
         if (!code) {
             const unsigned identity=hasPendingScene ? pendingScene : (lo>>10);
+            const bool complete = hasPendingScene;
             ResetScope();
+            fullScene = complete;
             if (scene != identity) trail.count = 0;
             scene = identity;
             input.tick=w1;
@@ -648,13 +948,13 @@ struct Meadow {
                 const auto* plane=distantGround.At(head,x,z);
                 if (!plane) continue;
                 const V base{x,plane->Y(x,z)-.008f,z}, e=base-s.eye;
-                if (KokiriRoadExcluded(base)) continue;
                 const float d=Dot(e,camera.forward);
                 if (d<0.f || std::abs(Dot(e,camera.right))>d*camera.tanX+.5f ||
                     std::abs(Dot(e,camera.up))>d*camera.tanY+.6f) continue;
                 const float dist=std::sqrt(Sq(e));
                 const float playerRange=Square(x-s.player.x)+Square(z-s.player.z);
                 if (playerRange<16.f) continue;
+                if (KokiriRoadExcluded(base)) continue;
                 const float fade=Smooth((dist-inner)/(settings.distance*.31f))*
                                  Smooth((outer-dist)/(outer*.18f))*Smooth((playerRange-16.f)/9.f)*
                                  Smooth(amount-i);
@@ -837,6 +1137,7 @@ struct Meadow {
             const bool nearGrotto=GrottoNearTile(ix,iz,1.f);
             const float lod = Smooth((range-2.f)/std::max(3.f,radius*.54f));
             const uint32_t seed = Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 0x4f6f7be3u);
+            const uint32_t paving = hasKokiriRoad ? kokiriRoad.CoverBands(ix, iz) : 0;
             // Broad drifts separated by exposed ground, not a uniform carpet.
             const float drift = .5f+.25f*std::sin(ix*.83f+std::cos(iz*.7f))+
                                 .25f*std::sin(iz*1.18f-ix*.51f);
@@ -845,23 +1146,33 @@ struct Meadow {
             const float cluster=Smooth((drift-.18f)*1.82f);
             const float wide=std::sqrt(std::max(1.f,camera.tanX/.71f));
             const float samples=settings.density*(7.f+96.f*cluster)*(1.f-.86f*lod)/wide;
+            auto& tile = plants.Begin(ground, head, ix, iz, settings, true);
             for (int i=0; i<samples; ++i) {
-                Random rng{Hash(seed+uint32_t(i))|1u};
-                const float ux=(seed&1023)*(1.f/1024)+i*.75487767f+.08f*rng();
-                const float uz=((seed>>10)&1023)*(1.f/1024)+i*.56984029f+.08f*rng();
-                const float x=ix+ux-std::floor(ux), z=iz+uz-std::floor(uz);
-                const auto* plane=ground.At(head,x,z);
-                if (!plane) continue;
-                const V p{x,plane->Y(x,z),z}, e=p-s.eye;
-                if (KokiriRoadExcluded(p)) continue;
+                PlantCache::Root scratch;
+                auto& root = plants.Get<true>(tile, i, seed, scratch);
+                if (root.plane < 0) continue;
+                const auto* plane = &tile.planes[root.plane];
+                const V p = root.point, e = p - s.eye;
+                const float x = p.x, z = p.z;
                 const float d=Dot(e,camera.forward);
                 if (d<-.15f || std::abs(Dot(e,camera.right))>d*camera.tanX+.3f ||
                     std::abs(Dot(e,camera.up))>d*camera.tanY+.3f) continue;
                 const float dist=std::sqrt(Sq(e));
                 const float fade=Smooth((radius-dist)*4.f/radius)*Smooth(samples-i);
                 if (fade<=0.f) continue;
-                const float angle=6.283185f*rng();
-                const V dir{std::cos(angle),0,std::sin(angle)}, side{-dir.z,0,dir.x};
+                // The leaf rim shares the root height and fits the tile apron.
+                const bool checkCover = kokiriRoad.CanCover(paving, p.y);
+                if (checkCover && KokiriRoadExcluded(p)) continue;
+                if (!root.prepared) {
+                    Random source{ root.state };
+                    root.angle = 6.283185f * source();
+                    root.dx = std::cos(root.angle);
+                    root.dz = std::sin(root.angle);
+                    root.state = source.state;
+                    root.prepared = true;
+                }
+                Random rng{ root.state };
+                const V dir{ root.dx, 0, root.dz }, side{ -dir.z, 0, dir.x };
                 const float gust=Square(.5f+.5f*std::sin(x*2.3f-z*.65f-t*3.4f));
                 // Sample the swept footpath only close enough to have contact.
                 const V force = Square(x-s.player.x)+Square(z-s.player.z)<4.f
@@ -881,7 +1192,12 @@ struct Meadow {
                     base+dir*(size*.34f)+side*(width*.76f),base+dir*size,
                     base+dir*(size*.34f)-side*(width*.76f),base-dir*(size*.32f)-side*width};
                 bool fits=true;
-                for (auto v:rim) if (!plane->Contains(v.x,v.z) || KokiriRoadExcluded(v)) { fits=false; break; }
+                for (auto v : rim) {
+                    if (!plane->Contains(v.x, v.z) || (checkCover && KokiriRoadExcluded(v))) {
+                        fits = false;
+                        break;
+                    }
+                }
                 if (!fits) continue;
                 const float layer=(Hash(seed+uint32_t(i)*41u)&255u)*(1.f/255.f)*.022f*cluster;
                 auto terrain=[&](V v,float lift) {
@@ -901,11 +1217,15 @@ struct Meadow {
                     emit(Vertex{terrain(rim[2],curl),c},Vertex{terrain(rim[3],curl),c*1.05f},
                          Vertex{terrain(rim[4],curl*.3f),c*.89f});
                 } else {
-                    for (int k=0;k<6;++k) {
-                        const int next=(k+1)%6;
-                        emit(Vertex{mid,c*1.12f},Vertex{terrain(rim[k], k==3?curl:0),c*(k<3?.85f:1.f)},
-                             Vertex{terrain(rim[next],next==3?curl:0),c*(next<3?.85f:1.f)});
+                    const Vertex center{ mid, c * 1.12f };
+                    const Vertex first{ terrain(rim[0], 0), c * .85f };
+                    Vertex prev = first;
+                    for (int k = 1; k < 6; ++k) {
+                        const Vertex next{ terrain(rim[k], k == 3 ? curl : 0), c * (k < 3 ? .85f : 1.f) };
+                        emit(center, prev, next);
+                        prev = next;
                     }
+                    emit(center, prev, first);
                     // Narrow tapered midrib follows the raised fold.
                     const V stem=terrain(rim[0],.001f), tip=terrain(rim[3],curl+.002f);
                     const V vein=c*1.24f;
@@ -948,6 +1268,7 @@ struct Meadow {
                             V{.074f,.218f,.102f})*settings.light;
         const V up{0,1,0};
         int triangles=0;
+        const V ahead=Unit(V{camera.forward.x,0,camera.forward.z});
         ground.Visit([&](int ix,int iz,int head) {
             V cell{ix+.5f-s.eye.x,0,iz+.5f-s.eye.z};
             float range=std::sqrt(Sq(cell));
@@ -957,7 +1278,6 @@ struct Meadow {
             // silhouettes take over from the curved near blades.
             float lod=Smooth((range-1.5f)/falloff);
             float amount=clumps*(.062f/(load*load)+.938f*Square(1-lod));
-            const V ahead=Unit(V{camera.forward.x,0,camera.forward.z});
             const V offset{ix+.5f-s.player.x,0,iz+.5f-s.player.z};
             const float forward=Dot(offset,ahead);
             const float lateral2=std::max(0.f,Sq(offset)-forward*forward);
@@ -967,7 +1287,8 @@ struct Meadow {
                 (1.f-Smooth((std::sqrt(lateral2)-2.2f)/5.f))*
                 (1.f-Smooth((range-radius*.76f)/(radius*.24f)));
             amount=std::max(amount,clumps*(spring ? .16f : .11f)*lead/load);
-            if (hasKokiriRoad && range>2.f) {
+            const uint32_t paving = hasKokiriRoad ? kokiriRoad.CoverBands(ix, iz) : 0;
+            if (paving && range>2.f) {
                 // Give the verge a modest floor of samples wherever this
                 // tile straddles actual paving. Root checks below still
                 // reject every sample whose footprint intersects the stone.
@@ -977,13 +1298,15 @@ struct Meadow {
                     bool covered=KokiriRoadExcluded(center), verge=false;
                     for (V o : {V{.72f,0,0},V{-.72f,0,0},V{0,0,.72f},V{0,0,-.72f}}) {
                         o.y=p->slopeX*o.x+p->slopeZ*o.z;
-                        verge |= KokiriRoadExcluded(center+o)!=covered;
+                        if (KokiriRoadExcluded(center+o)!=covered) {
+                            verge = true;
+                            break;
+                        }
                     }
                     if (verge) amount=std::max(amount,clumps*.23f*(1.f-Smooth((range-radius*.72f)/(radius*.28f)))/load);
                 }
             }
             uint32_t seed=Hash(uint32_t(ix)*0xa341316cu ^ uint32_t(iz)*0xc8013ea4u ^ 331u);
-            const uint32_t paving = hasKokiriRoad ? kokiriRoad.CoverBands(ix, iz) : 0;
             bool nearTrail=false;
             for (int j=0;j<trail.count;++j) {
                 V q=trail.history[j].player;
@@ -992,25 +1315,22 @@ struct Meadow {
             const float playerTile=Square(s.player.x-ix-.5f)+Square(s.player.z-iz-.5f);
             const float densityLOD=nearTrail ? 1.f : 1.f-.30f*Smooth((range-5.8f)/4.2f)*Smooth((playerTile-9.f)/9.f);
             amount*=densityLOD;
+            auto& tile = plants.Begin(ground, head, ix, iz, settings, false);
             for (int i=0;i<amount;++i) {
-                Random rng{Hash(seed+uint32_t(i))|1u};
-                // Jittered low-discrepancy prefixes keep thin distant cover
-                // distributed across the whole tile as its population changes.
-                float ux=(seed&1023)*(1.f/1024)+i*.75487767f+.07f*rng();
-                float uz=((seed>>10)&1023)*(1.f/1024)+i*.56984029f+.07f*rng();
-                float x=ix+(ux-std::floor(ux)), z=iz+(uz-std::floor(uz));
-                auto plane=ground.At(head,x,z);
-                if (!plane) continue;
-                V p{x,plane->Y(x,z),z};
-                const bool checkCover = kokiriRoad.CanCover(paving, p.y);
-                if (checkCover && KokiriRoadExcluded(p)) continue;
-                V e=p-s.eye;
+                PlantCache::Root scratch;
+                auto& sample = plants.Get<false>(tile, i, seed, scratch);
+                if (sample.plane < 0) continue;
+                const auto* plane = &tile.planes[sample.plane];
+                const V p = sample.point, e = p - s.eye;
+                const float x = p.x, z = p.z;
                 float d=Dot(e,camera.forward);
                 if (d<-.35f || std::abs(Dot(e,camera.right))>d*camera.tanX+.52f ||
                     std::abs(Dot(e,camera.up))>d*camera.tanY+.6f) continue;
                 float distance=std::sqrt(Sq(e));
                 float fade=Smooth((radius-distance)*4/radius)*Smooth(amount-i);
                 if (fade<=0) continue;
+                const bool checkCover = kokiriRoad.CanCover(paving, p.y);
+                if (checkCover && KokiriRoadExcluded(p)) continue;
                 V force=nearTrail ? trail.Bend(p,s,f) : V{};
                 float press=force.y;
                 float px=x-s.player.x,pz=z-s.player.z;
@@ -1020,22 +1340,31 @@ struct Meadow {
                 // The preview's traveling fronts, smaller ripples, and clump
                 // variation share world coordinates across tiles and cameras.
                 float y=-z;
-                float patch=.44f*std::sin(x*1.44f+std::sin(y*1.61f))+.32f*std::cos(y*2.42f-x*.67f)+
-                            .24f*std::sin(x*3.2f+y*3.6f);
+                if (!sample.prepared) {
+                    Random rng{ sample.state };
+                    sample.patch=.44f*std::sin(x*1.44f+std::sin(y*1.61f))+.32f*std::cos(y*2.42f-x*.67f)+
+                                .24f*std::sin(x*3.2f+y*3.6f);
+                    sample.height=(.21f+.065f*sample.patch+.08f*(rng()-.5f))*(winter?.73f:1.f);
+                    // Spring has blooming beds in spatially coherent patches.
+                    // Off/summer/winter retain the exact original RNG and blade geometry.
+                    const float bed=spring ? Smooth((.5f+.28f*std::sin(x*.91f+std::sin(z*.82f))+
+                        .22f*std::cos(z*1.48f-x*.51f)-.36f)*2.8f) : 0.f;
+                    sample.flower=rng()<(spring ? .035f+.47f*bed : .009f*133/clumps) && !winter;
+                    sample.angle=6.283185f*rng();
+                    sample.dx = std::cos(sample.angle);
+                    sample.dz = std::sin(sample.angle);
+                    sample.state = rng.state;
+                    sample.prepared = true;
+                }
+                const auto& traits = plants.Blades(sample, blades);
+                const float patch = sample.patch, height = sample.height, angle = sample.angle;
+                const bool flower = sample.flower;
                 float a=x*1.45f+y*.52f-4.6f*t+.55f*std::sin(y*2.1f+x*.64f-t*1.3f)+
                         .32f*std::sin(y*4.8f-t*2);
                 float gust=Square(.5f+.5f*std::sin(a))*(.77f+.23f*std::sin(t*2+y+x*.6f));
                 float flutter=std::sin(x*6.6f+y*5.4f-t*9.2f);
                 V wind{force.x+.12f+.94f*gust+.105f*flutter+.10f*std::sin(x*2.3f+y*1.7f-5*t),0,
                        force.z-.23f*gust-.145f*std::cos(a+y*2.1f)-.08f*std::sin(x*9-y*7-t*6)};
-                float height=(.21f+.065f*patch+.08f*(rng()-.5f))*(winter?.73f:1.f);
-                // Spring has blooming beds in spatially coherent patches.
-                // Off/summer/winter retain the exact original RNG and blade geometry.
-                const float bed=spring ? Smooth((.5f+.28f*std::sin(x*.91f+std::sin(z*.82f))+
-                    .22f*std::cos(z*1.48f-x*.51f)-.36f)*2.8f) : 0.f;
-                bool flower=rng()<(spring ? .035f+.47f*bed : .009f*133/clumps) && !winter;
-                float angle=6.283185f*rng();
-                float dx=std::cos(angle), dz=std::sin(angle);
                 float shade=settings.light*(1-.22f*press)*(1-shadow);
                 float widthScale=(tier==1?1.47f:tier==2?1.05f:.89f)*(1+lod*1.59f)*fade/densityLOD;
                 // Keep the full foreground, the player's contact area and the swept trail
@@ -1044,22 +1373,21 @@ struct Meadow {
                 float cover = Smooth((distance - std::max(curveLimit, 3.5f)) * .32f) *
                               Smooth((px*px + pz*pz - 4.f) * .2f);
                 if (force.x != 0.f || force.z != 0.f || press != 0.f) cover = 0.f;
+                const bool curve = distance < curveLimit;
+                const float detail = curve ? Smooth((curveLimit - distance) * 1.5f) : 0.f;
+                const auto flowerLOD = FlowerLOD(distance, px*px + pz*pz);
+                const int discVertices = flowerLOD == BloomLOD::Detailed ? 10 : flowerLOD == BloomLOD::Medium ? 4 : 3;
                 for (int j=0;j<blades;++j) {
                     bool bloom=flower && j<2 && distance<9 &&
                         (!spring || j==0 || distance<3.45f || px*px+pz*pz<2.25f);
-                    bool curve=distance<curveLimit;
-                    const auto flowerLOD=FlowerLOD(distance,px*px+pz*pz);
-                    const int discVertices=flowerLOD==BloomLOD::Detailed?10:flowerLOD==BloomLOD::Medium?4:3;
                     int cost=(curve?3:1)+(bloom?(spring?FlowerTriangles(flowerLOD):5):0);
-                    V dir{dx,0,dz};
-                    // Golden angle, without trigonometry in the blade loop.
-                    float old=dx;
-                    dx=-.737394f*dx-.675463f*dz;
-                    dz=.675463f*old-.737394f*dz;
-                    float scatter=rng();
+                    const auto& blade = traits[j];
+                    const V dir{ blade.dx, 0, blade.dz };
+                    const float scatter = blade.scatter;
                     V base=p+dir*(scatter*(bloom?.104f:.052f));
                     float fill = bloom ? 0.f : cover;
                     const float bladeCoverage=BladeCoverage(blades,j,fill,seed+uint32_t(i));
+                    if (bladeCoverage <= 0.f) continue;
                     if (fill > 0.f) {
                         // Vary the reach without consuming another random value. Only
                         // spread a blade within its own ground triangle, never onto a road.
@@ -1068,18 +1396,14 @@ struct Meadow {
                     }
                     if (spring && !plane->Contains(base.x,base.z)) base=p;
                     base.y=plane->Y(base.x,base.z)-.01f;
-                    float heightFactor=.64f+.64f*rng();
-                    const float bladeBend=.14f+.44f*rng();
-                    const float bladeWidth=.007f+.006f*rng();
-                    const float bladeHue=rng();
-                    if (bladeCoverage <= 0.f || (checkCover && KokiriRoadExcluded(base))) continue;
-                    float h=height*(bloom?1.42f:heightFactor);
+                    if (checkCover && KokiriRoadExcluded(base)) continue;
+                    float h=height*(bloom?1.42f:blade.height);
                     if (spring && !bloom) h*=.57f;
-                    V bend=wind+dir*bladeBend;
+                    V bend=wind+dir*blade.bend;
                     float vertical=1/std::sqrt(1+.74f*Sq(bend));
                     V shift=bend*(h*.96f*vertical);
                     V top=base+shift+up*(h*vertical);
-                    float width=bladeWidth*widthScale;
+                    float width=blade.width*widthScale;
                     // Compensate for the gradually thinned outer silhouettes.
                     // Keep RNG consumption identical even for a faded-out blade.
                     width *= (1.f + fill * 1.92f) * bladeCoverage;
@@ -1087,7 +1411,7 @@ struct Meadow {
                     float rotation=Dot(shift,camera.right)*4.5f*Sat(.45f-camera.forward.y);
                     V edge=(camera.right-camera.up*rotation)*(width/std::sqrt(1+rotation*rotation));
                     if (checkCover && (KokiriRoadExcluded(base-edge) || KokiriRoadExcluded(base+edge))) continue;
-                    float hue=Sat(.49f+.26f*patch+.53f*(bladeHue-.5f)+.19f*gust);
+                    float hue=Sat(.49f+.26f*patch+.53f*(blade.hue-.5f)+.19f*gust);
                     V c=Mix(low,high,hue)*(shade*(.9f-.15f*dir.z+.32f*gust+.05f*flutter));
                     Vertex tip{top,c*1.18f+V{.092f,.089f,.043f}*settings.light};
                     if (fill > 0.f) {
@@ -1106,7 +1430,6 @@ struct Meadow {
                     triangles+=cost;
                     Vertex left{base-edge,root}, right{base+edge,root};
                     if (curve) {
-                        float detail=Smooth((curveLimit-distance)*1.5f);
                         V mid=Mix((base+top)*.5f,base+shift*(.29f+.105f*press)+
                                   up*(h*(.51f*vertical+.086f)),detail);
                         V pigment=c*.84f+V{.034f,.045f,.024f}*settings.light;

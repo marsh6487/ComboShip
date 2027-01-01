@@ -1,6 +1,7 @@
 #ifdef ENABLE_DX11
 
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include <cmath>
 #include <algorithm>
@@ -317,8 +318,51 @@ static bool CreateDeviceFunc(class GfxRenderingAPIDX11* self, bool SoftwareRende
     return true;
 };
 
+void GfxRenderingAPIDX11::InitRasterizers() {
+    // Front/back culling remains a Fast3D decision. Do not force a second
+    // hardware cull on mirrored models or on two-sided geometry.
+    for (int i = 0; i < RasterCount; ++i) {
+        D3D11_RASTERIZER_DESC desc{};
+        desc.FillMode = i == Wire ? D3D11_FILL_WIREFRAME : D3D11_FILL_SOLID;
+        desc.CullMode = i == CullFront ? D3D11_CULL_FRONT : i == CullBack ? D3D11_CULL_BACK : D3D11_CULL_NONE;
+        desc.FrontCounterClockwise = i != Field && i != FieldMSAA;
+        desc.ScissorEnable = TRUE;
+        desc.MultisampleEnable = i == FieldMSAA;
+        desc.SlopeScaledDepthBias = i == Decal ? -2.0f : 0.0f;
+        ThrowIfFailed(mDevice->CreateRasterizerState(&desc, mRasterizerStates[i].ReleaseAndGetAddressOf()));
+    }
+}
+
+void GfxRenderingAPIDX11::PrepareScaledDecals(FramebufferDX11& fb, uint32_t height) {
+    if (fb.decalHeight == height && fb.scaledDecal[0] && fb.scaledDecal[1]) {
+        return;
+    }
+    D3D11_RASTERIZER_DESC desc{};
+    mRasterizerStates[Decal]->GetDesc(&desc);
+    for (int i = 0; i < 2; ++i) {
+        desc.SlopeScaledDepthBias = -float(height) / (i == 0 ? 120.0f : 100.0f);
+        ThrowIfFailed(mDevice->CreateRasterizerState(&desc, fb.scaledDecal[i].ReleaseAndGetAddressOf()));
+    }
+    fb.decalHeight = height;
+}
+
 void GfxRenderingAPIDX11::Init() {
     mFieldWaterPass = {};
+    mBoundRasterizer.Reset();
+    mMedallionSamplersBound = false;
+    for (auto& fb : mFrameBuffers) {
+        fb.decalHeight = 0;
+        for (auto& state : fb.scaledDecal) state.Reset();
+    }
+    for (auto& filter : mSamplerPool)
+        for (auto& u : filter)
+            for (auto& state : u) state.Reset();
+    for (auto& state : mLastSamplerStates) state.Reset();
+    for (auto& bound : mSamplerBound) bound = false;
+    mLastZmodeDecal = -1;
+    mToonUploaded = mTextureInfoUploaded = false;
+    mPerDrawCbData = {};
+    mPrimDepthDirty = true;
     ResetGpuTiming();
     for (auto& state : mDepthStencilStates) state.Reset();
     mStencilMode = (int)StencilMode::Off;
@@ -347,6 +391,8 @@ void GfxRenderingAPIDX11::Init() {
         mFrameBuffers[0].render_target_view.Reset();
         mTextures[mFrameBuffers[0].texture_id].texture.Reset();
         mContext->ClearState();
+        mBoundRasterizer.Reset();
+        mMedallionSamplersBound = false;
         mContext->Flush();
 
         mLastShaderProgram = nullptr;
@@ -355,6 +401,7 @@ void GfxRenderingAPIDX11::Init() {
         for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
             mLastResourceViews[i].Reset();
             mLastSamplerStates[i].Reset();
+            mSamplerBound[i] = false;
         }
         mLastDepthTest = -1;
         mLastDepthMask = -1;
@@ -370,6 +417,8 @@ void GfxRenderingAPIDX11::Init() {
                   mWindowBackend->GetWindowHandle(), "Failed to get ID3D11Debug device.");
 #endif
 
+    InitRasterizers();
+
     // Create the default framebuffer which represents the window
     FramebufferDX11& fb = mFrameBuffers[CreateFramebuffer()];
 
@@ -379,6 +428,7 @@ void GfxRenderingAPIDX11::Init() {
     mTextures[fb.texture_id].width = swap_chain_desc.Width;
     mTextures[fb.texture_id].height = swap_chain_desc.Height;
     fb.msaa_level = 1;
+    PrepareScaledDecals(fb, swap_chain_desc.Height);
 
     for (uint32_t sample_count = 1; sample_count <= D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT; sample_count++) {
         ThrowIfFailed(mDevice->CheckMultisampleQualityLevels(DXGI_FORMAT_R8G8B8A8_UNORM, sample_count,
@@ -527,6 +577,7 @@ void GfxRenderingAPIDX11::LoadShader(struct ShaderProgram* new_prg) {
 }
 
 void GfxRenderingAPIDX11::ClearShaderCache() {
+    mLastShaderProgram = nullptr;
     mShaderProgramPool.clear();
 }
 
@@ -772,12 +823,18 @@ void GfxRenderingAPIDX11::SetSamplerParameters(int tile, bool linear_filter, uin
     TextureData* texture_data = &mTextures[mCurrentTextureIds[tile]];
     texture_data->linear_filtering = linear_filter;
 
-    // This function is called twice per texture, the first one only to set default values.
-    // Maybe that could be skipped? Anyway, make sure to release the first default sampler
-    // state before setting the actual one.
-    texture_data->sampler_state.Reset();
-
-    ThrowIfFailed(mDevice->CreateSamplerState(&sampler_desc, texture_data->sampler_state.GetAddressOf()));
+    // All other descriptor fields are invariant here, including AddressW.
+    const auto index = [](D3D11_TEXTURE_ADDRESS_MODE mode) {
+        return mode == D3D11_TEXTURE_ADDRESS_WRAP ? 0 : (mode == D3D11_TEXTURE_ADDRESS_MIRROR ? 1 : 2);
+    };
+    auto& sampler = mSamplerPool[sampler_desc.Filter == D3D11_FILTER_MIN_MAG_MIP_LINEAR]
+                                [index(sampler_desc.AddressU)][index(sampler_desc.AddressV)];
+    if (!sampler) {
+        ThrowIfFailed(mDevice->CreateSamplerState(&sampler_desc, sampler.GetAddressOf()));
+    }
+    if (texture_data->sampler_state.Get() != sampler.Get()) {
+        texture_data->sampler_state = sampler;
+    }
 }
 
 void GfxRenderingAPIDX11::SetDepthTestAndMask(bool depth_test, bool depth_mask) {
@@ -922,12 +979,6 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
         ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
         ds.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
         if (FAILED(mDevice->CreateDepthStencilState(&ds, w.depth.GetAddressOf()))) return false;
-        D3D11_RASTERIZER_DESC rs{};
-        rs.FillMode = D3D11_FILL_SOLID;
-        rs.CullMode = D3D11_CULL_NONE;
-        rs.ScissorEnable = TRUE;
-        rs.MultisampleEnable = ms;
-        if (FAILED(mDevice->CreateRasterizerState(&rs, w.raster.GetAddressOf()))) return false;
         D3D11_TEXTURE2D_DESC td{};
         td.Width = td.Height = FieldWater::Tile;
         td.ArraySize = td.SampleDesc.Count = 1;
@@ -1122,7 +1173,8 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
     }
     mContext->OMSetDepthStencilState(fog?w.noDepth.Get():w.depth.Get(), 0);
     mContext->OMSetBlendState(batch.lightMode ? w.alpha.Get() : nullptr, nullptr, 0xFFFFFFFF);
-    mContext->RSSetState(w.raster.Get());
+    auto* fieldRaster = mRasterizerStates[ms ? FieldMSAA : Field].Get();
+    if (fieldRaster != raster.Get()) mContext->RSSetState(fieldRaster);
     mContext->VSSetShader(w.vs.Get(), nullptr, 0);
     mContext->PSSetShader(sky ? w.skyPs.Get() : fog ? w.fogPs.Get() : w.ps.Get(), nullptr, 0);
     mContext->IASetInputLayout(w.layout.Get());
@@ -1135,17 +1187,18 @@ bool GfxRenderingAPIDX11::DrawFieldWater(const FieldWater::Batch& batch) {
                                           fog ? w.fogGrid.Get() : (batch.iceLayers ? iceView.Get() : nullptr) };
     ID3D11SamplerState* samplers[] = { w.border.Get(), w.wrap.Get() };
     mContext->PSSetShaderResources(0, 4, views);
-    mContext->PSSetSamplers(0, 2, samplers);
+    const bool changeSamplers = oldSamplers[0] != samplers[0] || oldSamplers[1] != samplers[1];
+    if (changeSamplers) mContext->PSSetSamplers(0, 2, samplers);
     FieldWater::DrawReceiverRanges(mContext.Get(), batch, int(desc.Height));
 
     mContext->PSSetShaderResources(0, 4, oldViews);
-    mContext->PSSetSamplers(0, 2, oldSamplers);
+    if (changeSamplers) mContext->PSSetSamplers(0, 2, oldSamplers);
     for (auto* v : oldViews) if (v) v->Release();
     for (auto* s : oldSamplers) if (s) s->Release();
     mContext->OMSetRenderTargets(1, fb.render_target_view.GetAddressOf(), fb.depth_stencil_view.Get());
     mContext->OMSetDepthStencilState(depth.Get(), ref);
     mContext->OMSetBlendState(blend.Get(), factor, mask);
-    mContext->RSSetState(raster.Get());
+    if (fieldRaster != raster.Get()) mContext->RSSetState(raster.Get());
     mContext->VSSetShader(vs.Get(), nullptr, 0);
     mContext->PSSetShader(ps.Get(), nullptr, 0);
     mContext->IASetInputLayout(layout.Get());
@@ -1242,7 +1295,10 @@ void GfxRenderingAPIDX11::BindMedallionTextures() {
     ID3D11ShaderResourceView* views[] = { r.wrap ? r.field.Get() : nullptr, useScene ? r.scene.Get() : nullptr };
     ID3D11SamplerState* samplers[] = { r.wrap.Get(), r.clamp.Get() };
     mContext->PSSetShaderResources(6, 2, views);
-    mContext->PSSetSamplers(6, 2, samplers);
+    if (!mMedallionSamplersBound) {
+        mContext->PSSetSamplers(6, 2, samplers);
+        mMedallionSamplersBound = true;
+    }
 }
 
 void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris,
@@ -1319,44 +1375,15 @@ void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_
         mContext->OMSetDepthStencilState(mDepthStencilStates[dsKey].Get(), 0);
     }
 
-    if (mLastZmodeDecal != mCurrentZmodeDecal) {
-        mLastZmodeDecal = mCurrentZmodeDecal;
-
-        mRasterizerState.Reset();
-
-        D3D11_RASTERIZER_DESC rasterizer_desc;
-        ZeroMemory(&rasterizer_desc, sizeof(D3D11_RASTERIZER_DESC));
-
-        rasterizer_desc.FillMode = D3D11_FILL_SOLID;
-        rasterizer_desc.CullMode = D3D11_CULL_NONE;
-        rasterizer_desc.FrontCounterClockwise = true;
-        rasterizer_desc.DepthBias = 0;
-        // SSDB = SlopeScaledDepthBias 120 leads to -2 at 240p which is the same as N64 mode which has very little
-        // fighting
-        const int n64modeFactor = 120;
-        const int noVanishFactor = 100;
-        float SSDB = -2;
-
-        switch (Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger(CVAR_Z_FIGHTING_MODE, 0)) {
-            case 1: // scaled z-fighting (N64 mode like)
-                SSDB = -1.0f * (float)mRenderTargetHeight / n64modeFactor;
-                break;
-            case 2: // no vanishing paths
-                SSDB = -1.0f * (float)mRenderTargetHeight / noVanishFactor;
-                break;
-            case 0: // disabled
-            default:
-                SSDB = -2;
-        }
-        rasterizer_desc.SlopeScaledDepthBias = mCurrentZmodeDecal ? SSDB : 0.0f;
-        rasterizer_desc.DepthBiasClamp = 0.0f;
-        rasterizer_desc.DepthClipEnable = false;
-        rasterizer_desc.ScissorEnable = true;
-        rasterizer_desc.MultisampleEnable = false;
-        rasterizer_desc.AntialiasedLineEnable = false;
-
-        ThrowIfFailed(mDevice->CreateRasterizerState(&rasterizer_desc, mRasterizerState.GetAddressOf()));
-        mContext->RSSetState(mRasterizerState.Get());
+    mLastZmodeDecal = mCurrentZmodeDecal;
+    auto* raster = mRasterizerStates[mCurrentZmodeDecal ? Decal : Solid].Get();
+    if (mCurrentZmodeDecal && (mDecalMode == 1 || mDecalMode == 2)) {
+        auto* scaled = mFrameBuffers[mCurrentFramebuffer].scaledDecal[mDecalMode - 1].Get();
+        if (scaled) raster = scaled;
+    }
+    if (mBoundRasterizer.Get() != raster) {
+        mContext->RSSetState(raster);
+        mBoundRasterizer = raster;
     }
 
     bool textures_changed = false;
@@ -1369,22 +1396,25 @@ void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_
             if (mCurrentTextureIds[i] >= mTextures.size()) {
                 continue;
             }
-            if (mLastResourceViews[i].Get() != mTextures[mCurrentTextureIds[i]].resource_view.Get()) {
-                mLastResourceViews[i] = mTextures[mCurrentTextureIds[i]].resource_view.Get();
-                mContext->PSSetShaderResources(i, 1, mTextures[mCurrentTextureIds[i]].resource_view.GetAddressOf());
-
-                if (mCurrentFilterMode == FILTER_THREE_POINT) {
-                    mPerDrawCbData.mTextures[i].width = mTextures[mCurrentTextureIds[i]].width;
-                    mPerDrawCbData.mTextures[i].height = mTextures[mCurrentTextureIds[i]].height;
-                    mPerDrawCbData.mTextures[i].linear_filtering = mTextures[mCurrentTextureIds[i]].linear_filtering;
+            auto& texture = mTextures[mCurrentTextureIds[i]];
+            if (mLastResourceViews[i].Get() != texture.resource_view.Get()) {
+                mLastResourceViews[i] = texture.resource_view;
+                mContext->PSSetShaderResources(i, 1, texture.resource_view.GetAddressOf());
+            }
+            // Wrap and filtering can change without replacing the shader resource view.
+            if (!mSamplerBound[i] || mLastSamplerStates[i].Get() != texture.sampler_state.Get()) {
+                mContext->PSSetSamplers(i, 1, texture.sampler_state.GetAddressOf());
+                mLastSamplerStates[i] = texture.sampler_state;
+                mSamplerBound[i] = true;
+            }
+            if (mCurrentFilterMode == FILTER_THREE_POINT) {
+                auto& info = mPerDrawCbData.mTextures[i];
+                if (!mTextureInfoUploaded || info.width != texture.width || info.height != texture.height ||
+                    info.linear_filtering != texture.linear_filtering) {
+                    info = { texture.width, texture.height, uint32_t(texture.linear_filtering), 0 };
                     textures_changed = true;
                 }
-
-                if (mLastSamplerStates[i].Get() != mTextures[mCurrentTextureIds[i]].sampler_state.Get()) {
-                    mLastSamplerStates[i] = mTextures[mCurrentTextureIds[i]].sampler_state.Get();
-                }
             }
-            mContext->PSSetSamplers(i, 1, mTextures[mCurrentTextureIds[i]].sampler_state.GetAddressOf());
         }
     }
 
@@ -1392,9 +1422,10 @@ void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_
     if (textures_changed) {
         D3D11_MAPPED_SUBRESOURCE ms;
         ZeroMemory(&ms, sizeof(D3D11_MAPPED_SUBRESOURCE));
-        mContext->Map(mPerDrawCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms);
+        ThrowIfFailed(mContext->Map(mPerDrawCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ms));
         memcpy(ms.pData, &mPerDrawCbData, sizeof(PerDrawCB));
         mContext->Unmap(mPerDrawCb.Get(), 0);
+        mTextureInfoUploaded = true;
     }
 
     // Upload the shared per-draw scalar constants when either changes.
@@ -1410,25 +1441,28 @@ void GfxRenderingAPIDX11::DrawTrianglesInternal(float buf_vbo[], size_t buf_vbo_
         mModelOpacityDirty = false;
     }
 
-    // SOH [Enhancement] Toon lighting: per-object dominant light + ramp shape into the dedicated toon
-    // CB (b3), re-uploaded per toon draw (WRITE_DISCARD makes this safe). Only the toon pixel shader
-    // reads it, and PerFrameCB is left untouched so it stays frame-global.
+    // b3 is persistent across batches. Compare the complete packed value including
+    // ambient and ramp data, since the same light may span several materials.
     if (mShaderProgram->opt_toon) {
+        PerToonCB next{};
         for (int j = 0; j < 3; j++) {
-            mPerToonCbData.toon_light_dir[j] = mToonLightDir[j];
-            mPerToonCbData.toon_light_color[j] = mToonLightColor[j];
-            mPerToonCbData.toon_ambient[j] = mToonAmbient[j];
+            next.toon_light_dir[j] = mToonLightDir[j];
+            next.toon_light_color[j] = mToonLightColor[j];
+            next.toon_ambient[j] = mToonAmbient[j];
         }
-        mPerToonCbData.toon_ramp_center = mToonRampCenter;
-        mPerToonCbData.toon_ramp_softness = mToonRampSoftness;
-        mPerToonCbData.toon_highlight_intensity = mToonHighlightIntensity;
-        mPerToonCbData.toon_shadow_intensity = mToonShadowIntensity;
-        mPerToonCbData.toon_debug = mToonDebug;
-        D3D11_MAPPED_SUBRESOURCE toon_ms;
-        ZeroMemory(&toon_ms, sizeof(D3D11_MAPPED_SUBRESOURCE));
-        mContext->Map(mPerToonCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &toon_ms);
-        memcpy(toon_ms.pData, &mPerToonCbData, sizeof(PerToonCB));
-        mContext->Unmap(mPerToonCb.Get(), 0);
+        next.toon_ramp_center = mToonRampCenter;
+        next.toon_ramp_softness = mToonRampSoftness;
+        next.toon_highlight_intensity = mToonHighlightIntensity;
+        next.toon_shadow_intensity = mToonShadowIntensity;
+        next.toon_debug = mToonDebug;
+        if (!mToonUploaded || std::memcmp(&next, &mPerToonCbData, sizeof(next)) != 0) {
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            ThrowIfFailed(mContext->Map(mPerToonCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+            memcpy(mapped.pData, &next, sizeof(next));
+            mContext->Unmap(mPerToonCb.Get(), 0);
+            mPerToonCbData = next;
+            mToonUploaded = true;
+        }
     }
 
     // Set vertex buffer data
@@ -1479,6 +1513,10 @@ void GfxRenderingAPIDX11::OnResize() {
 }
 
 void GfxRenderingAPIDX11::StartFrame() {
+    mMedallionSamplersBound = false;
+    mDecalMode = Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger(CVAR_Z_FIGHTING_MODE, 0);
+    // The GUI or an external pass may have rebound a sampler since the last frame.
+    for (auto& bound : mSamplerBound) bound = false;
     // Set per-frame constant buffer
     mStencilMode = (int)StencilMode::Off;
     mLastStencilMode = -1;
@@ -1533,6 +1571,8 @@ void GfxRenderingAPIDX11::UpdateFramebufferParameters(int fb_id, uint32_t width,
     while (msaa_level > 1 && mMsaaNumQualityLevels[msaa_level - 1] == 0) {
         --msaa_level;
     }
+
+    if (render_target) PrepareScaledDecals(fb, height);
 
     bool diff = tex.width != width || tex.height != height || fb.msaa_level != msaa_level;
 

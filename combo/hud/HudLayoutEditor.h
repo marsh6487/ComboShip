@@ -353,12 +353,14 @@ class Editor {
                 const int rows = music ? 1 : 2;
                 const float gap = music ? 0.f : box.height * 5.f / 145.f;
                 const float h = (box.height - gap) / rows;
-                const auto accent = music ? IM_COL32(169, 231, 235, 255) : IM_COL32(245, 209, 155, 255);
+                const auto accent = music ? IM_COL32(82, 224, 240, 255) : IM_COL32(245, 209, 155, 255);
                 for (int row = 0; row < rows; ++row) {
                     const float y = box.y + row * (h + gap);
-                    draw->AddRectFilledMultiColor({ box.x, y }, { box.Right(), y + h }, IM_COL32(7, 12, 16, 235),
-                                                  IM_COL32(7, 12, 16, 0), IM_COL32(7, 12, 16, 0),
-                                                  IM_COL32(7, 12, 16, 235));
+                    draw->AddRectFilledMultiColor({ box.x, y }, { box.Right(), y + h },
+                                                  music ? IM_COL32(3, 6, 10, 255) : IM_COL32(7, 12, 16, 235),
+                                                  music ? IM_COL32(3, 6, 10, 194) : IM_COL32(7, 12, 16, 0),
+                                                  music ? IM_COL32(3, 6, 10, 194) : IM_COL32(7, 12, 16, 0),
+                                                  music ? IM_COL32(3, 6, 10, 255) : IM_COL32(7, 12, 16, 235));
                     draw->AddRectFilled({ box.x, y + 6 }, { box.x + 2, y + h - 6 }, accent);
                     draw->AddText({ box.x + 12, y + h * .35f }, accent, music ? "Scene soundtrack" : "Item acquired");
                 }

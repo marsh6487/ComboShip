@@ -10,6 +10,7 @@ struct Texture {
     ImTextureID id = {};
     ImVec2 size = { 0, 0 };
     ImVec4 tint = { 1, 1, 1, 1 };
+    const char* fallback = nullptr; // Only for known items with unavailable art.
 };
 inline ImU32 Color(float r, float g, float b, float a) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(Unit(r), Unit(g), Unit(b), Unit(a)));
@@ -103,14 +104,26 @@ void Draw(const std::vector<Option>& notifications, int position, float configur
             dl->PopClipRect();
             continue;
         }
-        const ImVec4 accent = music ? ImVec4(.663f, .906f, .922f, 1) : ImVec4(.961f, .820f, .608f, 1);
-        const float bg = std::min(1.0f, background * 1.88f) * alpha;
-        const auto shade = [&](float a) { return Color(.027f, .047f, .063f, a * bg); };
-        const float mid = left + w * .52f, fade = left + w * .72f;
-        dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(mid, y2), shade(1), shade(.90f), shade(.90f), shade(1));
-        dl->AddRectFilledMultiColor(ImVec2(mid, top), ImVec2(fade, y2), shade(.90f), shade(.54f), shade(.54f),
-                                    shade(.90f));
-        dl->AddRectFilledMultiColor(ImVec2(fade, top), ImVec2(x2, y2), shade(.54f), shade(0), shade(0), shade(.54f));
+        const ImVec4 accent = music ? ImVec4(.32f, .88f, .94f, 1) : ImVec4(.961f, .820f, .608f, 1);
+        const float bg = std::min(1.0f, background * (music ? 2.0f : 1.88f)) * alpha;
+        const auto shade = [&](float a) {
+            return Color(music ? .012f : .027f, music ? .023f : .047f, music ? .039f : .063f, a * bg);
+        };
+        if (music) {
+            // Keep a deep, nearly opaque backdrop behind the entire title, even
+            // against snow, sky, and bright effects. Retain the soft outer edge.
+            const float textEdge = std::max(left, x2 - 20 * scale);
+            dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(textEdge, y2), shade(1), shade(.98f), shade(.98f),
+                                        shade(1));
+            dl->AddRectFilledMultiColor(ImVec2(textEdge, top), ImVec2(x2, y2), shade(.98f), shade(.76f), shade(.76f),
+                                        shade(.98f));
+        } else {
+            const float mid = left + w * .52f, fade = left + w * .72f;
+            dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(mid, y2), shade(1), shade(.90f), shade(.90f), shade(1));
+            dl->AddRectFilledMultiColor(ImVec2(mid, top), ImVec2(fade, y2), shade(.90f), shade(.54f), shade(.54f),
+                                        shade(.90f));
+            dl->AddRectFilledMultiColor(ImVec2(fade, top), ImVec2(x2, y2), shade(.54f), shade(0), shade(0), shade(.54f));
+        }
         dl->AddRectFilledMultiColor(ImVec2(left, top), ImVec2(x2, top + scale), Color(1, 1, 1, .25f * alpha), 0, 0,
                                     Color(1, 1, 1, .25f * alpha));
         dl->AddRectFilled(ImVec2(left, top + 12 * scale), ImVec2(left + 2 * scale, y2 - 12 * scale),
@@ -145,6 +158,13 @@ void Draw(const std::vector<Option>& notifications, int position, float configur
                 const ImVec2 p(tx + (tile - size.x) * .5f, ty + (tile - size.y) * .5f);
                 dl->AddImage(tex.id, p, ImVec2(p.x + size.x, p.y + size.y), ImVec2(0, 0), ImVec2(1, 1),
                              Fade(tex.tint, alpha));
+            } else if (tex.fallback) {
+                // Known item without a mounted texture: retain its identity and
+                // denomination tint without displaying an unrelated symbol.
+                const float fs = 10 * scale;
+                const std::string label = tex.fallback;
+                const float x = tx + (tile - Width(font, fs, label)) * .5f;
+                Text(dl, font, fs, ImVec2(x, ty + (tile - fs) * .5f), tex.tint, alpha, label, tx + tile);
             } else {
                 // A missing/unsupported resource must never submit a null texture or incorrect item sprite.
                 const float cx = tx + tile * .5f, cy = ty + tile * .5f, d = 9 * scale;

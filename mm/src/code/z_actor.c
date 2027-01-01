@@ -8,6 +8,7 @@
 
 #include "global.h"
 #include "gui/UiVisibility.h"
+#include "hud/MMTitleCardLayout.h"
 #include "ui_visibility.h"
 #include "z64actor.h"
 #ifdef COMBO_BUILD
@@ -1089,9 +1090,10 @@ void TitleCard_Draw(GameState* gameState, TitleCardContext* titleCtx) {
         s32 width = titleCtx->width;
         s32 height = titleCtx->height;
         s32 doubleWidth = width * 2;
-        s32 titleX = (titleCtx->x * 4) - doubleWidth;
+        s32 titleX = ((titleCtx->x + MmTitleCard_OffsetX(HUD_LAYOUT_BOSS_TITLE)) * 4) - doubleWidth;
         s32 doubleHeight = height * 2;
-        s32 titleY = (titleCtx->y * 4) - doubleHeight;
+        s32 titleY = ((titleCtx->y + MmTitleCard_OffsetY(HUD_LAYOUT_BOSS_TITLE)) * 4) - doubleHeight;
+        MmHudLayout_Record(HUD_LAYOUT_BOSS_TITLE, titleX * .25f, titleY * .25f, width, height);
         s32 titleSecondY;
         s32 textureLanguageOffset;
 
@@ -3127,6 +3129,8 @@ u32 sCategoryFreezeMasks[ACTORCAT_MAX] = {
     PLAYER_STATE1_2 | PLAYER_STATE1_TALKING | PLAYER_STATE1_DEAD | PLAYER_STATE1_200 | PLAYER_STATE1_10000000,
 };
 
+void DynaPoly_SetInteractionContext(DynaCollisionContext* dyna);
+
 void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
     s32 category;
     Actor* actor;
@@ -3167,6 +3171,7 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
         params.talkActor = NULL;
     }
 
+    DynaPoly_SetInteractionContext(&play->colCtx.dyna);
     for (category = 0, entry = actorCtx->actorLists; category < ACTORCAT_MAX;
          entry++, categoryFreezeMaskP++, category++) {
         params.canFreezeCategory = *categoryFreezeMaskP & player->stateFlags1;
@@ -3180,6 +3185,8 @@ void Actor_UpdateAll(PlayState* play, ActorContext* actorCtx) {
             DynaPoly_UpdateContext(play, &play->colCtx.dyna);
         }
     }
+
+    DynaPoly_SetInteractionContext(NULL);
 
     // Move actors to a different actorList if it has changed categories.
     for (category = 0, entry = actorCtx->actorLists; category < ACTORCAT_MAX; entry++, category++) {
@@ -3635,8 +3642,8 @@ s32 Actor_CullingVolumeTest(PlayState* play, Actor* actor, Vec3f* projPos, f32 p
 
 // #region 2S2H [Enhancements] Allows us to increase the draw and update distance independently, mostly a modified
 // version of the function above
-s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projectedPos, f32 projectedW, bool* shouldDraw,
-                                 bool* shouldUpdate) {
+static s32 Actor_TestExtendedCulling(PlayState* play, Actor* actor, Vec3f* projectedPos, f32 projectedW,
+                                     bool* shouldDraw, bool* shouldUpdate, s32 distMultiplier, bool widescreen) {
     // Check if the actor passes its original/vanilla culling requirements
     if (Actor_CullingVolumeTest(play, actor, projectedPos, projectedW)) {
         *shouldUpdate = true;
@@ -3644,7 +3651,6 @@ s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projected
         return true;
     }
 
-    s32 distMultiplier = CVarGetInteger("gEnhancements.Graphics.IncreaseActorDrawDistance", 1);
     distMultiplier = MAX(distMultiplier, 1);
 
     // Apply distance scale to forward cullzone check
@@ -3673,7 +3679,7 @@ s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projected
             cullingVolumeScaleVertical = actor->cullingVolumeDownward;
         }
 
-        if (CVarGetInteger("gEnhancements.Graphics.ActorCullingAccountsForWidescreen", 0)) {
+        if (widescreen) {
             aspectMultiplier = Ship_GetExtendedAspectRatioMultiplier();
         }
 
@@ -3693,6 +3699,13 @@ s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projected
     }
 
     return false;
+}
+
+s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projectedPos, f32 projectedW, bool* shouldDraw,
+                                 bool* shouldUpdate) {
+    const s32 distance = CVarGetInteger("gEnhancements.Graphics.IncreaseActorDrawDistance", 1);
+    const bool widescreen = CVarGetInteger("gEnhancements.Graphics.ActorCullingAccountsForWidescreen", 0) != 0;
+    return Actor_TestExtendedCulling(play, actor, projectedPos, projectedW, shouldDraw, shouldUpdate, distance, widescreen);
 }
 // #endregion
 
@@ -3721,6 +3734,10 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
     sp58 = POLY_XLU_DISP;
     POLY_XLU_DISP = &sp58[1];
 
+    // Read the culling policy once per draw pass, including for off-screen actors.
+    const s32 distance = CVarGetInteger("gEnhancements.Graphics.IncreaseActorDrawDistance", 1);
+    const bool widescreen = CVarGetInteger("gEnhancements.Graphics.ActorCullingAccountsForWidescreen", 0) != 0;
+
     for (category = 0, actorEntry = actorCtx->actorLists; category < ACTORCAT_MAX; category++, actorEntry++) {
         actor = actorEntry->first;
 
@@ -3735,10 +3752,9 @@ void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
             // #region 2S2H [Enhancement] Extended culling updates
             bool shipShouldDraw = false;
             bool shipShouldUpdate = false;
-            if (CVarGetInteger("gEnhancements.Graphics.IncreaseActorDrawDistance", 1) > 1 ||
-                CVarGetInteger("gEnhancements.Graphics.ActorCullingAccountsForWidescreen", 0)) {
-                Ship_CalcShouldDrawAndUpdate(play, actor, &actor->projectedPos, actor->projectedW, &shipShouldDraw,
-                                             &shipShouldUpdate);
+            if (distance > 1 || widescreen) {
+                Actor_TestExtendedCulling(play, actor, &actor->projectedPos, actor->projectedW, &shipShouldDraw,
+                                          &shipShouldUpdate, distance, widescreen);
 
                 if (shipShouldUpdate) {
                     actor->flags |= ACTOR_FLAG_INSIDE_CULLING_VOLUME;

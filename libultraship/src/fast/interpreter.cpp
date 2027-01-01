@@ -2009,6 +2009,14 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
                              (mRsp->current_num_lights > 1 || (mRsp->geometry_mode & G_TEXTURE_GEN));
     const bool shadowLit = !mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() &&
                            (mRsp->geometry_mode & G_LIGHTING) != 0;
+    // The command cannot change matrix or capture scopes between its vertices.
+    const bool positional = (mRsp->geometry_mode & G_LIGHTING_POSITIONAL) != 0;
+    const bool toonLit = (mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow);
+    const bool captureWorld = mRsp->modelview_matrix_stack_size &&
+                              (toonLit || mFieldGrass.active || mFieldWater.active || mFieldWetness.open ||
+                               mFieldFog.NeedsGeometry() || (mHydromancerMode && mHydromancerMode != 9));
+    const bool captureNormal = mRsp->modelview_matrix_stack_size &&
+                               (toonLit || ((mRsp->geometry_mode & G_LIGHTING) && (shadowLit || mHydromancerMode)));
     for (size_t i = 0; i < n_vertices; i++, dest_index++) {
         const F3DVtx_t* v = &vertices[i].v;
         const F3DVtx_tn* vn = &vertices[i].n;
@@ -2028,7 +2036,7 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
                   v->ob[2] * mRsp->MP_matrix[2][3] + mRsp->MP_matrix[3][3];
 
         float world_pos[3] = { 0.0 };
-        if (mRsp->geometry_mode & G_LIGHTING_POSITIONAL) {
+        if ((positional || captureWorld) && mRsp->modelview_matrix_stack_size) {
             float(*mtx)[4] = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
             world_pos[0] = v->ob[0] * mtx[0][0] + v->ob[1] * mtx[1][0] + v->ob[2] * mtx[2][0] + mtx[3][0];
             world_pos[1] = v->ob[0] * mtx[0][1] + v->ob[1] * mtx[1][1] + v->ob[2] * mtx[2][1] + mtx[3][1];
@@ -2163,16 +2171,12 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if (((mFieldGrass.active || mFieldWater.active || mFieldWetness.open || mFieldFog.NeedsGeometry() ||
-              (mHydromancerMode && mHydromancerMode != 9)) &&
-             mRsp->modelview_matrix_stack_size) ||
-            ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow))) {
-            const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
-            d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
-            d->wy = v->ob[0] * mv[0][1] + v->ob[1] * mv[1][1] + v->ob[2] * mv[2][1] + mv[3][1];
-            d->wz = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
+        if (captureWorld) {
+            d->wx = world_pos[0];
+            d->wy = world_pos[1];
+            d->wz = world_pos[2];
         }
-        if ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow || shadowLit || mHydromancerMode)) {
+        if (captureNormal) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
             d->nx = vn->n[0] * mv[0][0] + vn->n[1] * mv[1][0] + vn->n[2] * mv[2][0];
             d->ny = vn->n[0] * mv[0][1] + vn->n[1] * mv[1][1] + vn->n[2] * mv[2][1];
@@ -6978,23 +6982,20 @@ bool gfx_set_toon_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
 bool gfx_set_toon_key_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     F3DGfx* cmd = *cmd0;
 
-    // SOH [Enhancement] The toon key light is pushed to the GPU once per batch (see Flush) as a single
-    // world-space direction + color. Several objects that share texture/state are otherwise batched into
-    // one draw, so they would all be lit by whichever object's key was set last — each object picks its
-    // own key (the nearest light, or the sun), so a shared batch would mislight all but the last. Flush
-    // the pending geometry now, with the PREVIOUS object's key still in effect, so every toon object
-    // becomes its own correctly-lit batch.
+    const float dir[3] = { int8_t(cmd->words.w0 >> 16) / 127.0f, int8_t(cmd->words.w0 >> 8) / 127.0f,
+                           int8_t(cmd->words.w0) / 127.0f };
+    const float color[3] = { ((cmd->words.w1 >> 16) & 0xFF) / 255.0f, ((cmd->words.w1 >> 8) & 0xFF) / 255.0f,
+                             (cmd->words.w1 & 0xFF) / 255.0f };
+    // A valid, unchanged key with no pending light update cannot change this batch.
+    // Bracket edges, new ambient lights and changed keys retain their original boundaries.
+    if (gfx->mRsp->toon_key_valid && !gfx->mRsp->lights_changed &&
+        memcmp(dir, gfx->mRsp->toon_key_dir, sizeof(dir)) == 0 &&
+        memcmp(color, gfx->mRsp->toon_key_color, sizeof(color)) == 0) {
+        return false;
+    }
     gfx->Flush();
-
-    int8_t dx = (cmd->words.w0 >> 16) & 0xFF;
-    int8_t dy = (cmd->words.w0 >> 8) & 0xFF;
-    int8_t dz = (cmd->words.w0 >> 0) & 0xFF;
-    gfx->mRsp->toon_key_dir[0] = dx / 127.0f;
-    gfx->mRsp->toon_key_dir[1] = dy / 127.0f;
-    gfx->mRsp->toon_key_dir[2] = dz / 127.0f;
-    gfx->mRsp->toon_key_color[0] = ((cmd->words.w1 >> 16) & 0xFF) / 255.0f;
-    gfx->mRsp->toon_key_color[1] = ((cmd->words.w1 >> 8) & 0xFF) / 255.0f;
-    gfx->mRsp->toon_key_color[2] = ((cmd->words.w1 >> 0) & 0xFF) / 255.0f;
+    memcpy(gfx->mRsp->toon_key_dir, dir, sizeof(dir));
+    memcpy(gfx->mRsp->toon_key_color, color, sizeof(color));
     gfx->mRsp->toon_key_valid = true;
     // The key changes the effective light, so force a recompute on the next vertex.
     gfx->mRsp->lights_changed = true;

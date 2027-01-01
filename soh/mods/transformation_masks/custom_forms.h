@@ -96,6 +96,7 @@ u8 CustomForms_PreferFaceTextures(void);                            // Gerudo's 
 // Rito ownership is per file; the corner mask wheel selects its inventory icon.
 void RitoItem_NoteCellItem(s32 item); // preserve ownership before a wheel/editor selection
 u8 RitoItem_FormEnabled(void);
+u8 CustomForms_GerudoOwned(void);
 void RitoItem_SyncCell(void);        // migrate old Farore placement, never auto-grant
 void MmForm_OnRitoMaskRemoved(void); // exit only Rito and cancel its pending reload
 
