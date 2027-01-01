@@ -40,6 +40,7 @@ def run(sanitize):
 #include <utility>
 #include <vector>
 #include "fast/FieldWater.h"
+#include "fast/FieldCascade.h"
 #include "fast/RenderCostProbe.h"
 namespace Ship {
 struct ConsoleVariables {

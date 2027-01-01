@@ -7,7 +7,7 @@
 
 namespace ComboNotification {
 struct Texture {
-    ImTextureID id = nullptr;
+    ImTextureID id = {};
     ImVec2 size = { 0, 0 };
     ImVec4 tint = { 1, 1, 1, 1 };
 };

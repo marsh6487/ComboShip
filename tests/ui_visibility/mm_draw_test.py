@@ -26,11 +26,16 @@ prelude = r'''
 #include <stdint.h>
 #include <stdio.h>
 typedef int32_t s32;
+typedef uint32_t u32;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint8_t u8;
+enum { MSGMODE_NONE = 0 };
 typedef struct { uintptr_t command; } Gfx;
 typedef struct { Gfx *p, *d; } Arena;
 typedef struct { Arena work, polyOpa, polyXlu, overlay, debug; } GraphicsContext;
 typedef struct { GraphicsContext *gfxCtx; } GameState;
-typedef struct { int currentTextId; } MessageContext;
+typedef struct { u32 msgLength; u16 currentTextId; u8 msgMode; s16 stateTimer; } MessageContext;
 typedef struct { GameState state; MessageContext msgCtx; } PlayState;
 typedef struct { int unused; } Actor;
 static int hidden, stateAdvances, inCutscene;
@@ -52,6 +57,8 @@ static bool Play_InCsMode(PlayState *play) { return inCutscene; }
 // it, even when their resulting command streams will not be submitted.
 static void Message_DrawMain(PlayState *play, Gfx **p) {
     ++stateAdvances;
+    if (play->msgCtx.stateTimer > 0)
+        --play->msgCtx.stateTimer;
     (*p)++;
     --play->state.gfxCtx->polyOpa.d;
     ++play->state.gfxCtx->polyXlu.p;
@@ -64,15 +71,28 @@ static void EnMag_DrawInner(Actor *actor, PlayState *play, Gfx **p) {
 '''
 
 test = r'''
-static void check(void (*draw)(PlayState *), bool hide, bool navigation) {
+static void check(void (*draw)(PlayState *), bool hide, bool navigation, bool passive) {
     Gfx work[64], opa[64], xlu[64], overlay[64], debug[64];
     GraphicsContext gfx = { { work, work+64 }, { opa, opa+64 },
                             { xlu, xlu+64 }, { overlay, overlay+64 }, { debug, debug+64 } };
     PlayState play = { .state = { &gfx } };
     hidden = hide;
     stateAdvances = 0;
+    if (passive) {
+        play.msgCtx = (MessageContext){ .msgLength = 10, .currentTextId = 42, .msgMode = 1, .stateTimer = 5 };
+        Message_StorePassiveLocationTitle(&play);
+        assert(Message_HasPassiveLocationTitle(&play));
+    }
     draw(&play);
     assert(stateAdvances == 1);
+    if (passive) {
+        assert(sPassiveLocationTitle.timer == 4 && sPassiveLocationTitle.textId == 42);
+        assert(play.msgCtx.msgMode == MSGMODE_NONE && play.msgCtx.msgLength == 0 && play.msgCtx.currentTextId == 0);
+        // A real message must take priority over the stored title.
+        play.msgCtx = (MessageContext){ .msgLength = 12, .currentTextId = 43, .msgMode = 1, .stateTimer = 9 };
+        assert(!Message_HasPassiveLocationTitle(&play));
+        sPassiveLocationTitle.owner = NULL;
+    }
     assert(gfx.polyOpa.d == opa+63); // Allocation lifetime must survive.
     assert(hidden == hide); // Drawing navigation must preserve the chosen state.
     if (hide && !navigation) {
@@ -85,12 +105,14 @@ static void check(void (*draw)(PlayState *), bool hide, bool navigation) {
 }
 static void drawTitle(PlayState *play) { Actor actor = {0}; EnMag_Draw(&actor, play); }
 int main(void) {
-    check(Message_Draw, false, true);
-    check(Message_Draw, true, true);
-    check(Message_Draw, false, true); // No stale hidden state after toggling back.
-    check(drawTitle, false, true);
-    check(drawTitle, true, true);
-    check(drawTitle, false, true);
+    check(Message_Draw, false, true, false);
+    check(Message_Draw, true, true, false);
+    check(Message_Draw, false, true, true);
+    check(Message_Draw, true, true, true);
+    check(Message_Draw, false, true, false); // No stale hidden state after toggling back.
+    check(drawTitle, false, true, false);
+    check(drawTitle, true, true, false);
+    check(drawTitle, false, true, false);
     puts("PASS MM title and narrative messages stay visible while hidden; draw state and allocations live");
 }
 '''
@@ -221,7 +243,10 @@ def navigation():
 
 def main():
     navigation()
-    source = prelude + function((ROOT/'mm/src/code/z_message.c').read_text(), 'Message_Draw')
+    message = (ROOT / 'mm/src/code/z_message.c').read_text()
+    start = message.rindex('static struct {', 0, message.index('} sPassiveLocationTitle;'))
+    source = prelude + message[start:message.index('void Message_OpenText(', start)]
+    source += function(message, 'Message_Draw')
     source += function((ROOT/'mm/src/overlays/actors/ovl_En_Mag/z_en_mag.c').read_text(), 'EnMag_Draw') + test
     with tempfile.TemporaryDirectory(prefix='mm-ui-draw-') as directory:
         path = Path(directory)/'test.c'

@@ -127,7 +127,7 @@ static const ImVec4 COUNT_TEXT_COLOR = ImVec4(1.0f, 1.0f, 1.0f, 0.35f);
 static ImTextureID ListItemTexture(RandoItemId id, const char* name, ImVec4& tint) {
     const auto gui = Ship_GetFast3dGui();
     if (!gui)
-        return nullptr;
+        return {};
     const auto pickup = ComboNotification::PickupIcon(1, name ? name : "");
     if (!pickup.path.empty()) {
         const auto texture = ComboNotification::ResolveTexture(gui, pickup, nullptr, 1);
@@ -135,7 +135,9 @@ static ImTextureID ListItemTexture(RandoItemId id, const char* name, ImVec4& tin
         return texture.id;
     }
     const auto* path = Rando::StaticData::GetIconTexturePath(id);
-    return path ? gui->GetTextureByName(path) : nullptr;
+    if (!path)
+        return {};
+    return gui->GetTextureByName(path);
 }
 
 // Apply clock-specific rendering (tint colors and tooltips) based on progressive mode
