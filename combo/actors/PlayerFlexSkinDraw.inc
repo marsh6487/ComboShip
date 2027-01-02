@@ -2,6 +2,7 @@
 // PLAYER_FLEX_SKIN_STORE uses that host's native Matrix_ToMtx signature.
 #include "PlayerFlexSkin.h"
 #include "SeasonalIdle.h"
+#include "DinTwoHandPose.h"
 static const void* sPlayerFlexSkinPlan;
 typedef struct {
     Gfx* commands[32];
@@ -9,6 +10,7 @@ typedef struct {
     Gfx* weighted[32];
     s32 count;
     SeasonalIdleDraw idle;
+    DinTwoHandDraw twoHand;
     bool seasonalRootActive;
     Vec3f seasonalRoot;
     PlayState* play;
@@ -29,8 +31,17 @@ void PlayerFlexSkin_ApplySeasonalRoot(Vec3f* position, const Vec3s* base, f32 sc
                                                       sPlayerFlexSkinFrame->joints, position);
 }
 
-static void PlayerFlexSkin_AddIdleArmRotation(s32 limbIndex, Vec3s* rotation) {
+static void PlayerFlexSkin_ApplyArmPose(s32 limbIndex, Vec3s* rotation) {
     const s32 arm = limbIndex - SEASONAL_IDLE_FIRST_ARM;
+    if (sPlayerFlexSkinFrame != NULL && arm >= 0 && arm < 6) {
+        const DinTwoHandDraw* grip = &sPlayerFlexSkinFrame->twoHand;
+        if (arm < 3 ? grip->leadActive : grip->supportActive) {
+            rotation->x = grip->arm[arm].x;
+            rotation->y = grip->arm[arm].y;
+            rotation->z = grip->arm[arm].z;
+            return;
+        }
+    }
     if (sPlayerFlexSkinFrame != NULL && sPlayerFlexSkinFrame->idle.active &&
         arm >= 0 && arm < SEASONAL_IDLE_ARM_COUNT) {
         const Vec3s* delta = &sPlayerFlexSkinFrame->idle.rotations[arm];

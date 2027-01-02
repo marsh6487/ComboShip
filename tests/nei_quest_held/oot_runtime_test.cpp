@@ -10,6 +10,7 @@ extern "C" int ResourceMgr_IsModAsset(const char*);
 namespace {u8 wandMode=0;bool wandOut=true,slateOut=true,bombOut=false;int shadow=0,wind=0,ghost=0;
 std::vector<std::string> loaded;bool mod=false;std::set<std::string> modPaths;}
 extern "C" {
+const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
 void CustomItems_DrawElementalWand(Player*,PlayState*);
 void CustomItems_DrawSheikahSlate(Player*,PlayState*);
 u8 Wand_GetMode(){return wandMode;}

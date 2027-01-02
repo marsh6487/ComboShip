@@ -3,6 +3,7 @@
 #include "2s2h/Rando/ItemReceiptText.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "sword_element_message.h"
+#include "combo/hud/NotificationBannerState.h"
 #include <array>
 #include <cassert>
 #include <cstring>
@@ -74,9 +75,21 @@ const char* GetIconTexturePath(RandoItemId) { return "arrow-icon"; }
 const std::string& GetCheckDisplayName(RandoCheckId) { static std::string name = "arrow check"; return name; }
 }
 namespace Notification {
-struct Info { const char* itemIcon; std::string message, suffix; };
-void Emit(Info) { ++notices; }
+struct Info {
+    const char* itemIcon = nullptr;
+    std::string message, suffix;
+    ComboNotification::Kind kind = ComboNotification::Kind::Generic;
+    ComboNotification::Icon icon;
+};
+Info shown;
+ComboNotification::Icon IconForItem(int id) {
+    return { std::to_string(id), 1 };
 }
+void Emit(Info info) {
+    shown = info;
+    ++notices;
+}
+} // namespace Notification
 namespace Rando {
 RandoItemId ConvertItem(RandoItemId id, RandoCheckId) { return id; }
 RandoItemId CurrentJunkItem(RandoCheckId) { return RI_RUPEE_GREEN; }
@@ -202,6 +215,8 @@ int main() {
     const auto before = Loaded();
     Rando::MiscBehavior::Receive(nullptr, &play);
     assert(opens == 0 && notices == 1 && grants == 1 && Loaded() == before);
+    assert(Notification::shown.kind == ComboNotification::Kind::Item);
+    assert(Notification::shown.icon.path == std::to_string(RI_ARROW_FIRE));
     // Save imports, sync and ordinary custom messages do not carry pickup eligibility.
     CustomMessage::Entry ordinary;
     ordinary.msg = "Ordinary message";

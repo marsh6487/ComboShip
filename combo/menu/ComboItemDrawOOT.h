@@ -859,10 +859,10 @@ static int32_t OOT_DescribeCustomDraw(RandomizerGet rg, CwItemDrawInfo* out) {
             out->xluStartIndex = -1;
             out->dlists[0] = object_toki_objects_DL_001BD0;
             return 1;
-        case RG_DOUBLE_DEFENSE: // grayscale-white border + heart container (Randomizer_DrawDoubleDefense)
+        case RG_DOUBLE_DEFENSE: // white border and independently tinted container
             out->drawKind = CW_DRAW_KIND_DOUBLE_DEFENSE;
             out->stateDependent = 2;
-            out->itemShimmer = OOT_DoubleDefenseShimmerColor(out->itemShimmerColor, true);
+            out->itemShimmer = OOT_SampleDoubleDefenseGiColor(out->itemShimmerColor, true);
             out->dlistCount = 2;
             out->xluStartIndex = 0;
             out->dlists[0] = gGiHeartBorderDL;
@@ -1331,6 +1331,15 @@ static int32_t OOT_FillItemIconInfo(RandomizerGet rg, CwItemIconInfo* out, bool 
         out->isIA8 = 1;
     }
     return 1;
+}
+
+extern "C" int32_t OOT_GetReceiptIconInfoById(int32_t id, CwItemIconInfo* out) {
+    if (!out || id <= RG_NONE || id >= RG_MAX || id == RG_COMBO_FOREIGN || id == RG_HINT || id == RG_SOLD_OUT)
+        return 0;
+    *out = {};
+    try {
+        return OOT_FillItemIconInfo(static_cast<RandomizerGet>(id), out, false);
+    } catch (...) { return 0; }
 }
 
 extern "C" COMBO_EXPORT int32_t OOT_GetItemIconInfo(const char* itemName, CwItemIconInfo* out) {

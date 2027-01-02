@@ -94,6 +94,10 @@ extern "C" const CustomFormDef gCustomForms[] = {
 extern "C" const s32 gCustomFormCount = (s32)(sizeof(gCustomForms) / sizeof(gCustomForms[0]));
 
 static const CustomFormDef* sActiveSkin = nullptr;
+static const CustomFormDef sGerudoSkin = {
+    "gerudo", "Gerudo", CUSTOM_FORM_SKIN, "gMods.GerudoMaskTransform", 0, { ITEM_MASK_GERUDO, ITEM_NONE, ITEM_NONE },
+    1.0f
+};
 
 extern "C" const CustomFormDef* CustomForms_ByName(const char* modelName) {
     if (modelName == nullptr)
@@ -133,6 +137,10 @@ static bool GateOn(const CustomFormDef* def) {
 }
 
 extern "C" const CustomFormDef* CustomForms_SkinByItem(s32 itemId) {
+    if (itemId == ITEM_MASK_GERUDO &&
+        (sActiveSkin == &sGerudoSkin || (GateOn(&sGerudoSkin) && !CVarGetInteger("gMods.GerudoMoveset", 1)))) {
+        return &sGerudoSkin;
+    }
     const CustomFormDef* def = CustomForms_ByItem(itemId);
     if (def == nullptr || def->kind != CUSTOM_FORM_SKIN)
         return nullptr;
@@ -389,6 +397,15 @@ static uint8_t OotMaskWheel_OwnsItem(s32 item, uint8_t allowVanillaMasks) {
         return 1;
     return IS_RANDO && Flags_GetRandomizerInf(
                            static_cast<RandomizerInf>(RAND_INF_CHILD_TRADES_HAS_WEIRD_EGG + item - ITEM_WEIRD_EGG));
+}
+
+extern "C" bool CanMaskSelect(void);
+
+extern "C" u8 CustomForms_GerudoOwned(void) {
+    // Match the native wheel's completed vanilla mask-quest unlock as well as the
+    // independently saved/randomizer ownership bits. An equipped mask remains
+    // legitimately available when selecting another entry in the wheel.
+    return OotMaskWheel_OwnsItem(ITEM_MASK_GERUDO, !IS_RANDO && CanMaskSelect());
 }
 
 extern "C" uint8_t OotMaskWheel_Neighbor(int32_t direction, uint8_t allowVanillaMasks) {

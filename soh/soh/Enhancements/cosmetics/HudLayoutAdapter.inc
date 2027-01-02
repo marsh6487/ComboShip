@@ -10,6 +10,7 @@
 
 extern "C" {
 #include "functions.h"
+#include "mods/extended_inventory.h"
 #include "regs.h"
 #include "variables.h"
 #include "z64interface.h"
@@ -75,6 +76,9 @@ constexpr HudControl kOotHudControls[] = {
     OOT_HUD_CONTROL("Area Title", "TitleCard.Map", "TitleCard.Map", ANCHOR_NONE, None, 40, 176, 240, 24),
     OOT_HUD_CONTROL("Boss Title", "TitleCard.Boss", "TitleCard.Boss", ANCHOR_NONE, None, 80, 162, 160, 32),
     OOT_HUD_CONTROL("Enemy Health", "EnemyHealthBar", "EnemyHealthBar", ANCHOR_NONE, None, 120, 74, 80, 12),
+    {}, // Current Season Graphic is positioned by the shared editor.
+    {}, // Music notification is positioned by the shared editor.
+    {}, // Item notification is positioned by the shared editor.
 };
 #undef OOT_HUD_CONTROL
 static_assert(std::size(kOotHudControls) == HUD_LAYOUT_COUNT);
@@ -291,7 +295,12 @@ std::optional<Element> DescribeOotHud(HudLayoutId id, const Rect* live) {
 }
 
 Editor& GetOotHudLayoutEditor() {
-    static Editor editor{ DescribeOotHud, CanEditOotHudLayout };
+    static Editor editor{ DescribeOotHud,
+                          CanEditOotHudLayout,
+                          [] { return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1; },
+                          0,
+                          CVAR_SETTING("Notifications.Position"),
+                          CVAR_SETTING("Notifications.Size") };
     return editor;
 }
 } // namespace

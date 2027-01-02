@@ -180,6 +180,8 @@ inline void to_json(json& j, const NeiSaveData& n) {
         { "comboRpg", ComboRpg::ToJson(n.comboRpg) },
         { "swordElements", n.swordElements },
         { "swordElementSet", n.swordElementSet },
+        { "medallionAppearance", (uint8_t)(n.medallionAppearance <= 6 ? n.medallionAppearance : 0) },
+        { "medallionCosmeticFlags", (uint8_t)(n.medallionCosmeticFlags & 3u) },
     };
 }
 
@@ -366,6 +368,19 @@ inline void from_json(const json& j, NeiSaveData& n) {
     if (swordElementSet != j.end() && swordElementSet->is_number_integer() &&
         (swordElementSet->is_number_unsigned() || swordElementSet->get<int64_t>() >= 0)) {
         n.swordElementSet = (uint8_t)(swordElementSet->get<uint64_t>() & 0xFFu);
+    }
+    // Absent keys are left zero: no appearance selected, neither effect disabled.
+    // Check type/range before narrowing so corrupt data cannot select another form.
+    auto medallionAppearance = j.find("medallionAppearance");
+    if (medallionAppearance != j.end() && medallionAppearance->is_number_integer() &&
+        (medallionAppearance->is_number_unsigned() || medallionAppearance->get<int64_t>() >= 0) &&
+        medallionAppearance->get<uint64_t>() <= 6) {
+        n.medallionAppearance = medallionAppearance->get<uint8_t>();
+    }
+    auto medallionCosmeticFlags = j.find("medallionCosmeticFlags");
+    if (medallionCosmeticFlags != j.end() && medallionCosmeticFlags->is_number_integer() &&
+        (medallionCosmeticFlags->is_number_unsigned() || medallionCosmeticFlags->get<int64_t>() >= 0)) {
+        n.medallionCosmeticFlags = (uint8_t)(medallionCosmeticFlags->get<uint64_t>() & 3u);
     }
 }
 

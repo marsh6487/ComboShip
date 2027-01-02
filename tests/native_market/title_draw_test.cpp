@@ -9,6 +9,7 @@ extern "C" int UiVisibility_IsHidden(void) { return 0; }
 #include "soh/Enhancements/game-interactor/vanilla-behavior/GIVanillaBehavior.h"
 #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
 #else
+#include "hud/MMTitleCardLayout.h"
 #include "2s2h/GameInteractor/GameInteractor_VanillaBehavior.h"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #endif
@@ -33,6 +34,7 @@ extern "C" Gfx* Gfx_SetupDL_52NoCD(Gfx* gfx) { return gfx; }
 #else
 extern "C" bool Player_InCsMode(PlayState*) { return false; }
 extern "C" Gfx* Gfx_SetupDL52_NoCD(Gfx* gfx) { return gfx; }
+extern "C" void MmHudLayout_Record(HudLayoutId, float, float, float, float) {}
 #endif
 extern "C" s32 CVarGetInteger(const char*, s32 value) { return value; }
 extern "C" bool GameInteractor_Should(GIVanillaBehavior, uint32_t value, ...) { return value; }

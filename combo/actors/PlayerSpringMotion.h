@@ -24,6 +24,17 @@ struct Spring {
     bool operator==(const Spring&) const = default;
 };
 
+// Approved Gerudo POC14 source weights use native thigh anchors 1 and 4.
+// Retain all other spring families (including breast and hair).
+inline Spring GerudoPoc14Constrained(Spring spring) {
+    if (spring.anchor == 1 || spring.anchor == 4) {
+        spring.strength *= .35f;
+        spring.limit *= .28f;
+        spring.damping *= 1.25f;
+    }
+    return spring;
+}
+
 struct Binding {
     uint16_t spring;
     float weight;

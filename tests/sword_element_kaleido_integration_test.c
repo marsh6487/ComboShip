@@ -18,7 +18,7 @@ f32 gSfxDefaultFreqAndVolScale = 1.0f;
 s8 gSfxDefaultReverb;
 static PlayState sPlay;
 static Vtx sEquipmentVertices[4 * 24];
-static uint8_t sAvailable = (1 << SWORD_ELEMENT_FIRE) | (1 << SWORD_ELEMENT_LIGHT);
+static uint8_t sAvailable;
 static uint8_t sSaved;
 static unsigned sWrites;
 static u16 sLastSound;
@@ -94,6 +94,7 @@ static void setup(void) {
     memset(&sPlay, 0, sizeof(sPlay));
     memset(&gSaveContext, 0, sizeof(gSaveContext));
     sWrites = sIconLoads = 0;
+    sAvailable = (1 << SWORD_ELEMENT_FIRE) | (1 << SWORD_ELEMENT_LIGHT);
     sSaved = SWORD_ELEMENT_NONE;
     sLastSound = 0;
     sKokiriLevel = sFairyOwned = 0;
@@ -126,6 +127,7 @@ static void setup(void) {
     sPlay.pauseCtx.equipVtx = sEquipmentVertices;
     sPlay.pauseCtx.cursorX[PAUSE_EQUIP] = 1;
     sPlay.pauseCtx.cursorY[PAUSE_EQUIP] = 0;
+    sPlay.pauseCtx.cursorSlot[PAUSE_EQUIP] = 1;
     sPlay.pauseCtx.cursorItem[PAUSE_EQUIP] = ITEM_SWORD_KOKIRI;
     gSaveContext.linkAge = LINK_AGE_CHILD;
     gSaveContext.inventory.equipment = 1;
@@ -144,12 +146,9 @@ static void begin(void) {
 #ifdef SWORD_KALEIDO_MM
     assert(KaleidoEquip_OpenSwordElement(&sPlay));
 #else
-    assert(SwordElementKaleido_Open(&sSwordElementMenu, ITEM_SWORD_KOKIRI, 1, 0, 0));
-    sSwordElementRow = 0;
-    sSwordElementCol = 1;
-    sSwordElementPage = 0;
-    sSwordElementCursorItem = ITEM_SWORD_KOKIRI;
+    assert(KaleidoEquip_TrySwordAction(&sPlay, sPlay.pauseCtx.cursorItem[PAUSE_EQUIP], false, BTN_A));
 #endif
+    assert(sSwordElementMenu.phase == SWORD_ELEMENT_MENU_CHOOSER);
 }
 static void press(u16 button) {
     sPlay.state.input[0].press.button = button;
@@ -203,20 +202,31 @@ static void test_none_and_fusion_continue_through_native_equipping(void) {
     assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_KOKIRI);
 #endif
     assert_c_buttons();
-    setup(); begin();
-    press(BTN_DRIGHT);
-    for (int i = 0; i < 8; ++i) press(0);
-    press(BTN_A);
-    assert(sLastSound == NA_SE_SY_SET_FIRE_ARROW && sWrites == 0);
-    for (int i = 0; i < 34; ++i) press(0);
-    assert(sWrites == 1 && sSaved == SWORD_ELEMENT_FIRE && sIconLoads == 1);
-    assert(sLastSound == NA_SE_SY_SYNTH_MAGIC_ARROW);
+    for (u8 element = SWORD_ELEMENT_FIRE; element < SWORD_ELEMENT_COUNT; ++element) {
+        setup();
+        sAvailable = 1 << element;
+        begin();
+        for (u8 selection = SWORD_ELEMENT_NONE; selection < element; ++selection) {
+            press(BTN_DRIGHT);
+            for (int frame = 0; frame < 8; ++frame) {
+                press(0);
+            }
+        }
+        assert(sSwordElementMenu.selection == element);
+        press(BTN_A);
+        assert(sLastSound == NA_SE_SY_SET_FIRE_ARROW + element - SWORD_ELEMENT_FIRE && sWrites == 0);
+        for (int frame = 0; frame < 34; ++frame) {
+            press(0);
+        }
+        assert(sWrites == 1 && sSaved == element && sIconLoads == 1);
+        assert(sLastSound == NA_SE_SY_SYNTH_MAGIC_ARROW);
 #ifdef SWORD_KALEIDO_MM
-    assert(BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B) == ITEM_SWORD_KOKIRI);
+        assert(BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B) == ITEM_SWORD_KOKIRI);
 #else
-    assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_KOKIRI);
+        assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_KOKIRI);
 #endif
-    assert_c_buttons();
+        assert_c_buttons();
+    }
 }
 static void test_page_departure_and_shoulders_reset_without_consumption(void) {
     setup(); begin();
@@ -268,11 +278,12 @@ static void test_native_sword_families_and_upgrades(void) {
 }
 #ifndef SWORD_KALEIDO_MM
 static u8 press_sword_cell(u16 button) {
-    return KaleidoEquip_TryRemoveSword(&sPlay, sPlay.pauseCtx.cursorItem[PAUSE_EQUIP], false, button);
+    return KaleidoEquip_TrySwordAction(&sPlay, sPlay.pauseCtx.cursorItem[PAUSE_EQUIP], false, button);
 }
 
 static void hover_childs_knife(void) {
     sPlay.pauseCtx.cursorX[PAUSE_EQUIP] = 3;
+    sPlay.pauseCtx.cursorSlot[PAUSE_EQUIP] = 3;
     sPlay.pauseCtx.cursorItem[PAUSE_EQUIP] = ITEM_SWORD_BGS;
     gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_BIGGORON;
     gSaveContext.equips.equipment = EQUIP_VALUE_SWORD_BIGGORON;
@@ -280,9 +291,28 @@ static void hover_childs_knife(void) {
     sSwordToggle = SWORD_TOGGLE_CHILD;
 }
 
-static void test_a_removes_equipped_sword_before_chooser(void) {
+static void test_a_opens_chooser_with_either_toggle_setting(void) {
+    for (int toggle = SWORD_TOGGLE_NONE; toggle <= SWORD_TOGGLE_BOTH_AGES; ++toggle) {
+        setup();
+        hover_childs_knife();
+        sSwordToggle = toggle;
+        gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_MASTER;
+        assert(KaleidoEquip_GetSwordPrompt(&sPlay) == NULL);
+
+        assert(press_sword_cell(BTN_A));
+        assert(sSwordElementMenu.phase == SWORD_ELEMENT_MENU_CHOOSER);
+        assert(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON);
+        assert(gSaveContext.equips.buttonItems[0] == ITEM_SWORD_BGS && !sWrites && !sIconLoads);
+        press(BTN_B);
+        assert(sSwordElementMenu.phase == SWORD_ELEMENT_MENU_CLOSED);
+        assert_c_buttons();
+    }
+}
+
+static void test_a_removes_equipped_sword_when_chooser_unavailable(void) {
     setup();
     hover_childs_knife();
+    sAvailable = 0;
     assert(strcmp(KaleidoEquip_GetSwordPrompt(&sPlay), "A: Unequip") == 0);
     assert(press_sword_cell(BTN_A));
     assert(!sSwordElementMenu.phase && !sWrites);
@@ -310,6 +340,7 @@ static void test_a_removes_equipped_sword_before_chooser(void) {
     setup();
     hover_childs_knife();
     sSwordToggle = SWORD_TOGGLE_NONE;
+    sAvailable = 0;
     gSaveContext.inventory.equipment |= 1 << EQUIP_INV_SWORD_MASTER;
     assert(press_sword_cell(BTN_A));
     assert(!sSwordElementMenu.phase && !sWrites);
@@ -353,6 +384,7 @@ static void test_a_leaves_default_equipping_to_native_handler(void) {
     setup();
     sSwordToggle = SWORD_TOGGLE_NONE;
     sRemoveEquipment = 0;
+    sAvailable = 0;
     gSaveContext.equips.equipment = EQUIP_VALUE_SWORD_NONE;
     gSaveContext.equips.buttonItems[0] = ITEM_NONE;
     sSaved = SWORD_ELEMENT_FIRE;
@@ -399,7 +431,8 @@ int main(void) {
     test_native_sword_families_and_upgrades();
     test_page_departure_and_shoulders_reset_without_consumption();
 #ifndef SWORD_KALEIDO_MM
-    test_a_removes_equipped_sword_before_chooser();
+    test_a_opens_chooser_with_either_toggle_setting();
+    test_a_removes_equipped_sword_when_chooser_unavailable();
     test_c_down_preserves_native_sword_equipment();
     test_a_leaves_default_equipping_to_native_handler();
 #endif

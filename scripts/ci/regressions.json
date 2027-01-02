@@ -3,6 +3,13 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Magic meter spell-cost notch geometry, Cape reduction and native cost parity",
+    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/magic_meter_notches/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Draggable HUD positions across scaled, letterboxed and widescreen game images",
     "run": "c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . tests/hud_layout/geometry_test.cpp -o \"$RUNNER_TEMP/hud_layout_geometry\"\n\"$RUNNER_TEMP/hud_layout_geometry\""
   },
@@ -10,8 +17,29 @@
     "suite": "render",
     "origin": "gate",
     "native_abi": "explicit",
+    "name": "Independent notification placement, hidden filtering and animated equalizer",
+    "run": "c++ -std=c++20 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie tests/notification_banners/placement_test.cpp -o \"$RUNNER_TEMP/notification_placement\"\n\"$RUNNER_TEMP/notification_placement\""
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Edit HUD Layout on direct and texture-backed game panels",
+    "run": "python3 -B tests/hud_layout/run_editor_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
     "name": "Floating pickup counters: lifecycle, projection, inventory and optional native rupee HUD hiding",
     "run": "python3 -B tests/pickup_counter/run_tests.py --sanitize\npython3 -B tests/pickup_counter/run_native_tests.py --sanitize\npython3 -B tests/pickup_counter/run_hud_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Animated current-season HUD badges and transition timing",
+    "run": "c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -I . -I \"$IMGUI_DIR\" tests/current_season_hud/draw_test.cpp \"$IMGUI_DIR/imgui.cpp\" \"$IMGUI_DIR/imgui_draw.cpp\" \"$IMGUI_DIR/imgui_tables.cpp\" \"$IMGUI_DIR/imgui_widgets.cpp\" -o \"$RUNNER_TEMP/current_season_hud\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/current_season_hud\""
   },
   {
     "suite": "render",
@@ -105,11 +133,18 @@
     "run": "python3 -B scripts/diagnostics/run_kokiri_pose_tests.py"
   },
   {
+    "suite": "world",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Kakariko Purah and Kokiri Irene native placement, talk and lantern",
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/overworld_npcs/run_tests.py --sanitize"
+  },
+  {
     "suite": "equipment",
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Native companions, Command Melody, custom encounters and Banjo decoding",
-    "run": "NLOHMANN_JSON_INCLUDE=\"${NLOHMANN_JSON_INCLUDE:-/usr/include}\" python3 -B -m unittest discover -s tests/partners -v\npython3 -B -m unittest discover -s tests/custom_encounters -v\npython3 -B tests/banjo_rom/run_tests.py --sanitize"
+    "run": "NLOHMANN_JSON_INCLUDE=\"${NLOHMANN_JSON_INCLUDE:-/usr/include}\" python3 -B -m unittest discover -s tests/partners -v\npython3 -B -m unittest discover -s tests/custom_encounters -v\npython3 -B tests/banjo_rom/run_tests.py --sanitize\npython3 -B -m unittest discover -s tools/banjo_hd_roll -v\npython3 -B scripts/assets/build_banjo_hud_labels.py --check"
   },
   {
     "suite": "equipment",
@@ -319,6 +354,13 @@
     "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/seasonal_outfits/run_tests.py"
   },
   {
+    "suite": "systems",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Native OoT and MM seasonal armed-run pose selection",
+    "run": "CPATH=\"${COMBO_NEI_FIXTURE_CPATH:-}${CPATH:+:$CPATH}\" python3 -B tests/zelda_run/run_tests.py"
+  },
+  {
     "suite": "render",
     "origin": "gate",
     "name": "Complete spin style native rendering and combat, normal and sanitized",
@@ -348,7 +390,7 @@
     "origin": "gate",
     "native_abi": "explicit",
     "name": "Render96 Mario skin packs, cap routing and native draw layouts",
-    "run": "python3 -B tests/mario_skin/run_tests.py --sanitize"
+    "run": "python3 -B tests/mario_skin/run_tests.py --sanitize\npython3 -B tests/mario_skin/damage_bridge_test.py"
   },
   {
     "suite": "render",
@@ -477,6 +519,30 @@
     "origin": "gate",
     "name": "SW97 medallion spell actor lifetime and casting",
     "run": "python3 -B scripts/diagnostics/run_medallion_cast_textures_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Alternative SW97 forms: Hydromancer, Luminary, Soulweaver, Zephyr, Nightstalker and Pyreborn controls and native hooks",
+    "run": "python3 -B tests/hydromancer_gameplay/run_tests.py\npython3 -B tests/luminary_gameplay/run_tests.py\npython3 -B tests/luminary_native/run_tests.py\npython3 -B tests/soulweaver_gameplay/run_tests.py\npython3 -B tests/soulweaver_native/run_tests.py\npython3 -B tests/zephyr_gameplay/run_tests.py\npython3 -B tests/zephyr_native/run_tests.py\npython3 -B tests/nightstalker_gameplay/run_tests.py\npython3 -B tests/nightstalker_native/run_tests.py\npython3 -B tests/pyreborn_gameplay/run_tests.py\npython3 -B tests/pyreborn_native/run_tests.py\npython3 -B tests/medallion_audio/run_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Cosmetic medallion appearances: ownership, read-only save state, local material and sound-only routing",
+    "run": "python3 -B tests/medallion_cosmetic/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Spiritual Stone VFX ownership, activity, visibility and caustics",
+    "run": "python3 -B tests/spiritual_stone_vfx/run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "MM adult and seasonal medallion body scopes, local ability effects and actual-rig echoes",
+    "run": "python3 -B tests/medallion_adult_mm/run_tests.py"
   },
   {
     "suite": "equipment",
@@ -887,6 +953,12 @@
     "run": "python3 -B tests/item_receipts/run_mm_first_seed_gate_test.py --sanitizers"
   },
   {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Living file-select state, seasonal mount and thumbnail cache",
+    "run": "python3 -B combo/tests/run_living_file_select_tests.py"
+  },
+  {
     "suite": "items",
     "origin": "nei",
     "name": "tests/item_receipts/run_file_select_sdl_main_tests.py",
@@ -1086,6 +1158,12 @@
     "origin": "nei",
     "name": "scripts/diagnostics/run_mask_progression_tests.py",
     "run": "python3 -B scripts/diagnostics/run_mask_progression_tests.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "name": "Gerudo POC14 R5 native expressions, grips, springs, and both packaged archives",
+    "run": "python3 -B tests/gerudo_moveset/run_tests.py"
   },
   {
     "suite": "equipment",
@@ -1578,7 +1656,7 @@
     "suite": "systems",
     "origin": "gate",
     "name": "OoT and 2Ship pickup sound routing",
-    "run": "python3 -B scripts/diagnostics/run_pickup_sfx_tests.py"
+    "run": "python3 -B scripts/diagnostics/run_pickup_sfx_tests.py\npython3 -B scripts/diagnostics/run_wallet_sfx_tests.py"
   },
   {
     "suite": "systems",
@@ -1590,7 +1668,7 @@
     "suite": "systems",
     "origin": "gate",
     "name": "ComboShip seasonal weather and winter atmosphere",
-    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/rod_spin/run_tests.py --sanitize\npython3 -B scripts/diagnostics/run_soh_season_weather_tests.py\npython3 -B scripts/diagnostics/run_soh_season_particle_tests.py --sanitize\npython3 -B scripts/diagnostics/run_soh_season_foliage_tests.py \"$RUNNER_TEMP/soh-season-foliage\" --sanitize\npython3 -B scripts/diagnostics/run_soh_season_actor_tests.py --sanitize\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_market_season_tests.py --sanitize\nMM_FOLIAGE_TEST_CFLAGS='-fsanitize=address,undefined,bounds -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' python3 -B scripts/diagnostics/run_mm_autumn_foliage_tests.py\nMM_FOLIAGE_TEST_CFLAGS='-fsanitize=address,undefined,bounds -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' python3 -B scripts/diagnostics/run_mm_autumn_grass_tests.py\nMM_FOLIAGE_TEST_CXXFLAGS='-O1 -g -fsanitize=address,undefined,bounds -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_mm_autumn_scene_foliage_tests.py\nMM_FOLIAGE_TEST_CXXFLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_mm_autumn_surface_texture_tests.py"
+    "run": "ASAN_OPTIONS=detect_leaks=0 python3 -B tests/rod_spin/run_tests.py --sanitize\npython3 -B scripts/diagnostics/run_outdoor_readability_test.py\npython3 -B scripts/diagnostics/run_soh_season_weather_tests.py\npython3 -B scripts/diagnostics/run_soh_season_particle_tests.py --sanitize\npython3 -B scripts/diagnostics/run_soh_season_foliage_tests.py \"$RUNNER_TEMP/soh-season-foliage\" --sanitize\npython3 -B scripts/diagnostics/run_soh_season_actor_tests.py --sanitize\nASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_market_season_tests.py --sanitize\nMM_FOLIAGE_TEST_CFLAGS='-fsanitize=address,undefined,bounds -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' python3 -B scripts/diagnostics/run_mm_autumn_foliage_tests.py\nMM_FOLIAGE_TEST_CFLAGS='-fsanitize=address,undefined,bounds -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' python3 -B scripts/diagnostics/run_mm_autumn_grass_tests.py\nMM_FOLIAGE_TEST_CXXFLAGS='-O1 -g -fsanitize=address,undefined,bounds -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_mm_autumn_scene_foliage_tests.py\nMM_FOLIAGE_TEST_CXXFLAGS='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie' ASAN_OPTIONS=detect_leaks=0 python3 -B scripts/diagnostics/run_mm_autumn_surface_texture_tests.py"
   },
   {
     "suite": "render",
@@ -1645,6 +1723,30 @@
     "origin": "gate",
     "name": "OoT triangle submission equivalence",
     "run": "python3 scripts/diagnostics/run_gfx_triangle_run_tests.py\nGFX_TRIANGLE_TEST_CXXFLAGS='-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer' python3 scripts/diagnostics/run_gfx_triangle_run_tests.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Dynamic surface wetness native weather, light and draw-packet guards",
+    "run": "python3 -B scripts/diagnostics/run_soh_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_mm_wet_surface_host_test.py\npython3 -B scripts/diagnostics/run_market_domain_weather_test.py\npython3 -B scripts/diagnostics/run_building_scope_test.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Dynamic rain, collision shelter and frozen-sheet geometry",
+    "run": "cc -std=c11 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_host_test.c -lm -o \"$RUNNER_TEMP/dynamic_rain_host\"\n\"$RUNNER_TEMP/dynamic_rain_host\"\ncc -std=c11 -DDYNAMIC_RAIN_TEST_MM -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_host_test.c -lm -o \"$RUNNER_TEMP/dynamic_rain_host_mm\"\n\"$RUNNER_TEMP/dynamic_rain_host_mm\"\nc++ -std=c++20 -O2 -Ilibultraship/include tests/seasonal_ground_cover/dynamic_rain_test.cpp -o \"$RUNNER_TEMP/dynamic_rain_geometry\"\n(cd \"$RUNNER_TEMP\" && ./dynamic_rain_geometry)"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Interactive fog native hosts and seasonal grotto exclusions",
+    "run": "python3 -B scripts/diagnostics/run_soh_fog_host_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py\npython3 -B scripts/diagnostics/run_grotto_grass_test.py --sanitize\nLIBGL_ALWAYS_SOFTWARE=1 python3 -B tests/seasonal_ground_cover/wet_shader_check.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Alternative SW97 form material isolation and cross-backend shader math",
+    "run": "python3 -B tests/hydromancer_shader/run_tests.py\npython3 -B tests/luminary_shader/run_tests.py\npython3 -B tests/soulweaver_shader/run_tests.py\npython3 -B tests/zephyr_shader/run_tests.py\npython3 -B tests/nightstalker_shader/run_tests.py\npython3 -B tests/pyreborn_shader/run_tests.py"
   },
   {
     "suite": "render",
@@ -1761,6 +1863,13 @@
     "origin": "gate",
     "name": "Packaged Sages Chamber resource closure with native and Alt rendering",
     "run": "python3 -B tests/temple_sages/test_packaged_chamber.py"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Meadow scrub visibility and bounded Temple and Lost Woods draw preloads",
+    "run": "cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/meadow_scrub_visibility_test.c -o \"$RUNNER_TEMP/meadow_scrub_visibility_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/meadow_scrub_visibility_test\"\nc++ -std=c++20 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/scene_draw_preload_test.cpp -o \"$RUNNER_TEMP/scene_draw_preload_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/scene_draw_preload_test\"\nc++ -std=c++20 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/lost_woods_preload_test.cpp -o \"$RUNNER_TEMP/lost_woods_preload_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/lost_woods_preload_test\"\nc++ -std=c++20 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie soh/tests/temple_sages_display_lists_test.cpp -ltinyxml2 -o \"$RUNNER_TEMP/temple_sages_display_lists_test\"\nASAN_OPTIONS=detect_leaks=0 \"$RUNNER_TEMP/temple_sages_display_lists_test\" soh/assets/custom"
   },
   {
     "suite": "render",
@@ -2405,7 +2514,7 @@
     "suite": "items",
     "origin": "gate",
     "name": "RPG magic frozen supply, exact MM oracle capacity and replay",
-    "run": "python3 -B scripts/diagnostics/run_combo_rpg_magic_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_tests.py\npython3 -B tests/black_market/run_oot_items_tests.py"
+    "run": "python3 -B tests/rpg_magic_configuration/run_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_magic_tests.py\npython3 -B scripts/diagnostics/run_combo_rpg_tests.py\npython3 -B tests/black_market/run_oot_items_tests.py"
   },
   {
     "suite": "items",
@@ -2413,5 +2522,26 @@
     "native_abi": "explicit",
     "name": "OoT solver inventory isolation and progression lock rejection",
     "run": "python3 -B tests/oot_solver_inventory/run_tests.py --sanitize"
+  },
+  {
+    "suite": "render",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Zora waterfall mesh, deterministic splash and native River draw dispatch",
+    "run": "python3 -B scripts/diagnostics/run_zora_cascade_geometry_test.py\npython3 -B scripts/diagnostics/run_zora_river_surface_test.py"
+  },
+  {
+    "suite": "equipment",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Beetle first-press native handoff in OoT and MM",
+    "run": "python3 -B scripts/diagnostics/run_beetle_draw_handoff_test.py"
+  },
+  {
+    "suite": "items",
+    "origin": "gate",
+    "native_abi": "explicit",
+    "name": "Cross-game rupee active wallet, native bank limit and check deduplication",
+    "run": "python3 -B tests/cross_rupees/test_cross_rupee_reward.py"
   }
 ]

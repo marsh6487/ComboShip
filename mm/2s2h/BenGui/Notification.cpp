@@ -1,118 +1,68 @@
 
 #include "Notification.h"
+#include "../../../combo/hud/NotificationBannerAssets.h"
+#include "../../../combo/hud/HudLayoutNative.h"
+#include <libultraship/bridge/uivisibilitybridge.h>
 #include <fast/Fast3dGui.h>
 #include "2s2h/ShipUtils.h"
+#include "2s2h/Rando/StaticData/StaticData.h"
 #include <libultraship/libultraship.h>
+#include <ship/window/Window.h>
 
 extern "C" {
 #include "functions.h"
 #include "variables.h"
 }
 
-#include <fast/Fast3dGui.h>
+#ifdef COMBO_BUILD
+bool Combo_MmIsForeground(void);
+#endif
 
 namespace Notification {
 
 static uint32_t nextId = 0;
 static std::vector<Options> notifications = {};
 
+ComboNotification::Icon IconForName(int owner, const char* name, const char* fallback) {
+    return ComboNotification::FindIcon(1, owner, name, fallback);
+}
+ComboNotification::Icon IconForItem(int id) {
+    const auto item = static_cast<RandoItemId>(id);
+    if (!Rando::StaticData::Items.contains(item))
+        return {};
+    auto icon = IconForName(1, Rando::StaticData::Items.at(item).name);
+    if (icon.path.empty()) {
+        const auto* path = Rando::StaticData::GetIconTexturePath(item);
+        if (path)
+            icon = { path, 1 };
+    }
+    return icon;
+}
 void Window::Draw() {
-    auto vp = ImGui::GetMainViewport();
-
-    const float margin = 30.0f;
-    const float padding = 10.0f;
-
-    int position = CVarGetInteger("gNotifications.Position", 3);
-
-    // Top Left
-    ImVec2 basePosition;
-    switch (position) {
-        case 0: // Top Left
-            basePosition = ImVec2(vp->Pos.x + margin, vp->Pos.y + margin);
-            break;
-        case 1: // Top Right
-            basePosition = ImVec2(vp->Pos.x + vp->Size.x - margin, vp->Pos.y + margin);
-            break;
-        case 2: // Bottom Left
-            basePosition = ImVec2(vp->Pos.x + margin, vp->Pos.y + vp->Size.y - margin);
-            break;
-        case 3: // Bottom Right
-            basePosition = ImVec2(vp->Pos.x + vp->Size.x - margin, vp->Pos.y + vp->Size.y - margin);
-            break;
-        case 4: // Hidden
-            return;
+#ifdef COMBO_BUILD
+    if (!Combo_MmIsForeground() || MmHudLayout_IsEditing())
+        return;
+#endif
+    auto gui = std::dynamic_pointer_cast<Fast::Fast3dGui>(Ship::Context::GetRawInstance()->GetWindow()->GetGui());
+    if (!gui)
+        return;
+    auto image = gui->GetGameImage();
+    const auto* vp = ImGui::GetMainViewport();
+    if (image.max.x <= image.min.x || image.max.y <= image.min.y) {
+        image.min = vp->Pos;
+        image.max = { vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y };
     }
-
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, CVarGetFloat("gNotifications.BgOpacity", 0.5f)));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 4.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * CVarGetFloat("gNotifications.Size", 1.8f), 6.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * CVarGetFloat("gNotifications.Size", 1.8f), 8.0f));
-
-    for (int index = 0; index < notifications.size(); ++index) {
-        auto& notification = notifications[index];
-        int inverseIndex = -ABS(index - (notifications.size() - 1));
-
-        ImGui::SetNextWindowViewport(vp->ID);
-        if (notification.remainingTime < 4.0f) {
-            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, (notification.remainingTime - 1) / 3.0f);
-        } else {
-            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
-        }
-
-        ImGui::Begin(("notification#" + std::to_string(notification.id)).c_str(), nullptr,
-                     ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
-                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar |
-                         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoScrollbar);
-
-        ImGui::SetWindowFontScale(CVarGetFloat("gNotifications.Size", 1.8f));
-
-        ImVec2 notificationPos;
-        switch (position) {
-            case 0: // Top Left
-                notificationPos =
-                    ImVec2(basePosition.x, basePosition.y + ((ImGui::GetWindowSize().y + padding) * inverseIndex));
-                break;
-            case 1: // Top Right
-                notificationPos = ImVec2(basePosition.x - ImGui::GetWindowSize().x,
-                                         basePosition.y + ((ImGui::GetWindowSize().y + padding) * inverseIndex));
-                break;
-            case 2: // Bottom Left
-                notificationPos = ImVec2(basePosition.x,
-                                         basePosition.y - ((ImGui::GetWindowSize().y + padding) * (inverseIndex + 1)));
-                break;
-            case 3: // Bottom Right
-                notificationPos = ImVec2(basePosition.x - ImGui::GetWindowSize().x,
-                                         basePosition.y - ((ImGui::GetWindowSize().y + padding) * (inverseIndex + 1)));
-                break;
-        }
-
-        ImGui::SetWindowPos(notificationPos);
-        ImGui::AlignTextToFramePadding();
-
-        if (notification.itemIcon != nullptr) {
-            ImGui::Image(
-                Ship_GetFast3dGui()->GetTextureByName(notification.itemIcon),
-                ImVec2(22 * CVarGetFloat("gNotifications.Size", 1.8f), 22 * CVarGetFloat("gNotifications.Size", 1.8f)));
-            ImGui::SameLine();
-        }
-        if (!notification.prefix.empty()) {
-            ImGui::TextColored(notification.prefixColor, "%s", notification.prefix.c_str());
-            ImGui::SameLine();
-        }
-        ImGui::TextColored(notification.messageColor, "%s", notification.message.c_str());
-        if (!notification.suffix.empty()) {
-            ImGui::SameLine();
-            ImGui::TextColored(notification.suffixColor, "%s", notification.suffix.c_str());
-        }
-
-        ImGui::End();
-        ImGui::PopStyleVar();
+    for (auto kind : { ComboNotification::Kind::Music, ComboNotification::Kind::Item }) {
+        ComboNotification::Draw(
+            notifications, ComboNotification::Corner(CVarGetInteger("gNotifications.Position", 3), kind),
+            CVarGetFloat("gNotifications.Size", 1.8f), CVarGetFloat("gNotifications.BgOpacity", .5f),
+            UiVisibility_IsHidden(),
+            [&](const Options& n) { return ComboNotification::ResolveReceiptTexture(gui, n, 1); }, image.min, image.max,
+            CVarGetInteger(ComboNotification::OffsetX(1, kind), 0),
+            CVarGetInteger(ComboNotification::OffsetY(1, kind), 0), kind,
+            CVarGetInteger(ComboNotification::kItemBannerCvar, 1) != 0,
+            CVarGetInteger(ComboNotification::kMusicBannerCvar, 0) != 0);
     }
-
-    ImGui::PopStyleVar(3);
-    ImGui::PopStyleColor(2);
 }
 
 void Window::UpdateElement() {
@@ -120,7 +70,11 @@ void Window::UpdateElement() {
         auto& notification = notifications[index];
 
         // decrement remainingTime
-        notification.remainingTime -= ImGui::GetIO().DeltaTime;
+        const float dt = ImGui::GetIO().DeltaTime;
+        notification.remainingTime -= dt;
+        notification.elapsed += dt;
+        if (notification.kind == ComboNotification::Kind::Music)
+            ComboNotification::StepBars(notification.bars, notification.elapsed, dt);
 
         // remove notification if it has expired
         if (notification.remainingTime <= 0) {
@@ -135,6 +89,8 @@ void Emit(Options notification) {
     if (notification.remainingTime == 0.0f) {
         notification.remainingTime = CVarGetFloat("gNotifications.Duration", 10.0f);
     }
+    if (notification.kind == ComboNotification::Kind::Music)
+        std::erase_if(notifications, [](const Options& n) { return n.kind == ComboNotification::Kind::Music; });
     notifications.push_back(notification);
     if (!notification.mute) {
         AudioSfx_PlaySfx(NA_SE_SY_METRONOME, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,

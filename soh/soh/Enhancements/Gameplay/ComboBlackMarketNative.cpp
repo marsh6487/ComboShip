@@ -1,6 +1,6 @@
 #ifdef COMBO_BUILD
+#include "audio/PickupSfx.h"
 #include "gameplay/CrossGameTitleCard.h"
-#include "../../../../combo/gui/UiVisibility.h"
 #include "ComboBlackMarketNative.h"
 #include "ComboBlackMarketItems.h"
 #include "ComboGameMode.h"
@@ -384,10 +384,16 @@ void ReceiveMarketItem(GetItemEntry entry) {
     SaveManager::Instance->ThreadPoolWait();
     if (!sReceipt.Acknowledge(gSaveContext.fileNum, Seed(), sReceipt.ticket))
         return;
+    const int walletBeforePayment = gSaveContext.rupees;
     gSaveContext.rupees -= sReceipt.price;
+    const int walletAfterPayment = gSaveContext.rupees;
     CommitPurchase(sSession.state, sReceipt.slot);
     sStockRefreshPending = true;
     SaveManager::Instance->SaveSection(gSaveContext.fileNum, SECTION_ID_BASE, false);
+    if (walletAfterPayment < walletBeforePayment) {
+        PickupSfx_UpdateWallet(walletBeforePayment, walletAfterPayment, 0, 0,
+                               gPlayState ? gPlayState->state.frames : UINT32_MAX);
+    }
 }
 bool Purchase() {
     if (Status(sSelected) != PurchaseResult::Ready) {
@@ -1003,9 +1009,7 @@ void RegisterNativeMarket() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawEnd>([] {
         RestoreRoomMagic();
         DrawMarket();
-        if (!UiVisibility_IsHidden()) {
-            DrawBrowseCursor();
-        }
+        DrawBrowseCursor();
         DrawExterior();
     });
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDestroy>([] {

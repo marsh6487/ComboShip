@@ -174,6 +174,21 @@
 #define G_COMBO_RM_POP 0x2b
 #define G_MODEL_OPACITY_PUSH 0x2c
 #define G_MODEL_OPACITY_POP 0x2d
+#define G_HYDROMANCER_MATERIAL 0x2e
+#define G_FIELD_GRASS 0x2f
+
+// Inline data only. Replayed display lists never dereference a player or scene pointer.
+// Wet-ground subcommands: 13 begin (lo=wet|rain<<8, w1=20Hz tick), 19 floor
+// (lo=0 OoT terrain/1 MM town/2 MM terrain/3 OoT town, w1=signed floor Y), 14/15/16 point lights
+// (lo=slot, w1=XY/Z-radius/RGB), 17 end static capture, 18 late opaque draw.
+// Grass subcommand 20 precedes 0 (lo=game 0 OoT/1 MM, w1=full scene ID).
+#define gSPFieldGrass(pkt, field, lo, value)                               \
+    do {                                                                    \
+        Gfx* _g = (Gfx*)(pkt);                                              \
+        _g->words.w0 = _SHIFTL(G_FIELD_GRASS, 24, 8) |                       \
+                       _SHIFTL(field, 16, 8) | _SHIFTL(lo, 0, 16);          \
+        _g->words.w1 = (uint32_t)(value);                                    \
+    } while (0)
 #define G_DL_OTR_HASH 0x31
 #define G_VTX_OTR_HASH 0x32
 #define G_MARKER 0x33
@@ -2985,11 +3000,34 @@ typedef union Gfx {
 
 // Multiply default-shader model opacity by an unsigned 8-bit factor. Pair the
 // commands around the complete model, including child material display lists.
+// 0=ordinary, 1=flowing water, 2=living light. Both use only the current material and normals.
+// Paired form draw scopes defer captured eye flames to the translucent pop.
+#define MEDALLION_EYES_OPA 0x100
+#define MEDALLION_EYES_XLU 0x200
+#define gSPHydromancerMaterial(pkt, mode)                              \
+    do {                                                              \
+        Gfx* _g = (Gfx*)(pkt);                                        \
+        _g->words.w0 = _SHIFTL(G_HYDROMANCER_MATERIAL, 24, 8);          \
+        _g->words.w1 = (mode);                                        \
+    } while (0)
+
+// Independent caustic overlay using the existing extension opcode; no form or eye mode change.
+#define gSPSpiritualStoneCaustics(pkt, enabled) gSPHydromancerMaterial(pkt, 0x400u | ((enabled) ? 1u : 0u))
+
 #define gSPModelOpacityPush(pkt, alpha)                                 \
     _DW({                                                               \
         Gfx* _g = (Gfx*)(pkt);                                          \
         _g->words.w0 = _SHIFTL(G_MODEL_OPACITY_PUSH, 24, 8);            \
         _g->words.w1 = _SHIFTL(alpha, 0, 8);                           \
+    })
+
+// The tinted variant also maps the model's lightness to a color across child materials.
+// The existing pop command restores both opacity and tint.
+#define gSPModelTintOpacityPush(pkt, r, g, b, alpha)                                   \
+    _DW({                                                                              \
+        Gfx* _g = (Gfx*)(pkt);                                                         \
+        _g->words.w0 = _SHIFTL(G_MODEL_OPACITY_PUSH, 24, 8) | 1;                       \
+        _g->words.w1 = _SHIFTL(r, 24, 8) | _SHIFTL(g, 16, 8) | _SHIFTL(b, 8, 8) | _SHIFTL(alpha, 0, 8); \
     })
 
 #define gSPModelOpacityPop(pkt)                                         \

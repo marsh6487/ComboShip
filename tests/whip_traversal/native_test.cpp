@@ -79,6 +79,31 @@ static Vec3f rendered, rayStart, rayEnd;
 static bool UiVisibility_IsHidden() {return hidden;}
 static void Whip_BeginLashPose(Player*, PlayState*) {}
 static void Whip_UpdateCollider(PlayState*, Vec3f*) {}
+static bool sWhipColInitialized;
+static bool sWhipDrawPending;
+static ItemInputState whipInput;
+
+static void Whip_InitCollider(PlayState*, Player*) { sWhipColInitialized = true; }
+static void Whip_UpdateRage(PlayState*) {}
+static void WhipStateHitEnemy(Player*, PlayState*) {}
+static void WhipStateAttached(Player*, PlayState*) {}
+static void WhipStateSwinging(Player*, PlayState*, ItemInputState*) {}
+static void WhipStateRetracting(Player*, PlayState*) {}
+static void WhipStateLaunched(Player*, PlayState*) {}
+
+static void Whip_Stop(Player*, PlayState*) {
+    gCustomItemState.whipActive = false;
+}
+
+static s32 fixtureWhipUpperAction(Player*, PlayState*) { return 0; }
+
+// Simulate the native item-change task installing the action registered for Whip.
+#define Player_UpperAction_Whip fixtureWhipUpperAction
+void ItemInput_Update(ItemInputState* result, u8, Player*, PlayState*) { *result = whipInput; }
+u8 ItemInput_IsBlockedEx(Player*, PlayState*, u8) { return 0; }
+u8 ItemInput_CheckDamage(Player*, s8*) { return 0; }
+void ItemEquip_PlayEquipSFXForAction(PlayState*, Player*, s32) {}
+
 extern "C" {
 #ifdef WHIP_FIXTURE_MM
 bool Player_IsZTargeting(Player*) {return ztarget;}
@@ -109,6 +134,7 @@ s32 BgCheck_AnyLineTest3(CollisionContext* ctx,Vec3f* a,Vec3f* b,Vec3f* hit,Coll
 #include "production.inc"
 
 static void require(bool condition,const char* message) {if(!condition){std::fprintf(stderr,"FAIL: %s\n",message); abort();}}
+#include "cane_input_fixture.inc"
 static void reset(bool wall=false) {
     player={}; play={}; gCustomItemState={}; mesh={}; polygon={};
     whipCollider={}; ztarget=hidden=false; triangles=rays=0;
@@ -129,6 +155,30 @@ static void actorUpdate(Actor*,PlayState*) {}
 static void flight() {ItemInputState input{}; input.isPressed=1; WhipStateEquip(&player,&play,&input); while(whipState==WHIP_STATE_EXTENDING) WhipStateExtending(&player,&play);}
 int main(int argc, char**) {
     if (argc==1) {
+    checkCaneInputs();
+    reset();
+    whipActive=whipFirstPerson=0;
+    whipState=WHIP_STATE_INACTIVE;
+    FirstPerson_Exit(&player,&play);
+    whipInput={};
+    whipInput.wasEquipped=1;
+    whipInput.isPressed=1;
+    Handle_Whip(&player,&play);
+    require(!whipActive,"draw press must wait for native upper-action handoff");
+    Player_InitWhipIA(&play,&player);
+    whipInput.isPressed=0;
+    Handle_Whip(&player,&play);
+    require(!whipActive,"initializing item mid-draw must not steal the camera");
+    player.upperActionFunc=fixtureWhipUpperAction;
+    Handle_Whip(&player,&play);
+    require(whipActive && whipFirstPerson && whipState==WHIP_STATE_EQUIP,"quick first tap survives the completed draw");
+    Player_InitWhipIA(&play,&player);
+    require(whipActive && whipFirstPerson,"native reinit must preserve aim");
+    whipInput.isPressed=1;
+    Handle_Whip(&player,&play);
+    require(whipState==WHIP_STATE_EXTENDING && !whipFirstPerson,"next press leaves aim and lashes");
+    puts("PASS: Whip draw handoff, Ultrahand input ownership, and Pacci tap and hold");
+
     reset(); ItemInputState idle{}; WhipStateEquip(&player,&play,&idle); draw();
     require(triangles==1,"native whip equip aim must draw reticle with legacy timer zero");
     require(std::fabs(rayDistance-1040)<0.1f,"whip marker must stop at actual1040 reach");

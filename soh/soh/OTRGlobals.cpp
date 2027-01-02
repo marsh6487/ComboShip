@@ -7,6 +7,7 @@ extern "C" void Partners_Reset(void);
 #include "soh/Enhancements/randomizer/RustyDoorKeys.h"
 #include "../../combo/rando/ZfgWalletMode.h"
 #include "rando/CrossDungeonCatalogue.h"
+#include "../../combo/rando/CrossRupeeReward.h"
 #include "rando/MagicMirrorSettingsSnapshot.h"
 #include "rando/RitoMaskSettingsSnapshot.h"
 #include "rando/SongEvents.h"
@@ -17,6 +18,7 @@ extern "C" void Partners_Reset(void);
 #include "../../combo/emotes/EmoteBridge.h"
 #include "../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../combo/gameplay/banjo/BanjoSfx.h"
 #include "OTRGlobals.h"
 #include "OTRAudio.h"
 #include "CrashHandlerExt.h"
@@ -51,6 +53,7 @@ extern "C" void Partners_Reset(void);
 #ifdef COMBO_BUILD
 #include "rando/NativeRewardTopology.h"
 #include "unbound/BuiltinTempleSages.h"
+#include "unbound/TempleSagesDisplayListFactory.h"
 #endif
 #include <fast/Fast3dWindow.h>
 #include <libultraship/bridge/audiobridge.h>
@@ -425,8 +428,14 @@ static void RegisterRenderingFactories(const std::shared_ptr<Ship::ResourceManag
     loader->RegisterResourceFactory(
         std::make_shared<Prelude::NativeMaterialDisplayListFactory>(resources->GetArchiveManager()),
         RESOURCE_FORMAT_BINARY, "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
+#ifdef COMBO_BUILD
+    loader->RegisterResourceFactory(
+        std::make_shared<SOH::Unbound::TempleSagesDisplayListFactory>(resources->GetArchiveManager()),
+        RESOURCE_FORMAT_XML, "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
+#else
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryXMLDisplayListV0>(), RESOURCE_FORMAT_XML,
                                     "DisplayList", static_cast<uint32_t>(Fast::ResourceType::DisplayList), 0);
+#endif
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryBinaryMatrixV0>(), RESOURCE_FORMAT_BINARY,
                                     "Matrix", static_cast<uint32_t>(Fast::ResourceType::Matrix), 0);
     loader->RegisterResourceFactory(std::make_shared<Ship::ResourceFactoryBinaryBlobV0>(), RESOURCE_FORMAT_BINARY,
@@ -1521,6 +1530,9 @@ void OTRAudio_Thread() {
         MidnaAudio_Mix(audio_buffer, total_frames);
         SOHTwilightPrincessTargeting_Mix(audio_buffer, total_frames);
         SOHTradingPostVoice_Mix(audio_buffer, total_frames);
+        BanjoSfx_Mix(audio_buffer, total_frames,
+                     std::clamp(CVarGetInteger("gSettings.Volume.Master", 40), 0, 100) / 100.0f *
+                         (std::clamp(CVarGetInteger("gSettings.Volume.SFX", 100), 0, 100) / 100.0f));
 #ifdef COMBO_BUILD
         PickupSfx_Mix(audio_buffer, total_frames);
 #endif
@@ -1533,6 +1545,7 @@ void OTRAudio_Thread() {
             MidnaAudio_Reset();
             SOHTwilightPrincessTargeting_Reset();
             SOHTradingPostVoice_Reset();
+            BanjoSfx_Reset();
 #ifdef COMBO_BUILD
             PickupSfx_Reset();
 #endif
@@ -1660,6 +1673,7 @@ extern "C" void OTRAudio_Exit() {
     WeatherSamplePlayer_Reset();
     SOHTwilightPrincessTargeting_Reset();
     SOHTradingPostVoice_Reset();
+    BanjoSfx_Reset();
 #ifdef COMBO_BUILD
     PickupSfx_Reset();
 #endif
@@ -4399,6 +4413,22 @@ extern "C" COMBO_EXPORT void SOH_GrantCrossItem(const char* itemName) {
     }
 }
 
+extern "C" COMBO_EXPORT int SOH_CreditCrossRupees(int slot, int amount) {
+    if (!Combo_IsCombinedGame() || !IS_RANDO || gSaveContext.fileNum != slot || amount <= 0)
+        return -1;
+    const int capacity = OotWallet_PlayCapacity();
+    const auto credit =
+        ComboRando::CreditCrossRupees(gSaveContext.rupees, gSaveContext.rupeeAccumulator, capacity, amount);
+    // Count the pickup in native gameplay stats, then commit the calculated balance
+    // directly so neither a switch nor a save before the HUD's count-up can lose it.
+    Rupees_ChangeBy(static_cast<s16>(amount));
+    gSaveContext.rupees = static_cast<s16>(credit.balance);
+    gSaveContext.rupeeAccumulator = static_cast<s16>(credit.pendingOverflow);
+    if (SaveManager::Instance)
+        SaveManager::Instance->SaveFile(slot);
+    return credit.overflow;
+}
+
 extern "C" COMBO_EXPORT bool SOH_GrantBossWarpReward(int slot, const char* itemName) {
     if (gSaveContext.fileNum != slot || !IS_RANDO)
         return false;
@@ -4433,7 +4463,8 @@ extern "C" COMBO_EXPORT bool SOH_GetRpgMagicProgress(int slot, ComboRpgState* ou
     if (!out || slot < 0 || slot > 2 || gSaveContext.fileNum != slot || !IS_RANDO)
         return false;
     const auto state = FleetRpg::Read();
-    if (!ComboRpgState_Enabled(&state, COMBO_RPG_MAGIC) || state.level[COMBO_RPG_MAGIC] == 0)
+    if (!ComboRpgState_Enabled(&state, COMBO_RPG_MAGIC) ||
+        (state.level[COMBO_RPG_MAGIC] == 0 && state.nativeMagicLevel == 0))
         return false;
     *out = state;
     return true;
@@ -6184,9 +6215,9 @@ extern "C" COMBO_EXPORT const char* SOH_DumpRandoStaticData(void) {
         // ComboShip: read by AssignTrapDisguises to name every foreign trap.
         accessibility["iceTrapNames"] = static_cast<int>(ctx->GetOption(RSK_ICE_TRAP_NAMES).Get());
         rpgMagic = { { "enabled", static_cast<bool>(ctx->GetOption(RSK_MAGIC_STAT_UPGRADE)) },
-                     { "required", StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE,
-                                                       RSK_MAGIC_STAT_UPGRADE_TOTAL, RSK_MAGIC_STAT_UPGRADE_REQUIRED) },
-                     { "total", ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE) ? 100 : 96 } };
+                     { "required", MagicStatRequired() },
+                     { "total", MagicStatTotalCapacity() },
+                     { "includeNative", static_cast<bool>(ctx->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE)) } };
 
         GenerateStartingInventory();
         for (RandomizerGet item : StartingInventory)

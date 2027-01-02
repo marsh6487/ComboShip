@@ -7,6 +7,7 @@ extern "C" {
 #endif
 
 s32 SeasonScene_IsWaterScrollFrozen(const PlayState* play);
+s32 SeasonScene_DriesRoomPools(const PlayState* play);
 
 #ifdef __cplusplus
 }

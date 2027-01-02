@@ -15,6 +15,11 @@
 #include <string>
 #include <vector>
 
+#ifndef NEI_GI_FIXTURE_BOUNDARY_ONLY
+#include "combo/actors/DinPickup.h"
+#include "mods/pak_loader/pak_loader.h"
+#endif
+
 void Randomizer_DrawWallet(PlayState*, GetItemEntry*) { assert(false && "unexpected native wallet draw"); }
 extern "C" s32 GetItem_GetDrawTableEntry(s32, void**, s32, s32*, f32*, s32*, uint8_t*) {
   assert(false && "unexpected native wallet table lookup");
@@ -34,6 +39,7 @@ bool sunProbe = false;
 std::vector<float> yawStack;
 std::vector<float> submittedYaw;
 int modelFitContext = -1;
+const char *seasonalPath = nullptr;
 std::vector<std::pair<float, float>> stack;
 std::vector<std::pair<float, float>> submitted;
 std::vector<std::pair<float, float>> effectSubmitted;
@@ -73,6 +79,9 @@ void Reset() {
   yawStack.clear();
   submittedYaw.clear();
   modelFitContext = -1;
+  seasonalPath = nullptr;
+  play.actorCtx.actorLists[ACTORCAT_PLAYER].head = nullptr;
+  play.viewProjectionMtxF = {};
   submitted.clear();
   effectSubmitted.clear();
   selectedFitScale=1; selectedFitLift=0;
@@ -131,6 +140,11 @@ void ExpectBoleroShimmerOnly() {
 } // namespace Fixture
 
 extern "C" {
+#ifndef NEI_GI_FIXTURE_BOUNDARY_ONLY
+const char *PakLoader_GetSeasonalSkeletonPath(void) {
+  return Fixture::seasonalPath;
+}
+#endif
 int ResourceMgr_GetGiModelBoundsForGame(const char*,const char* const*,int,float[3],float[3]) { return 0; }
 #ifndef NEI_GI_REWARD_FIXTURE
 int ResourceMgr_GetRewardSurfaceForGame(const char*,const char*,NeiGi::Mesh*) { return 0; }
@@ -1027,6 +1041,33 @@ int main() {
   player.getItemEntry.getItemId = RG_TRIFORCE_PIECE;
   Player_DrawGetItemImpl(&play, &player, &ref, 1);
   assert(triforce == 1 && vanilla == 1);
+
+  // A tight upper edge constrains only an active local Din overhead receipt.
+  {
+    Reset();
+    Player dinReceipt{};
+    dinReceipt.giObjectSegment =
+        reinterpret_cast<void *>(uintptr_t(0x80000000));
+    dinReceipt.getItemEntry.modIndex = MOD_RANDOMIZER;
+    dinReceipt.getItemEntry.getItemId = RG_ICE_TRAP;
+    dinReceipt.stateFlags1 = PLAYER_STATE1_GETTING_ITEM;
+    play.actorCtx.actorLists[ACTORCAT_PLAYER].head = &dinReceipt.actor;
+    play.viewProjectionMtxF.yy = 0.02f;
+    play.viewProjectionMtxF.ww = 2.0f;
+    Vec3f highReference{0.0f, 60.0f, 0.0f};
+    Player_DrawGetItemImpl(&play, &dinReceipt, &highReference, 1);
+    assert(std::abs(matrix - 0.2f) < 0.0001f &&
+           std::abs(matrixY - 74.0f) < 0.001f);
+    seasonalPath = "objects/seasonal_outfits/din/summer/gLinkAdultSkel";
+    Player_DrawGetItemImpl(&play, &dinReceipt, &highReference, 1);
+    assert(std::abs(matrix - 0.12f) < 0.0001f &&
+           std::abs(matrixY - 69.1f) < 0.001f);
+    dinReceipt.stateFlags1 = 0;
+    Player_DrawGetItemImpl(&play, &dinReceipt, &highReference, 1);
+    assert(std::abs(matrix - 0.2f) < 0.0001f &&
+           std::abs(matrixY - 74.0f) < 0.001f);
+    Reset();
+  }
 
   // Both item-table identities use the approved feather in every real draw
   // route. This must work for stock Roc's Feather, without plando substitutions.

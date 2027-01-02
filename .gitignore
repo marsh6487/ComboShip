@@ -111,6 +111,9 @@ x64/
 # Expanded losslessly from tools/spin_styles/bundled before archive generation.
 /soh/assets/custom/objects/combo_spin/
 /mm/assets/custom/objects/combo_spin/
+# Copied from the shared Current Season HUD art before archive generation.
+/soh/assets/custom/gui/comboship/current_season/v1/
+/mm/assets/custom/gui/comboship/current_season/v1/
 # scratch + backup dirs of the local NEI port tooling
 .nei-port-tmp/
 .nei-port-backup/

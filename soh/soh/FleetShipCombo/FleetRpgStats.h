@@ -30,7 +30,8 @@ inline ComboRpgState Read() {
         state.enabledMask |= 1 << index;
     FLEET_RPG_FIELDS(READ)
 #undef READ
-    state.magicTotal = ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE) ? 100 : 96;
+    state.required[COMBO_RPG_MAGIC] = MagicStatRequired();
+    state.magicTotal = MagicStatTotalCapacity();
     state.quarterHeartsEnabled = static_cast<bool>(ctx->GetOption(RSK_QUARTER_HEART));
     state.nativeMagicLevel = gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel;
     return state;

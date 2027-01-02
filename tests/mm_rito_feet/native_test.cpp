@@ -50,6 +50,7 @@ static struct { u8 state; } sRito, sRitoBow;
 
 extern "C" {
 s32 CustomForms_ActiveForm() { return sActiveForm; }
+u8 CustomForms_GerudoPoc14() { return 0; }
 s32 AdultLink_IsActive() { return sAdult; }
 f32 CVarGetFloat(const char* name, f32 fallback) {
     if (!strcmp(name, "gAdultLink.Scale")) return sRenderScale;

@@ -290,6 +290,36 @@ static void ProbeNovember30Accents() {
         "the general cosmetics randomize button keeps its normal color");
 }
 
+static void ProbeDecemberEnvironmentAccents() {
+  using WhatsNew::Kind;
+  for (const auto *prefix : {"gEnhancements.", "gEnhancements.Graphics."}) {
+    for (const auto *suffix : {
+        "FieldGrass.Enabled", "FieldGrass.Density", "FieldGrass.Distance", "FieldGrass.Distant",
+        "FieldWater.Enabled", "FieldWater.Reflections", "FieldWater.Light",
+        "DynamicSurfaceWetness", "DynamicFog", "DynamicFogDensity"}) {
+      const auto key = std::string(prefix) + suffix;
+      const auto *entry = WhatsNew::Find(key.c_str());
+      Check(entry && entry->kind == Kind::New, key.c_str());
+      Check(!WhatsNew::Find((key + ".Unrelated").c_str()), "exact key only");
+    }
+  }
+  for (const auto *key : {
+      CurrentSeasonHud::kShowNameCvar, CurrentSeasonHud::kStyleCvar,
+      "gEnhancements.Graphics.DynamicIce", "gEnhancements.Graphics.DynamicWaterfalls",
+      "gEnhancements.FieldWater.Measure", "gEnhancements.SkijerNEI.AlternativeSW97Spells",
+      "gRando.Options.RO_CROSSOVER_BANJO_MASK"}) {
+    const auto *entry = WhatsNew::Find(key);
+    Check(entry && entry->kind == Kind::New, key);
+  }
+  for (const auto *key : { CurrentSeasonHud::kEnabledCvar, "gEnhancements.TrueHiddenUI",
+                         "gMods.SpiritualStones.Enabled", "gWindows.HudEditor" }) {
+    const auto *entry = WhatsNew::Find(key);
+    Check(entry && entry->kind == Kind::Updated, key);
+  }
+  const auto *layout = WhatsNew::Find(nullptr, "Edit HUD Layout");
+  Check(layout && layout->kind == Kind::Updated, "HUD layout editor action uses cyan");
+}
+
 static void ProbeTabs() {
   ImGui::CreateContext();
   auto &io = ImGui::GetIO();
@@ -342,6 +372,7 @@ int main() {
   try {
     ProbeRequestedInventory();
     ProbeNovember30Accents();
+    ProbeDecemberEnvironmentAccents();
     ProbeTabs();
     const auto *rememberSave =
         WhatsNew::Find("gEnhancements.Saving.RememberSaveLocation");

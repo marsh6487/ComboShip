@@ -4,6 +4,7 @@
  * Description: Goron Hot Spring Water
  */
 
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "z_bg_goron_oyu.h"
 #include "objects/object_oyu/object_oyu.h"
 
@@ -186,7 +187,11 @@ void BgGoronOyu_Draw(Actor* thisx, PlayState* play) {
     AnimatedMat_Draw(play, Lib_SegmentedToVirtual(gGoronGraveyardHotSpringWaterTexAnim));
     MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx);
     gSPDisplayList(POLY_XLU_DISP++, &gGoronGraveyardHotSpringWaterEmptyDL);
+    const int dynamicWater = MMFieldWater_BeginActor(play, &POLY_XLU_DISP);
     gSPDisplayList(POLY_XLU_DISP++, &gGoronGraveyardHotSpringWaterDL);
+    if (dynamicWater) {
+        MMFieldWater_End(&POLY_XLU_DISP);
+    }
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

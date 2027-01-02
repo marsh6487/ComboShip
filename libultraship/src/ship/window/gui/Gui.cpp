@@ -209,6 +209,20 @@ static bool GuiWindowAllowedWhenUiHidden(const std::string& name, bool menuVisib
     if (label == "FileBrowser" || label == "Modal Window") {
         return true; // Application recovery and queued modal/file-picker requests.
     }
+    if (name == "OoT Current Season Graphic" || name == "MM Current Season Graphic") {
+        return true; // The independently enabled season/weather card stays available.
+    }
+    if (name == "OoT Song Event Markers" || name == "MM Song Event Markers") {
+        // Shuffled entrance cards and song-event glyphs are world navigation, not passive HUD.
+        // Their shared draw code still enforces gameplay, discovery and visibility rules.
+        return true;
+    }
+    if (name == "Notifications Window" || name == "Notifications Window##MM") {
+        return true; // The window filters out generic notices itself.
+    }
+    if (name == "OoT Pickup Counter" || name == "MM Pickup Counter") {
+        return true; // Transient consumable receipts, independently enabled.
+    }
     if (name == "2ship (MM)") {
         // Legacy standalone FleetShip displays the guest GAME framebuffer here,
         // including its transition fades. Its passive UI is filtered by the host.

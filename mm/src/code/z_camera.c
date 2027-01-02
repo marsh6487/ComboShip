@@ -44,6 +44,7 @@
  */
 
 #include "global.h"
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include "mods/items/logic/adult_link_render.h"
 #include "libc/string.h"
 #include "z64malloc.h"
@@ -56,6 +57,11 @@
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+
+static bool Camera_TargetPressed(PlayState* play) {
+    return CHECK_BTN_ANY(CONTROLLER1(&play->state)->press.button, BTN_Z | BTN_L) &&
+           !BanjoMask_OwnsCameraShoulder(play, GET_PLAYER(play));
+}
 
 void func_800DDFE0(Camera* camera);
 s32 Camera_ChangeMode(Camera* camera, s16 mode);
@@ -4489,8 +4495,7 @@ s32 Camera_KeepOn3(Camera* camera) {
             // #region 2S2H [Dpad]
             CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
             // #endregion
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+            Camera_TargetPressed(camera->play) ||
             CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R)) {
             Camera_SetStateFlag(camera, CAM_STATE_2);
             Camera_UnsetStateFlag(camera, CAM_STATE_3);
@@ -4790,6 +4795,24 @@ s32 Camera_KeepOn4(Camera* camera) {
     func_800CBFA4(camera, at, eye, 3);
 
     camera->fov = Camera_ScaledStepToCeilF(roData->unk_18, camera->fov, camera->fovUpdateRate, 0.1f);
+    if (camera->setting == CAM_SET_ITEM0 && camera->focalActor == &GET_PLAYER(camera->play)->actor &&
+        (((Player*)camera->focalActor)->stateFlags1 & PLAYER_STATE1_400)) {
+        f32 visibleDistance = OLib_Vec3fDist(at, eye);
+        const Viewport* viewport = &camera->play->view.viewport;
+        const s32 viewportHeight = viewport->bottomY - viewport->topY;
+        if (viewportHeight > 0 && !GameInteractor_Should(VB_DISABLE_LETTERBOX, false)) {
+            const f32 visibleHeight = viewportHeight - 2.0f * ShrinkWindow_Letterbox_GetSize();
+            visibleDistance *= CLAMP(visibleHeight / viewportHeight, 0.0f, 1.0f);
+        }
+
+        // Keep the authored pickup framing when collision shortens the camera
+        // or a previous cutscene leaves letterbox bars in the viewport.
+        if (visibleDistance > 0.0f && visibleDistance + 0.01f < camera->dist) {
+            const f32 halfFov = Math_FTanF(DEG_TO_RAD(roData->unk_18 * 0.5f));
+            const f32 fitFov = RAD_TO_DEG(2.0f * Math_FAtanF(halfFov * camera->dist / visibleDistance));
+            camera->fov = MAX(camera->fov, MIN(fitFov, 110.0f));
+        }
+    }
     camera->roll = Camera_ScaledStepToCeilS(0, camera->roll, 0.5f, 5);
 
     return 1;
@@ -5653,8 +5676,7 @@ s32 Camera_Unique0(Camera* camera) {
                             // #region 2S2H [Dpad]
                             CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                             // #endregion
-                            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                            Camera_TargetPressed(camera->play) ||
                             CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
                             (roData->interfaceFlags & UNIQUE0_FLAG_1))) {
                     rwData->unk_3E = 1;
@@ -5680,8 +5702,7 @@ s32 Camera_Unique0(Camera* camera) {
                         // #region 2S2H [Dpad]
                         CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                         // #endregion
-                        CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                        CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                        Camera_TargetPressed(camera->play) ||
                         CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
                         (roData->interfaceFlags & UNIQUE0_FLAG_1)) {
                         rwData->unk_3E = 1;
@@ -6176,8 +6197,7 @@ s32 Camera_Demo2(Camera* camera) {
                    // #region 2S2H [Dpad]
                    CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                    // #endregion
-                   CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                   CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                   Camera_TargetPressed(camera->play) ||
                    CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R)) &&
                   (camera->stateFlags & CAM_STATE_3))) {
                 goto skipeyeUpdate;
@@ -6921,8 +6941,7 @@ s32 Camera_Special8(Camera* camera) {
             // #region 2S2H [Dpad]
             CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
             // #endregion
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-            CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+            Camera_TargetPressed(camera->play) ||
             CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
             (roData->interfaceFlags & SPECIAL8_FLAG_3)) {
             func_800CC938(camera);
@@ -7088,8 +7107,7 @@ s32 Camera_Special9(Camera* camera) {
                 // #region 2S2H [Dpad]
                 CHECK_BTN_DPAD(CONTROLLER1(&camera->play->state)->press.button) ||
                 // #endregion
-                CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_Z) ||
-                CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_L) ||
+                Camera_TargetPressed(camera->play) ||
                 CHECK_BTN_ALL(CONTROLLER1(&camera->play->state)->press.button, BTN_R) ||
                 (roData->interfaceFlags & SPECIAL9_FLAG_3)) {
 

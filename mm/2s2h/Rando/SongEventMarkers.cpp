@@ -1,6 +1,7 @@
 #include "SongEvents.h"
 #include "EntranceTracker.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
 #include "2s2h/ShipInit.hpp"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <string>
@@ -32,6 +33,18 @@ bool IsEnabled() {
     return IS_RANDO && RANDO_SAVE_OPTIONS[RO_SHUFFLE_SONG_EVENTS];
 }
 
+bool RoomReady(const PlayState* play) {
+    return MmSceneEntry::RoomReady(play);
+}
+
+bool AllowsWorldMarkerMessage(const PlayState* play) {
+    return play->msgCtx.msgMode == MSGMODE_NONE || MmSceneEntry::IsPassiveLocationTitle(play);
+}
+
+bool IsEntranceWalk(const PlayState* play, const Player* player) {
+    return MmSceneEntry::IsWalkingIn(play, player);
+}
+
 bool IsMirrored() {
     return CVarGetInteger("gModes.MirroredWorld.State", 0) != 0;
 }
@@ -45,6 +58,8 @@ using Rando::SongEvents::MarkerSong;
 } // namespace
 
 namespace EntranceMarkerHost {
+using MmSceneEntry::IsShopSceneRevealing;
+
 static bool IsEnabled() {
 #ifdef COMBO_BUILD
     return Rando::EntranceTracker::HasShuffledEntranceRoutes();
@@ -63,6 +78,14 @@ static std::string DestinationLabel(int32_t source) {
 }
 
 #ifndef COMBO_BUILD
+static bool IsShopDoorway(int32_t) {
+    return false;
+}
+
+static int32_t ArrivalShopDoorway(const PlayState*, const Player*) {
+    return -1;
+}
+
 template <typename Emit> void VisitAnchors(PlayState*, Player*, Emit&&) {
 }
 #endif
@@ -74,5 +97,5 @@ template <typename Emit> void VisitAnchors(PlayState*, Player*, Emit&&) {
 #include "hud/SongEventMarkerWindow.inc"
 
 static RegisterShipInitFunc songEventMarkerInit([]() {
-    COND_HOOK(OnInterfaceDrawStart, true, EnsureSongEventMarkerWindow);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayDrawWorldEnd>(EnsureSongEventMarkerWindow);
 });

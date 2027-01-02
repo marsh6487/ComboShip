@@ -113,7 +113,7 @@ extern "C" int32_t CVarGetInteger(const char* key, int32_t fallback) {
 void CVarSetInteger(const char* key, int32_t value) {
     ints[key] = value;
 }
-float CVarGetFloat(const char*, float fallback) {
+extern "C" float CVarGetFloat(const char*, float fallback) {
     return fallback;
 }
 Color_RGBA8 CVarGetColor(const char* key, Color_RGBA8 fallback) {
@@ -199,6 +199,9 @@ static void selectColor(const char* id, Color_RGBA8 color, bool changed = true) 
 }
 extern "C" void TestSetHudColor(const char* id, uint8_t r, uint8_t g, uint8_t b, int changed) {
     selectColor(id, { r, g, b, 255 }, changed);
+}
+extern "C" void TestSetHudOption(const char* id, int value) {
+    CVarSetInteger(id, value);
 }
 extern "C" void TestResetHudColors() {
     ints.clear();

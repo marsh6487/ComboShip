@@ -403,6 +403,12 @@ std::shared_ptr<GetItemEntry> Item::GetGIEntry() const { // NOLINT(*-no-recursio
             }
             break;
         case RG_PROGRESSIVE_MAGIC_METER:
+            if (ctx->GetOption(RSK_MAGIC_STAT_UPGRADE)) {
+                actual = logic->GetSaveContext()->ship.quest.data.randomizer.comboNativeMagicLevel == 0
+                             ? RG_MAGIC_SINGLE
+                             : RG_MAGIC_DOUBLE;
+                break;
+            }
             switch (logic->GetSaveContext()->magicLevel) {
                 case 0:
                     actual = RG_MAGIC_SINGLE;

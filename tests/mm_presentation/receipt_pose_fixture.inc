@@ -6,12 +6,14 @@ namespace MmReceiptFixture {
 struct Player {
     Actor actor{};
     int transformation = PLAYER_FORM_HUMAN;
+    u32 stateFlags1 = 0;
     Vec3f bodyPartsPos[PLAYER_BODYPART_MAX]{};
     PosRot leftHandWorld{};
 };
 Player player{};
 struct LocalPlay {
     Player* localPlayer = &player;
+    MtxF viewProjectionMtxF{};
 } localPlay;
 LocalPlay* gPlayState = &localPlay;
 int skeleton;
@@ -30,6 +32,7 @@ void ResetEligibility() {
     player.leftHandWorld.pos = {7, 171, 23};
     player.bodyPartsPos[PLAYER_BODYPART_RIGHT_HAND] = {13, 175, 27};
     localPlay.localPlayer = &player;
+    localPlay.viewProjectionMtxF = {};
     gPlayState = &localPlay;
     sSkel = &skeleton;
     sReady = 1;

@@ -5,6 +5,7 @@
  */
 
 #include "z_en_anubice_fire.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/object_anubice/object_anubice.h"
 #include "soh/frame_interpolation.h"
@@ -241,6 +242,9 @@ void EnAnubiceFire_Draw(Actor* thisx, PlayState* play) {
         }
 
         if (scale >= 0.1f) {
+            if (i == this->unk_15E) {
+                FieldEmitter_Write(play, FIELD_EMITTER_MAGIC, this->unk_160[i], NULL, FIELD_FLAME, 175, 1.f - i * .15f);
+            }
             Matrix_Translate(this->unk_160[i].x, this->unk_160[i].y, this->unk_160[i].z, MTXMODE_NEW);
             Matrix_Scale(scale, scale, scale, MTXMODE_APPLY);
             Matrix_ReplaceRotation(&play->billboardMtxF);

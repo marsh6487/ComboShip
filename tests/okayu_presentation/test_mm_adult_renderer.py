@@ -95,7 +95,7 @@ def main():
         seasonal_equipment = 'static Gfx* AdultLink_SeasonalChildEquipment('
     for signature in ('static const char* AdultLink_InternFacePath(', 'static Gfx* AdultLink_LoadIndexedDL(',
                       'static Gfx* AdultLink_LoadDL(', 'static Gfx* AdultLink_LoadModelDL(',
-                      seasonal_equipment,
+                      seasonal_equipment, 'static Gfx* AdultLink_GetSeasonalFirstPersonBow(',
                       'static s32 AdultLink_Setup(', 'static void AdultLink_ApplyNeiHeldHand(',
                       'static void AdultLink_ApplyRootTransform(',
                       'static s32 AdultLink_OverrideLimb(', 'static s32 AdultLink_OverrideFirstPerson('):
@@ -103,6 +103,8 @@ def main():
             production += '\n' + function(adult, signature)
     if 'static s32 AdultLink_OverrideFirstPerson(' in adult:
         production = '#define MODEL_FIRST_PERSON 1\n' + production
+    if 'static Gfx* AdultLink_GetSeasonalFirstPersonBow(' in adult:
+        production = '#define SEASONAL_BOW_AIM 1\n' + production
     start = upgrade.index('// Exact reviewed GI geometry')
     production = upgrade[start:upgrade.index('u8 WeaponUpgrade_IKAxeStrike(', start)] + production
     draw = adult[adult.index('    // Draw through the real engine path'):adult.index('\n    for (int i = 0; i < PLAYER_EYES_MAX;', adult.index('    // Draw through the real engine path'))]

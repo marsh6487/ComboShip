@@ -10,6 +10,7 @@ extern "C" {
 /* Opt-in player-only sidecar; ordinary skeletons keep their rigid Flex path. */
 const void* PlayerFlexSkin_GetPlan(void** skeleton, s32 matrixCount);
 void PlayerFlexSkin_ClearCache(void);
+bool PlayerFlexSkin_IsGerudoPoc14(void** skeleton, s32 matrixCount);
 bool PlayerFlexSkin_LoadSeasonalRoot(struct PlayState* play, const void* actor, void** skeleton, const Vec3s* joints,
                                      Vec3f* anchor);
 f32 PlayerFlexSkin_SeasonalGroundOffset(struct PlayState* play, void** skeleton, const Vec3s* joints,

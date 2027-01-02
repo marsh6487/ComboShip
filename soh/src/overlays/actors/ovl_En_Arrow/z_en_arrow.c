@@ -5,6 +5,7 @@
  */
 
 #include "z_en_arrow.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/object_gi_nuts/object_gi_nuts.h"
 #include "expansions/sw97/sw97_config.h"
@@ -679,6 +680,25 @@ void EnArrow_Draw(Actor* thisx, PlayState* play) {
     EnArrow* this = (EnArrow*)thisx;
     u8 alpha;
     f32 scale;
+
+    Player* player = GET_PLAYER(play);
+    // The gun has no visible nocked arrow. Keep the ordinary projectile once released.
+    if (player != NULL && this->actor.parent == &player->actor && player->heldActor == &this->actor &&
+        Player_GetSeasonalAimingWeapon(play, player) != NULL) {
+        return;
+    }
+
+    if (this->actionFunc == EnArrow_Fly && !this->actor.parent) {
+        const int type = this->actor.params;
+        if (type == ARROW_NORMAL_LIT)
+            FieldEmitter_Arrow(play, thisx, 0);
+        else if (type >= ARROW_FIRE && type <= ARROW_0E)
+            FieldEmitter_Arrow(play, thisx, type - ARROW_FIRE);
+        else if (type >= ARROW_SEED_FIRE && type <= ARROW_SEED_0E)
+            FieldEmitter_Arrow(play, thisx, type - ARROW_SEED_FIRE);
+        else if (type >= ARROW_SW97_FIRE && type <= ARROW_SW97_0E)
+            FieldEmitter_Arrow(play, thisx, type - ARROW_SW97_FIRE);
+    }
 
     if (this->actor.params <= ARROW_0E ||
         (this->actor.params >= ARROW_SW97_FIRE && this->actor.params <= ARROW_SW97_0E)) {

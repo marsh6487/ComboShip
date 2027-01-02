@@ -16,17 +16,18 @@ inline Layers Sample(int profile, uint32_t frame, const Basis& camera = {},
     const auto color = tint ? *tint : NeiElementalGi::DefaultPalette(profile, true);
     const auto hot = NeiElementalGi::Mix(color.hot, 0xFFFFFF, .22f);
     const float t = (frame % 360u) * (NeiGi::Tau / 360.f);
+    NeiGi::VolatileCore(layers.energy, camera, t, color.edge, hot, profile - 1, 15.8f);
     if (profile == 1) {
         for (int s = 0; s < 3; ++s)
             NeiArrowGi::Sheet(layers.veil, t + s * 1.7f, s * 1.0472f + .25f * std::sin(t), -23, 49, 13, 0xFFFFFF, 205);
-        for (int s = 0; s < 2; ++s)
+        for (int s = 0; s < 1; ++s)
             NeiArrowGi::Spiral(layers.energy, t * 2.f, s * 3.14159265f, 9.5f, -21, 42, 2.f, color.edge, hot, camera,
                                155);
         NeiGi::Glow(layers.energy, { 0, -5, 0 }, 11, color.edge, 95, camera);
     } else if (profile == 2) {
         for (int s = 0; s < 3; ++s)
             NeiArrowGi::Sheet(layers.veil, -t + s * 2.f, s * 1.0472f + t, -23, 47, 13, 0xFFFFFF, 165);
-        for (int s = 0; s < 3; ++s)
+        for (int s = 0; s < 1; ++s)
             NeiArrowGi::Spiral(layers.energy, t * (s == 1 ? 3.f : -3.f), s * 2.0944f, 13, -22, 44, 1.3f, color.edge,
                                hot, camera, 155);
         NeiGi::Glow(layers.energy, {}, 10, color.edge, 70, camera);
@@ -36,9 +37,9 @@ inline Layers Sample(int profile, uint32_t frame, const Basis& camera = {},
         NeiArrowGi::Spiral(layers.energy, t, .5f, 11, -22, 44, 1.3f, color.edge, hot, camera, 115);
         // Fluid blue refraction around a protective barrier.
         for (int ring = 0; ring < 3; ++ring)
-            for (int j = 0; j < 16; ++j) {
+            for (int j = 0; j < 6; ++j) {
                 auto p = [&](int k) {
-                    const float a = NeiGi::Tau * k / 16 + t * (ring % 2 ? -1 : 1);
+                    const float a = NeiGi::Tau * k / 6 + t * (ring % 2 ? -1 : 1);
                     return Point{ (14 - ring) * std::cos(a), (ring - 1) * 13.f + 3 * std::sin(a * 2 + t),
                                   (14 - ring) * std::sin(a) };
                 };

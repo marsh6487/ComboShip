@@ -9,9 +9,10 @@
 #include "pak_loader.h"
 #include "pak_selection.h"
 #include "mods/transformation_masks/transformation_masks.h"
+#include "mods/o2r_loader/o2r_loader.h"
 
 extern "C" Gfx* ResourceMgr_LoadGfxByName(const char* path);
-extern "C" u8 ResourceMgr_FileExists(const char* path);
+extern "C" char* ResourceMgr_LoadIfDListByName(const char* path);
 extern "C" int ResourceMgr_OTRSigCheck(char* imgData);
 extern "C" SkeletonHeader* ResourceMgr_LoadSkeletonByName(const char* path, SkelAnime* skelAnime);
 
@@ -304,8 +305,19 @@ static inline bool sBodySelectionEnabled(void) {
            (!PakLoader_IsRemoteRenderActive() && sSeasonalModelIndex >= 0);
 }
 
+// Gerudo guise owns the entire local body/face/hand resource family. The
+// seasonal and generic model selection is restored automatically on removal.
+static bool GerudoOwnsLocalBody() {
+    if (PakLoader_IsRemoteRenderActive())
+        return false;
+    const char* forced = O2rLoader_GetForcedName();
+    return forced && std::strcmp(forced, "gerudo") == 0;
+}
+
 // Forced/custom-form and remote model choices retain their established priority.
 static inline s32 sGetActiveIndex(void) {
+    if (GerudoOwnsLocalBody())
+        return -1;
     if (sForcedModelIndex >= 0 && sForcedModelIndex < (s32)sModels.size()) {
         return sForcedModelIndex;
     }
@@ -2547,6 +2559,23 @@ static bool MountO2rArchive(PakModel& model) {
     return true;
 }
 
+// File select needs a particular adult seasonal body before gameplay has
+// chosen an active model. Resolve only the exact private archive and reuse
+// the sticky mount; do not assign the seasonal/forced/ordinary model indices.
+extern "C" u8 PakLoader_MountSeasonalPreview(const char* skeletonPath) {
+    if (!skeletonPath || SeasonalOutfits::Season(skeletonPath, true) < 0)
+        return false;
+    if (!sInitialized)
+        PakLoader_Init();
+    for (PakModel& model : sModels) {
+        if (model.source == PAK_SOURCE_O2R && !model.isEquipmentOnly &&
+            SeasonalOutfits::PrivateArchive(model.pakPath) && !std::strcmp(model.o2rAdultSkelOtr, skeletonPath)) {
+            return MountO2rArchive(model);
+        }
+    }
+    return false;
+}
+
 static void UnmountO2rArchive(PakModel& model) {
     // STICKY MOUNT — intentional no-op.
     //
@@ -2678,6 +2707,8 @@ extern "C" const char* PakLoader_GetSeasonalSkeletonPath(void) {
     return (LINK_AGE_IN_YEARS == YEARS_ADULT) ? model.o2rAdultSkelOtr : model.o2rChildSkelOtr;
 }
 
+#include "../../../combo/actors/SeasonalOutfitAlias.inc"
+
 extern "C" Gfx* PakLoader_GetSeasonalOpenHand(u8 left) {
     const char* path = PakLoader_GetSeasonalSkeletonPath();
     if (!path || SeasonalOutfits::Season(path, true) < 0)
@@ -2685,6 +2716,21 @@ extern "C" Gfx* PakLoader_GetSeasonalOpenHand(u8 left) {
     const auto& slots = sModels[sSeasonalModelIndex].adultEquipDLs;
     const auto hand = slots.find(left ? 0x5098 : 0x50B0);
     return hand == slots.end() ? nullptr : hand->second;
+}
+
+extern "C" void** PakLoader_GetDrawSkeleton(const Player* player) {
+    if (!player || !gPlayState || player != GET_PLAYER(gPlayState) || PakLoader_IsRemoteRenderActive())
+        return nullptr;
+    if (!sBodySelectionEnabled() && sForcedModelIndex < 0)
+        return player->skelAnime.skeleton;
+    const s32 index = sGetActiveIndex();
+    if (index < 0 || index >= (s32)sModels.size())
+        return player->skelAnime.skeleton;
+    const PakModel& model = sModels[index];
+    if (model.source != PAK_SOURCE_O2R)
+        return nullptr;
+    const auto* flex = LINK_AGE_IN_YEARS == YEARS_ADULT ? model.o2rAdultSkel : model.o2rChildSkel;
+    return flex && flex->sh.limbCount == 21 ? flex->sh.segment : nullptr;
 }
 
 extern "C" void PakLoader_SwapSkeleton(Player* player) {
@@ -3581,6 +3627,8 @@ extern "C" Gfx* PakLoader_GetTimePedestalHandDL(void) {
 }
 
 extern "C" Gfx* PakLoader_GetEquipDL(Player* player, s32 limbIndex) {
+    if (GerudoOwnsLocalBody())
+        return nullptr;
     // Gate: at least one of body-model toggle, forced body, selected equipment,
     // forced equipment, or a per-slot mix override must be active. Equipment-
     // only selection AND slot mixes work without "Enable Custom Player Model"
@@ -4054,8 +4102,7 @@ extern "C" Gfx* HarpoonSkinSync_GetDLOverride(const char* otrPath);
 extern "C" Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath, size_t* size) {
     if (size != nullptr)
         *size = 0;
-    const char* skeleton = PakLoader_GetSeasonalSkeletonPath();
-    if (!skeleton || !otrPath)
+    if (!otrPath)
         return NULL;
     const char* path = std::strncmp(otrPath, "__OTR__", 7) == 0 ? otrPath + 7 : otrPath;
     if (std::strncmp(path, "alt/", 4) == 0)
@@ -4066,13 +4113,12 @@ extern "C" Gfx* PakLoader_GetSeasonalDLOverride(const char* otrPath, size_t* siz
     const char* symbol = std::strrchr(path, '/');
     if (!symbol)
         return NULL;
-    std::string selected(skeleton, std::strrchr(skeleton, '/') + 1);
-    selected += symbol + 1;
-    if (!ResourceMgr_FileExists(selected.c_str()))
+    const char* selected = PakLoader_GetSeasonalAlias(symbol + 1);
+    if (!selected)
         return NULL;
-    Gfx* dl = ResourceMgr_LoadGfxByName(selected.c_str());
-    if (size != nullptr && dl != nullptr && ResourceGetDataByName(selected.c_str()) == dl)
-        *size = ResourceGetSizeByName(selected.c_str());
+    Gfx* dl = reinterpret_cast<Gfx*>(ResourceMgr_LoadIfDListByName(selected));
+    if (size != nullptr && dl != nullptr && ResourceGetDataByName(selected) == dl)
+        *size = ResourceGetSizeByName(selected);
     return dl;
 }
 
@@ -4240,13 +4286,8 @@ static void* PakLoader_GetFaceTexture(const u32* offsets, s32 index, s32 maxInde
             { "gLinkChildMouth1Tex", "gLinkChildMouth2Tex", "gLinkChildMouth3Tex", "gLinkChildMouth4Tex" },
             { "gLinkAdultMouth1Tex", "gLinkAdultMouth2Tex", "gLinkAdultMouth3Tex", "gLinkAdultMouth4Tex" }
         };
-        const char* skeleton = isAdult ? model.o2rAdultSkelOtr : model.o2rChildSkelOtr;
-        std::string path(skeleton, std::strrchr(skeleton, '/') + 1);
-        path += offsets == sEyeTextureOffsets ? eyes[isAdult][index] : mouths[isAdult][index];
-        if (!ResourceMgr_FileExists(path.c_str()))
-            return NULL;
-        static std::set<std::string> retainedFacePaths;
-        return const_cast<char*>(retainedFacePaths.insert(path).first->c_str());
+        const char* symbol = offsets == sEyeTextureOffsets ? eyes[isAdult][index] : mouths[isAdult][index];
+        return const_cast<char*>(PakLoader_GetSeasonalAlias(symbol));
     }
     u8* zobjData = isAdult ? model.adultZobj : model.childZobj;
     u32 zobjSize = isAdult ? model.adultZobjSize : model.childZobjSize;
@@ -4284,6 +4325,8 @@ extern "C" void* HarpoonSkinSync_GetVanillaEyeTexture(int32_t eyeIndex, int32_t 
 extern "C" void* HarpoonSkinSync_GetVanillaMouthTexture(int32_t mouthIndex, int32_t isAdult);
 
 extern "C" void* PakLoader_GetEyeTexture(s32 eyeIndex) {
+    if (GerudoOwnsLocalBody())
+        return nullptr;
     if (void* harpoonEye =
             HarpoonSkinSync_GetVanillaEyeTexture(eyeIndex, gSaveContext.linkAge == 0 /* LINK_AGE_ADULT */)) {
         return harpoonEye;
@@ -4292,6 +4335,8 @@ extern "C" void* PakLoader_GetEyeTexture(s32 eyeIndex) {
 }
 
 extern "C" void* PakLoader_GetMouthTexture(s32 mouthIndex) {
+    if (GerudoOwnsLocalBody())
+        return nullptr;
     if (void* harpoonMouth =
             HarpoonSkinSync_GetVanillaMouthTexture(mouthIndex, gSaveContext.linkAge == 0 /* LINK_AGE_ADULT */)) {
         return harpoonMouth;
@@ -4592,6 +4637,8 @@ extern "C" void PakLoader_Init(void) {
 }
 
 extern "C" u8 PakLoader_HasActiveModel(void) {
+    if (GerudoOwnsLocalBody())
+        return 0;
     // (The Kafei Mask used to force nei/N64_Kafei.pak from here, which meant a
     // string compare every frame. Kafei is a normal custom form now — its model
     // lives in soh.o2r and goes through custom_forms.cpp / O2rLoader.)

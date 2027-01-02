@@ -33,6 +33,7 @@ s16 Inventory_GetSkullTokenCount(s16 scene) { (void)scene; assert(0); return 0; 
 s32 Map_CurRoomHasMapI(PlayState* state) { (void)state; assert(0); return 0; }
 bool GameInteractor_Should(GIVanillaBehavior flag, uint32_t result, ...) { (void)flag; return result; }
 void Audio_PlaySfx(u16 id) { (void)id; assert(0); }
+void Message_PlayTextboxSfx(PlayState* state, u16 id) { (void)state; Audio_PlaySfx(id); }
 int Message_ItemReceiptSpaceWidth(int width) { return width; }
 
 #include "sword_element_native_header.inc"

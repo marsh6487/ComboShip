@@ -1,4 +1,7 @@
 #include "global.h"
+#include "2s2h/CustomItem/CustomItem.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
+#include "vanilla/ComboVanillaRewards.h"
 #include "mods/items/helpers/equip_helper.h"
 #include "2s2h/resource/type/Scene.h"
 #include "2s2h/resource/type/scenecommand/SetAlternateHeaders.h"
@@ -53,6 +56,40 @@ constexpr float kAngle = 6.28318530718f / 65536.0f;
 /* BINDINGS */
 /* PRODUCTION_FUNCTIONS */
 /* NATIVE_SPAWN_YAW */
+
+using namespace ComboVanilla;
+static EnItem00 summerActor{};
+static unsigned summerAttempts;
+static bool summerSpawnAllowed = true;
+
+static bool Combo_IsCombinedGame() {
+    return true;
+}
+
+static bool Owns(const Reward& reward) {
+    return reward.kind != RewardKind::Season || reward.payload != 1;
+}
+
+static void GiveWorldSeason(Actor*, PlayState*) {}
+static void DrawWorldSeason(Actor*, PlayState*) {}
+static void UpdateWorldSeason(Actor*, PlayState*) {}
+
+EnItem00* CustomItem::Spawn(f32 x, f32 y, f32 z, s16, s16 flags, s16 reward, ActorFunc, ActorFunc) {
+    ++summerAttempts;
+    if (!summerSpawnAllowed) {
+        return nullptr;
+    }
+    summerActor.actor.world.pos = { x, y, z };
+    summerActor.actor.home.rot.x = flags;
+    summerActor.actor.home.rot.z = reward;
+    auto& list = gPlayState->actorCtx.actorLists[ACTORCAT_MISC];
+    summerActor.actor.next = list.first;
+    list.first = &summerActor.actor;
+    return &summerActor;
+}
+
+/* WORLD_SEASON_SPAWN */
+
 
 int main() {
     PlayState play{};
@@ -185,4 +222,42 @@ int main() {
     headers->headers.clear(); // Break the deliberately malformed resource cycle.
     std::cout
         << "PASS MM fixed native-anchor transforms, unsafe geometry rejection and native idle/first-cycle guards\n";
+
+    play.sceneId = SCENE_CLOCKTOWER;
+    gSaveContext.sceneLayer = 0;
+    play.roomCtx.curRoom.num = 0;
+    play.roomCtx.status = 1;
+    CollisionHeader collision{};
+    play.colCtx.colHeader = &collision;
+    play.gameplayFrames = 1;
+    play.transitionTrigger = TRANS_TRIGGER_END;
+    play.transitionMode = TRANS_MODE_INSTANCE_RUNNING;
+    player.actor.bgCheckFlags = 0;
+    assert(!Safe(&play, true));
+    SpawnWorldSeasons();
+    assert(summerAttempts == 0);
+
+    play.roomCtx.status = 0;
+    play.roomCtx.curRoom.segment = &play;
+    play.transitionTrigger = TRANS_TRIGGER_START;
+    SpawnWorldSeasons();
+    assert(summerAttempts == 0);
+
+    play.transitionTrigger = TRANS_TRIGGER_END;
+    summerSpawnAllowed = false;
+    SpawnWorldSeasons();
+    assert(summerAttempts == 1); // The first ready frame is not a multiple of 16.
+    play.gameplayFrames = 2;
+    summerSpawnAllowed = true;
+    SpawnWorldSeasons();
+    assert(summerAttempts == 1); // A failed actor allocation is retried with pacing.
+    play.gameplayFrames = 17;
+    SpawnWorldSeasons();
+    assert(summerAttempts == 2 && summerActor.actor.update == UpdateWorldSeason);
+    auto* actor = &summerActor.actor;
+    assert(kRewards[CUSTOM_ITEM_PARAM].payload == 1);
+    ++play.gameplayFrames;
+    SpawnWorldSeasons();
+    assert(summerAttempts == 2); // The already-resident pickup is never duplicated.
+    std::cout << "PASS MM summer pickup spawns on the first ready room frame, before fade and input gates clear\n";
 }

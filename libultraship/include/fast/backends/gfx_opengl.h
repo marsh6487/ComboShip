@@ -24,17 +24,24 @@
 #define GL_GLEXT_PROTOTYPES 1
 #include <SDL2/SDL_opengl.h>
 #endif
+#include "fast/backends/MedallionGL.h"
+#ifndef USE_OPENGLES
+#include "fast/backends/FieldWaterGL.h"
+#endif
 namespace Fast {
 struct ShaderProgram {
     GLuint openglProgramId;
     uint8_t numInputs;
     bool usedTextures[SHADER_MAX_TEXTURES];
     uint8_t numFloats;
-    GLint attribLocations[16];
-    uint8_t attribSizes[16];
+    GLint attribLocations[18];
+    uint8_t attribSizes[18];
     uint8_t numAttribs;
     GLint frameCountLocation;
     GLint noiseScaleLocation;
+    GLint shadowEyePhaseLocation;
+    GLint medallionTimeLocation = -1;
+    bool medallionScene = false;
     GLint prim_depth_location;
     GLint model_opacity_location;
     GLint texture_width_location;
@@ -89,6 +96,10 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     void SetViewport(int x, int y, int width, int height) override;
     void SetScissor(int x, int y, int width, int height) override;
     void SetUseAlpha(bool useAlpha) override;
+#ifndef USE_OPENGLES
+    FieldWater::GLPass mFieldWaterPass;
+    bool DrawFieldWater(const FieldWater::Batch& batch) override;
+#endif
     void DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) override;
     bool SupportsIndexedTriangles() const override { return true; }
     void DrawIndexedTriangles(float vertices[], size_t floatCount, const uint16_t* indices,
@@ -149,6 +160,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
 #endif
 
     uint32_t mFrameCount = 0;
+    float mShadowEyePhase = 0.0f;
+    float mMedallionSeconds = 0.0f;
+    MedallionGL mMedallion;
 
     std::vector<FramebufferOGL> mFrameBuffers;
     size_t mCurrentFrameBuffer = 0;

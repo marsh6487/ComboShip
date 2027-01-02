@@ -258,6 +258,10 @@ extern "C" uint32_t MMWeather_ResolveAmbienceSeqCmd(uint32_t cmd) {
     return sNativeStormAmbienceMuted ? cmd & ~0xFFu : cmd;
 }
 
+extern "C" int MMWeather_IsRainExposed(const PlayState* play) {
+    return OutdoorEligible(play);
+}
+
 extern "C" int MMWeather_RainDensity() {
     return std::max(sState.Density(), SeasonRainDensity());
 }

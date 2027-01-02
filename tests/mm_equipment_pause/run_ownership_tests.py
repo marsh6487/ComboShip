@@ -192,6 +192,7 @@ void ExtEquip_TogglePendantEffect() { save.pendantEffectOff = !save.pendantEffec
 void Interface_LoadItemIconImpl(PlayState*, u8) { ++iconLoads; }
 void Interface_Dpad_LoadItemIconImpl(PlayState*, u8) { ++iconLoads; }
 static u16 cExt[4],dExt[4];static u8 cSlots[4],dSlots[4];
+static bool dpadEquips;
 u16 ExtButton_GetItem(s32,u8 btn){return buttons[btn]==ITEM_EXT_BUTTON?cExt[btn]:buttons[btn];}
 void ExtButton_SetItem(s32,u8 btn,u16 item){buttons[btn]=ITEM_EXT_BUTTON;cExt[btn]=item;}
 void ExtButton_ClearItem(s32,u8 btn){buttons[btn]=ITEM_NONE;cExt[btn]=0;}
@@ -199,8 +200,10 @@ u16 ExtButton_GetDpadItem(s32,u8 btn){return dExt[btn];}
 void ExtButton_SetDpadItem(s32,u8 btn,u16 item){dExt[btn]=item;}
 #define C_SLOT_EQUIP(form,button) cSlots[button]
 #define DPAD_SLOT_EQUIP(form,button) dSlots[button]
-s32 CVarGetInteger(const char*,s32 fallback){return fallback;}
-u32 GameInteractor_Dpad(int,u32){return 0;}
+s32 CVarGetInteger(const char* name,s32 fallback){
+    return std::strcmp(name, "gEnhancements.Dpad.DpadEquips") == 0 ? dpadEquips : fallback;
+}
+u32 GameInteractor_Dpad(int,u32 buttons){return dpadEquips ? buttons : 0;}
 void Audio_PlaySfx(int sfx) { if (sfx == NA_SE_SY_ERROR) ++errors; }
 static int gSfxDefaultPos;
 static float gSfxDefaultFreqAndVolScale;
@@ -275,8 +278,8 @@ void RecordPrimColor(u8, u8, u8, u8 alpha) { primAlpha = alpha; }
 #define gDPSetGrayscaleColor(...) ((void)0)
 #define gSPGrayscale(gfx, value) (grayscale = (value))
 '''
-    code += selectors.defines((ROOT / "mm/mods/extended_equipment.h").read_text(), "ITEM_EXT_")
-    code += selectors.defines((ROOT / "mm/mods/extended_equipment.h").read_text(), "EXT_EQUIP_BUTTON_")
+    for prefix in ("ITEM_EXT_", "EXT_EQUIP_BUTTON_", "NATIVE_EQUIP_BUTTON_", "IS_NATIVE_EQUIP_BUTTON_"):
+        code += selectors.defines((ROOT / "mm/mods/extended_equipment.h").read_text(), prefix)
     for prefix in ("EQUIP_SUBPAGE_", "EQUIP_UPGRADE_ROW_", "EQUIP_EXT_ROW_", "CELL_", "OOT_ICON_"):
         code += selectors.defines(pause, prefix)
     code += enhancement_off_boundary(pause)
@@ -320,12 +323,14 @@ void RecordPrimColor(u8, u8, u8, u8 alpha) { primAlpha = alpha; }
         code += production_function(pause, "KaleidoEquip_UsesLegacyFreeEquipment") + "\n"
     for name in ("KaleidoEquip_UpgradeValue", "KaleidoEquip_UpgradeNameItem", "KaleidoEquip_GetCell",
                  "KaleidoEquip_CellOwned", "KaleidoEquip_CellEquipped", "KaleidoEquip_CursorCanSit",
-                 "KaleidoEquip_EquipCell", "KaleidoEquip_AssignCButton", "KaleidoEquip_CycleSubPage",
+                 "KaleidoEquip_GetNativeShortcutIcon",
+                 "KaleidoEquip_ApplyCell", "KaleidoEquip_EquipCell", "KaleidoEquip_ToggleNativeShortcut",
+                 "KaleidoEquip_AssignCButton", "KaleidoEquip_CycleSubPage",
                  "KaleidoScope_UpdateEquipmentCursor", "KaleidoScope_DrawEquipment"):
-        source = production_function(pause, name)
+        source = selectors.function(pause, name) if name == "KaleidoEquip_GetNativeShortcutIcon" else production_function(pause, name)
         # The production TU is C: make its implicit enum-to-u16 ternary conversion
         # explicit for this C++ fixture, preserving the exact value and branches.
-        if name == "KaleidoEquip_EquipCell":
+        if name == "KaleidoEquip_ApplyCell":
             source = source.replace("? EQUIP_VALUE_SHIELD_HERO", "? (u16)EQUIP_VALUE_SHIELD_HERO")
             source = source.replace(": EQUIP_VALUE_SHIELD_MIRROR;", ": (u16)EQUIP_VALUE_SHIELD_MIRROR;")
         code += source + "\n"
@@ -336,6 +341,8 @@ static void Reset() {
     std::memset(&save, 0, sizeof(save));
     std::memset(currentExt, 0, sizeof(currentExt));
     std::memset(buttons, ITEM_NONE, sizeof(buttons));
+    std::memset(dExt, ITEM_NONE, sizeof(dExt));
+    dpadEquips = false;
     MM_EQ.equipment = 0;
     swordLevel = greatFairy = enabled = page = 0;
     cojiroOwned = cojiroEnabled = false;
@@ -388,14 +395,66 @@ int main() {
             int writes = equipWrites, loads = iconLoads;
             KaleidoEquip_EquipCell(&play,row,col);
             check(equipWrites == writes && iconLoads == loads, "A cannot equip unearned equipment");
-            if (subpage == 1) {
-                KaleidoEquip_AssignCButton(&play,row,col,BTN_CLEFT);
-                check(buttons[EQUIP_SLOT_C_LEFT] == ITEM_NONE, "C cannot assign unearned equipment");
-            }
+            KaleidoEquip_AssignCButton(&play,row,col,BTN_CLEFT);
+            check(buttons[EQUIP_SLOT_C_LEFT] == ITEM_NONE, "C cannot assign unearned equipment");
         }
         check(std::memcmp(&before, &save, sizeof(save)) == 0, "browsing and blocked actions preserve all saved ownership and checks");
     }
+    // Use the same shortcut before and after deselection, including pre-NEI native save values.
+    Reset(); sEquipSubPage = 0;
+    nativeEquipment[EQUIP_TYPE_SWORD] = EQUIP_VALUE_SWORD_KOKIRI;
+    buttons[EQUIP_SLOT_B] = ITEM_SWORD_KOKIRI;
+    nativeEquipment[EQUIP_TYPE_SHIELD] = EQUIP_VALUE_SHIELD_HERO;
+    save.comboObtained[FC_OOT_BOOTS_IRON] = 1;
+    save.comboObtained[FC_OOT_TUNIC_ZORA] = 1;
+    dpadEquips = true;
+    const struct { s16 row, col; u16 pad; u8 dpadSlot; } shortcutCases[] = {
+        { 0, 1, BTN_DRIGHT, EQUIP_SLOT_D_RIGHT },
+        { 1, 2, BTN_DLEFT, EQUIP_SLOT_D_LEFT },
+        { 2, 3, BTN_DDOWN, EQUIP_SLOT_D_DOWN },
+        { 3, 2, BTN_DUP, EQUIP_SLOT_D_UP },
+    };
+    for (auto shortcut : shortcutCases) {
+        const u16 item = NATIVE_EQUIP_BUTTON_ITEM_BASE + shortcut.row * 3 + shortcut.col - 1;
+        KaleidoEquip_AssignCButton(&play, shortcut.row, shortcut.col, BTN_CRIGHT);
+        KaleidoEquip_AssignCButton(&play, shortcut.row, shortcut.col, shortcut.pad);
+        check(ExtButton_GetItem(0,EQUIP_SLOT_C_RIGHT) == item && cSlots[EQUIP_SLOT_C_RIGHT] == SLOT_NONE,
+              "native gear stores its C shortcut without a native inventory slot");
+        check(ExtButton_GetDpadItem(0,shortcut.dpadSlot) == item && dSlots[shortcut.dpadSlot] == SLOT_NONE,
+              "native gear stores its exact independent D-pad shortcut");
+        EquipCell cell;
+        KaleidoEquip_GetCell(0, shortcut.row, shortcut.col, &cell);
+        KaleidoEquip_ApplyCell(&play, cell);
+        KaleidoEquip_ToggleNativeShortcut(&play, item);
+        check(!KaleidoEquip_CellEquipped(&cell) && KaleidoEquip_CellOwned(&cell),
+              "native shortcut takes off gear without losing its ownership");
+        KaleidoEquip_ToggleNativeShortcut(&play, item);
+        check(KaleidoEquip_CellEquipped(&cell), "native shortcut puts previously owned gear back on");
+        KaleidoEquip_AssignCButton(&play, shortcut.row, shortcut.col, BTN_CRIGHT);
+        KaleidoEquip_AssignCButton(&play, shortcut.row, shortcut.col, shortcut.pad);
+        check(ExtButton_GetItem(0,EQUIP_SLOT_C_RIGHT) == ITEM_NONE &&
+              ExtButton_GetDpadItem(0,shortcut.dpadSlot) == ITEM_NONE, "a second assignment clears its own button");
+    }
+    // Selecting a native slot replaces an extended item that borrowed it,
+    // even when the native candidate is the default tunic or boots.
+    for (s16 row = 0; row < 4; ++row) {
+        ExtEquip_GiveItem(row, 1);
+        ExtEquip_Equip(row, 1);
+        check(ExtEquip_GetCurrent(row) == 1, "extended gear occupies the relevant category");
+        s16 col = row == EQUIP_TYPE_SHIELD ? 2 : 1;
+        KaleidoEquip_ToggleNativeShortcut(&play, NATIVE_EQUIP_BUTTON_ITEM_BASE + row * 3 + col - 1);
+        EquipCell cell;
+        KaleidoEquip_GetCell(0, row, col, &cell);
+        check(ExtEquip_GetCurrent(row) == 0 && KaleidoEquip_CellEquipped(&cell),
+              "native shortcut replaces the extended piece with the selected native gear");
+    }
+    sEquipSubPage = 1;
+    const char* ironIcon = (const char*)KaleidoEquip_GetNativeShortcutIcon(NATIVE_EQUIP_BUTTON_ITEM_BASE + 10);
+    check(ironIcon && std::strstr(ironIcon, "BootsIron"), "native Iron Boots shortcut keeps the native icon on either page");
+    check(!KaleidoEquip_GetNativeShortcutIcon(EXT_EQUIP_BUTTON_ITEM_LAST),
+          "native icon identity never shadows extended gear");
     // Per-file switch/cursor persistence must not leave a title or cursor over a hidden item.
+    Reset();
     sEquipSubPage = 1; sEquipCursorX = 3; sEquipCursorY = 3;
     play.pauseCtx.cursorItem[PAUSE_MASK] = ITEM_EXT_BOOTS_3;
     gExtEquipGridNameContext = 1;

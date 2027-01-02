@@ -11,10 +11,43 @@
 
 namespace {
 
-constexpr std::array<std::string_view, 9> kEntries = {
-    BANJO_HD_ARCHIVE_ROOT "mesh.bin", BANJO_HD_ARCHIVE_ROOT "idle.bin",  BANJO_HD_ARCHIVE_ROOT "walk.bin",
-    BANJO_HD_ARCHIVE_ROOT "run.bin",  BANJO_HD_ARCHIVE_ROOT "jump.bin",  BANJO_HD_ARCHIVE_ROOT "fall.bin",
-    BANJO_HD_ARCHIVE_ROOT "swim.bin", BANJO_HD_ARCHIVE_ROOT "tread.bin", BANJO_HD_ARCHIVE_ROOT "trot.bin",
+struct ArchiveEntry {
+    std::string_view name;
+    bool optional = false;
+};
+
+constexpr std::array kEntries = {
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "mesh.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "idle.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "walk.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "run.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "jump.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "fall.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "swim.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "tread.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "trot.bin" },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "crouch_hands.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "crouch_rig.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "egg_forward_rig.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "egg_rear_rig.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "roll.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_idle.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_walk.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_throw.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_idle_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_walk_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_throw_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "carry_lift_socket.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flap_enter.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flap.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_enter.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_hold.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_exit.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "flip_land_tucked.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "door_left.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "door_right.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "present_item.bin", true },
+    ArchiveEntry{ BANJO_HD_ARCHIVE_ROOT "present_item_socket.bin", true },
 };
 constexpr std::array<const char*, 10> kDraws = {
     BANJO_HD_ARCHIVE_ROOT "body",         BANJO_HD_ARCHIVE_ROOT "legs",         BANJO_HD_ARCHIVE_ROOT "banjo_eye0",
@@ -86,11 +119,12 @@ std::shared_ptr<Ship::Archive> ReadyPack(const char* owner) {
         sCache.attempted.fill(false);
         sCache.pack.reset();
 
-        const std::string mesh(kEntries.front());
+        const std::string mesh(kEntries.front().name);
         const auto pack = archives->HasFile(mesh) ? archives->GetArchiveFromFile(mesh) : nullptr;
         if (pack && pack->IsLoaded() && PackOwnsDraws(*archives, pack) &&
-            std::all_of(kEntries.begin(), kEntries.end(),
-                        [&](std::string_view entry) { return pack->HasFile(std::string(entry)); })) {
+            std::all_of(kEntries.begin(), kEntries.end(), [&](const ArchiveEntry& entry) {
+                return entry.optional || pack->HasFile(std::string(entry.name));
+            })) {
             sCache.pack = pack;
         }
     }
@@ -113,7 +147,8 @@ extern "C" const uint8_t* BanjoHdArchive_Load(const char* owner, const char* ent
     if (!entry) {
         return nullptr;
     }
-    const auto match = std::find(kEntries.begin(), kEntries.end(), std::string_view(entry));
+    const auto match = std::find_if(kEntries.begin(), kEntries.end(),
+                                    [&](const ArchiveEntry& candidate) { return candidate.name == entry; });
     if (match == kEntries.end()) {
         return nullptr;
     }
@@ -126,7 +161,13 @@ extern "C" const uint8_t* BanjoHdArchive_Load(const char* owner, const char* ent
         auto& bytes = sCache.bytes[index];
         if (!sCache.attempted[index]) {
             sCache.attempted[index] = true;
-            const auto file = pack->LoadFile(entry);
+            // Optional action clips can be mounted beside the player archive.
+            const auto archives = sCache.manager.lock();
+            auto source = pack;
+            if (match->optional) {
+                source = archives && archives->HasFile(entry) ? archives->GetArchiveFromFile(entry) : nullptr;
+            }
+            const auto file = source ? source->LoadFile(entry) : nullptr;
             const size_t limit = index == 0 ? kMaxMeshSize : kMaxClipSize;
             if (file && file->Buffer && file->Buffer->size() >= kHeaderSize && file->Buffer->size() <= limit) {
                 bytes = file->Buffer;

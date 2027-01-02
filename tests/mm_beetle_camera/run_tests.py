@@ -16,6 +16,19 @@ def block(src, marker):
     while depth:
         depth+=(src[i]=='{')-(src[i]=='}');i+=1
     return src[start:i]
+def beetle_state_declarations(source):
+    # R19 added the first-tap draw queue immediately before collider state.
+    # Extract it from both production hosts; do not fabricate a test-only
+    # declaration that can drift from the runtime type or initializer.
+    start = source.index("static u8 sBeetleColInitialized")
+    pending = source.find("static u8 sBeetleDrawPending")
+    if pending != -1:
+        start = min(start, pending)
+    declarations = source[start:source.index("static void Beetle_DropGrabbedActor", start)]
+    if pending != -1:
+        declarations += "\n#define TEST_BEETLE_DRAW_PENDING 1\n"
+    return declarations
+
 def handoff_support(host, source, native_play):
     mm = host == "mm"
     mode = "Camera_ChangeModeFlags" if mm else "Camera_RequestModeImpl"
@@ -129,7 +142,7 @@ head='''#include "global.h"
 #include <string.h>
 CustomItemState gCustomItemState;
 '''
-head+=src[src.index('static u8 sBeetleColInitialized'):src.index('static void Beetle_DropGrabbedActor')]
+head+=beetle_state_declarations(src)
 head+='''static int statusCalls, destroyed; static s16 uid=10;
 void Camera_Init(Camera* camera, View* view, CollisionContext* col, PlayState* play) {
     memset(camera,0,sizeof(*camera)); camera->uid=uid++; camera->play=play;
@@ -224,7 +237,13 @@ int main(void) {
         Setup();assert(Beetle_CreateSubCam(&play));owned=beetleSubCamId;
         beetleActive=1;beetleFirstPerson=1;player.unk_AA5=PLAYER_UNKAA5_3;
         player.stateFlags1|=PLAYER_STATE1_8;sBeetleColInitialized=1;
+#ifdef TEST_BEETLE_DRAW_PENDING
+        sBeetleDrawPending=45;
+#endif
         Beetle_ResetTransient(&player,&play);
+#ifdef TEST_BEETLE_DRAW_PENDING
+        assert(sBeetleDrawPending==0);
+#endif
         assert(!beetleActive && !beetleFirstPerson && !sBeetleColInitialized && player.unk_AA5==PLAYER_UNKAA5_0);
         assert(!(player.stateFlags1&PLAYER_STATE1_8) && play.cameraPtrs[owned]==NULL);
         Setup();assert(Beetle_CreateSubCam(&play));owned=beetleSubCamId;
@@ -270,7 +289,7 @@ s16 Camera_ChangeStatus(Camera* camera, s16 status) {
     return status;
 }
 """
-    oot_test += oot[oot.index("static u8 sBeetleColInitialized"):oot.index("static void Beetle_DropGrabbedActor")]
+    oot_test += beetle_state_declarations(oot)
     for marker in ("s16 Play_CreateSubCamera(", "s16 Play_GetActiveCamId(", "s16 Play_ChangeCameraStatus(",
                    "void Play_ClearCamera(", "Camera* Play_GetCamera("):
         oot_test += block(native_play, marker) + "\n"

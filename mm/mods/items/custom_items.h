@@ -621,6 +621,8 @@ void GustJar_RefreshPose(Player* player, PlayState* play);
  * @return 1 if blocked
  */
 s32 CustomItems_IsBlocked(Player* player, PlayState* play);
+u8 Cane_UltrahandOwnsInput(PlayState* play);
+void Cane_FilterPlayerInput(PlayState* play, Input* input);
 
 // Item handlers
 void Handle_RocsFeather(Player* player, PlayState* play);

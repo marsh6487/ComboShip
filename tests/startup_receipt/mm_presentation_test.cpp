@@ -1,5 +1,6 @@
 #include "global.h"
 #include "combo/ComboExport.h"
+#include "combo/hud/NotificationBannerState.h"
 #include "combo/rando/StartupCheckReceipt.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
@@ -32,8 +33,15 @@ extern "C" u8 ItemInput_IsBlocked(Player*,PlayState*) { return blocked; }
 void CustomMessage::StartTextbox(std::string text, Entry) { shown=text;++boxes; }
 void CustomMessage::SetActiveCustomMessage(std::string text, Entry) { shown=text;++boxes; }
 namespace Notification {
-struct Options { std::string message,suffix; };
-void Emit(Options o) { ++toasts;shown=o.message+" "+o.suffix; }
+struct Options { std::string message,suffix; ComboNotification::Kind kind; ComboNotification::Icon icon; };
+ComboNotification::Icon IconForItem(int id) { return {std::to_string(id),1}; }
+ComboNotification::Icon IconForName(int owner,const char* name) { return {name,owner}; }
+void Emit(Options o) {
+    assert(o.kind == ComboNotification::Kind::Item);
+    assert(o.icon.owner == pending.itemGame);
+    assert(o.icon.path == (pending.itemGame == 1 ? std::to_string(pending.getItemId) : pending.itemName));
+    ++toasts;shown=o.message+" "+o.suffix;
+}
 }
 extern "C" void Actor_Kill(Actor*) { ++killed; }
 void CustomItem00_Destroy(Actor*,PlayState*) { ++destroyed; }

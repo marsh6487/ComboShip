@@ -12,6 +12,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(ROOT / "tests"))
+from dyna_registration import interaction_index
+
 SOURCE_REF = None
 sys.path.insert(0, str(ROOT / 'scripts/diagnostics'))
 from run_mm_nei_tests import flags
@@ -89,6 +93,9 @@ def main():
         'Actor_SpawnAsChildAndCutscene', 'Actor_Spawn', 'Flags_GetSwitch', 'Flags_SetSwitch', 'Flags_UnsetSwitch'])
     water_native += '\n' + bodies('mm/src/code/z_scene.c', ['Object_GetSlot', 'Object_IsLoaded'])
     water_native += '\n' + bodies('mm/src/code/z_bg_item.c', ['DynaPolyActor_Init', 'DynaPolyActor_LoadMesh'])
+    bgcheck = source('mm/src/code/z_bgcheck.c')
+    if 'DynaPoly_IndexInteraction' in bgcheck:  # --source-ref can predate the index.
+        water_native += '\n' + interaction_index(bgcheck)
     water_native += '\n' + bodies('mm/src/code/z_bgcheck.c', ['BgActor_SetActor', 'DynaPoly_IsBgIdBgActor',
         'DynaPoly_SetBgActor', 'DynaPoly_GetActor', 'DynaPoly_DeleteBgActor'])
     chain_names = [name for name in functions(source('mm/src/code/z_lib.c')) if name.startswith('IChain_Apply_')]
@@ -207,6 +214,8 @@ def main():
         'CollisionCheck_ApplyElementATDefense', 'CollisionCheck_IsElementNotAT', 'CollisionCheck_IsElementNotAC',
         'CollisionCheck_NoSharedFlags', 'CollisionCheck_SetBounce', 'CollisionCheck_SetATvsAC',
         'CollisionCheck_AC_CylVsCyl', 'CollisionCheck_ApplyDamage']
+    if 'CollisionCheck_CylindersApart' in source(collision):
+        collision_names.insert(0, 'CollisionCheck_CylindersApart')
     behavior_native = bodies(collision, collision_names)
     behavior_native += '\ntypedef s32 (*ColChkResetFunc)(PlayState*, Collider*);\n' + \
         'ColChkResetFunc sATResetFuncs[COLSHAPE_MAX] = {nullptr, Collider_ResetCylinderAT};\n'

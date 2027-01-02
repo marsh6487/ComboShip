@@ -329,6 +329,7 @@ static bool TestTransformMasks_IsTransformed() { return false; }
 static bool TestMmMaskWear_IsKamaroDancing() { return false; }
 static void TestWolfLinkHost_RestorePlayerInput(Player *, Input *) {}
 static void TestGameInteractor_ExecuteOnPassPlayerInputs(Input *) {}
+static void TestCane_FilterPlayerInput(PlayState *, Input *) {} // Ultrahand is inactive in these scenarios.
 static void TestTransformMasks_FilterB(Input *) {}
 static void TestGetStickData(f32 *magnitude, s16 *yaw, Input *input) {
   *magnitude = std::hypot(input->cur.stick_x, input->cur.stick_y);

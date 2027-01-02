@@ -58,6 +58,10 @@ class Texture {
     uint8_t* ImageData = nullptr;
     uint32_t ImageDataSize = 0;
     bool NeutralizeShading = false; // Match the production transient material default.
+    bool HasShadowIrisAlpha = false;
+    bool HasBaselineShadowHair = false;
+    bool HasShadowEyeCutout = false;
+    bool HasHydromancerEyeMask = false;
     std::shared_ptr<Ship::ResourceInitData> init = std::make_shared<Ship::ResourceInitData>();
     std::shared_ptr<Ship::ResourceInitData> GetInitData() { return init; }
 };
@@ -106,6 +110,8 @@ struct ResourceInitData { std::string Path; std::shared_ptr<Archive> Parent; };
         if "TraceAutumnForestDraw(" in source:
             names.insert(names.index("Interpreter::GfxSpTri1Impl"), "AutumnForestLayer")
             names.insert(names.index("Interpreter::GfxSpTri1Impl"), "TraceAutumnForestDraw")
+        if "RestoreShadowTextures(" in source:
+            names.insert(names.index("Interpreter::SpReset"), "RestoreShadowTextures")
         # Destructor name needs the same parser, with its tilde included.
         generated = "namespace Ship { namespace Math {\n" + function(read("libultraship/src/ship/utils/Utils.cpp"), "clamp") + "}}\nnamespace Fast {\nconstexpr size_t MAX_TRI_BUFFER = 256;\nstatic constexpr float N64_PRIM_DEPTH_MAX = 32767.0f;\n" + helpers
         explicit_dispatch = "(*GfxOpcodeHandlerFunc)(Interpreter*" in source

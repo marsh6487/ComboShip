@@ -97,6 +97,7 @@ const Item*Offer(int slot){return slot>=0&&slot<8?&item:nullptr;}
 enum class PurchaseResult{Ready,Unavailable};
 PurchaseResult Status(int){return !owned&&available?PurchaseResult::Ready:PurchaseResult::Unavailable;}
 void CommitPurchase(int&state,int){++state;}
+bool PickupSfx_UpdateWallet(int before,int after,int remaining,int capacity){assert(after<before&&remaining==0&&capacity==0);return true;}
 namespace ComboBlackMarketItems{int Id(const Item&){return 7;}bool Grant(const Item&i){++grants;owned=true;lastKey=i.key;return true;}}
 namespace ComboBlackMarketOotItems{void LatchToolOwnership(){}bool Owned(const Item&){return owned;}bool Grant(const Item&i){++grants;owned=true;lastKey=i.key;return true;}}
 void SaveManager_SaveCurrentForCombo(bool){++saves;}
@@ -253,6 +254,7 @@ struct SaveManager{
  static SaveManager*Instance;
 };SaveManager manager;SaveManager*SaveManager::Instance=&manager;
 void CommitPurchase(int&state,int){++state;}
+bool PickupSfx_UpdateWallet(int before,int after,int remaining,int capacity){assert(after<before&&remaining==0&&capacity==0);return true;}
 namespace ComboBlackMarketOotItems{
 LATCH
 bool Grant(const Item&){assert(false&&"ordinary native receipt was intercepted");return false;}

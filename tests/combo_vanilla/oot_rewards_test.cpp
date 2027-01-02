@@ -1,3 +1,4 @@
+#include "tests/pickup_sfx/wallet_stub.h"
 #include "combo/vanilla/ComboVanillaRewards.h"
 #include "combo/vanilla/ComboVanillaMode.h"
 #include "soh/expansions/sw97/sw97_config.h"
@@ -399,12 +400,14 @@ int main() {
     assert(BeginReceipt(*lantern) && workers.empty() && transaction.Active());
     AcceptReceipt(player);
     const unsigned beforeGrants = nativeGrants;
+    const unsigned walletSounds = sWalletPaymentSounds;
     assert(FixedReceiptGrant(&play, sReceiptEntry));
     assert(nativeGrants == beforeGrants + 1 && workers.empty() && !transaction.Active());
     assert(gSaveContext.rupees == 59 && disk["oot"]["sections"]["base"]["data"]["rupees"] == 59);
     assert(RewardStatus(disk, *lantern) == 1 && disk["oot"]["neiItem"] == lantern->payload);
     assert(FixedReceiptGrant(&play, sReceiptEntry));
     assert(gSaveContext.rupees == 59 && nativeGrants == beforeGrants + 1);
+    assert(sWalletPaymentSounds == walletSounds + 1);
     ResetReceiptFixture();
     queueOnGrant = true;
     rejectCommit = true;
@@ -414,6 +417,7 @@ int main() {
     assert(FixedReceiptGrant(&play, sReceiptEntry));
     assert(workers.empty() && !transaction.Active() && gSaveContext.rupees == 99 && cellItem == ITEM_NONE);
     assert(disk["oot"] == oldNative && RewardStatus(disk, *lantern) == 0);
+    assert(sWalletPaymentSounds == walletSounds + 1);
     assert(disk["combo"]["vanilla"]["pending"].contains(lantern->checkId));
     ResetReceiptFixture();
     assert(BeginReceipt(*lantern));

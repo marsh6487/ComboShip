@@ -11,6 +11,9 @@
 #include "2s2h/Enhancements/Audio/MMWeather.h"
 #include "2s2h/Enhancements/Graphics/MMSummerAtmosphere.h"
 #include "2s2h/Enhancements/Graphics/MMWinterAtmosphere.h"
+#include "2s2h/Enhancements/Graphics/MMWetSurface.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
+#include "render/FieldSkyHost.h"
 #include "2s2h/Enhancements/Saving/BetterSaveMenu.h"
 #include <libultraship/log/luslog.h> // 2S2H [Port] LUSLOG_ERROR (transition guard)
 #include "regs.h"
@@ -20,6 +23,8 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 // Variables are put before most headers as a hacky way to bypass bss reordering
+extern u16 MmStormLight(const PlayState* play);
+
 s16 sTransitionFillTimer;
 Input D_801F6C18;
 TransitionTile sTransitionTile;
@@ -74,6 +79,11 @@ PlayState* gPlayState;
 
 // Track when the notebook is closed so we can refresh our framebuffer captures
 u8 sJustClosedBomberNotebook = false;
+
+// Shared atmosphere phase survives room and scene loads independently of
+// the native gameplayFrames counter, which resets on every PlayState.
+static u32 sMmSkyFrame;
+static FieldSkyHostWeatherState sMmSkyWeather;
 
 typedef enum {
     /* 0 */ MOTION_BLUR_OFF,
@@ -499,6 +509,8 @@ void Play_Destroy(GameState* thisx) {
     ZeldaArena_Cleanup();
 
     MMWeather_Reset();
+    MMWetSurface_Reset();
+    MMFieldEffects_Reset();
     GameInteractor_ExecuteOnPlayDestroy();
 
     // #region 2S2H [General] Making gPlayState available
@@ -1129,6 +1141,7 @@ void Play_UpdateMain(PlayState* this) {
 
             if (!sp5C && (IREG(72) == 0)) {
                 this->gameplayFrames++;
+                ++sMmSkyFrame;
                 Rumble_SetUpdateEnabled(true);
 
                 if ((this->actorCtx.freezeFlashTimer != 0) && ((this->actorCtx.freezeFlashTimer--) < 5)) {
@@ -1207,6 +1220,8 @@ void Play_UpdateMain(PlayState* this) {
     Environment_Update(this, &this->envCtx, &this->lightCtx, &this->pauseCtx, &this->msgCtx, &this->gameOverCtx,
                        this->state.gfxCtx);
     MMWinterAtmosphere_Update(this);
+    MMWetSurface_Update(this);
+    MMFieldEffects_Update(this);
 
     if (this->sramCtx.status != 0) {
         if (GameInteractor_Should(VB_SAVE_USE_OWL_SAVE_TIMING, gSaveContext.save.isOwlSave)) {
@@ -1298,6 +1313,8 @@ void Play_DrawMain(PlayState* this) {
     Lights* lights;
     Vec3f temp;
     u8 sp25B = false;
+    int drawWetSurface = false;
+    int drawDynamicFog = false;
     f32 zFar;
 
     // #region 2S2H [Port] Frame buffer effects for pause menu
@@ -1493,6 +1510,30 @@ void Play_DrawMain(PlayState* this) {
                         }
                     }
 
+                    // The shared sky pass composes the R5 atmosphere over the native fallback.
+                    // Environment_Draw still owns MM's sun and the native moon.
+                    if (CVarGetInteger(FIELD_SKY_CVAR, 0) &&
+                        (this->skyboxId == SKYBOX_NORMAL_SKY || this->skyboxId == SKYBOX_3) &&
+                        !this->envCtx.skyboxDisabled && MMFieldEffects_IsOutdoorScene(this->sceneId) &&
+                        gSaveContext.gameMode == GAMEMODE_NORMAL && this->csCtx.state == CS_STATE_IDLE &&
+                        !this->envCtx.customSkyboxFilter &&
+                        this->envCtx.lightSettingOverride == LIGHT_SETTING_OVERRIDE_NONE && GET_ACTIVE_CAM(this) &&
+                        !(GET_ACTIVE_CAM(this)->stateFlags & CAM_STATE_UNDERWATER)) {
+                        const int season = MMWeather_SeasonForPlay(this);
+                        unsigned rain = this->envCtx.precipitation[PRECIP_RAIN_CUR];
+                        if (this->envCtx.precipitation[PRECIP_RAIN_MAX] > rain)
+                            rain = this->envCtx.precipitation[PRECIP_RAIN_MAX];
+                        if (this->envCtx.precipitation[PRECIP_SOS_MAX] > rain)
+                            rain = this->envCtx.precipitation[PRECIP_SOS_MAX];
+                        if (MMWeather_RainDensity() > rain)
+                            rain = MMWeather_RainDensity();
+                        const unsigned overcast = (unsigned)(255.0f * MMWeather_Overcast());
+                        const unsigned storm = FieldSkyHost_SmoothWeather(&sMmSkyWeather, sMmSkyFrame,
+                                                                          FieldSkyHost_Weather(rain, 60u, overcast));
+                        gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW,
+                                      FieldSkyHost_Flags(storm, season, 1, MmStormLight(this)), sMmSkyFrame);
+                        gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, CURRENT_TIME, 0xCCE6FFu);
+                    }
                     Environment_Draw(this);
                 }
 
@@ -1516,8 +1557,30 @@ void Play_DrawMain(PlayState* this) {
 
                     Scene_Draw(this);
                     if (this->roomCtx.unk78) {
+                        drawWetSurface = MMWetSurface_Begin(this, &POLY_OPA_DISP);
+                        drawDynamicFog = MMDynamicFog_Begin(this, &POLY_OPA_DISP);
+                        bool drawGrass = MMFieldGrass_Begin(this, &POLY_OPA_DISP);
+                        bool drawWater = this->roomCtx.curRoom.segment != NULL &&
+                                         MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.curRoom.num);
                         Room_Draw(this, &this->roomCtx.curRoom, roomDrawFlags & 3);
+                        if (drawWater) {
+                            MMFieldWater_End(&POLY_XLU_DISP);
+                        }
+                        drawWater = this->roomCtx.prevRoom.segment != NULL &&
+                                    MMFieldWater_BeginRoom(this, &POLY_XLU_DISP, this->roomCtx.prevRoom.num);
                         Room_Draw(this, &this->roomCtx.prevRoom, roomDrawFlags & 3);
+                        if (drawWater) {
+                            MMFieldWater_End(&POLY_XLU_DISP);
+                        }
+                        if (drawGrass) {
+                            MMFieldGrass_End(&POLY_OPA_DISP);
+                        }
+                        if (drawWetSurface) {
+                            MMWetSurface_End(&POLY_OPA_DISP);
+                        }
+                        if (drawDynamicFog) {
+                            MMDynamicFog_End(&POLY_OPA_DISP);
+                        }
                     }
 
                     if (CVarGetInteger("gEnhancements.Graphics.DisableSceneGeometryDistanceCheck", 0)) {
@@ -1547,9 +1610,20 @@ void Play_DrawMain(PlayState* this) {
                 Environment_FillScreen(gfxCtx, 0, 0, 0, this->bgCoverAlpha, FILL_SCREEN_OPA);
             }
 
+            // All OPA actor geometry and emitters execute before this XLU pass.
+            // Keep transparent flames and spell sprites above the room mist.
+            if (drawDynamicFog) {
+                MMDynamicFog_Draw(&POLY_XLU_DISP);
+            }
             if (1) {
                 Actor_DrawAll(this, &this->actorCtx);
             }
+            // Use the completed opaque room and actors as the reflection source.
+            // No actor, rain, sky or HUD geometry participates as a receiver.
+            if (drawWetSurface) {
+                MMWetSurface_Draw(&POLY_OPA_DISP);
+            }
+            MMRainLens_Draw(this, &POLY_XLU_DISP);
 
             if (1) {
                 if (!this->envCtx.sunDisabled) {
@@ -2371,6 +2445,8 @@ void Play_Init(GameState* thisx) {
     ComboSoloForestMm_NormalizeEntry();
 #endif
     MMWinterAtmosphere_Reset();
+    MMWetSurface_Reset();
+    MMFieldEffects_Reset();
 
     if ((gSaveContext.respawnFlag == -4) || (gSaveContext.respawnFlag == -0x63)) {
         if (CHECK_EVENTINF(EVENTINF_TRIGGER_DAYTELOP)) {

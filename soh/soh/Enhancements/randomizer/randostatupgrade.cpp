@@ -20,9 +20,9 @@ static unsigned sMagicLoadTraceTicks = 0;
 static void RandoStat_LogMagicLoad(const char* phase) {
     const auto& r = gSaveContext.ship.quest.data.randomizer;
     const bool adjustable = (bool)RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
-    const uint8_t required = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
-                                                 RSK_MAGIC_STAT_UPGRADE_REQUIRED);
-    const int expected = MagicStatCapacity(r.magicStatUpgrades, required, adjustable, r.comboNativeMagicLevel);
+    const uint8_t required = MagicStatRequired();
+    const int expected =
+        ComboRpgMagic_ComposeCapacity(r.magicStatUpgrades, required, MagicStatTotalCapacity(), r.comboNativeMagicLevel);
     SPDLOG_INFO("[MagicLoad] phase={} ticks={} statItems={} required={} adjustable={} nativeTier={} owned={} "
                 "double={} level={} capacity={} expected={} magic={} fillTarget={} addTarget={} state={} previous={}",
                 phase, sMagicLoadTraceTicks, (int)r.magicStatUpgrades, (int)required, adjustable,
@@ -126,11 +126,9 @@ static void RegisterRandoStatUpgradeHooks() {
         u8 level = gSaveContext.ship.quest.data.randomizer.magicStatUpgrades;
         if (level == 0 && gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == 0)
             return;
-        bool adjustable = (bool)RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
-        uint8_t required = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
-                                               RSK_MAGIC_STAT_UPGRADE_REQUIRED);
-        s16 cap = MagicStatCapacity(level, required, adjustable,
-                                    gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
+        const uint8_t required = MagicStatRequired();
+        s16 cap = ComboRpgMagic_ComposeCapacity(level, required, MagicStatTotalCapacity(),
+                                                gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
         s16* fillTarget = va_arg(args, s16*);
         *fillTarget = cap;
         gSaveContext.isDoubleMagicAcquired = cap > MAGIC_NORMAL_METER;
@@ -141,11 +139,9 @@ static void RegisterRandoStatUpgradeHooks() {
         u8 level = gSaveContext.ship.quest.data.randomizer.magicStatUpgrades;
         if (level == 0 && gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel == 0)
             return;
-        bool adjustable = (bool)RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
-        uint8_t required = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
-                                               RSK_MAGIC_STAT_UPGRADE_REQUIRED);
-        s16 cap = MagicStatCapacity(level, required, adjustable,
-                                    gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
+        const uint8_t required = MagicStatRequired();
+        s16 cap = ComboRpgMagic_ComposeCapacity(level, required, MagicStatTotalCapacity(),
+                                                gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
         s16* target = va_arg(args, s16*);
         *target = cap;
         // Loading or swapping games rebuilds the meter from saved remaining

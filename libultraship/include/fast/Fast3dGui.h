@@ -149,6 +149,9 @@ class Fast3dGui : public Ship::Gui {
         ImVec2 max;
         float renderAspect;
     };
+    GameImage GetGameImage() const {
+        return mLastGameImage;
+    }
     using GameImageOverlay = void (*)(void*, const GameImage&);
 
     // The owner registers only while it needs to interact with the game image.
@@ -200,6 +203,7 @@ class Fast3dGui : public Ship::Gui {
      */
     int16_t GetIntegerScaleFactor();
 
+    GameImage mLastGameImage{};
     void* mGameImageOverlayOwner = nullptr;
     GameImageOverlay mGameImageOverlay = nullptr;
     std::unordered_map<std::string, Ship::GuiTextureMetadata> mGuiTextures; ///< Cached GPU texture registry.

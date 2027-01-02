@@ -21,7 +21,7 @@ typedef struct ComboRpgState {
     uint8_t enabledMask;
     uint8_t level[COMBO_RPG_COUNT];
     uint8_t required[COMBO_RPG_COUNT]; // 0: metadata has not arrived yet
-    uint8_t magicTotal;                // Maximum RPG contribution, 96 normally or 100 when adjustable
+    uint8_t magicTotal;                // Earnable RPG units; 0 is legacy default of 96
     uint8_t quarterHeartsEnabled;
     uint8_t nativeMagicLevel; // actual native magic pickups, independent of RPG-derived ownership flags
 } ComboRpgState;
@@ -66,14 +66,21 @@ static inline uint8_t ComboRpgState_Power(const ComboRpgState* state, uint8_t da
     return damage > 127 ? 255 : (uint8_t)(damage * 2);
 }
 
+static inline uint8_t ComboRpgMagic_NormalizeStatTotal(uint8_t total) {
+    return total ? total : 96;
+}
+
 static inline int16_t ComboRpgMagic_ComposeCapacity(uint8_t level, uint8_t required, uint8_t total,
                                                     uint8_t nativeTier) {
     const int requiredLevels = required ? required : 1;
     const int earnedLevels = level < requiredLevels ? level : requiredLevels;
-    const int statTotal = total == 100 ? 100 : 96;
+    const int statTotal = ComboRpgMagic_NormalizeStatTotal(total);
     const int statCapacity = (2 * earnedLevels * statTotal + requiredLevels) / (2 * requiredLevels);
     const int nativeCapacity = (nativeTier > 2 ? 2 : nativeTier) * 48;
-    return nativeCapacity + statCapacity;
+    // Saved current magic is u8 in both hosts. Unexpected extra native tiers
+    // must never wrap a high-capacity meter on save, fill or game handoff.
+    const int combined = nativeCapacity + statCapacity;
+    return combined > UINT8_MAX ? UINT8_MAX : combined;
 }
 
 static inline int16_t ComboRpgState_MagicCapacity(const ComboRpgState* state, int16_t nativeCapacity) {

@@ -41,3 +41,4 @@ static bool PlayerFlexSkin_SeasonalIdleHostEligible(const Player& player) {
 }
 #include "../../../../combo/actors/SeasonalIdleBridge.inc"
 #include "../../../../combo/actors/SeasonalRootBridge.inc"
+#include "../../../../combo/menu/LivingFileSelectPlayer.inc"

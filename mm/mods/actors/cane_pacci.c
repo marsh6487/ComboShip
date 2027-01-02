@@ -1155,7 +1155,8 @@ typedef struct {
     s8 wiggleDir;
     u8 wiggleFlips;
     s16 wiggleTimer;
-    s16 summonHold; // frames the cane's C button has been held, for the recall
+    s16 summonHold; // frames the cane button has been held, for the recall
+    u16 caneButtons;
 } PacciUhMode;
 
 static PacciUhMode sUhMode = { 0, 0.0f, 0 };
@@ -3852,8 +3853,9 @@ u8 Pacci_UltrahandModeActive(void) {
     return sUhMode.active;
 }
 
-void Pacci_UltrahandModeEnter(PlayState* play, Player* player) {
+void Pacci_UltrahandModeEnter(PlayState* play, Player* player, u16 caneButtons) {
     sUhMode.active = 1;
+    sUhMode.caneButtons = caneButtons;
     sUhMode.heightOff = 0.0f;
     sUhMode.sideOff = 0.0f;
     sUhMode.prevDpad = 0;
@@ -3878,6 +3880,18 @@ void Pacci_UltrahandModeExit(PlayState* play) {
     sUhHighlightTarget = NULL;
     Audio_PlaySoundGeneral(NA_SE_SY_CANCEL, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                            &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+}
+
+// Accept the entry binding for blueprint recall only while hands are free.
+static void Pacci_UltrahandRecallTick(PlayState* play, Player* player, u16 buttons) {
+    if (sUltrahand.held != NULL || !(buttons & sUhMode.caneButtons)) {
+        sUhMode.summonHold = 0;
+    } else if (sUhMode.summonHold < PACCI_UH_SUMMON_HOLD) {
+        sUhMode.summonHold++;
+        if (sUhMode.summonHold == PACCI_UH_SUMMON_HOLD) {
+            Pacci_BlueprintSummon(play, player);
+        }
+    }
 }
 
 // One frame of the mode. Returns 1 while it owns the input, so the caller stops.
@@ -3919,21 +3933,7 @@ u8 Pacci_UltrahandModeUpdate(PlayState* play, Player* player) {
         return 1;
     }
 
-    // Keep the cane's C button down to build the stored structure again. The press that
-    // opened the mode is the same one that starts this count, so it reads as one gesture:
-    // tap C for the mode, keep holding it to get your building back. Any C is accepted
-    // because the mode does not know which of the four the cane is on, and it can only have
-    // been opened by that one.
-    if (cur & (BTN_CUP | BTN_CDOWN | BTN_CLEFT | BTN_CRIGHT)) {
-        if (sUhMode.summonHold < PACCI_UH_SUMMON_HOLD) {
-            sUhMode.summonHold++;
-            if (sUhMode.summonHold == PACCI_UH_SUMMON_HOLD) {
-                Pacci_BlueprintSummon(play, player);
-            }
-        }
-    } else {
-        sUhMode.summonHold = 0;
-    }
+    Pacci_UltrahandRecallTick(play, player, cur);
 
     // A does three things, in order of what is possible right now: commit the weld
     // the preview is showing, else drop what you are holding, else grab. Welding has
@@ -3950,7 +3950,10 @@ u8 Pacci_UltrahandModeUpdate(PlayState* play, Player* player) {
                 Pacci_UltrahandBeginDrop();
             }
         } else {
-            Pacci_CastUltrahand(play, player);
+            if (!Pacci_CastUltrahand(play, player)) {
+                Audio_PlaySoundGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                       &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            }
         }
         return 1;
     }
@@ -4094,11 +4097,28 @@ void Pacci_DropUltrahand(void) {
 // for tearing the whole subsystem down (a new file, a full state reset).
 void Pacci_ReleaseAll(PlayState* play) {
     Pacci_UhTintClear(); // borrowed draw pointers must not outlive the subsystem
+    Pacci_PullStop(play);
     Pacci_UhLightOff(play);
     for (u8 i = 0; i < PACCI_MAX_AFFECTED; i++) {
         if (sPacciPool[i].actor != NULL) {
             Pacci_Restore(&sPacciPool[i]);
         }
     }
-    Pacci_DropUltrahand();
+    if (sUltrahand.held != NULL) {
+        Pacci_UltrahandLetGo();
+    }
+    Pacci_LiftCancel();
+    Pacci_FuseRelease();
+    Pacci_AnchorClear();
+    sUhMode = (PacciUhMode){ 0 };
+    sUhHighlightTarget = NULL;
+}
+
+void Pacci_UhAbortTick(PlayState* play) {
+    // Release any drop or assembled prop still tracking this scene before
+    // actor teardown. Mode-specific cancellation is handled in the cane tick.
+    if (play->transitionTrigger == TRANS_TRIGGER_START &&
+        (sUltrahand.held != NULL || sFuse.count != 0 || sUhMode.active)) {
+        Pacci_ReleaseAll(play);
+    }
 }

@@ -1,4 +1,5 @@
 #include "combo/rando/SongEventDisplay.h"
+#include "combo/hud/NotificationBannerAssets.h"
 #include "../../../combo/rando/ZfgWalletMode.h"
 #include "combo/rando/SongEventsMenu.h"
 #include "combo/gui/ContainerColorsMenu.h"
@@ -120,6 +121,24 @@ static const char* CLOCK_PROGRESSIVE_TOOLTIP =
 
 static const ImVec4 DIM_TEXT_COLOR = ImVec4(1.0f, 1.0f, 1.0f, 0.5f);
 static const ImVec4 COUNT_TEXT_COLOR = ImVec4(1.0f, 1.0f, 1.0f, 0.35f);
+
+// Use the receipt texture and tint for pickups in priority and starting-item lists.
+// Leave native song, clock and tracker colors alone for all other items.
+static ImTextureID ListItemTexture(RandoItemId id, const char* name, ImVec4& tint) {
+    const auto gui = Ship_GetFast3dGui();
+    if (!gui)
+        return {};
+    const auto pickup = ComboNotification::PickupIcon(1, name ? name : "");
+    if (!pickup.path.empty()) {
+        const auto texture = ComboNotification::ResolveTexture(gui, pickup, nullptr, 1);
+        tint = texture.tint;
+        return texture.id;
+    }
+    const auto* path = Rando::StaticData::GetIconTexturePath(id);
+    if (!path)
+        return {};
+    return gui->GetTextureByName(path);
+}
 
 // Apply clock-specific rendering (tint colors and tooltips) based on progressive mode
 static void ApplyClockItemRendering(RandoItemId item, ImVec4& tintColor, std::string& tooltipText,
@@ -1031,16 +1050,14 @@ static void DrawPriorityItemsPopup() {
                 ImGui::TableNextRow();
 
                 ImGui::TableNextColumn();
-                const char* texturePath = Rando::StaticData::GetIconTexturePath(itemId);
-                ImTextureID textureId =
-                    std::dynamic_pointer_cast<Fast::Fast3dGui>(Ship::Context::GetRawInstance()->GetWindow()->GetGui())
-                        ->GetTextureByName(texturePath);
+                auto tint = Ship_GetItemColorTint(randoStaticItem.itemId);
+                const auto textureId = ListItemTexture(itemId, randoStaticItem.name, tint);
                 float iconOffsetY = (ImGui::GetFrameHeight() - PRIORITY_BUTTON_SIZE) * 0.5f;
                 if (iconOffsetY > 0.0f) {
                     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + iconOffsetY);
                 }
                 ImGui::Image(textureId, ImVec2(PRIORITY_BUTTON_SIZE, PRIORITY_BUTTON_SIZE), ImVec2(0, 0), ImVec2(1, 1),
-                             Ship_GetItemColorTint(randoStaticItem.itemId), ImVec4(0, 0, 0, 0));
+                             tint, ImVec4(0, 0, 0, 0));
 
                 ImGui::TableNextColumn();
                 ImGui::AlignTextToFramePadding();
@@ -1884,11 +1901,9 @@ static void DrawStartingItemsTab() {
         }
 
         Rando::StaticData::RandoStaticItem randoStaticItem = Rando::StaticData::Items[startingItem];
-        const char* texturePath = Rando::StaticData::GetIconTexturePath(startingItem);
-        ImTextureID textureId = Ship_GetFast3dGui()->GetTextureByName(texturePath);
-
         ImVec4 tintColor =
             Ship_GetItemColorTint(startingItem == RI_PROGRESSIVE_LULLABY ? ITEM_SONG_LULLABY : randoStaticItem.itemId);
+        const auto textureId = ListItemTexture(startingItem, randoStaticItem.name, tintColor);
         std::string tooltipText = randoStaticItem.name;
         bool isProgressiveMode = CVarGetInteger(Rando::StaticData::Options[RO_CLOCK_SHUFFLE_PROGRESSIVE].cvar,
                                                 RO_CLOCK_SHUFFLE_RANDOM) != RO_CLOCK_SHUFFLE_RANDOM;
@@ -1949,9 +1964,6 @@ static void DrawStartingItemsTab() {
                     }
 
                     Rando::StaticData::RandoStaticItem randoStaticItem = Rando::StaticData::Items[item];
-                    const char* texturePath = Rando::StaticData::GetIconTexturePath(item);
-                    ImTextureID textureId = Ship_GetFast3dGui()->GetTextureByName(texturePath);
-
                     // Force new row for Song of Time, first frog, and first time item
                     if (item == RI_SONG_TIME || item == RI_FROG_BLUE || item == RI_TIME_DAY_1) {
                         ImGui::TableNextRow();
@@ -1960,6 +1972,7 @@ static void DrawStartingItemsTab() {
 
                     ImVec4 tintColor = Ship_GetItemColorTint(item == RI_PROGRESSIVE_LULLABY ? ITEM_SONG_LULLABY
                                                                                             : randoStaticItem.itemId);
+                    const auto textureId = ListItemTexture(item, randoStaticItem.name, tintColor);
                     std::string tooltipText = randoStaticItem.name;
                     bool isProgressiveMode =
                         CVarGetInteger(Rando::StaticData::Options[RO_CLOCK_SHUFFLE_PROGRESSIVE].cvar,

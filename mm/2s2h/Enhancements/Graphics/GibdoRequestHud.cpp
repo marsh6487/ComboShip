@@ -1,7 +1,7 @@
 #include "2s2h/Enhancements/Enhancements.h"
 #include "gui/UiVisibility.h"
 #include "hud/PickupCounterDraw.h"
-#include "hud/WorldHudViewport.h"
+#include "hud/WorldCardRange.h"
 
 extern "C" {
 #include "functions.h"
@@ -9,14 +9,14 @@ extern "C" {
 #include "variables.h"
 }
 
+#include "hud/WorldHudViewport.h"
+
 #ifdef COMBO_BUILD
 bool Combo_MmIsForeground(void);
 #endif
 
 namespace {
 constexpr char kEnabled[] = "gEnhancements.Graphics.GibdoRequestIcons";
-constexpr float kFullOpacityDistance = 150.0f;
-constexpr float kMaxDistance = 240.0f;
 
 bool CanDrawRequests(const PlayState* play) {
 #ifdef COMBO_BUILD
@@ -77,7 +77,8 @@ void DrawGibdoRequests() {
     draw->PushClipRect(ImVec2(clip.x, clip.y), ImVec2(clip.x + clip.width, clip.y + clip.height), true);
     for (Actor* actor = play->actorCtx.actorLists[ACTORCAT_ENEMY].first; actor; actor = actor->next) {
         const float distanceSq = actor->xyzDistToPlayerSq;
-        if (!actor->isDrawn || actor->room != play->roomCtx.curRoom.num || distanceSq >= kMaxDistance * kMaxDistance)
+        if (!actor->isDrawn || actor->room != play->roomCtx.curRoom.num ||
+            !WorldHud::kGibdoRequestCardRange.Contains(distanceSq))
             continue;
         const auto* request = EnTalkGibud_GetPendingRequest(actor, play);
         if (!request)
@@ -96,8 +97,7 @@ void DrawGibdoRequests() {
         if (BgCheck_CameraLineTest2(&play->colCtx, &eye, &head, &hit, &poly, true, true, true, false, &bgId))
             continue;
 
-        const float distance = std::sqrt(distanceSq);
-        const float alpha = std::min(1.0f, (kMaxDistance - distance) / (kMaxDistance - kFullOpacityDistance));
+        const float alpha = WorldHud::kGibdoRequestCardRange.Opacity(distanceSq);
         DrawRequest(viewport, draw, *request, anchor, tradeMode, scale, alpha);
     }
     draw->PopClipRect();

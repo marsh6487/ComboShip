@@ -5,6 +5,7 @@
  */
 
 #include "z_en_fhg_fire.h"
+#include "../../../../../combo/render/FieldEmitter.h"
 #include "objects/object_fhg/object_fhg.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "overlays/actors/ovl_Boss_Ganondrof/z_boss_ganondrof.h"
@@ -713,6 +714,11 @@ void EnFhgFire_Draw(Actor* thisx, PlayState* play) {
         gSPMatrix(POLY_XLU_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
         gSPDisplayList(POLY_XLU_DISP++, SEGMENTED_TO_VIRTUAL(gPhantomLightningBlastDL));
     } else if ((this->actor.params == FHGFIRE_SPEAR_LIGHT) || (this->actor.params == FHGFIRE_ENERGY_BALL)) {
+        if (this->actor.params == FHGFIRE_ENERGY_BALL) {
+            FieldEmitter_Actor(play, thisx, FIELD_EMITTER_MAGIC,
+                               this->work[FHGFIRE_FIRE_MODE] > FHGFIRE_LIGHT_GREEN ? FIELD_AQUA : 0xA5FF4B, 230,
+                               this->fwork[FHGFIRE_ALPHA] / 255.f);
+        }
         osSyncPrintf("yari hikari draw 1\n");
         Matrix_ReplaceRotation(&play->billboardMtxF);
         Gfx_SetupDL_25Xlu(play->state.gfxCtx);

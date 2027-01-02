@@ -4,10 +4,13 @@
 #include <string.h>
 #include "tests/test_require.h"
 #include "src/overlays/actors/ovl_En_Elf/z_en_elf.h"
+#include "render/FieldEmitter.h"
 #include "soh/ResourceManagerHelpers.h"
 
 static Gfx commands[160], resource[1], body[1], markings[1], shimmer[1], allocated[4];
 static Gfx blinkHalf[1], blinkClosed[1];
+static Gfx opaque[128];
+static int environmentLightingEnabled;
 static Vtx pose[1];
 static unsigned nativeDraws, midnaSetups, resourceChecks, resourceLoads, pushes, pops;
 static int packPresent, loadSucceeds;
@@ -137,6 +140,10 @@ f32 Math_SinS(s16 angle) {
     return sinf(angle * (3.14159265358979323846f / 32768.0f));
 }
 int32_t CVarGetInteger(const char* name, int32_t defaultValue) {
+    if (strcmp(name, FIELD_ENV_CVAR("Enabled")) == 0) {
+        REQUIRE(defaultValue == 0);
+        return environmentLightingEnabled;
+    }
     if (!strcmp(name, CVAR_ENHANCEMENT("Graphics.WorldLighting.ImproveFlameFlicker"))) {
         REQUIRE(defaultValue == 1);
         return defaultValue;
@@ -188,6 +195,9 @@ static void checkCase(int fairyType, int present, int loaded, int hiddenState, i
     memset(&player, 0, sizeof(player));
     memset(commands, 0, sizeof(commands));
     gfx.polyXlu.p = commands;
+    memset(opaque, 0, sizeof(opaque));
+    gfx.polyOpa.p = opaque;
+    gfx.polyOpa.d = opaque + 128;
     play.state.gfxCtx = &gfx;
     play.sceneNum = marketScene ? SCENE_SKIEJER_MARKET : SCENE_MARKET_DAY;
     player.stateFlags2 = browsingHidden ? (1u << 29) : 0;
@@ -216,6 +226,17 @@ static void checkCase(int fairyType, int present, int loaded, int hiddenState, i
     Player playerBefore = player;
     EnElf_Draw(&fairy.actor, &play);
     REQUIRE(nativeDraws == expectNative);
+    // The replacement model, hidden fairies, and disabled environment
+    // lighting must not issue a native fairy-light packet.
+    const int expectEmitter = environmentLightingEnabled && expectNative && inputAlpha > 0;
+    REQUIRE(gfx.polyOpa.p == opaque + (expectEmitter ? 2 : 0));
+    if (expectEmitter) {
+        REQUIRE(opaque[0].words.w0 == ((G_FIELD_GRASS << 24) | (FIELD_EMITTER_POSITION << 16)));
+        REQUIRE(opaque[0].words.w1 == 0);
+        REQUIRE(opaque[1].words.w0 ==
+                ((G_FIELD_GRASS << 24) | (FIELD_EMITTER_COLOR << 16) | FIELD_EMITTER_FAIRY | 122u));
+        REQUIRE(opaque[1].words.w1 == ((52u << 24) | (123u << 16) | (236u << 8) | (u32)(.72f * inputAlpha + .5f)));
+    }
     REQUIRE(midnaSetups == expectMidna);
     int enhanced = poc2Present && !poseMissing && !markingsMissing && !shimmerVerticesMissing &&
                    !shimmerVerticesFailed && !textureFailed && expectMidna;
@@ -334,6 +355,21 @@ static void checkVisibleClock(void) {
 }
 
 int main(void) {
+    // Exercise the actual production FieldEmitter header with both setting
+    // states, native fallback, faded alpha, visibility and replacement.
+    const int previousCompanionSetting = midnaEnabled;
+    midnaEnabled = 1;
+    checkCase(FAIRY_NAVI, 0, 1, 0, 0, 0, 1, 0, 1);
+    environmentLightingEnabled = 1;
+    checkCase(FAIRY_NAVI, 0, 1, 0, 0, 0, 1, 0, 1);
+    inputAlpha = 128;
+    checkCase(FAIRY_NAVI, 0, 1, 0, 0, 0, 1, 0, 1);
+    inputAlpha = 255;
+    checkCase(FAIRY_NAVI, 1, 1, 0, 1, 0, 1, 0, 0);
+    checkCase(FAIRY_NAVI, 1, 1, 0, 0, 0, 1, 1, 0);
+    environmentLightingEnabled = 0;
+    midnaEnabled = previousCompanionSetting;
+    puts("PASS: native fairy illumination packet, opt-out, fade, visibility and replacement isolation");
 #ifdef COMBO_BUILD
     for (int mode = COMBO_GAME_BOTH; mode <= COMBO_GAME_MM; ++mode) {
         gComboGameMode = mode;

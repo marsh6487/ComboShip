@@ -8,6 +8,7 @@ from mm_draw_test import function
 
 ROOT=Path(__file__).resolve().parents[2]
 fixture=(ROOT/'tests/ui_visibility/mm_interface_fixture.c').read_text().split('/* PRODUCTION */')[0]
+fixture+='#include "hud/MMTitleCardLayout.h"\n'
 fixture+='Gfx* Gfx_SetupDL52_NoCD(Gfx* p) { return p+1; }\n'
 fixture+=function((ROOT/'mm/src/code/z_lib.c').read_text(),'Math_StepToS')
 actor=(ROOT/'mm/src/code/z_actor.c').read_text()
@@ -24,9 +25,9 @@ int main(void) {
   TitleCard_Update(&state,&card);
   TitleCard_Draw(&state,&card);
   assert(card.durationTimer==9-step);
-  assert(hidden ? gfx.overlay.p==overlay : gfx.overlay.p>overlay);
+  assert(gfx.overlay.p>overlay);
  }
- puts("PASS native MM title cards: normal, hidden, restored; duration continues");
+ puts("PASS native MM title cards stay visible through hidden-mode toggles; duration continues");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='mm-ui-titlecard-') as directory:

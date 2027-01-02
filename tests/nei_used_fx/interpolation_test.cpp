@@ -7,6 +7,7 @@
 #include "mods/items/logic/item_rod_common.h"
 #include "mods/items/custom_items.h"
 #include "mods/items/helpers/equip_helper.h"
+#include "mods/pak_loader/pak_loader.h"
 #include "variables.h"
 #include "functions.h"
 #include <cassert>
@@ -42,6 +43,8 @@ extern "C" {
 void Baseline_DrawCharge(PlayState*, Player*, int, float);
 void Baseline_DrawChargeFocus(PlayState*, int);
 void Baseline_DrawSpin(PlayState*, Player*, int, float, bool);
+// Compare native rod interpolation independently of seasonal outfit selection.
+const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
 CustomItemState gCustomItemState{};
 SaveContext gSaveContext{};
 Gfx Cylinder_001_opaque_dl[1], ice_rod_opaque_dl[1], ice_rod_transparent_dl[1];

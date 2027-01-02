@@ -6,6 +6,7 @@
 #include "2s2h/Rando/RupeeCounterDigits.h"
 #include "PR/gs2dex.h"
 #include "interface/parameter_static/parameter_static.h"
+#include "gameplay/banjo/BanjoMask.h"
 #include "ui_visibility.h"
 #include "z64snap.h"
 #include <assert.h>
@@ -19,9 +20,12 @@
 #include "hud/DungeonKeyHud.h"
 
 static int minimal, enabled, hidden, minimapDisabled;
+static bool banjoEquipped;
 static int hearts, magic, buttons, bIcons, cIcons, aLabels, dIcons, clocks,
     minigames, timers;
-static int photoStarts, compressed, hooks;
+static int photoStarts, compressed, hooks, storyDraws;
+static Gfx* storyCommand;
+static Gfx* clockCommand;
 static int keyStrip, keyStripRight, keyIconDraws, keyDigitDraws;
 static int pickupCounter, hideWallet, rupeeIconDraws, rupeeLayoutRecords;
 static Color_RGBA8 rupeeIconPrim;
@@ -59,6 +63,9 @@ HudEditorElementID hudEditorActiveElement;
 
 int UiVisibility_IsEnabled(void) { return enabled; }
 int UiVisibility_IsHidden(void) { return enabled && hidden; }
+bool BanjoMask_IsEquipped(const PlayState *play, const Player *player) {
+  return banjoEquipped && player == GET_PLAYER(play);
+}
 s32 CVarGetInteger(const char *key, s32 fallback) {
   if (!strcmp(key, DUNGEON_KEY_HUD_STRIP_CVAR))
     return keyStrip;
@@ -114,6 +121,8 @@ void Interface_DrawAButton(PlayState *play) { ++aLabels; }
 void Interface_DrawPauseMenuEquippingIcons(PlayState *play) {}
 void Interface_DrawClock(PlayState *play) {
   ++clocks;
+  clockCommand = play->state.gfxCtx->overlay.p;
+  clockCommand->words.w0 = 0x12345678u;
   ++play->state.gfxCtx->overlay.p;
 }
 void Interface_DrawPerfectLetters(PlayState *play) {}
@@ -133,7 +142,11 @@ void Play_CompressI8ToI5(void *input, void *output, size_t size) {
 void Prerender_DrawBackground2D(Gfx **p, void *image, void *tlut, u16 width,
                                 u16 height, u8 fmt, u8 siz, u16 tt, u16 tw,
                                 f32 x, f32 y, f32 scaleX, f32 scaleY,
-                                u32 flags) {}
+                                u32 flags) {
+  ++storyDraws;
+  storyCommand = (*p)++;
+  storyCommand->words.w0 = 0x12344321u;
+}
 uint32_t SysUcode_GetUCode(void) { return 0; }
 s16 Inventory_GetSkullTokenCount(s16 scene) { return 0; }
 bool MmHudLayout_IsEditing(void) { return layoutEditing; }
@@ -188,11 +201,14 @@ Gfx *Gfx_DrawTexRectIA8(Gfx *p, TexturePtr tex, s16 w, s16 h, s16 x, s16 y,
     assert(w == 16 && h == 16 && x == 26 && y == 206 && rw == 16 && rh == 16);
     assert(dx == (1 << 10) && dy == (1 << 10));
     ++rupeeIconDraws;
+    p->words.w0 = 0x72555045u; // Retained wallet-icon command.
   }
   return p + 1;
 }
 Gfx *Gfx_DrawTexRectI8(Gfx *p, TexturePtr tex, s16 w, s16 h, s16 x, s16 y,
                        s16 rw, s16 rh, u16 dx, u16 dy) {
+  if (hudEditorActiveElement == HUD_EDITOR_ELEMENT_RUPEE_COUNTER)
+    p->words.w0 = 0x44494749u; // Retained wallet-digit command.
   if (tex == keyDigitTexture) {
     ++keyDigitDraws;
     keyDigitX = x;
@@ -302,10 +318,30 @@ int main(void) {
     Interface_Draw(&play);
     assert(photoStarts == oldPhoto + 1 && sPictoState == PICTO_BOX_STATE_PHOTO);
     assert(clocks == oldClock + 1 && hearts == 4 && buttons == 3);
-    assert(hidden ? gfx.overlay.p == start : gfx.overlay.p > start);
+    assert(gfx.overlay.p > start); // The active keep/discard photo remains visible.
     play.actorCtx.flags &= ~ACTORCTX_FLAG_PICTO_BOX_ON;
     Interface_Draw(&play);
     assert(compressed == hide + 1 && sPictoState == PICTO_BOX_STATE_OFF);
+    // Returning to gameplay restores passive suppression without changing the bit.
+    start = gfx.overlay.p;
+    Interface_Draw(&play);
+    assert(hidden ? gfx.overlay.p == start : gfx.overlay.p > start);
+    assert(UiVisibility_IsHidden() == hidden);
+    // Lens controls render only in the native pictograph lens state.
+    sPictoState = PICTO_BOX_STATE_LENS;
+    start = gfx.overlay.p;
+    Interface_Draw(&play);
+    assert(gfx.overlay.p > start);
+    sPictoState = PICTO_BOX_STATE_OFF;
+    // Grandmother's story image is retained; no HUD commands leak around it.
+    play.interfaceCtx.storyDmaStatus = STORY_DMA_DONE;
+    int priorStory = storyDraws;
+    start = gfx.overlay.p;
+    Interface_Draw(&play);
+    assert(storyDraws == priorStory + 1 && storyCommand >= start && storyCommand < gfx.overlay.p);
+    assert(storyCommand->words.w0 == 0x12344321u);
+    if (hidden) assert(clockCommand >= gfx.overlay.p);
+    play.interfaceCtx.storyDmaStatus = STORY_DMA_IDLE;
     play.interfaceCtx.screenFillAlpha = 80;
     start = gfx.overlay.p;
     Interface_Draw(&play);
@@ -315,6 +351,17 @@ int main(void) {
   assert(hooks > 0 && timers > 0 && minigames > 0);
   minimal = 0;
   enabled = 0;
+  int previousCIcons = cIcons;
+  int previousDIcons = dIcons;
+  int previousALabels = aLabels;
+  banjoEquipped = true;
+  Interface_Draw(&play);
+  assert(cIcons == previousCIcons && dIcons == previousDIcons && aLabels == previousALabels + 1);
+  play.pauseCtx.state = PAUSE_STATE_MAIN;
+  Interface_Draw(&play);
+  assert(cIcons == previousCIcons + 1 && dIcons == previousDIcons + 1);
+  play.pauseCtx.state = PAUSE_STATE_OFF;
+  banjoEquipped = false;
   play.sceneId = SCENE_MITURIN;
   play.interfaceCtx.magicAlpha = 255;
   DUNGEON_KEY_COUNT(gSaveContext.mapIndex) = 3;
@@ -353,8 +400,29 @@ int main(void) {
   assert(keyIconDraws == 3 && keyDigitDraws == 3 && keyLayoutRecords == 2);
 
   CheckWalletIcon(&play);
+  // The real Interface_Draw must retain the icon and digits (not merely execute
+  // their draw functions) while discarding passive HUD and clock commands.
+  enabled = hidden = 1;
+  pickupCounter = hideWallet = 1;
+  play.interfaceCtx.magicAlpha = 255;
+  gSaveContext.save.saveInfo.playerData.rupees = 42;
+  for (int shopping = 0; shopping < 2; ++shopping) {
+    play.sceneId = shopping ? SCENE_8ITEMSHOP : SCENE_20SICHITAI2;
+    gfx.overlay.p = overlay;
+    Interface_Draw(&play);
+    int iconsRetained = 0, digitsRetained = 0;
+    for (Gfx *p = overlay; p < gfx.overlay.p; ++p) {
+      iconsRetained += p->words.w0 == 0x72555045u;
+      digitsRetained += p->words.w0 == 0x44494749u;
+      assert(p->words.w0 != 0x12345678u);
+    }
+    assert(shopping ? iconsRetained == 1 && digitsRetained >= 2 : gfx.overlay.p == overlay);
+    assert(UiVisibility_IsHidden());
+  }
+  puts("PASS hidden shop wallet retains only icon and digits; ordinary gameplay remains hidden");
+  puts("PASS Banjo hides equipment icons in gameplay and keeps the pause equipment display");
   puts("PASS native rupee icon colors, editor layout, optional hiding and shop override");
   puts("PASS dungeon key strip uses the Keys editor position and visibility");
   puts("PASS complete MM Interface_Draw: Minimal conditions, True priority, "
-       "photo/clock progress, fade and restore");
+       "story/photo retention, passive HUD/clock suppression, fade and restore");
 }

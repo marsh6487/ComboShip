@@ -1,5 +1,6 @@
 #include "fast/resource/type/DisplayList.h"
 #include "fast/resource/type/Vertex.h"
+#include "fast/FieldWater.h"
 #include "ship/resource/ResourceManager.h"
 #include "global.h"
 #include "soh/ActorDB.h"
@@ -70,7 +71,9 @@ static VertexLookup *ActiveResMgr() {
 }
 using F3DGfx = Gfx;
 using F3DVtx = Vtx;
+namespace FieldWater = Fast::FieldWater;
 struct Interpreter {
+  FieldWater::Batch mFieldWater;
   size_t vertices = 0;
   void GfxSpVertex(unsigned count, unsigned offset, const F3DVtx *vertices) {
     assert(count == 6 && offset == 0 && vertices);
@@ -85,6 +88,7 @@ struct Interpreter {
 #undef C0
 static void RenderBackdropVertices(Fast::DisplayList &list) {
   Interpreter renderer;
+  renderer.mFieldWater.Begin(0, 0, 0);
   const auto before = list.Instructions;
   for (size_t slot : {25, 40}) {
     auto *command = &list.Instructions[slot];
@@ -92,6 +96,7 @@ static void RenderBackdropVertices(Fast::DisplayList &list) {
     assert(command == &list.Instructions[slot + 1]);
   }
   assert(renderer.vertices == 12);
+  assert(renderer.mFieldWater.slots == 0 && "Fountain vertices must not be marked as Hyrule Field water");
   assert(std::memcmp(before.data(), list.Instructions.data(), before.size() * sizeof(Gfx)) == 0 &&
          "rendering must preserve serialized hash packets for resource-owner and Alt changes");
 }

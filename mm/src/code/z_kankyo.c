@@ -30,6 +30,10 @@ typedef struct {
 #include "BenPort.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 #include "objects/gameplay_field_keep/gameplay_field_keep.h"
+#include "fast/DynamicRainHost.h"
+#include "fast/FieldSkyHost.h"
+
+extern u16 MmStormLight(const PlayState* play);
 
 u8 D_801F4E30;
 u8 sInitSkyboxConfig;
@@ -2127,6 +2131,10 @@ f32 Environment_RandCentered(void) {
 }
 
 void Environment_DrawRainImpl(PlayState* play, View* view, GraphicsContext* gfxCtx) {
+    if (CVarGetInteger(FIELD_DYNAMIC_RAIN_CVAR, 1) && ((GET_ACTIVE_CAM(play)->stateFlags & CAM_STATE_UNDERWATER) ||
+                                                       play->envCtx.precipitation[PRECIP_SNOW_CUR] != 0)) {
+        return;
+    }
     Player* player = GET_PLAYER(play);
     s32 i;
     u8 precip;
@@ -2164,6 +2172,17 @@ void Environment_DrawRainImpl(PlayState* play, View* view, GraphicsContext* gfxC
         }
     }
 
+    int dynamicRain;
+    OPEN_DISPS(gfxCtx);
+    dynamicRain = DynamicRain_Pack(play, play->sceneId, view, &POLY_XLU_DISP, precip, play->envCtx.windDirection.x,
+                                   play->envCtx.windDirection.z, MmStormLight(play));
+    if (dynamicRain) {
+        DynamicRain_Cover(&POLY_OPA_DISP);
+    }
+    CLOSE_DISPS(gfxCtx);
+    if (dynamicRain) {
+        return;
+    }
     OPEN_DISPS(gfxCtx);
 
     temp.x = view->at.x - view->eye.x;
@@ -2310,6 +2329,9 @@ void Environment_DrawSkyboxFilters(PlayState* play) {
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, play->lightCtx.fogColor[0] + 16, play->lightCtx.fogColor[1] + 16,
                             play->lightCtx.fogColor[2] + 16, 255.0f * D_801F4E74 * weatherAlpha);
         }
+        if (CVarGetInteger(FIELD_SKY_CVAR, 0)) {
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_NATIVE_FILTER, 0, 0);
+        }
         gSPDisplayList(POLY_OPA_DISP++, D_0E000000_TO_SEGMENTED(clearFillRect));
 
         CLOSE_DISPS(play->state.gfxCtx);
@@ -2327,7 +2349,24 @@ void Environment_DrawSkyboxFilters(PlayState* play) {
     }
 }
 
+// Capture only strikes the environment actually draws, including the
+// enhanced weather channel. Multiple flashes in a frame share one peak.
+static u8 sVisibleStrike;
+static const PlayState* sStrikeOwner;
+static u32 sStrikeFrame;
+
+u16 MmStormLight(const PlayState* play) {
+    if (play != sStrikeOwner || play->state.frames != sStrikeFrame)
+        return 0;
+    return (u16)((MIN(sVisibleStrike, 200) * 31u + 100u) / 200u);
+}
+
 void Environment_DrawLightningFlash(PlayState* play, u8 red, u8 green, u8 blue, u8 alpha) {
+    if (sStrikeOwner != play || sStrikeFrame != play->state.frames)
+        sVisibleStrike = 0;
+    sStrikeOwner = play;
+    sStrikeFrame = play->state.frames;
+    sVisibleStrike = MAX(sVisibleStrike, alpha);
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL57_Opa(play->state.gfxCtx);
@@ -2338,6 +2377,7 @@ void Environment_DrawLightningFlash(PlayState* play, u8 red, u8 green, u8 blue, 
 }
 
 void Environment_UpdateLightningStrike(PlayState* play) {
+    sVisibleStrike = 0;
     if (play->envCtx.lightningState != LIGHTNING_OFF) {
         switch (gLightningStrike.state) {
             case LIGHTNING_STRIKE_WAIT:
@@ -3257,6 +3297,9 @@ void Environment_SetupSkyboxStars(PlayState* play) {
     if ((sEnvSkyboxNumStars != 0) && (D_801F4F28 != 0.0f)) {
         OPEN_DISPS(play->state.gfxCtx);
 
+        if (CVarGetInteger(FIELD_SKY_CVAR, 0)) {
+            gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_NATIVE_STARS, 0, 0);
+        }
         sSkyboxStarsDList = POLY_OPA_DISP;
 
         gSPNoOp(POLY_OPA_DISP++);

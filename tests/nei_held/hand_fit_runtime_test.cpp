@@ -4,6 +4,7 @@
 #include "articulated_runtime_test.cpp"
 #undef main
 #include "mods/items/logic/item_rod_common.h"
+#include "mods/pak_loader/pak_loader.h"
 #include "soh/Enhancements/randomizer/NeiUsedMagicPresentation.h"
 #include "variables.h"
 #include <array>
@@ -70,6 +71,8 @@ void unchanged(const Player &player, const Player &before,
 
 extern "C" {
 void CustomItems_DrawRodOfSeasons(Player *, PlayState *);
+// These wrist and wrapper comparisons use the native rig, not Din.
+const char *PakLoader_GetSeasonalSkeletonPath(void) { return nullptr; }
 u8 Seasons_IsDrawn(void) { return seasonsDrawn; }
 SaveContext gSaveContext{};
 Gfx Cylinder_001_opaque_dl[1];

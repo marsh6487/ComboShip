@@ -24,11 +24,17 @@ struct TestSave {
 static struct {
     TestSave save;
     int16_t magicFillTarget;
+    uint8_t fileNum;
 } gSaveContext;
 static auto& liveSave = gSaveContext.save.shipSaveInfo.nei;
 extern "C" NeiSaveData* Nei_Save(void) {
     return &liveSave;
 }
+static int saves = 0;
+static void SaveManager_SaveCurrentForCombo() {
+    ++saves;
+}
+#define IS_RANDO true
 #define MM_PD gSaveContext.save.saveInfo.playerData
 #define MAGIC_NORMAL_METER 48
 #define MAGIC_DOUBLE_METER 96
@@ -179,6 +185,36 @@ int main() {
     check(migration.shipSaveInfo.nei.comboRpg.nativeMagicLevel == 2,
           "legacy MM save retains the native capacity it had before the RPG bridge");
 
+    // A native-first snapshot (even with zero RPG items) must earn exactly
+    // one native bar and later stack custom RPG units onto it.
+    gSaveContext = {};
+    ComboRpgState custom{};
+    custom.knownMask = custom.enabledMask = 1 << COMBO_RPG_MAGIC;
+    custom.required[COMBO_RPG_MAGIC] = 12;
+    custom.magicTotal = 192; // a 240-unit cap with one 48-unit native tier
+    custom.nativeMagicLevel = 1;
+    MM_ApplyRpgMagicProgress(0, &custom);
+    check(MM_PD.magic == 48 && ComboRpg_MagicCapacity(0) == 48, "native-first immediate mirror fills a real first bar");
+    MM_PD.magic = 17;
+    const int saveCount = saves;
+    MM_ApplyRpgMagicProgress(0, &custom);
+    check(MM_PD.magic == 17 && saves == saveCount, "native-first mirror is idempotent");
+    custom.level[COMBO_RPG_MAGIC] = 12;
+    MM_ApplyRpgMagicProgress(0, &custom);
+    check(MM_PD.magic == 240 && ComboRpg_MagicCapacity(0) == 240,
+          "maximum configured capacity fills above the old 196-unit limit");
+    MM_PD.magic = 231;
+    MM_ApplyRpgMagicProgress(0, &custom);
+    check(MM_PD.magic == 231, "replay at 240 preserves spent magic");
+    to_json(disk, liveSave);
+    from_json(disk, restored);
+    check(restored.comboRpg.magicTotal == 192 && ComboRpgState_MagicCapacity(&restored.comboRpg, 0) == 240,
+          "custom stat contribution survives real MM save reload");
+    GiveNativeMagic(RI_DOUBLE_MAGIC);
+    check(MM_PD.magic == UINT8_MAX && ComboRpg_MagicCapacity(0) == UINT8_MAX,
+          "unexpected second native tier saturates rather than wrapping the unsigned save byte");
+    check(ComboRpgMagic_ComposeCapacity(8, 8, 0, 0) == 96,
+          "zero/missing configured RPG contribution retains the old default");
     if (!failures)
         std::cout << "PASS: RPG caps, all stat formulas, partial sync, idempotency and MM save migration\n";
     return failures != 0;

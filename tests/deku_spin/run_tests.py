@@ -111,7 +111,7 @@ def main():
         production = build_source()
         source.write_text(production)
         command = [os.environ.get("CXX", "c++"), "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-                   "-Wno-unused-function", "-Wno-unused-parameter", str(source), "-o", str(binary)]
+                   "-Wno-unused-function", "-Wno-unused-parameter", "-I", str(ROOT), str(source), "-o", str(binary)]
         if args.sanitize:
             command += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-no-pie"]
         subprocess.run(command, check=True)

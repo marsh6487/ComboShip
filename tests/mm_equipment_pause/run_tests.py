@@ -35,7 +35,8 @@ def between(source, start, end):
 
 
 def defines(source, prefix):
-    return "\n".join(re.findall(r"^#define " + prefix + r"[^\n]*", source, re.M)) + "\n"
+    logical_lines = source.replace("\\\n", "")
+    return "\n".join(re.findall(r"^#define " + prefix + r"[^\n]*", logical_lines, re.M)) + "\n"
 
 
 COMMON = r'''

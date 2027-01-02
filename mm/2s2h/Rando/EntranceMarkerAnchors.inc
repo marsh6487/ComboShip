@@ -2,8 +2,10 @@
 #include "2s2h/resource/type/scenecommand/SetAlternateHeaders.h"
 #include "2s2h/resource/type/scenecommand/SetExitList.h"
 #include "Rando/Logic/Logic.h"
+#include "hud/WorldCardRange.h"
 #include "rando/CrossEntranceBoss.h"
 #include "rando/CrossEntranceMmGrottos.inc.h"
+#include "rando/SoloEntranceMmOverworld.h"
 #include <algorithm>
 #include <array>
 #include <span>
@@ -24,8 +26,31 @@ extern "C" {
 }
 
 namespace EntranceMarkerHost {
+static bool IsShop(ComboCrossMmCatalogue::InteriorKind kind) {
+    using ComboCrossMmCatalogue::InteriorKind;
+    return kind == InteriorKind::ShopDoor || kind == InteriorKind::ShopPassage;
+}
+
+static bool IsShopDoorway(int32_t source) {
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    return std::any_of(interiors.begin(), interiors.end(), [source](const auto& interior) {
+        return interior.entrance == source && IsShop(interior.kind);
+    });
+}
+
+static int32_t ArrivalShopDoorway(const PlayState* play, const Player* player) {
+    if (!MmSceneEntry::CanShowShopArrival(play, player)) {
+        return -1;
+    }
+    const int32_t arrival = ComboSoloMmOverworld::Canonicalize(gSaveContext.save.entrance);
+    const auto& interiors = ComboCrossMmCatalogue::Interiors();
+    const auto shop = std::find_if(interiors.begin(), interiors.end(), [arrival](const auto& interior) {
+        return interior.exit == arrival && IsShop(interior.kind);
+    });
+    return shop != interiors.end() ? shop->entrance : -1;
+}
+
 namespace {
-constexpr float kApproachRadius = 300.0f;
 constexpr float kMarkerHeight = 42.0f;
 constexpr size_t kFloorExitCount = 31; // SurfaceType_GetSceneExitIndex is a one-based, five-bit field.
 
@@ -96,6 +121,13 @@ bool AllowsFloorExit(const PlayState* play, u32 index) {
 float DistanceSq(const Vec3f& a, const Vec3f& b) {
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
     return x * x + y * y + z * z;
+}
+
+void OffsetShopDoorwayAnchor(const Actor& door, const Vec3f& playerPosition, Vec3f& marker) {
+    const float nx = Math_SinS(door.shape.rot.y), nz = Math_CosS(door.shape.rot.y);
+    const float side = (playerPosition.x - marker.x) * nx + (playerPosition.z - marker.z) * nz >= 0.f ? 8.f : -8.f;
+    marker.x += side * nx;
+    marker.z += side * nz;
 }
 
 int32_t DoorSource(PlayState* play, Player* player, Actor* actor, std::span<const u16> exits) {
@@ -286,10 +318,14 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
             if (actor->id == ACTOR_DM_CHAR08)
                 marker.y = std::max(marker.y, 0.0f); // The boarding trigger is above the waterline.
             marker.y += kMarkerHeight;
-            if (DistanceSq(from, marker) >= kApproachRadius * kApproachRadius)
+            if (!WorldHud::kShuffledCardRange.Contains(DistanceSq(from, marker)))
                 continue;
             const int32_t source = ActorSource(play, player, actor, exits);
             if (source >= 0) {
+                // Like OoT's shop markers, project from the approach side of
+                // the doorway so the wall does not occlude its own card.
+                if (actor->id == ACTOR_EN_DOOR && IsShopDoorway(source))
+                    OffsetShopDoorwayAnchor(*actor, from, marker);
                 actorSources.push_back(source);
                 emit(source, marker);
             }
@@ -304,7 +340,7 @@ template <typename Emit> void VisitAnchors(PlayState* play, Player* player, Emit
             continue;
         auto& best = closest[anchor.exitIndex];
         const float distance = DistanceSq(from, anchor.position);
-        if (distance < kApproachRadius * kApproachRadius && (!best || distance < DistanceSq(from, best->position)))
+        if (WorldHud::kShuffledCardRange.Contains(distance) && (!best || distance < DistanceSq(from, best->position)))
             best = &anchor;
     }
     for (const auto* anchor : closest) {

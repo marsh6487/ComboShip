@@ -6,6 +6,7 @@
  */
 
 #include "z_obj_ice_poly.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "overlays/actors/ovl_Obj_Aqua/z_obj_aqua.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 
@@ -354,7 +355,11 @@ void ObjIcePoly_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, play->gameplayFrames % 256, 0x20, 0x10, 1, 0,
                                   (play->gameplayFrames * 2) % 256, 0x40, 0x20, 0, 1, 0, 2));
     gDPSetEnvColor(POLY_XLU_DISP++, 0, 50, 100, this->unk_148);
+    Gfx** cursor = &POLY_XLU_DISP;
+    const int iceMaterial = MMFieldSurface_BeginActor(play, cursor, FIELD_SURFACE_ICE);
     gSPDisplayList(POLY_XLU_DISP++, gEffIceFragment3DL);
+    if (iceMaterial)
+        MMFieldWater_End(cursor);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

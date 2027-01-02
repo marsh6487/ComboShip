@@ -1,4 +1,5 @@
 #include "fast/resource/type/Vertex.h"
+#include "fast/FieldWater.h"
 #include "fast/lus_gbi.h"
 #undef GIMMCMD
 #include "libultraship/libultra/gbi.h"
@@ -12,23 +13,27 @@
 
 using F3DGfx = Gfx;
 using F3DVtx = Fast::F3DVtx;
+namespace FieldWater = Fast::FieldWater;
 constexpr unsigned MAX_VERTICES = 64;
 static const F3DVtx* expected;
 static int32_t expectedX = 50000, expectedY = 70000;
 struct Interpreter {
     unsigned submissions = 0;
+    FieldWater::Batch mFieldWater;
     void GfxSpVertex(unsigned count, unsigned destination, F3DVtx* pointer) {
         assert(pointer == expected && "hash command retained an old owner/resource pointer");
         assert(count == 3 && destination == 0);
         assert(pointer[0].v.ob[0] == expectedX && pointer[2].v.ob[1] == expectedY);
+        mFieldWater.Mark(destination, count, false);
         ++submissions;
     }
 };
 struct Manager {
     std::shared_ptr<Ship::IResource> resource;
     unsigned lookups = 0;
+    uint64_t expectedHash = 7;
     auto LoadResource(uint64_t hash) {
-        assert(hash == 7);
+        assert(hash == expectedHash);
         ++lookups;
         return resource;
     }
@@ -61,11 +66,12 @@ class MalformedVertexSource final : public Ship::Resource<F3DVtx>, public Fast::
 #undef C0
 /* PRODUCTION_VERTEX_EDIT */
 
-static std::array<Gfx, 3> Packet(uintptr_t offset, unsigned count = 3, unsigned end = 3) {
+static std::array<Gfx, 3> Packet(uintptr_t offset, unsigned count = 3, unsigned end = 3, uint64_t hash = 7) {
     std::array<Gfx, 3> commands{};
     commands[0].words.w0 = (uintptr_t(G_VTX_OTR_HASH) << 24) | (count << 12) | (end << 1);
     commands[0].words.w1 = offset;
-    commands[1].words.w1 = 7;
+    commands[1].words.w0 = uint32_t(hash >> 32);
+    commands[1].words.w1 = uint32_t(hash);
     commands[2].words.w0 = uintptr_t(G_ENDDL) << 24;
     return commands;
 }
@@ -204,6 +210,27 @@ static void Bounds() {
     Execute(renderer, commands, 0);
 }
 
+static void FieldWaterScope() {
+    const auto resource = Vertex(22, 0);
+    Select(resource, 0, 50000, 70000);
+    currentManager->expectedHash = FieldWater::SurfaceHash;
+    auto water = Packet(0, 3, 3, FieldWater::SurfaceHash);
+    Interpreter renderer;
+    Execute(renderer, water, 1);
+    assert(renderer.mFieldWater.slots == 0); // Disabled.
+    renderer.mFieldWater.Begin(0, 0, 0);
+    Execute(renderer, water, 2);
+    assert(renderer.mFieldWater.Match(0, 1, 2)); // Exact validated resource.
+    currentManager->expectedHash = 7;
+    auto ordinary = Packet(0);
+    Execute(renderer, ordinary, 3);
+    assert(renderer.mFieldWater.slots == 0); // Reuse cannot retain the mark.
+    currentManager->expectedHash = FieldWater::SurfaceHash;
+    auto invalid = Packet(22, 3, 3, FieldWater::SurfaceHash);
+    Execute(renderer, invalid, 3);
+    assert(renderer.mFieldWater.slots == 0); // Rejected vertex range.
+    renderer.mFieldWater.Reset();
+}
 static void MoonfallEdits() {
     currentManager = std::make_shared<Manager>();
     for (const size_t count : { size_t(6), size_t(209) }) {
@@ -243,5 +270,7 @@ int main(int argc, char** argv) {
         Bounds();
     if (run("moonfall"))
         MoonfallEdits();
+    if (run("packet"))
+        FieldWaterScope();
     std::puts("PASS production hash vertices: archive offsets, actual MM arrays, immutable packets, owner/Alt swaps and bounds");
 }

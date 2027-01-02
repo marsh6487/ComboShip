@@ -11,6 +11,10 @@
 #include <dlfcn.h>
 #endif
 
+#include "fast/MedallionField.h"
+#include "fast/FieldIceStrata.h"
+#include "fast/FieldSky.h"
+#include "fast/FieldCascade.h"
 #include <any>
 #include <array>
 #include <map>
@@ -32,6 +36,7 @@
 #include <string>
 
 #include "fast/interpreter.h"
+#include "fast/shadow_eye_material.h"
 #include "fast/lus_gbi.h"
 #include "fast/backends/gfx_window_manager_api.h"
 #include "fast/backends/gfx_rendering_api.h"
@@ -43,6 +48,7 @@
 #include "ship/Context.h"
 #include "ship/config/ConsoleVariable.h"
 #include "libultraship/bridge/resourcebridge.h"
+#include "libultraship/bridge/consolevariablebridge.h"
 
 #include "libultraship/libultra/os.h"
 
@@ -195,11 +201,43 @@ void Interpreter::Flush() {
         mRapi->SetToonLighting(mRsp->toon_light_dir, mRsp->toon_light_color, mRsp->toon_ambient);
         // With no reused vertices the records already form the exact expanded
         // stream. Avoid an extra index upload/map when it cannot save anything.
-        if (mBufUsesIndices && mBufIndexedVertices < mBufIndexLen) {
+        const bool matching = !mFieldWater.vertices.empty() &&
+                              mFieldWater.vertices.size() == 3 * mBufVboNumTris;
+        const bool overlay = matching && mFieldWater.OverlayMode();
+        auto drawWater = [&]() {
+            const bool measuring=mFieldProbe.Measuring();
+            const uint64_t start=measuring ? RenderCostNow() : 0;
+            const bool drawn=mRapi->DrawFieldWater(mFieldWater);
+            if (measuring) mFieldProbe.Note(1,RenderCostNow()-start,mFieldWater.vertices.size()/3);
+            return drawn;
+        };
+        const bool waterDrawn = matching && !overlay && drawWater();
+        if (waterDrawn) mFieldProbe.water = true;
+        if (!waterDrawn && mBufUsesIndices && mBufIndexedVertices < mBufIndexLen) {
             mRapi->DrawIndexedTriangles(mBufVbo, mBufVboLen, mBufIndices, mBufIndexLen, mBufVertexStride);
-        } else {
+        } else if (!waterDrawn) {
             mRapi->DrawTriangles(mBufVbo, mBufVboLen, mBufVboNumTris);
         }
+        if (overlay) {
+            // Native color AND depth are already written. The private material
+            // pass reads this completed surface and augments it with no depth
+            // writes. Failure therefore leaves the original draw untouched.
+            const bool lite = mFieldWater.lightMode;
+            mFieldWater.lightMode = false; // ice/falls require the scene snapshot
+            // The cascade borrows the ice sampler for this draw only.
+            const bool cascade = mFieldWater.shelter.origin[2] < 0.f;
+            auto layers = cascade ? FieldWater::CascadeTile() : nullptr;
+            if (cascade)
+                layers.swap(mFieldWater.iceLayers);
+            if (drawWater()) mFieldProbe.water = true;
+            if (cascade)
+                layers.swap(mFieldWater.iceLayers);
+            mFieldWater.lightMode = lite;
+        }
+        // Clear even on native fallback or an incomplete vertex capture.
+        if (mFieldWater.shelter.origin[2] < 0.f)
+            std::fill_n(mFieldWater.shelter.origin, 4, 0.f);
+        mFieldWater.vertices.clear();
         mBufVboLen = 0;
         mBufVboNumTris = 0;
     }
@@ -1957,6 +1995,7 @@ void Interpreter::AdjustWidthHeightForScale(uint32_t& width, uint32_t& height, u
 }
 
 void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx* vertices) {
+    if (mFieldWater.active) mFieldWater.Mark(dest_index, n_vertices, false);
     if (!mVertexInterpolation.empty()) {
         vertices = static_cast<const F3DVtx*>(ResolveInterpolatedVertices(vertices, mVertexInterpolation));
     }
@@ -1968,6 +2007,16 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
     // still evaluate every position. Nothing survives this vertex command.
     const bool reuseNormal = (mRsp->geometry_mode & (G_LIGHTING | G_LIGHTING_POSITIONAL)) == G_LIGHTING &&
                              (mRsp->current_num_lights > 1 || (mRsp->geometry_mode & G_TEXTURE_GEN));
+    const bool shadowLit = !mModelTint.empty() && mModelTint.back().a != 0 && mShaderStack.empty() &&
+                           (mRsp->geometry_mode & G_LIGHTING) != 0;
+    // The command cannot change matrix or capture scopes between its vertices.
+    const bool positional = (mRsp->geometry_mode & G_LIGHTING_POSITIONAL) != 0;
+    const bool toonLit = (mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow);
+    const bool captureWorld = mRsp->modelview_matrix_stack_size &&
+                              (toonLit || mFieldGrass.active || mFieldWater.active || mFieldWetness.open ||
+                               mFieldFog.NeedsGeometry() || (mHydromancerMode && mHydromancerMode != 9));
+    const bool captureNormal = mRsp->modelview_matrix_stack_size &&
+                               (toonLit || ((mRsp->geometry_mode & G_LIGHTING) && (shadowLit || mHydromancerMode)));
     for (size_t i = 0; i < n_vertices; i++, dest_index++) {
         const F3DVtx_t* v = &vertices[i].v;
         const F3DVtx_tn* vn = &vertices[i].n;
@@ -1987,7 +2036,7 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
                   v->ob[2] * mRsp->MP_matrix[2][3] + mRsp->MP_matrix[3][3];
 
         float world_pos[3] = { 0.0 };
-        if (mRsp->geometry_mode & G_LIGHTING_POSITIONAL) {
+        if ((positional || captureWorld) && mRsp->modelview_matrix_stack_size) {
             float(*mtx)[4] = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
             world_pos[0] = v->ob[0] * mtx[0][0] + v->ob[1] * mtx[1][0] + v->ob[2] * mtx[2][0] + mtx[3][0];
             world_pos[1] = v->ob[0] * mtx[0][1] + v->ob[1] * mtx[1][1] + v->ob[2] * mtx[2][1] + mtx[3][1];
@@ -2122,14 +2171,24 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
             d->color.b = v->cn[2];
         }
 
-        if ((mRsp->geometry_mode & G_LIGHTING) && (mRdp->toon || mRdp->toon_shadow)) {
+        if (captureWorld) {
+            d->wx = world_pos[0];
+            d->wy = world_pos[1];
+            d->wz = world_pos[2];
+        }
+        if (captureNormal) {
             const auto* mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
-            d->wx = v->ob[0] * mv[0][0] + v->ob[1] * mv[1][0] + v->ob[2] * mv[2][0] + mv[3][0];
-            d->wy = v->ob[0] * mv[0][1] + v->ob[1] * mv[1][1] + v->ob[2] * mv[2][1] + mv[3][1];
-            d->wz = v->ob[0] * mv[0][2] + v->ob[1] * mv[1][2] + v->ob[2] * mv[2][2] + mv[3][2];
             d->nx = vn->n[0] * mv[0][0] + vn->n[1] * mv[1][0] + vn->n[2] * mv[2][0];
             d->ny = vn->n[0] * mv[0][1] + vn->n[1] * mv[1][1] + vn->n[2] * mv[2][1];
             d->nz = vn->n[0] * mv[0][2] + vn->n[1] * mv[1][2] + vn->n[2] * mv[2][2];
+        }
+        d->shadowLight = 0.5f;
+        if (shadowLit) {
+            const float length = std::sqrt(d->nx * d->nx + d->ny * d->ny + d->nz * d->nz);
+            if (length > 0.0f) {
+                const float facing = (-0.36f * d->nx + 0.86f * d->ny + 0.36f * d->nz) / length;
+                d->shadowLight = std::clamp(0.5f + 0.5f * facing, 0.0f, 1.0f);
+            }
         }
 
         d->u = U;
@@ -2172,6 +2231,10 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
 
             float fog_z = z * winv * mRsp->fog_mul + mRsp->fog_offset;
             fog_z = Ship::Math::clamp(fog_z, 0.0f, 255.0f);
+            // Preserve a fraction of distant native texture contrast where
+            // the legacy fog ramp saturates before the far shoreline.
+            if (mRoomHaze && fog_z > 140.f)
+                fog_z = 140.f + (fog_z - 140.f) * .51f;
             d->color.a = fog_z; // Use alpha variable to store fog factor
         } else {
             d->color.a = v->cn[3];
@@ -2339,6 +2402,12 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
 
 template <bool ReuseState, bool PackVertices>
 void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bool is_rect) {
+    // Nightstalker's exact Ambush transfer frame submits no local model
+    // triangles. This also covers custom sub-materials and shadow capture:
+    // no hidden fragments can write color or depth on any graphics backend.
+    // The paired material pop restores ordinary submission; UI rectangles
+    // remain outside this world-geometry effect.
+    if (mHydromancerMode == 9 && !is_rect) return;
     if (mRenderCost.Active()) {
         ++mRenderCost.MutableReport().triangles;
     }
@@ -2360,10 +2429,64 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         }
     }
 
+    // Roof edges remain physical runoff sources even when the roof's
+    // upper face is hidden by backface/frustum culling in third person.
+    // Capture only depth-writing static room geometry; never replay the
+    // culled triangles themselves or change their native culling.
+    auto captureCulledEave = [&]() {
+        if (!mFieldWetness.WantsEaves() || mFbActive || is_rect || mHydromancerMode ||
+            !mShaderStack.empty() || !mRsp->modelview_matrix_stack_size ||
+            !(mRsp->geometry_mode & G_ZBUFFER) ||
+            (!mModelOpacity.empty() && mModelOpacity.back()<1.f)) return;
+        const uint32_t mode=mRdp->other_mode_l;
+        const bool blended=((mode & (3U<<20))==(G_BL_CLR_MEM<<20) && (mode & (3U<<16))==(G_BL_1MA<<16)) ||
+                           ((mode & (3U<<22))==(G_BL_CLR_MEM<<22) && (mode & (3U<<18))==(G_BL_1MA<<18));
+        const bool invisible=(mode & (3U<<24))==(G_BL_0<<24) && (mode & (3U<<20))==(G_BL_CLR_MEM<<20);
+        if (blended || invisible || (mode & (Z_CMP|Z_UPD))!=(Z_CMP|Z_UPD) ||
+            (mode & (G_ZS_PRIM|CVG_X_ALPHA)) || (mode & (3U<<G_MDSFT_ALPHACOMPARE)) ||
+            (mode & ZMODE_DEC)==ZMODE_DEC) return;
+        auto& meta=mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index].raw_tex_metadata;
+        const unsigned family = mFieldWetness.MaterialFamily();
+        if (meta.wetSurfaceFamily!=family) {
+            const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
+            meta.wetSurfaceMaterial =
+                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings(),
+                                              mFieldWetness.ExposedGround())
+                     : 0;
+            meta.wetSurfaceFamily=family;
+        }
+        const auto material=meta.wetSurfaceMaterial;
+        FieldWetness::Capture::Receiver surface;
+        if (!material || !mFieldWetness.Eligible(*v1,*v2,*v3,material,&surface) ||
+            surface.kind!=FieldWetness::RoofFilm ||
+            !mFieldWetness.Camera(mRsp->P_matrix,AdjXForAspectRatio(1.f),mRdp->viewport,mRdp->fog_color)) return;
+        const auto& scissor=mRdp->scissor;
+        const auto clip=mRapi->GetClipParameters();
+        mFieldWetness.RecordEave(*v1,*v2,*v3,material,clip.invertY,clip.z_is_from_0_to_1,
+                                {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)}, &surface);
+    };
+
     // if (rand()%2) return;
 
     if (v1->clip_rej & v2->clip_rej & v3->clip_rej) {
-        // The whole triangle lies outside the visible area
+        // Offscreen ground can still support visible air near the player.
+        // Capture only plausible opaque terrain; the fog receiver bounds
+        // the extra work to the player-local grid (the native draw is culled).
+        const uint32_t mode = mRdp->other_mode_l;
+        const bool blended = ((mode & (3U << 20)) == (G_BL_CLR_MEM << 20) &&
+                              (mode & (3U << 16)) == (G_BL_1MA << 16)) ||
+                             ((mode & (3U << 22)) == (G_BL_CLR_MEM << 22) &&
+                              (mode & (3U << 18)) == (G_BL_1MA << 18));
+        const bool invisible = (mode & (3U << 24)) == (G_BL_0 << 24) && (mode & (3U << 20)) == (G_BL_CLR_MEM << 20);
+        if (mFieldFog.NeedsGeometry() && !mFbActive && !is_rect && !blended && !invisible &&
+            (mModelOpacity.empty() || mModelOpacity.back() >= 1.f) && !mHydromancerMode && mShaderStack.empty() &&
+            mRsp->modelview_matrix_stack_size && (mRsp->geometry_mode & G_ZBUFFER) &&
+            (mode & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) && !(mode & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+            !(mode & (3U << G_MDSFT_ALPHACOMPARE)) && (mode & ZMODE_DEC) != ZMODE_DEC &&
+            mFieldFog.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
+            mFieldFog.AddNear(*v1, *v2, *v3);
+        }
+        captureCulledEave();
         return;
     }
 
@@ -2394,10 +2517,12 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
 
         if (cull_type == cull_front) {
             if (cross <= 0) {
+                captureCulledEave();
                 return;
             }
         } else if (cull_type == cull_back) {
             if (cross >= 0) {
+                captureCulledEave();
                 return;
             }
         } else if (cull_type == cull_both) {
@@ -2419,6 +2544,29 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
     bool use_alpha, use_blend_color, use_fog, use_grayscale, use_toon;
     const bool useModelOpacity = !mModelOpacity.empty() && !is_rect && mShaderStack.empty() &&
                                  mModelOpacity.back() < 1.0f;
+    const bool useModelTint = !mModelTint.empty() && mModelTint.back().a != 0 && !is_rect && mShaderStack.empty();
+    // Lit form draws use the normal lane followed by a player-relative position.
+    const bool useWater = mHydromancerMode == 1 && !is_rect &&
+                          (mRsp->geometry_mode & G_LIGHTING) && mShaderStack.empty() &&
+                          !useModelTint && !useModelOpacity;
+    // Luminary's echo uses the same gold material with plain model opacity
+    // (never shadow tint). Non-lit details still receive the gold palette.
+    const bool useLight = mHydromancerMode == 2 && !is_rect && mShaderStack.empty() && !useModelTint;
+    // Soulweaver uses the same view-normal lane and packed eye aperture. The
+    // echo selects a distinct copper palette, not a separate shader override.
+    const bool useSoul = (mHydromancerMode == 3 || mHydromancerMode == 4) &&
+                         !is_rect && mShaderStack.empty() && !useModelTint;
+    // Zephyr's mint wind highlights reuse the same material/normal lane.
+    // Protect explicit shaders, tinted passes and rectangles as for the other forms.
+    const bool useWind = mHydromancerMode == 5 && !is_rect && mShaderStack.empty() && !useModelTint;
+    // Independent shadow form; never inherit the older graphics-only tint.
+    const bool useNight = mHydromancerMode >= 6 && mHydromancerMode <= 8 &&
+                          !is_rect && mShaderStack.empty() && !useModelTint;
+    // Pyreborn's molten outfit uses existing transformed mesh normals,
+    // preserving native materials, depth and custom sub-material boundaries.
+    const bool useFire = mHydromancerMode == 10 && !is_rect && mShaderStack.empty() && !useModelTint;
+    const bool useFormNormals =
+        useWater || ((useLight || useSoul || useWind || useNight || useFire) && (mRsp->geometry_mode & G_LIGHTING));
     uint32_t tm = 0;
     uint32_t tex_width[2]{}, tex_height[2]{}, tex_width2[2]{}, tex_height2[2]{}, effective_tile[2];
     uint8_t numInputs;
@@ -2449,7 +2597,9 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         bool zbuffer_enabled = (mRsp->geometry_mode & G_ZBUFFER) == G_ZBUFFER;
         bool prim_depth_enabled = (mRdp->other_mode_l & G_ZS_PRIM) != 0;
         bool depth_test = (zbuffer_enabled || prim_depth_enabled) && (mRdp->other_mode_l & Z_CMP) == Z_CMP;
-        bool depth_mask = !useModelOpacity && (mRdp->other_mode_l & Z_UPD) == Z_UPD;
+        // The Shadow Player tint keeps native material depth writes so rear hair and
+        // facial layers cannot blend over the front eye surface out of draw order.
+        bool depth_mask = (!useModelOpacity || useModelTint) && (mRdp->other_mode_l & Z_UPD) == Z_UPD;
         uint8_t depth_test_and_mask = (depth_test ? 1 : 0) | (depth_mask ? 2 : 0);
         if (depth_test_and_mask != mRenderingState.depth_test_and_mask) {
             Flush();
@@ -2492,11 +2642,11 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         bool alpha_threshold = (mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) == G_AC_THRESHOLD;
         bool invisible =
             (mRdp->other_mode_l & (3 << 24)) == (G_BL_0 << 24) && (mRdp->other_mode_l & (3 << 20)) == (G_BL_CLR_MEM << 20);
-        use_grayscale = mRdp->grayscale;
+        use_grayscale = !useWater && !useLight && !useSoul && !useWind && !useNight && !useFire && (useModelTint || mRdp->grayscale);
         bool use_prim_depth = (mRdp->other_mode_l & G_ZS_PRIM) != 0;
         // Existing explicit Prism materials retain their original shaded inputs.
         // Their templates may not implement cel relighting.
-        use_toon = mRdp->toon && (mRsp->geometry_mode & G_LIGHTING) && !is_rect && mShaderStack.empty();
+        use_toon = useFormNormals || (mRdp->toon && (mRsp->geometry_mode & G_LIGHTING) && !is_rect && mShaderStack.empty());
 
         if (texture_edge) {
             if (use_alpha) {
@@ -2537,8 +2687,38 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         if (use_toon) {
             cc_options |= SHADER_OPT(TOON);
         }
+        if (useWater) {
+            cc_options |= SHADER_OPT(HYDROMANCER);
+        }
+        if (useLight) {
+            cc_options |= SHADER_OPT(LUMINARY);
+        }
+        if (useSoul) {
+            cc_options |= SHADER_OPT(SOULWEAVER);
+            if (mHydromancerMode == 4) cc_options |= SHADER_OPT(SOULWEAVER_ECHO);
+        }
+        if (useWind) {
+            cc_options |= SHADER_OPT(ZEPHYR);
+        }
+        if (useNight) {
+            cc_options |= SHADER_OPT(NIGHTSTALKER);
+            if (mHydromancerMode == 7) cc_options |= SHADER_OPT(NIGHTSTALKER_VEIL);
+            if (mHydromancerMode == 8) cc_options |= SHADER_OPT(NIGHTSTALKER_BLINK);
+        }
+        if (useFire) {
+            cc_options |= SHADER_OPT(PYREBORN);
+        }
+        // Project moving caustics on the existing lit mesh; preserve its
+        // ordinary or medallion shader, alpha, geometry and texture choices.
+        if (mSpiritualStoneCaustics && !is_rect && (mRsp->geometry_mode & G_LIGHTING) &&
+            mShaderStack.empty() && !useModelTint && !useModelOpacity) {
+            cc_options |= SHADER_OPT(SPIRITUAL_CAUSTIC);
+        }
         if (useModelOpacity) {
             cc_options |= SHADER_OPT(MODEL_OPACITY);
+        }
+        if (useModelTint) {
+            cc_options |= SHADER_OPT(SHADOW_SURFACE);
         }
         cc_options |= ShaderIdMask(mShaderStack.empty() ? -1 : static_cast<int16_t>(mShaderStack.top()));
 
@@ -2560,7 +2740,70 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         key.options = cc_options;
 
         comb = LookupOrCreateColorCombiner(key);
-        neutralizeShading = neutralizeShading && comb->usedTextures[0];
+        neutralizeShading = !useWater && !useLight && !useSoul && !useWind && !useNight && !useFire && !useModelTint && neutralizeShading && comb->usedTextures[0];
+        if (mHydromancerMode && !is_rect && !useModelTint && (!useModelOpacity || useLight || useSoul || useWind || useNight || useFire) &&
+            mShaderStack.empty() && comb->usedTextures[0] && primaryTexture && primaryTexture->HasHydromancerEyeMask) {
+            if (useFire) {
+                key.options |= SHADER_OPT(PYREBORN_EYE);
+            } else if (useNight) {
+                key.options |= SHADER_OPT(NIGHTSTALKER_EYE);
+            } else if (useWind) {
+                key.options |= SHADER_OPT(ZEPHYR_EYE);
+            } else if (useSoul) {
+                key.options |= SHADER_OPT(SOULWEAVER_EYE);
+            } else {
+                key.options |= useLight ? SHADER_OPT(LUMINARY_EYE) : SHADER_OPT(HYDROMANCER_EYE);
+            }
+            // Eye overlays can be unlit. Only the body path needs normals.
+            neutralizeShading = false;
+            if (use_grayscale) {
+                use_grayscale = false;
+                key.options &= ~SHADER_OPT(GRAYSCALE);
+            }
+            comb = LookupOrCreateColorCombiner(key);
+        }
+        if ((useNight || useFire) && comb->usedTextures[0]) {
+            const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index]
+                                      .raw_tex_metadata;
+            const std::string_view path =
+                texture.resource ? std::string_view(texture.resource->GetInitData()->Path) : std::string_view{};
+            if (texture.shadowOriginal && texture.resource->HasBaselineShadowHair) {
+                key.options |= useFire ? (SHADER_OPT(PYREBORN_HAIR) | SHADER_OPT(PYREBORN_HAIR_MASK)) :
+                                         (SHADER_OPT(NIGHTSTALKER_HAIR) | SHADER_OPT(NIGHTSTALKER_HAIR_MASK));
+            } else if (texture.resource && !texture.resource->HasBaselineShadowHair &&
+                       !texture.resource->HasHydromancerEyeMask && IsDedicatedDinHairTexture(path)) {
+                key.options |= useFire ? SHADER_OPT(PYREBORN_HAIR) : SHADER_OPT(NIGHTSTALKER_HAIR);
+            }
+            // Unknown shared head atlases retain the base form material; never infer coverage from color.
+            if (key.options != cc_options) comb = LookupOrCreateColorCombiner(key);
+        }
+        if (useModelTint && comb->usedTextures[0]) {
+            const auto& texture = mRdp->loaded_texture[mRdp->texture_tile[mRdp->first_tile_index].tmem_index]
+                                      .raw_tex_metadata;
+            const std::string_view path =
+                texture.resource ? std::string_view(texture.resource->GetInitData()->Path) : std::string_view{};
+            if (texture.playerEyeSegment || IsPlayerEyeTexture(path)) {
+                key.options |= SHADER_OPT(SHADOW_EYE);
+                if (texture.resource && texture.resource->HasShadowIrisAlpha) {
+                    key.options |= SHADER_OPT(SHADOW_IRIS_ALPHA);
+                } else if (texture.shadowOriginal) {
+                    key.options |= SHADER_OPT(SHADOW_EYE_APERTURE);
+                }
+                // Adult eye atlases also draw the opaque face. Only clip the
+                // alpha overlay, or the independent Young Din eye sprite.
+                if (texture.shadowOriginal && texture.resource->HasShadowEyeCutout &&
+                    (use_alpha || texture.resource->HasShadowIrisAlpha)) {
+                    key.options |= SHADER_OPT(SHADOW_EYE_CUTOUT);
+                }
+            } else if (texture.shadowOriginal && texture.resource->HasBaselineShadowHair) {
+                key.options |= SHADER_OPT(SHADOW_HAIR) | SHADER_OPT(SHADOW_HAIR_MASK);
+            } else if (IsDedicatedDinHairTexture(path)) {
+                key.options |= SHADER_OPT(SHADOW_HAIR);
+            }
+            if (key.options != cc_options) {
+                comb = LookupOrCreateColorCombiner(key);
+            }
+        }
         if (neutralizeShading && !use_grayscale) {
             // Local shader selection only: never alter persistent RDP grayscale
             // state or the colors that a following actor/water draw inherits.
@@ -2744,6 +2987,127 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                               use_grayscale, comb->shader_id0, comb->shader_id1 | tm * SHADER_OPT(TEXEL0_CLAMP_S), tile);
     }
 
+    if (mFieldGrass.active && mRsp->modelview_matrix_stack_size && !is_rect && usedTextures[0] && primaryTexture) {
+        auto& metadata=mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
+        const bool mm=mFieldGrass.IsMM();
+        const unsigned family=mm ? 2 : 1;
+        // A texture often binds before the room marker. Resolve its material
+        // once on first use in this game, including negative matches.
+        if ((metadata.fieldGrassFamily & 3u)!=family) {
+            const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
+            metadata.fieldGrass=init && FieldGrass::IsGround(init->Path,mm);
+            metadata.fieldGrassRoad=!mm && (metadata.fieldGrassRoad || (init && FieldGrass::IsKokiriRoad(init->Path)));
+            metadata.fieldGrassFamily=family | ((init && FieldGrass::IsGroundCover(init->Path,mm)) ? 4u : 0u) |
+                ((mm && init && FieldGrass::MMSharedCanopyTile(init->Path)) ? 8u : 0u);
+        }
+        const bool validSurface=!mm || (!use_alpha && !useModelOpacity && !mHydromancerMode &&
+            !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
+            (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+            !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+            !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)));
+        const bool road = mFieldGrass.RoadReceiver(metadata.fieldGrassRoad, (mRdp->other_mode_l & Z_CMP) != 0,
+                                                  useModelOpacity, mFbActive,
+                                                  (mRdp->other_mode_l & G_ZS_PRIM) != 0);
+        const bool turf = !mFieldGrass.roadOnly && metadata.fieldGrass && !metadata.fieldGrassRoad &&
+            (!(metadata.fieldGrassFamily & 8u) || FieldGrass::UpwardGround(*v1, *v2, *v3));
+        // Opaque paving can hide a turf underlay. Capture its actual footprint
+        // independently of submission order. Only static scene room geometry
+        // with a real depth write qualifies, and GroundGrid rejects walls.
+        const bool paving = !road && !turf && !mFieldGrass.roadOnly && (metadata.fieldGrassFamily & 4u) &&
+            !use_alpha && !useModelOpacity && !mHydromancerMode && !mFbActive &&
+            (mRsp->geometry_mode & G_ZBUFFER) &&
+            (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+            !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) &&
+            !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE));
+        if (validSurface && (road || turf || paving)) {
+            auto world=[](const LoadedVertex* v) {
+                return FieldGrass::V{v->wx,v->wy,v->wz}*(1.f/60);
+            };
+            if (road || paving) {
+                mFieldGrass.AddKokiriRoad(world(v1),world(v2),world(v3));
+            } else {
+                mFieldGrass.AddGround(world(v1),world(v2),world(v3));
+            }
+        }
+    }
+
+    // Capture only static, real-depth opaque terrain. Draw normal material first;
+    // the later private pass samples the completed opaque frame, including actors.
+    if (mFieldWetness.open && !mFbActive && !is_rect && (!use_alpha || mFieldWetness.materialMode == 4) &&
+        !useModelOpacity && !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
+        (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) && !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
+        (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC && usedTextures[0] && primaryTexture) {
+        auto& meta = mRdp->loaded_texture[mRdp->texture_tile[effective_tile[0]].tmem_index].raw_tex_metadata;
+        const unsigned family = mFieldWetness.MaterialFamily();
+        if (meta.wetSurfaceFamily!=family) {
+            const auto init=meta.resource ? meta.resource->GetInitData() : nullptr;
+            meta.wetSurfaceMaterial =
+                init ? FieldWetness::Material(init->Path, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings(),
+                                              mFieldWetness.ExposedGround())
+                     : 0;
+            meta.wetSurfaceFamily = family;
+        }
+        unsigned material = meta.wetSurfaceMaterial;
+        if (!material && mFieldWetness.materialMode == 4 && usedTextures[1]) {
+            const auto& second = mRdp->texture_tile[effective_tile[1]];
+            const auto& tex = mRdp->loaded_texture[second.tmem_index].raw_tex_metadata.resource;
+            const auto resource = tex ? tex->GetInitData() : nullptr;
+            if (resource)
+                material = FieldWetness::Material(resource->Path, 4);
+        }
+        if (!material && mFieldWetness.materialMode == 4 && FieldWetness::CavernFloor(*v1, *v2, *v3))
+            material = 6;
+        FieldWetness::Capture::Receiver surface;
+        if (mFieldWetness.Eligible(*v1, *v2, *v3, material, &surface) &&
+            mFieldWetness.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
+            auto& batch = mFieldWetness.batch;
+            const size_t first = batch.vertices.size();
+            const auto& scissor=mRenderingState.scissor;
+            mFieldWetness.Add(*v1,*v2,*v3,material,clip_parameters.invertY,clip_parameters.z_is_from_0_to_1,
+                              {int(scissor.x),int(scissor.y),int(scissor.width),int(scissor.height)}, &surface);
+            batch.RecordReceiverScissor(first, mRenderingState.scissor);
+        }
+    }
+
+    // The fog map is independent of grass and wetness toggles. Capture only
+    // the bracketed, opaque, actual-depth room geometry (not actors, UI,
+    // geometry with synthetic depth, or translucent sky/foliage overlays).
+    if (mFieldFog.NeedsCameraOrGeometry() && !mFbActive && !is_rect && !use_alpha && !useModelOpacity &&
+        !mHydromancerMode && mShaderStack.empty() && mRsp->modelview_matrix_stack_size &&
+        (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & (Z_CMP | Z_UPD)) == (Z_CMP | Z_UPD) &&
+        !(mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) && !(mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) &&
+        (mRdp->other_mode_l & ZMODE_DEC) != ZMODE_DEC &&
+        mFieldFog.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) {
+        mFieldFog.Add(*v1,*v2,*v3);
+    }
+
+    // Capture ONLY recognized aperture triangles with the same UV coordinates
+    // as the normal shader. This does not substitute eye geometry or textures.
+    if (mMedallionEyeStream && !is_rect && usedTextures[0] && primaryTexture &&
+        primaryTexture->HasHydromancerEyeMask &&
+        (comb->shader_id1 & (SHADER_OPT(HYDROMANCER_EYE) | SHADER_OPT(LUMINARY_EYE) |
+            SHADER_OPT(SOULWEAVER_EYE) | SHADER_OPT(ZEPHYR_EYE) | SHADER_OPT(NIGHTSTALKER_EYE) |
+            SHADER_OPT(PYREBORN_EYE))) && mShaderStack.empty() && !useModelTint &&
+        tex_width[0] && tex_height[0]) {
+        const auto& tile = mRdp->texture_tile[effective_tile[0]];
+        std::array<MedallionEyes::SampleVertex,3> samples{};
+        auto coord = [](float raw, unsigned shift, unsigned start, unsigned width, bool linear) {
+            float f=raw/32.0f;
+            if (shift && shift<=10) f/=1<<shift;
+            else if (shift>10 && shift<16) f*=1<<(16-shift);
+            return (f-start/4.0f+(linear?0.5f:0.0f))/width;
+        };
+        const bool linear = (mRdp->other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT;
+        for (int i=0;i<3;++i) {
+            samples[i]={{v_arr[i]->wx,v_arr[i]->wy,v_arr[i]->wz},
+                        coord(v_arr[i]->u,tile.shifts,tile.uls,tex_width[0],linear),
+                        coord(v_arr[i]->v,tile.shiftt,tile.ult,tex_height[0],linear)};
+        }
+        MedallionEyes::CaptureTriangle(mMedallionEyeCapture,samples, primaryTexture->ImageData,
+            primaryTexture->ImageDataSize,primaryTexture->Width,primaryTexture->Height,CurrentModelOpacity());
+    }
+
     // Within a pure triangle run a loaded vertex's expanded attributes are
     // unchanged. LOD fraction can depend on this triangle's FIRST vertex, so
     // conservatively retain the original packing whenever that mode is enabled.
@@ -2754,6 +3118,88 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
                          !(usedTextures[0] && usedTextures[1] &&
                            mRenderingState.mTextures[0] == mRenderingState.mTextures[1]);
     if (mBufVboLen != 0 && indexable != mBufIndexable) Flush();
+    if (mFieldWater.active) {
+        // Keep the stock records in the same batch for unsupported backends,
+        // changed packs, invalid camera state and views from underneath.
+        const auto init = primaryTexture ? primaryTexture->GetInitData() : nullptr;
+        uint8_t regionalPool = 0;
+        if (mFieldWater.policy & FIELD_ROOM_SWAMP) {
+            for (int slot = 0; slot < 2 && !regionalPool; ++slot) {
+                if (usedTextures[slot]) {
+                    const auto& tile = mRdp->texture_tile[effective_tile[slot]];
+                    regionalPool = mRdp->loaded_texture[tile.tmem_index].raw_tex_metadata.fieldRegionalPool;
+                }
+            }
+        }
+        float material =
+            !is_rect && mRsp->modelview_matrix_stack_size
+                ? mFieldWater.Material(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
+                                       usedTextures[0] || usedTextures[1],
+                                       init ? std::string_view(init->Path) : std::string_view{}, !use_alpha, regionalPool)
+                : -1.f;
+        if (mFieldWater.policy & FIELD_CAVERN_SHEETS) {
+            material = -1.f;
+            if (!is_rect && mRsp->modelview_matrix_stack_size && mFieldWater.ice) {
+                if ((usedTextures[0] || usedTextures[1]) && FieldWetness::CavernFloor(*v1, *v2, *v3))
+                    material = (mRdp->other_mode_l & Z_UPD) ? 6.f : 4.f;
+                for (int slot = 0; slot < 2 && material < 0.f; ++slot) {
+                    if (!usedTextures[slot])
+                        continue;
+                    const auto& tile = mRdp->texture_tile[effective_tile[slot]];
+                    const auto& texture = mRdp->loaded_texture[tile.tmem_index].raw_tex_metadata.resource;
+                    const auto info = texture ? texture->GetInitData() : nullptr;
+                    if (info && FieldWetness::CavernSheet(*v1, *v2, *v3, info->Path)) {
+                        material = (mRdp->other_mode_l & Z_UPD) ? 6.f : 4.f;
+                        break;
+                    }
+                }
+            }
+        }
+        // Seasonal omission is independent of enhanced rendering support.
+        // Do not suppress unrelated framebuffer, UI, or non-room triangles.
+        if (material == -2.f) {
+            if (!mFbActive && !useModelOpacity && !mHydromancerMode && mShaderStack.empty() &&
+                (mRsp->geometry_mode & G_ZBUFFER) && (mRdp->other_mode_l & Z_CMP)) return;
+            material = -1.f;
+        }
+        // Overlays are restricted to actual scene depth, with no procedural
+        // alpha-test holes, player material override, or synthetic prim depth.
+        if (material > 3.5f &&
+            (mFbActive || useModelOpacity || mHydromancerMode || !mShaderStack.empty() ||
+             !(mRsp->geometry_mode & G_ZBUFFER) || !(mRdp->other_mode_l & Z_CMP) ||
+             (mRdp->other_mode_l & (G_ZS_PRIM | CVG_X_ALPHA)) ||
+             (mRdp->other_mode_l & (3U << G_MDSFT_ALPHACOMPARE)) ||
+             (mRdp->other_mode_l & ZMODE_DEC) == ZMODE_DEC ||
+             (material > 5.5f && !(mRdp->other_mode_l & Z_UPD)))) material = -1.f;
+        if (material >= 0.f && mFieldWater.vertices.empty() &&
+            !mFieldWater.Camera(mRsp->P_matrix, AdjXForAspectRatio(1.f), mRdp->viewport, mRdp->fog_color)) material = -1.f;
+        if (material == 0.f && !(mFieldWater.params.eyeTime[2] * 60.f > (v1->wy + v2->wy + v3->wy) / 3.f))
+            material = -1.f;
+        FieldWater::Cascade cascade{};
+        if (material == 5.f || material == 5.125f) {
+            const auto& mv = mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1];
+            cascade =
+                FieldWater::CascadeFor(mFieldWater, init ? std::string_view(init->Path) : std::string_view{},
+                                       (v1->wy + v2->wy + v3->wy) / 3.f, (v1->wz + v2->wz + v3->wz) / 3.f, mv[3][1]);
+        }
+        // The three Valley tiers share a display list and material code.
+        if (mBufVboLen &&
+            ((material >= 0.f) != !mFieldWater.vertices.empty() ||
+             (material >= 0.f && (!mFieldWater.SameMaterial(material) ||
+                                  !std::equal(cascade.begin(), cascade.end(), mFieldWater.shelter.origin)))))
+            Flush();
+        if (material >= 0.f) {
+            if (cascade[2] < 0.f && mFieldWater.vertices.empty()) {
+                std::copy(cascade.begin(), cascade.end(), mFieldWater.shelter.origin);
+            }
+            // Standard fog occupies the shade alpha byte. Never interpret it as transparency.
+            const bool maskFall = material >= 5.f && material <= 5.25f && !(mRsp->geometry_mode & G_FOG);
+            for (auto* v : v_arr) {
+                const float mask = maskFall ? (255.f - v->color.a) / (255.f * 64.f) : 0.f;
+                mFieldWater.Add(*v, clip_parameters.invertY, clip_parameters.z_is_from_0_to_1, material + mask);
+            }
+        }
+    }
     mBufIndexable = indexable;
     const uint64_t triangleMask = indexable ? (uint64_t{1} << vtx1_idx) | (uint64_t{1} << vtx2_idx) |
                                                 (uint64_t{1} << vtx3_idx) : 0;
@@ -2862,24 +3308,50 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         }
 
         if (use_grayscale) {
-            const auto color = neutralizeShading ? RGBA{ 255, 255, 255, 255 } : mRdp->grayscale_color;
+            auto color = neutralizeShading ? RGBA{ 255, 255, 255, 255 } : mRdp->grayscale_color;
+            if (useModelTint) {
+                color = mModelTint.back();
+            }
             const unsigned sum = unsigned(color.r) + color.g + color.b;
             // All backends multiply mean texel RGB by these float attributes.
             // Mode 2 retains that mean; mode 3 lifts it for snow on dark foliage.
             // Preserve legacy mode's exact arithmetic and texture/fragment alpha.
             const float scale = sum != 0 ? (mRdp->grayscale_frost ? 5.4f : 3.0f) / sum : 0.0f;
-            mBufVbo[mBufVboLen++] = !neutralizeShading && mRdp->grayscale_normalize ? color.r * scale : color.r / 255.0f;
-            mBufVbo[mBufVboLen++] = !neutralizeShading && mRdp->grayscale_normalize ? color.g * scale : color.g / 255.0f;
-            mBufVbo[mBufVboLen++] = !neutralizeShading && mRdp->grayscale_normalize ? color.b * scale : color.b / 255.0f;
-            mBufVbo[mBufVboLen++] = color.a / 255.0f; // lerp interpolation factor (not alpha)
+            const bool normalize = !useModelTint && !neutralizeShading && mRdp->grayscale_normalize;
+            mBufVbo[mBufVboLen++] = normalize ? color.r * scale : color.r / 255.0f;
+            mBufVbo[mBufVboLen++] = normalize ? color.g * scale : color.g / 255.0f;
+            mBufVbo[mBufVboLen++] = normalize ? color.b * scale : color.b / 255.0f;
+            // Shadow shading uses this lane for vertex lighting. Other grayscale
+            // materials retain their existing interpolation factor.
+            mBufVbo[mBufVboLen++] = useModelTint ? v_arr[i]->shadowLight : color.a / 255.0f;
         }
 
         // SOH [Enhancement] Toon lighting: world-space normal (aNormal). The dominant light/ambient
         // are sent as uniforms (per draw), not per-vertex, to stay within the vertex-attribute limit.
         if (use_toon) {
-            mBufVbo[mBufVboLen++] = v_arr[i]->nx;
-            mBufVbo[mBufVboLen++] = v_arr[i]->ny;
-            mBufVbo[mBufVboLen++] = v_arr[i]->nz;
+            if (useFormNormals) {
+                // World-space toon normals become view-space form normals.
+                const auto* vertex = v_arr[i];
+                const auto& frame = mFormFrame;
+                const bool anchored = frame.inverseHeight > 0.0f;
+                for (int j = 0; j < 3; ++j) {
+                    const auto& axis = mHydromancerView[j];
+                    // Clip W points away from the camera. R3 uses positive Z toward it.
+                    const float dot = vertex->nx * axis[0] + vertex->ny * axis[1] + vertex->nz * axis[2];
+                    mBufVbo[mBufVboLen++] = anchored && j == 2 ? -dot : dot;
+                }
+                // The review mesh is Z-up and faces -Y. The sentinel selects the
+                // existing surface for unanchored draws such as the copper echo.
+                const float dx = anchored ? vertex->wx - frame.x : 0.0f;
+                const float dz = anchored ? vertex->wz - frame.z : 0.0f;
+                mBufVbo[mBufVboLen++] = dx * frame.rightX + dz * frame.rightZ;
+                mBufVbo[mBufVboLen++] = dx * frame.rightZ - dz * frame.rightX;
+                mBufVbo[mBufVboLen++] = anchored ? (vertex->wy - frame.y) * frame.inverseHeight : -5000.0f;
+            } else {
+                mBufVbo[mBufVboLen++] = v_arr[i]->nx;
+                mBufVbo[mBufVboLen++] = v_arr[i]->ny;
+                mBufVbo[mBufVboLen++] = v_arr[i]->nz;
+            }
         }
 
         for (int j = 0; j < numInputs; j++) {
@@ -3192,10 +3664,57 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
                                        uint32_t texFlags, RawTexMetadata rawTexMetdata, const void* addr) {
     // fprintf(stderr, "GfxDpSetTextureImage: %s (width=%d; size=0x%X)\n",
     //         rawTexMetdata.resource ? rawTexMetdata.resource->GetInitData()->Path.c_str() : nullptr, width, size);
+    const bool shadowMaterial = !mModelTint.empty() && mModelTint.back().a != 0;
+    if (mHydromancerMode != 9 && (mHydromancerMode || shadowMaterial) && mShaderStack.empty() && rawTexMetdata.resource &&
+        !rawTexMetdata.shadowOriginal) {
+        auto& original = *rawTexMetdata.resource;
+        if (!mMaskedTextures.contains(GetBaseTexturePath(original.GetInitData()->Path))) {
+            // Known shared hair atlases use the approved packed coverage and
+            // ear charts; Nightstalker and Pyreborn recolor the same mask
+            // independently. Do not replace externally masked/cosmetic maps.
+            const bool formHair = ((mHydromancerMode >= 6 && mHydromancerMode <= 8) ||
+                                   mHydromancerMode == 10) && original.HasBaselineShadowHair;
+            auto variant = mHydromancerMode && !formHair ? original.GetHydromancerEyeVariant() :
+                                                          original.GetShadowVariant();
+            if (variant) {
+                addr = variant->ImageData;
+                rawTexMetdata.shadowOriginal = rawTexMetdata.resource;
+                rawTexMetdata.resource = std::move(variant);
+            }
+        }
+    }
     mRdp->texture_to_load.addr = (const uint8_t*)addr;
     mRdp->texture_to_load.siz = size;
     mRdp->texture_to_load.width = width;
     mRdp->texture_to_load.tex_flags = texFlags;
+    rawTexMetdata.fieldGrassFamily = mFieldGrass.active && rawTexMetdata.resource && texPath ?
+                                    (mFieldGrass.IsMM() ? 2 : 1) : 0;
+    rawTexMetdata.fieldGrass = rawTexMetdata.fieldGrassFamily && FieldGrass::IsGround(texPath,mFieldGrass.IsMM());
+    rawTexMetdata.fieldGrassRoad = false;
+    rawTexMetdata.fieldRegionalPool = texPath ? FieldWater::RegionalPoolCode(texPath) : 0;
+    if (rawTexMetdata.resource && texPath) {
+        const auto init=rawTexMetdata.resource->GetInitData();
+        // Prefer the authored request identity, even if a replacement resolves
+        // to a resource whose InitData path is a different physical image.
+        rawTexMetdata.fieldGrassRoad=FieldGrass::IsKokiriRoad(texPath) ||
+                                     (init && FieldGrass::IsKokiriRoad(init->Path));
+        // Bit 2 caches the negative/positive paving classification alongside
+        // the game family, avoiding per-triangle resource/path inspection.
+        if (rawTexMetdata.fieldGrassFamily && init && FieldGrass::IsGroundCover(init->Path,mFieldGrass.IsMM()))
+            rawTexMetdata.fieldGrassFamily |= 4u;
+        if (mFieldGrass.IsMM() && rawTexMetdata.fieldGrassFamily &&
+            (FieldGrass::MMSharedCanopyTile(texPath) || (init && FieldGrass::MMSharedCanopyTile(init->Path))))
+            rawTexMetdata.fieldGrassFamily |= 8u;
+        if (!rawTexMetdata.fieldRegionalPool && init)
+            rawTexMetdata.fieldRegionalPool = FieldWater::RegionalPoolCode(init->Path);
+    }
+    rawTexMetdata.wetSurfaceFamily =
+        (mFieldWetness.open && rawTexMetdata.resource && texPath) ? (mFieldWetness.MaterialFamily()) : 0;
+    rawTexMetdata.wetSurfaceMaterial =
+        rawTexMetdata.wetSurfaceFamily
+            ? FieldWetness::Material(texPath, mFieldWetness.materialMode, mFieldWetness.ExtendedBuildings(),
+                                     mFieldWetness.ExposedGround())
+            : 0;
     rawTexMetdata.autumnForestLayer = rawTexMetdata.resource && texPath ? AutumnForestLayer(texPath) : 0;
     rawTexMetdata.zoraCosmeticLayer = rawTexMetdata.resource && texPath ? ZoraCosmeticLayer(texPath) : 0;
     mRdp->texture_to_load.raw_tex_metadata = rawTexMetdata;
@@ -5057,6 +5576,7 @@ bool gfx_vtx_hash_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
         return false;
     }
     gfx->GfxSpVertex(count, end - count, vertices + index);
+    if (hash == FieldWater::SurfaceHash) gfx->mFieldWater.Mark(end - count, count, true);
     return false;
 }
 
@@ -5288,6 +5808,521 @@ bool gfx_dl_index_handler(Interpreter* gfx, F3DGfx** cmd0) {
     return false;
 }
 
+static void RestoreShadowTextures(RDP& rdp);
+
+// Paired native OPA/XLU material scopes. Opaque eye triangles can be
+// collected without blend or draw-order changes; draw once after the
+// corresponding translucent model scope, when hair/scene depth is ready.
+void Interpreter::MedallionEyeScope(uint32_t encodedMode) {
+    const uint32_t tag=encodedMode&0x300u;
+    const uint8_t next=encodedMode&0xffu;
+    if ((encodedMode&~0x3ffu) || (tag!=0x100u && tag!=0x200u) || next>10) {
+        mMedallionEyeStream=0; mMedallionEyeCapture={}; return;
+    }
+    if (next) {
+        mMedallionEyeStream=static_cast<uint16_t>(tag);
+        mMedallionEyeCapture={};
+        mMedallionEyeCapture.mode=next;
+        if (tag==0x200u && mMedallionEyeRead<mMedallionEyeWrite) {
+            const auto& pending=mMedallionEyePending[mMedallionEyeRead++];
+            if (pending.mode==next) mMedallionEyeCapture=pending;
+        }
+    } else {
+        if (mMedallionEyeStream==tag && mMedallionEyeCapture.mode) {
+            if (tag==0x100u && mMedallionEyeWrite<mMedallionEyePending.size()) {
+                mMedallionEyePending[mMedallionEyeWrite++]=mMedallionEyeCapture;
+            } else if (tag==0x200u) DrawMedallionEyeFlames();
+        }
+        mMedallionEyeStream=0;
+        mMedallionEyeCapture={};
+    }
+}
+
+void Interpreter::DrawFieldGrass() {
+    using FieldGrass::V;
+    const auto& p=mRsp->P_matrix;
+    auto axis=[&](int i) { return V{p[0][i],p[1][i],p[2][i]}; };
+    const float aspect=AdjXForAspectRatio(1.f);
+    const float sx=std::sqrt(FieldGrass::Sq(axis(0)))*aspect;
+    const float sy=std::sqrt(FieldGrass::Sq(axis(1)));
+    const float sw=std::sqrt(FieldGrass::Sq(axis(3)));
+    if (!(sx>0 && sy>0 && sw>0 && std::isfinite(sx+sy+sw))) return;
+    const FieldGrass::Camera camera{Unit(axis(0)),Unit(axis(1)),Unit(axis(3)),sw/sx,sw/sy};
+    const auto clip=mRapi->GetClipParameters();
+    // One RGB input, no textures. Reuse the existing float allocation after
+    // flushing, including on D3D11 where the dynamic VB has a fixed byte limit.
+    constexpr size_t stride=7;
+    constexpr size_t capacity=MAX_TRI_BUFFER*3*VBO_MAX_FLOATS_PER_VERTEX;
+    size_t len=0;
+    bool started=false;
+    auto submit=[&]() {
+        if (!len) return;
+        if (!started) {
+            auto* program=LookupOrCreateShaderProgram(uint64_t(SHADER_INPUT_1)<<12,0);
+            if (program!=mRenderingState.mShaderProgram) {
+                mRapi->UnloadShader(mRenderingState.mShaderProgram);
+                mRapi->LoadShader(program);
+                mRenderingState.mShaderProgram=program;
+            }
+            mRapi->SetDepthTestAndMask(true,true);
+            mRenderingState.depth_test_and_mask=3;
+            mRapi->SetZmodeDecal(false);
+            mRenderingState.decal_mode=false;
+            mRapi->SetUseAlpha(false);
+            mRenderingState.alpha_blend=false;
+            if (mRdp->viewport_or_scissor_changed) {
+                const auto& v=mRdp->viewport;
+                const auto& r=mRdp->scissor;
+                mRapi->SetViewport(v.x,v.y,v.width,v.height);
+                mRapi->SetScissor(r.x,r.y,r.width,r.height);
+                mRenderingState.viewport=v;
+                mRenderingState.scissor=r;
+                mRdp->viewport_or_scissor_changed=false;
+            }
+            started=true;
+        }
+        size_t count=len/(3*stride);
+        if (mRenderCost.Active()) mRenderCost.MutableReport().submittedTriangles+=count;
+        mRapi->DrawTriangles(mBufVbo,len,count);
+        len=0;
+    };
+    const bool fogLighting=mFieldFog.HasLights();
+    auto pack=[&](const FieldGrass::Vertex& v) {
+        V pos=v.p*60.f;
+        auto transform=[&](int i) { return Dot(pos,axis(i))+p[3][i]; };
+        float x=transform(0), y=transform(1), z=transform(2), w=transform(3);
+        float fog=w>0 ? FieldGrass::Sat((z/w*mRsp->fog_mul+mRsp->fog_offset)/255.f) : 0.f;
+        const auto& fc=mRdp->fog_color;
+        V lit=v.color;
+        if (fogLighting) {
+            const auto c=mFieldFog.VertexLight({v.p.x,-v.p.z,v.p.y});
+            lit.x=FieldGrass::Sat(lit.x*(1.f+c.r)+c.r*.09f);
+            lit.y=FieldGrass::Sat(lit.y*(1.f+c.g)+c.g*.09f);
+            lit.z=FieldGrass::Sat(lit.z*(1.f+c.b)+c.b*.09f);
+        }
+        V color=Mix(lit,V{float(fc.r),float(fc.g),float(fc.b)}*(1.f/255),fog);
+        mBufVbo[len++]=x*aspect;
+        mBufVbo[len++]=clip.invertY ? -y : y;
+        mBufVbo[len++]=clip.z_is_from_0_to_1 ? (z+w)*.5f : z;
+        mBufVbo[len++]=w;
+        mBufVbo[len++]=color.x;
+        mBufVbo[len++]=color.y;
+        mBufVbo[len++]=color.z;
+    };
+    Flush();
+    mTriangleState.valid=false;
+    const bool measuring=mFieldProbe.Measuring();
+    const uint64_t grassStart=measuring ? RenderCostNow() : 0;
+    const int generated=mFieldGrass.Draw(camera,mInterpolationT,[&](const auto& a,const auto& b,const auto& c) {
+        if (len+3*stride>capacity) submit();
+        pack(a);
+        pack(b);
+        pack(c);
+    });
+    submit();
+    if (measuring) mFieldProbe.Note(0,RenderCostNow()-grassStart,generated);
+    if (started)
+        mFieldProbe.grass = true;
+}
+
+// Preserve the recording backend's injection point without depending on
+// whichever game currently owns the resource manager.
+static std::shared_ptr<const FieldWater::IceLayers> CavernIceLayers() {
+    return FieldWater::PreviewStrata();
+}
+
+bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
+    const auto& w = (*cmd0)->words;
+    const unsigned field = (w.w0 >> 16) & 255;
+    if (field == FIELD_SKY_NATIVE_MOON || field == FIELD_SKY_NATIVE_FILTER || field == FIELD_SKY_NATIVE_STARS) {
+        const bool skip = field == FIELD_SKY_NATIVE_MOON     ? gfx->mFieldSkyMoon.Consume()
+                          : field == FIELD_SKY_NATIVE_FILTER ? gfx->mFieldSkyMoon.ConsumeFilter()
+                                                             : gfx->mFieldSkyMoon.ConsumeStars();
+        if (skip) {
+            const auto next = (*(cmd0) + 1)->words.w0;
+            const auto op = uint8_t(next >> 24);
+            // One immediate pushed native display list or OoT's fog fill rectangle.
+            // Never consume a branch, story filter, or any other rendering command.
+            const bool pushed =
+                (op == uint8_t(F3DEX2_G_DL) || op == uint8_t(F3DEX_G_DL)) && ((next >> 16) & 255u) == 0u;
+            if (pushed || (field == FIELD_SKY_NATIVE_FILTER && op == uint8_t(RDP_G_FILLRECT)))
+                ++(*cmd0);
+        }
+        return false;
+    }
+    if (field == FIELD_SKY_DRAW) {
+        gfx->mFieldSkyMoon.Record(false, false);
+        gfx->mWaterSky = {};
+        const auto flags = uint16_t(w.w0);
+        const auto frame = uint32_t(w.w1);
+        // Second inline packet is part of the same display-list command.
+        const auto& color = (*(cmd0) + 1)->words;
+        if (((color.w0 >> 24) & 255u) != ((w.w0 >> 24) & 255u) || ((color.w0 >> 16) & 255u) != FIELD_SKY_COLOR) {
+            return false;
+        }
+        ++(*cmd0);
+        if (gfx->mFbActive) {
+            return false;
+        }
+        FieldWater::Batch batch;
+        if (batch.Camera(gfx->mRsp->P_matrix, gfx->AdjXForAspectRatio(1.f), gfx->mRdp->viewport,
+                         gfx->mRdp->fog_color)) {
+            const auto clip = gfx->mRapi->GetClipParameters();
+            const int clouds = CVarGetInteger(FIELD_SKY_CLOUD_STRENGTH, 100);
+            const int stars = CVarGetInteger(FIELD_SKY_STAR_STRENGTH, 100);
+            FieldSky::Build(batch, flags, frame, uint16_t(color.w0), uint32_t(color.w1), clip.invertY,
+                            clip.z_is_from_0_to_1, clouds, stars);
+            if (!batch.vertices.empty()) {
+                // The sky covers the native camera viewport, not the last
+                // skybox tile's scissor left by a replacement display list.
+                batch.RecordReceiverScissor(0, gfx->mRdp->viewport);
+                gfx->Flush();
+                if (gfx->mRdp->viewport_or_scissor_changed) {
+                    const auto& v = gfx->mRdp->viewport;
+                    const auto& r = gfx->mRdp->scissor;
+                    gfx->mRapi->SetViewport(v.x, v.y, v.width, v.height);
+                    gfx->mRapi->SetScissor(r.x, r.y, r.width, r.height);
+                    gfx->mRenderingState.viewport = v;
+                    gfx->mRenderingState.scissor = r;
+                    gfx->mRdp->viewport_or_scissor_changed = false;
+                }
+                const bool drawn = gfx->mRapi->DrawFieldWater(batch);
+                gfx->mFieldSkyMoon.Record((flags & (1u << 10)) != 0, drawn, clouds > 0, stars > 0);
+                if (drawn && CVarGetInteger("gEnhancements.Graphics.CelestialWaters", 1))
+                    gfx->mWaterSky.Capture(batch.params, uint32_t(color.w1));
+            }
+        }
+        return false;
+    }
+    if (field >= FIELD_DYNAMIC_RAIN_BEGIN && field <= FIELD_DYNAMIC_RAIN_DRAW) {
+        auto& rain = gfx->mDynamicRain;
+        if (field == FIELD_DYNAMIC_RAIN_BEGIN)
+            rain.Begin(uint16_t(w.w0), uint32_t(w.w1));
+        else if (field == FIELD_DYNAMIC_RAIN_COLUMN)
+            rain.Add(uint16_t(w.w0), uint32_t(w.w1));
+        else if (!gfx->mFbActive && rain.active) {
+            auto& b = rain.batch;
+            b.lightMode = true;
+            b.rainOverlay = true;
+            gfx->mFieldFog.IlluminateRain(rain);
+            gfx->mFieldFog.WeatherWind(int16_t(w.w1 >> 16), int16_t(w.w1));
+            b.seconds = (float(rain.tick % 240000u) + std::clamp(gfx->mInterpolationT, 0.f, 1.f)) * .05f;
+            if (gfx->mFieldWetness.frameRain > 0.f) {
+                b.seconds = gfx->mFieldWetness.frameRainSeconds;
+                rain.rain = gfx->mFieldWetness.frameRain;
+            }
+            const auto& v = gfx->mRdp->viewport;
+            const auto& r = gfx->mRdp->scissor;
+            if (b.Camera(gfx->mRsp->P_matrix, gfx->AdjXForAspectRatio(1.f), v, gfx->mRdp->fog_color)) {
+                const auto clip = gfx->mRapi->GetClipParameters();
+                const bool measuring = gfx->mFieldProbe.Measuring();
+                const uint64_t start = measuring ? RenderCostNow() : 0;
+                rain.Build(float(int16_t(w.w1 >> 16)), float(int16_t(w.w1)), clip.invertY, clip.z_is_from_0_to_1,
+                           { int(r.x), int(r.y), int(r.width), int(r.height) });
+                if (!b.vertices.empty()) {
+                    gfx->Flush();
+                    gfx->mRapi->DrawFieldWater(b);
+                }
+                if (measuring) gfx->mFieldProbe.Note(4,RenderCostNow()-start,b.vertices.size()/3);
+            }
+        }
+        return false;
+    }
+    if (field >= FIELD_EMITTER_FROM && field <= FIELD_EMITTER_COLOR) {
+        if (!gfx->mFbActive)
+            gfx->mFieldFog.Emitter(field, uint16_t(w.w0), uint32_t(w.w1), gfx->mInterpolationT);
+        return false;
+    }
+    if (field == FIELD_ENVIRONMENT) {
+        gfx->mFieldFog.Environment(uint16_t(w.w0), uint32_t(w.w1));
+        std::array<float, 16> gains{};
+        for (unsigned i = 0; i < FieldEnvironment::StrengthKeys.size(); ++i)
+            gains[i] = FieldEnvironment::Gain(CVarGetInteger(FieldEnvironment::StrengthKeys[i], 100));
+        // The last vector component is reserved for AO quality, not a strength slider.
+        static_assert(FieldEnvironment::StrengthKeys.size() == 15);
+        gains[15] = CVarGetInteger(FIELD_ENV_CVAR("Occlusion.Light"), 0) ? 0.f : 1.f;
+        gfx->mFieldFog.SetEffectStrength(gains);
+        return false;
+    }
+    if (field == FIELD_ROOM_HAZE) {
+        gfx->mRoomHaze = (w.w0 & 1u) != 0;
+        return false;
+    }
+    if (field == FIELD_COVER_GRID || field == FIELD_COVER_HEIGHT) {
+        auto& wet = gfx->mFieldWetness;
+        if (wet.closed && wet.materialMode != 4) {
+            if (field == FIELD_COVER_GRID)
+                wet.batch.shelter.Begin(int16_t(w.w1 >> 16), int16_t(w.w1));
+            else
+                wet.batch.shelter.Column(uint16_t(w.w0), int16_t(w.w1));
+        }
+        return false;
+    }
+    if (field == FIELD_RAIN_LENS) {
+        if (!gfx->mFbActive && (w.w0 & 255u)) {
+            const auto& r = gfx->mRenderingState.viewport;
+            const auto clip = gfx->mRapi->GetClipParameters();
+            const bool measuring = gfx->mFieldProbe.Measuring();
+            const uint64_t start = measuring ? RenderCostNow() : 0;
+            auto batch = FieldRain::Lens({ int(r.x), int(r.y), int(r.width), int(r.height) },
+                                         gfx->mDynamicRain.LensRain(uint32_t(w.w1), float(w.w0 & 255u) / 255.f),
+                                         float(uint32_t(w.w1) % 240000u) * .05f, clip.invertY, clip.z_is_from_0_to_1,
+                                         gfx->mDynamicRain.LensCutoff(uint32_t(w.w1)));
+            if (!batch.vertices.empty()) {
+                gfx->Flush();
+                gfx->mRapi->DrawFieldWater(batch);
+            }
+            if (measuring) gfx->mFieldProbe.Note(5,RenderCostNow()-start,batch.vertices.size()/3);
+        }
+        return false;
+    }
+    if (field == 39) {
+        gfx->mFieldWetness.Contact(uint16_t(w.w0),uint32_t(w.w1));
+        return false;
+    }
+    if (field == 42) {
+        gfx->mFieldWetness.ContactHeight(uint16_t(w.w0),int32_t(w.w1));
+        return false;
+    }
+    if (field == FIELD_WATER_ACTOR_STYLE) {
+        gfx->Flush();
+        gfx->mFieldWater.ActorStyle(uint16_t(w.w0));
+        return false;
+    }
+    if (field == 40) {
+        gfx->mFieldWater.Cove();
+        return false;
+    }
+    if (field == FIELD_SURFACE_POLICY) {
+        gfx->Flush();
+        gfx->mFieldWater.Policy(uint16_t(w.w0));
+        return false;
+    }
+    if (field >= 26 && field <= 37) {
+        auto& fog = gfx->mFieldFog;
+        const auto flags=uint16_t(w.w0);
+        const auto value=uint32_t(w.w1);
+        if (field==26) fog.Begin(flags,value);
+        else if (field==27) fog.Player(flags,value);
+        else if (field==28) fog.Context(flags,value);
+        else if (field==29) {
+            const bool measuring = gfx->mFieldProbe.Measuring();
+            const uint64_t start = measuring ? RenderCostNow() : 0;
+            fog.Close();
+            if (measuring) gfx->mFieldProbe.Note(3,RenderCostNow()-start,0);
+        }
+        else if (field==30) {
+            if (fog.Ready() && !gfx->mFbActive && fog.Viewport(gfx->mRdp->viewport) &&
+                fog.Viewport(gfx->mRenderingState.viewport)) {
+                gfx->Flush();
+                const bool measuring = gfx->mFieldProbe.Measuring();
+                const uint64_t start = measuring ? RenderCostNow() : 0;
+                gfx->mRapi->DrawFieldWater(fog.batch);
+                if (measuring) gfx->mFieldProbe.Note(3,RenderCostNow()-start,fog.batch.vertices.size()/3);
+            }
+            fog.closed=false;
+            fog.batch.fogGrid.clear();
+            fog.batch.vertices.clear();
+            // Keep the scoped point lights for actor water lists later in XLU.
+            // ResetScope clears them on the next capture or frame reset.
+        } else if (field>=31 && field<=33) fog.Light(field,flags,value);
+        else if (field>=34 && field<=36) fog.WaterBounds(field,flags,int32_t(value));
+        else if (field==37) fog.MagicPulse(flags,value);
+        return false;
+    }
+    if (field >= 13 && field <= 19) {
+        auto& wet = gfx->mFieldWetness;
+        if (field == 13) {
+            wet.Begin(uint16_t(w.w0), uint32_t(w.w1));
+            // Integrate once for both the opaque rings and subsequent rain.
+            if (wet.frameRain > 0.f) {
+                wet.batch.seconds += std::clamp(gfx->mInterpolationT, 0.f, 1.f) * .05f;
+                wet.frameRainSeconds = wet.batch.seconds;
+            }
+        } else if (field >= 14 && field <= 16)
+            wet.Light(field, uint16_t(w.w0), uint32_t(w.w1));
+        else if (field == 17)
+            wet.End();
+        else if (field == 19)
+            wet.Floor(uint16_t(w.w0), int32_t(w.w1));
+        else if (field == 18) {
+            // Flush pending opaque actor triangles before taking the one snapshot.
+            if (wet.Ready() && !gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) &&
+                wet.Viewport(gfx->mRenderingState.viewport)) {
+                gfx->Flush();
+                const bool measuring = gfx->mFieldProbe.Measuring();
+                const uint64_t start = measuring ? RenderCostNow() : 0;
+                if (wet.materialMode == 4) {
+                    wet.batch.iceLayers = CavernIceLayers();
+                    wet.batch.params.wetness[2] = 3.f;
+                }
+                gfx->mRapi->DrawFieldWater(wet.batch);
+                if (measuring)
+                    gfx->mFieldProbe.Note(2, RenderCostNow() - start, wet.batch.vertices.size() / 3);
+            }
+            if (!gfx->mFbActive && wet.Viewport(gfx->mRdp->viewport) && wet.Viewport(gfx->mRenderingState.viewport) &&
+                wet.RunoffReady()) {
+                gfx->Flush();
+                const bool measuring = gfx->mFieldProbe.Measuring();
+                const uint64_t start = measuring ? RenderCostNow() : 0;
+                gfx->mRapi->DrawFieldWater(wet.runoff);
+                if (measuring) gfx->mFieldProbe.Note(5,RenderCostNow()-start,wet.runoff.vertices.size()/3);
+            }
+            gfx->mDynamicRain.Lamps(wet.batch.params, wet.lightFields, wet.batch.light);
+            wet.ResetScope(); // Keep frame rain for subsequent translucent water.
+        }
+        return false;
+    }
+    if (field == 9) {
+        gfx->mFieldProbe.mode = (w.w0 & 65535) | (uint32_t(w.w1) << 16);
+        return false;
+    }
+    if (field >= 10 && field <= 12) {
+        gfx->mFieldWater.Bounds(field, uint16_t(w.w0), int32_t(w.w1));
+        return false;
+    }
+    if (field == 7 || field == 8) {
+        gfx->Flush();
+        gfx->mTriangleState.valid = false;
+        if (field == 7) {
+            gfx->mFieldWater.Begin(w.w0 & 65535, uint32_t(w.w1), gfx->mInterpolationT);
+            gfx->mFieldFog.CopyLights(gfx->mFieldWater.params);
+            gfx->mFieldWetness.CopyRain(gfx->mFieldWater);
+            if (!gfx->mFbActive)
+                gfx->mWaterSky.Apply(gfx->mFieldWater);
+            if (gfx->mFieldWater.ice) {
+                gfx->mFieldWater.iceLayers = CavernIceLayers();
+                gfx->mFieldWater.params.wetness[2] = 3.f;
+            }
+        } else
+            gfx->mFieldWater.Reset();
+        return false;
+    }
+    if (gfx->mFieldGrass.Command(uint32_t(w.w0),uint32_t(w.w1))) gfx->DrawFieldGrass();
+    return false;
+}
+
+void Interpreter::DrawMedallionEyeFlames() {
+    using namespace MedallionEyes;
+    std::array<float,MaxTriangles*3*8> buffer{};
+    size_t len=0;
+    const auto clip=mRapi->GetClipParameters();
+    auto project=[&](const MedallionEyes::Vertex& v, float* dst) {
+        const auto& p=mRsp->P_matrix;
+        const auto [x,y,z]=v.pos;
+        const float w=x*p[0][3]+y*p[1][3]+z*p[2][3]+p[3][3];
+        if (!std::isfinite(w) || w<=0.0001f) return false;
+        dst[0]=AdjXForAspectRatio(x*p[0][0]+y*p[1][0]+z*p[2][0]+p[3][0]);
+        const float cy=x*p[0][1]+y*p[1][1]+z*p[2][1]+p[3][1];
+        const float cz=x*p[0][2]+y*p[1][2]+z*p[2][2]+p[3][2];
+        dst[1]=clip.invertY?-cy:cy; dst[2]=clip.z_is_from_0_to_1?(cz+w)*0.5f:cz; dst[3]=w;
+        dst[4]=v.color.r; dst[5]=v.color.g; dst[6]=v.color.b; dst[7]=v.color.a;
+        return std::isfinite(dst[0]) && std::isfinite(dst[1]) && std::isfinite(dst[2]);
+    };
+    const float t=(float(mGameTick%1200)+std::clamp(mInterpolationT,0.0f,1.0f))/20.0f;
+    BuildFlames(mMedallionEyeCapture,
+        {mHydromancerView[0][0],mHydromancerView[0][1],mHydromancerView[0][2]},
+        {mHydromancerView[1][0],mHydromancerView[1][1],mHydromancerView[1][2]},
+        {-mHydromancerView[2][0],-mHydromancerView[2][1],-mHydromancerView[2][2]},t,
+        [&](const MedallionEyes::Vertex& a,const MedallionEyes::Vertex& b,const MedallionEyes::Vertex& c) {
+            if (len+24>buffer.size()) return;
+            // Keep near-plane triangles conservative. The game never needs a
+            // first-person or hidden-form eye overlay behind the camera.
+            if (project(a,buffer.data()+len) && project(b,buffer.data()+len+8) &&
+                project(c,buffer.data()+len+16)) len+=24;
+        });
+    if (!len) return;
+    Flush();
+    // Existing cross-backend untextured shade RGBA program (one input lane),
+    // no new native shader options, resources, vertex format or texture binds.
+    constexpr uint64_t shader0=(uint64_t(SHADER_INPUT_1)<<12)|(uint64_t(SHADER_INPUT_1)<<28);
+    auto* prg=LookupOrCreateShaderProgram(shader0,SHADER_OPT(ALPHA));
+    if (prg!=mRenderingState.mShaderProgram) {
+        mRapi->UnloadShader(mRenderingState.mShaderProgram);
+        mRapi->LoadShader(prg);
+        mRenderingState.mShaderProgram=prg;
+    }
+    if (mRenderingState.depth_test_and_mask!=1) {
+        mRapi->SetDepthTestAndMask(true,false);
+        mRenderingState.depth_test_and_mask=1;
+    }
+    if (mRenderingState.decal_mode) {
+        mRapi->SetZmodeDecal(false);
+        mRenderingState.decal_mode=false;
+    }
+    if (!mRenderingState.alpha_blend) {
+        mRapi->SetUseAlpha(true);
+        mRenderingState.alpha_blend=true;
+    }
+    if (mRdp->viewport_or_scissor_changed) {
+        mRapi->SetViewport(mRdp->viewport.x,mRdp->viewport.y,mRdp->viewport.width,mRdp->viewport.height);
+        mRapi->SetScissor(mRdp->scissor.x,mRdp->scissor.y,mRdp->scissor.width,mRdp->scissor.height);
+        mRenderingState.viewport=mRdp->viewport;
+        mRenderingState.scissor=mRdp->scissor;
+        mRdp->viewport_or_scissor_changed=false;
+    }
+    const size_t triangles=len/24;
+    if (mRenderCost.Active()) mRenderCost.MutableReport().submittedTriangles+=triangles;
+    mRapi->DrawTriangles(buffer.data(),len,triangles);
+    // Cache mirrors real device state so the next ordinary triangle restores
+    // its own pipeline. No mutation of RDP material/texture or mesh state.
+    mTriangleState.valid=false;
+}
+
+// Water/light/spirit/wind/shadow/fire form material scope; flush the previous batch before switching.
+bool gfx_hydromancer_material_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
+    gfx->Flush();
+    gfx->mTriangleState.valid = false;
+    const uint32_t encodedMode = static_cast<uint32_t>((*cmd0)->words.w1);
+    if (encodedMode == 0x400u || encodedMode == 0x401u) {
+        gfx->mSpiritualStoneCaustics = (encodedMode & 1u) != 0;
+        return false;
+    }
+    if (encodedMode == 0x800u) {
+        gfx->mPendingFormFrame = {};
+        const auto depth = gfx->mRsp->modelview_matrix_stack_size;
+        if (depth) {
+            const auto& frame = gfx->mRsp->modelview_matrix_stack[depth - 1];
+            const float height = frame[1][1];
+            const float x = frame[0][0], z = frame[0][2];
+            const float width = std::sqrt(x * x + z * z);
+            if (height > 1.0f && width > 0.001f) {
+                // Normalize yaw again after interpolation to avoid scale pulsing.
+                gfx->mPendingFormFrame = { frame[3][0], frame[3][1], frame[3][2], x / width / height,
+                                           z / width / height, 1.0f / height };
+            }
+        }
+        return false;
+    }
+    gfx->MedallionEyeScope(encodedMode);
+    const auto tag = encodedMode & 0x300u;
+    const auto mode = ((encodedMode & ~0x3ffu) || tag==0x300u) ? 0u : (encodedMode & 0xffu);
+    const uint8_t nextMode = mode >= 1 && mode <= 10 ? static_cast<uint8_t>(mode) : 0;
+    if (gfx->mHydromancerMode && nextMode != gfx->mHydromancerMode) {
+        RestoreShadowTextures(*gfx->mRdp);
+    }
+    gfx->mFormFrame = gfx->mPendingFormFrame;
+    gfx->mPendingFormFrame = {};
+    gfx->mHydromancerMode = nextMode;
+    if (gfx->mHydromancerMode != 0 && gfx->mHydromancerMode != 9) {
+        // The Zelda view is baked into P_matrix, while the modelview matrix is
+        // object-to-world. Normalize the clip x/y/w basis; orthographic uses z.
+        const auto& p = gfx->mRsp->P_matrix;
+        for (int i = 0; i < 3; ++i) {
+            int col = i == 2 ? 3 : i;
+            float len = std::sqrt(p[0][col]*p[0][col] + p[1][col]*p[1][col] + p[2][col]*p[2][col]);
+            if (len < 1e-6f && i == 2) {
+                col = 2;
+                len = std::sqrt(p[0][col]*p[0][col] + p[1][col]*p[1][col] + p[2][col]*p[2][col]);
+            }
+            for (int j = 0; j < 3; ++j) {
+                gfx->mHydromancerView[i][j] = len > 1e-6f ? p[j][col] / len : (i == j ? 1.0f : 0.0f);
+            }
+        }
+    }
+    return false;
+}
+
 // TODO handle special OTR opcodes later...
 bool gfx_pushcd_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     gfx_push_current_dir((char*)(*cmd0)->words.w1);
@@ -5336,16 +6371,46 @@ bool gfx_combo_rm_pop_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
 bool gfx_model_opacity_push_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     gfx->Flush();
     gfx->mTriangleState.valid = false;
-    const float factor = ((*cmd0)->words.w1 & 255) / 255.0f;
+    const auto packed = (*cmd0)->words.w1;
+    const float factor = (packed & 255) / 255.0f;
+    RGBA tint = gfx->mModelTint.empty() ? RGBA{} : gfx->mModelTint.back();
+    if ((*cmd0)->words.w0 & 1) {
+        tint = { static_cast<uint8_t>(packed >> 24), static_cast<uint8_t>(packed >> 16),
+                 static_cast<uint8_t>(packed >> 8), 255 };
+    }
+    gfx->mModelTint.push_back(tint);
     gfx->mModelOpacity.push_back(gfx->CurrentModelOpacity() * factor);
     return false;
 }
 
-bool gfx_model_opacity_pop_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
+static void RestoreShadowTextures(RDP& rdp) {
+    const auto restore = [](auto& texture) {
+        auto& metadata = texture.raw_tex_metadata;
+        if (!metadata.shadowOriginal) {
+            return false;
+        }
+        const auto offset = texture.addr - metadata.resource->ImageData;
+        texture.addr = metadata.shadowOriginal->ImageData + offset;
+        metadata.resource = std::move(metadata.shadowOriginal);
+        return true;
+    };
+    restore(rdp.texture_to_load);
+    for (size_t i = 0; i < std::size(rdp.loaded_texture); ++i) {
+        if (restore(rdp.loaded_texture[i])) {
+            rdp.textures_changed[i] = true;
+        }
+    }
+}
+
+bool gfx_model_opacity_pop_handler_custom(Interpreter* gfx, F3DGfx**) {
     if (!gfx->mModelOpacity.empty()) {
         gfx->Flush();
         gfx->mTriangleState.valid = false;
         gfx->mModelOpacity.pop_back();
+        gfx->mModelTint.pop_back();
+        if (gfx->mModelTint.empty() || gfx->mModelTint.back().a == 0) {
+            RestoreShadowTextures(*gfx->mRdp);
+        }
     }
     return false;
 }
@@ -5629,6 +6694,9 @@ bool gfx_set_timg_handler_rdp(Interpreter* gfx, F3DGfx** cmd0) {
     char* imgData = (char*)i;
     uint32_t texFlags = 0;
     RawTexMetadata rawTexMetdata = {};
+    // Use the original operand. Once the segment or resource resolves, a raw
+    // pointer can no longer tell us which part of the model selected the eye.
+    rawTexMetdata.playerEyeSegment = (cmd->words.w1 >> 24) == 8;
     // Default scale factors to 1 for raw N64 textures. OTR textures set these
     // from the resource, but raw textures would leave them at 0.
     rawTexMetdata.h_byte_scale = 1;
@@ -5936,23 +7004,20 @@ bool gfx_set_toon_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
 bool gfx_set_toon_key_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     F3DGfx* cmd = *cmd0;
 
-    // SOH [Enhancement] The toon key light is pushed to the GPU once per batch (see Flush) as a single
-    // world-space direction + color. Several objects that share texture/state are otherwise batched into
-    // one draw, so they would all be lit by whichever object's key was set last — each object picks its
-    // own key (the nearest light, or the sun), so a shared batch would mislight all but the last. Flush
-    // the pending geometry now, with the PREVIOUS object's key still in effect, so every toon object
-    // becomes its own correctly-lit batch.
+    const float dir[3] = { int8_t(cmd->words.w0 >> 16) / 127.0f, int8_t(cmd->words.w0 >> 8) / 127.0f,
+                           int8_t(cmd->words.w0) / 127.0f };
+    const float color[3] = { ((cmd->words.w1 >> 16) & 0xFF) / 255.0f, ((cmd->words.w1 >> 8) & 0xFF) / 255.0f,
+                             (cmd->words.w1 & 0xFF) / 255.0f };
+    // A valid, unchanged key with no pending light update cannot change this batch.
+    // Bracket edges, new ambient lights and changed keys retain their original boundaries.
+    if (gfx->mRsp->toon_key_valid && !gfx->mRsp->lights_changed &&
+        memcmp(dir, gfx->mRsp->toon_key_dir, sizeof(dir)) == 0 &&
+        memcmp(color, gfx->mRsp->toon_key_color, sizeof(color)) == 0) {
+        return false;
+    }
     gfx->Flush();
-
-    int8_t dx = (cmd->words.w0 >> 16) & 0xFF;
-    int8_t dy = (cmd->words.w0 >> 8) & 0xFF;
-    int8_t dz = (cmd->words.w0 >> 0) & 0xFF;
-    gfx->mRsp->toon_key_dir[0] = dx / 127.0f;
-    gfx->mRsp->toon_key_dir[1] = dy / 127.0f;
-    gfx->mRsp->toon_key_dir[2] = dz / 127.0f;
-    gfx->mRsp->toon_key_color[0] = ((cmd->words.w1 >> 16) & 0xFF) / 255.0f;
-    gfx->mRsp->toon_key_color[1] = ((cmd->words.w1 >> 8) & 0xFF) / 255.0f;
-    gfx->mRsp->toon_key_color[2] = ((cmd->words.w1 >> 0) & 0xFF) / 255.0f;
+    memcpy(gfx->mRsp->toon_key_dir, dir, sizeof(dir));
+    memcpy(gfx->mRsp->toon_key_color, color, sizeof(color));
     gfx->mRsp->toon_key_valid = true;
     // The key changes the effective light, so force a recompute on the next vertex.
     gfx->mRsp->lights_changed = true;
@@ -6523,6 +7588,8 @@ static constexpr UcodeHandler otrHandlers = {
     { OTR_G_COMBO_RM_POP, { "G_COMBO_RM_POP", gfx_combo_rm_pop_handler_custom } }, // G_COMBO_RM_POP (0x2b)
     { OTR_G_MODEL_OPACITY_PUSH, { "G_MODEL_OPACITY_PUSH", gfx_model_opacity_push_handler_custom } },
     { OTR_G_MODEL_OPACITY_POP, { "G_MODEL_OPACITY_POP", gfx_model_opacity_pop_handler_custom } },
+    { OTR_G_FIELD_GRASS, { "G_FIELD_GRASS", gfx_field_grass_handler_custom } },
+    { OTR_G_HYDROMANCER_MATERIAL, { "G_HYDROMANCER_MATERIAL", gfx_hydromancer_material_handler_custom } },
     { OTR_G_DL_OTR_HASH, { "G_DL_OTR_HASH", gfx_dl_otr_hash_handler_custom } }, // G_DL_OTR_HASH (0x31)
     { OTR_G_VTX_OTR_HASH, { "G_VTX_OTR_HASH", gfx_vtx_hash_handler_custom } },  // G_VTX_OTR_HASH (0x32)
     { OTR_G_MARKER, { "G_MARKER", gfx_marker_handler_otr } },                   // G_MARKER (0X33)
@@ -6688,6 +7755,34 @@ static void gfx_set_ucode_handler(Interpreter* gfx, UcodeHandlers ucode) {
     }
 }
 
+// These two commands have fixed headers; all of their operands live in
+// w1 or the inline payload. A nonzero reserved word is evidence that the
+// interpreter has entered data rather than a valid host display list.
+static bool RejectMalformedResourceCommand(Interpreter* gfx, F3DGfx** cmd0) {
+    const auto word = (*cmd0)->words.w0;
+    const auto opcode = static_cast<uint8_t>(word >> 24);
+    if ((opcode != uint8_t(OTR_G_REGBLENDEDTEX) && opcode != uint8_t(OTR_G_PUSH_SHADER)) ||
+        word == (uintptr_t(opcode) << 24)) {
+        return false;
+    }
+    // Dec 31 grotto dump: the caller's R14 was w0 >> 24 =
+    // 0x800000003f, with w1 = 0x80000000. Do not consume another
+    // arbitrary data word as the blend payload or follow more fake opcodes.
+    static unsigned reports = 0;
+    if (reports < 16) {
+        ++reports;
+        const auto& path = g_exec_stack.gfx_path;
+        const auto* caller = path.empty() ? nullptr : path.back();
+        SPDLOG_ERROR("Malformed resource command w0=0x{:x} w1=0x{:x} at {}; caller={}; depth={}; returning from DL",
+                     word, (*cmd0)->words.w1, static_cast<void*>(*cmd0), static_cast<const void*>(caller),
+                     g_exec_stack.cmd_stack.size());
+    }
+    gfx->mTriangleState.valid = false;
+    gfx->mIndexedVertexMask = 0;
+    gfx_end_dl_handler_common(gfx, cmd0);
+    return true;
+}
+
 static void gfx_step(Interpreter* gfx) {
     auto& cmd = g_exec_stack.currCmd();
     auto cmd0 = cmd;
@@ -6729,6 +7824,9 @@ static void gfx_step(Interpreter* gfx) {
         return;
         // Instead of having a handler for each ucode for switching ucode, just check for it early and return.
     }
+
+    if (RejectMalformedResourceCommand(gfx, &cmd))
+        return;
 
     if (otrHandlers.contains(opcode)) {
         // OTR filepath handlers expect w1 to be a valid string pointer.
@@ -6777,10 +7875,28 @@ static void gfx_step(Interpreter* gfx) {
 }
 
 void Interpreter::SpReset() {
+    mFieldSkyMoon.Record(false, false);
+    mWaterSky = {};
+    mRoomHaze = false;
+    mDynamicRain.ClearLamps();
+    mFieldGrass.ResetScope();
+    mFieldWater.Reset();
+    mFieldWetness.Reset();
+    mFieldFog.FrameReset();
+    mFieldProbe.Start();
     mTriangleState.valid = false;
     mIndexedVertexMask = 0;
     mTriangleStateReuseAllowed = false;
     mModelOpacity.clear();
+    mModelTint.clear();
+    mHydromancerMode = 0;
+    mPendingFormFrame = {};
+    mFormFrame = {};
+    mSpiritualStoneCaustics = false;
+    mMedallionEyeStream=0;
+    mMedallionEyeCapture={};
+    mMedallionEyeRead=mMedallionEyeWrite=0;
+    RestoreShadowTextures(*mRdp);
     mRdp->toon = false;
     mRdp->toon_shadow = false;
     mRsp->toon_key_valid = false;
@@ -6815,6 +7931,7 @@ void Interpreter::GetDimensions(uint32_t* width, uint32_t* height, int32_t* posX
 
 void Interpreter::Init(class GfxWindowBackend* wapi, class GfxRenderingAPI* rapi, const char* game_name,
                        bool start_in_fullscreen, uint32_t width, uint32_t height, uint32_t posX, uint32_t posY) {
+    MedallionField::Preload();
     mWapi = wapi;
     mRapi = rapi;
     mWapi->Init(game_name, rapi->GetName(), start_in_fullscreen, width, height, posX, posY);
@@ -7131,6 +8248,23 @@ void Interpreter::EndFrame() {
     mWapi->SwapBuffersBegin();
     mRapi->FinishRender();
     mWapi->SwapBuffersEnd();
+    auto& test = mFieldProbe;
+    if ((test.mode || test.previous) &&
+        test.Finish(RenderCostNow(), mCurDimensions.width, mCurDimensions.height, mMsaaLevel)) {
+        SPDLOG_INFO("[FieldPerf] {} {}x{} msaa={} density={} distance={} water={} frames={} "
+                    "scene={} grass_drawn={} water_drawn={} fps={:.2f} median_ms={:.3f} p95_ms={:.3f}",
+                    mRapi->GetName(), test.width, test.height, test.samples, (test.mode >> 2) & 3,
+                    (test.mode >> 4) & 31, test.mode & 3, test.Window, test.mode >> 16, test.grassFrames, test.waterFrames,
+                    test.fps, test.median, test.p95);
+        SPDLOG_INFO("[FieldPerf CPU/submit] wet_enabled={} grass_ms={:.3f} grass_tris={:.1f} "
+                    "water_ms={:.3f} water_calls={:.1f} wet_ms={:.3f} wet_calls={:.1f} wet_tris={:.1f}",
+                    bool(test.mode & 1024u), test.CpuMS(0), test.Triangles(0), test.CpuMS(1), test.Calls(1),
+                    test.CpuMS(2), test.Calls(2), test.Triangles(2));
+        SPDLOG_INFO("[FieldPerf CPU/submit] fog_ms={:.3f} fog_calls={:.1f} rain_ms={:.3f} "
+                    "rain_tris={:.1f} lens_runoff_ms={:.3f} lens_runoff_tris={:.1f}",
+                    test.CpuMS(3), test.Calls(3), test.CpuMS(4), test.Triangles(4),
+                    test.CpuMS(5), test.Triangles(5));
+    }
 }
 
 void gfx_set_target_ucode(UcodeHandlers ucode) {
@@ -7274,6 +8408,27 @@ int32_t gfx_check_image_signature(const char* imgData) {
     if (i > 0x0000FFFFFFFFFFFFull) {
         return 0;
     }
+    // A raw N64 KSEG address is not a host C string. The grotto-return
+    // crash passed 0x80000000 to strncmp from G_REGBLENDEDTEX.
+    // Keep legitimately mapped low module addresses on 64-bit hosts.
+    if (i >= 0x80000000ull && i <= 0xFFFFFFFFull) {
+#ifdef _WIN32
+        MEMORY_BASIC_INFORMATION info{};
+        if (!VirtualQuery(imgData, &info, sizeof(info)) || info.State != MEM_COMMIT ||
+            (info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) ||
+            !(info.Protect & (PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                              PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) ||
+            i - reinterpret_cast<uintptr_t>(info.BaseAddress) > info.RegionSize ||
+            info.RegionSize - (i - reinterpret_cast<uintptr_t>(info.BaseAddress)) < 7) {
+            return 0;
+        }
+#else
+        Dl_info info{};
+        if (!dladdr(imgData, &info)) {
+            return 0;
+        }
+#endif
+    }
 #endif
 
     return ActiveResMgr()->OtrSignatureCheck(imgData);
@@ -7345,6 +8500,33 @@ void gfx_cc_get_features(uint64_t shader_id0, uint64_t shader_id1, struct CCFeat
     cc_features->opt_prim_depth = (shader_id1 & SHADER_OPT(PRIM_DEPTH)) != 0;
     cc_features->opt_toon = (shader_id1 & SHADER_OPT(TOON)) != 0; // SOH [Enhancement] toon lighting
     cc_features->opt_model_opacity = (shader_id1 & SHADER_OPT(MODEL_OPACITY)) != 0;
+    cc_features->opt_shadow_eye = (shader_id1 & SHADER_OPT(SHADOW_EYE)) != 0;
+    cc_features->opt_shadow_iris_alpha = (shader_id1 & SHADER_OPT(SHADOW_IRIS_ALPHA)) != 0;
+    cc_features->opt_shadow_eye_aperture = (shader_id1 & SHADER_OPT(SHADOW_EYE_APERTURE)) != 0;
+    cc_features->opt_shadow_surface = (shader_id1 & SHADER_OPT(SHADOW_SURFACE)) != 0;
+    cc_features->opt_shadow_hair = (shader_id1 & SHADER_OPT(SHADOW_HAIR)) != 0;
+    cc_features->opt_shadow_hair_mask = (shader_id1 & SHADER_OPT(SHADOW_HAIR_MASK)) != 0;
+    cc_features->opt_shadow_eye_cutout = (shader_id1 & SHADER_OPT(SHADOW_EYE_CUTOUT)) != 0;
+    cc_features->opt_hydromancer = (shader_id1 & SHADER_OPT(HYDROMANCER)) != 0;
+    cc_features->opt_hydromancer_eye = (shader_id1 & SHADER_OPT(HYDROMANCER_EYE)) != 0;
+    cc_features->opt_luminary = (shader_id1 & SHADER_OPT(LUMINARY)) != 0;
+    cc_features->opt_luminary_eye = (shader_id1 & SHADER_OPT(LUMINARY_EYE)) != 0;
+    cc_features->opt_soulweaver = (shader_id1 & SHADER_OPT(SOULWEAVER)) != 0;
+    cc_features->opt_soulweaver_echo = (shader_id1 & SHADER_OPT(SOULWEAVER_ECHO)) != 0;
+    cc_features->opt_soulweaver_eye = (shader_id1 & SHADER_OPT(SOULWEAVER_EYE)) != 0;
+    cc_features->opt_zephyr = (shader_id1 & SHADER_OPT(ZEPHYR)) != 0;
+    cc_features->opt_zephyr_eye = (shader_id1 & SHADER_OPT(ZEPHYR_EYE)) != 0;
+    cc_features->opt_nightstalker = (shader_id1 & SHADER_OPT(NIGHTSTALKER)) != 0;
+    cc_features->opt_nightstalker_eye = (shader_id1 & SHADER_OPT(NIGHTSTALKER_EYE)) != 0;
+    cc_features->opt_nightstalker_hair = (shader_id1 & SHADER_OPT(NIGHTSTALKER_HAIR)) != 0;
+    cc_features->opt_nightstalker_hair_mask = (shader_id1 & SHADER_OPT(NIGHTSTALKER_HAIR_MASK)) != 0;
+    cc_features->opt_nightstalker_veil = (shader_id1 & SHADER_OPT(NIGHTSTALKER_VEIL)) != 0;
+    cc_features->opt_nightstalker_blink = (shader_id1 & SHADER_OPT(NIGHTSTALKER_BLINK)) != 0;
+    cc_features->opt_pyreborn = (shader_id1 & SHADER_OPT(PYREBORN)) != 0;
+    cc_features->opt_pyreborn_eye = (shader_id1 & SHADER_OPT(PYREBORN_EYE)) != 0;
+    cc_features->opt_pyreborn_hair = (shader_id1 & SHADER_OPT(PYREBORN_HAIR)) != 0;
+    cc_features->opt_pyreborn_hair_mask = (shader_id1 & SHADER_OPT(PYREBORN_HAIR_MASK)) != 0;
+    cc_features->opt_spiritual_caustic = (shader_id1 & SHADER_OPT(SPIRITUAL_CAUSTIC)) != 0;
 
     cc_features->clamp[0][0] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_S);
     cc_features->clamp[0][1] = shader_id1 & SHADER_OPT(TEXEL0_CLAMP_T);

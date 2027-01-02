@@ -5,6 +5,8 @@
  */
 
 #include "z_bg_dblue_waterfall.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
+#include "2s2h/Enhancements/Audio/MMWeather.h"
 #include "objects/object_dblue_object/object_dblue_object.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED)
@@ -603,7 +605,13 @@ void BgDblueWaterfall_Draw(Actor* thisx, PlayState* play) {
         AnimatedMat_Draw(play, this->unk_190);
 
         gDPSetPrimColor(POLY_XLU_DISP++, 0, 0x8A, 255, 255, 255, sp38);
+        // In-progress transformation fades remain entirely native.
+        const int waterfall = this->unk_19E == 255 && !this->unk_19F && !this->unk_1A0 &&
+                              !MMWeather_IsWinterWater(play) &&
+                              MMFieldSurface_BeginActor(play, &POLY_XLU_DISP, FIELD_SURFACE_FALL);
         gSPDisplayList(POLY_XLU_DISP++, gGreatBayTempleObjectWaterfallDL);
+        if (waterfall)
+            MMFieldWater_End(&POLY_XLU_DISP);
     }
 
     if (this->unk_19F > 0) {
@@ -617,7 +625,10 @@ void BgDblueWaterfall_Draw(Actor* thisx, PlayState* play) {
             gSPSegment(POLY_OPA_DISP++, 0x09, D_801AEFA0);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0x9B, 255, 255, 255, 255);
             MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, play->state.gfxCtx);
+            const int iceMaterial = MMFieldSurface_BeginActor(play, &POLY_OPA_DISP, FIELD_SURFACE_ICE);
             gSPDisplayList(POLY_OPA_DISP++, gGreatBayTempleObjectIceStalactiteDL);
+            if (iceMaterial)
+                MMFieldWater_End(&POLY_OPA_DISP);
         }
 
         gDPSetPrimColor(POLY_XLU_DISP++, 0, 0xFF, 255, 255, 255, this->unk_19F);
@@ -626,7 +637,11 @@ void BgDblueWaterfall_Draw(Actor* thisx, PlayState* play) {
 
     if (this->unk_1A0 > 0) {
         gDPSetPrimColor(POLY_XLU_DISP++, 0, 0xFF, 255, 255, 255, this->unk_1A0);
+        const int iceMaterial =
+            this->unk_1A0 == 255 && MMFieldSurface_BeginActor(play, &POLY_XLU_DISP, FIELD_SURFACE_ICE);
         gSPDisplayList(POLY_XLU_DISP++, gGreatBayTempleObjectFrozenWaterfallDL);
+        if (iceMaterial)
+            MMFieldWater_End(&POLY_XLU_DISP);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);

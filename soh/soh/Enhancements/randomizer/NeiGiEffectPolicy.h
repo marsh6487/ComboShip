@@ -624,6 +624,57 @@ inline Mesh SampleOrb(Kind kind, const Basis& camera = {}) {
         }
     return m;
 }
+// Bounded vertex-color retarget of the approved volatile-core study. The
+// original casing/texture resources retain their paths and the picker colors
+// remain inputs. Phase changes the plasma rather than allocating a new texture.
+inline uint32_t VolatileMix(uint32_t a, uint32_t b, float blend) {
+    uint32_t result = 0;
+    for (int shift : { 16, 8, 0 })
+        result |= uint32_t(((a >> shift) & 255) * (1.f - blend) + ((b >> shift) & 255) * blend + .5f) << shift;
+    return result;
+}
+inline void VolatileCore(Mesh& m, const Basis& camera, float t, uint32_t edge, uint32_t hot, int profile,
+                         float radius = 16.4f) {
+    constexpr int rings = 7, sectors = 22;
+    const bool dark = profile == 5;
+    const uint32_t base = dark ? 0x030406 : VolatileMix(0x070916, edge, .38f);
+    auto vertex = [&](int ring, int j) {
+        const float angle = Tau * (j % sectors) / sectors;
+        const float lat = ring * Tau * .25f / rings;
+        const float x = std::sin(lat) * std::cos(angle), y = std::sin(lat) * std::sin(angle);
+        const float z = std::cos(lat);
+        const float a = profile == 0   ? 9 * y + 3 * x + t * 3
+                        : profile == 1 ? 7 * angle + 6 * y - t * 2
+                        : profile == 2 ? 8 * x - 7 * y + 2 * std::sin(z * 11 + t) + t * 2
+                        : profile == 3 ? 8 * y + 5 * z + t * 2
+                        : profile == 4 ? 9 * x + 6 * z - t * 2
+                                       : 9 * x + 6 * y + t * 2;
+        const float wave = std::sin(a + 1.8f * std::sin(8 * z + 5 * x - t) + .9f * std::sin(16 * y + 8 * x + t * 3));
+        const float filament = std::pow(std::fmax(0.f, 1.f - std::abs(wave)), 6.f);
+        const float pulse = .65f + .35f * std::sin(t * 3 + profile);
+        const float fresnel = std::pow(1.f - z, 2.4f);
+        uint32_t color = VolatileMix(base, dark ? 0x85140A : edge,
+                                     (dark ? .08f : .32f) * (wave + 1) * .5f + filament * (dark ? .16f : .43f));
+        color = VolatileMix(color, dark ? 0x25282E : hot, filament * pulse * (dark ? .24f : .68f));
+        color = VolatileMix(color, 0xAEC6DF, fresnel * .49f);
+        const float highlight = std::pow(std::fmax(0.f, x * -.32f + y * .41f + z * .85f), 22.f);
+        color = VolatileMix(color, 0xFFFFFF, highlight * .78f);
+        return EffectVertex{ Plane(camera, radius * x, radius * y, radius * z), color, 255 };
+    };
+    // Evaluate each ring sample once; no per-vertex heap allocations or repeat
+    // trigonometry at shared triangle corners.
+    std::array<EffectVertex, (rings + 1) * sectors> vertices{};
+    for (int ring = 0; ring <= rings; ++ring)
+        for (int j = 0; j < sectors; ++j)
+            vertices[ring * sectors + j] = vertex(ring, j);
+    auto at = [&](int r, int j) { return vertices[r * sectors + j % sectors]; };
+    for (int ring = 0; ring < rings; ++ring)
+        for (int j = 0; j < sectors; ++j) {
+            m.Tri(at(ring, j), at(ring + 1, j), at(ring + 1, j + 1));
+            if (ring)
+                m.Tri(at(ring, j), at(ring + 1, j + 1), at(ring, j + 1));
+        }
+}
 inline Mesh SampleEnergy(Kind kind, uint32_t frame, const Basis& camera = {}) {
     Mesh m;
     const float t = Time(frame);
@@ -663,10 +714,11 @@ inline Mesh SampleEnergy(Kind kind, uint32_t frame, const Basis& camera = {}) {
         Star(m, camera.forward * 10, 16 + 3 * std::sin(t * 4), t * .5f, 0xFFF5A3, camera);
     } else if (IsSpell(kind)) {
         const bool dark = kind == Kind::Demise, jagged = kind == Kind::Zonai || dark;
-        const uint32_t edge = dark ? 0xAEBBCB : color, hot = dark ? 0xE6E6EB : 0xFFF0FF;
+        const uint32_t edge = dark ? 0x7F1C12 : color, hot = dark ? 0xAEBBCB : 0xFFF0FF;
+        VolatileCore(m, camera, t, edge, hot, kind == Kind::Hylia ? 3 : kind == Kind::Zonai ? 4 : 5, 16.7f);
         for (int ring = 0; ring < 3; ++ring) {
             auto p = [&](int j) {
-                float a = Tau * .68f * j / 16 + t * (ring % 2 ? -2 : 3) + ring * 2.1f;
+                float a = Tau * .68f * j / 8 + t * (ring % 2 ? -2 : 3) + ring * 2.1f;
                 float r = 15.1f + (jagged ? .7f * std::sin(j * 2.8f + t * 9) : .25f * std::sin(a * 3 + t));
                 if (ring == 0)
                     return Point{ r * std::cos(a), r * .4f * std::sin(a), r * .92f * std::sin(a) };
@@ -674,12 +726,12 @@ inline Mesh SampleEnergy(Kind kind, uint32_t frame, const Basis& camera = {}) {
                     return Point{ r * .45f * std::sin(a), r * std::cos(a), r * .9f * std::sin(a) };
                 return Point{ r * .7f * std::cos(a), r * .7f * std::cos(a), r * std::sin(a) };
             };
-            for (int j = 0; j < 16; ++j) {
-                float trail = .3f + .7f * j / 15;
-                Band(m, p(j), p(j + 1), (dark ? 2.f : 2.7f) * trail, edge, hot, camera,
-                     static_cast<uint8_t>(90 + 150 * trail));
+            for (int j = 0; j < 8; ++j) {
+                float trail = .3f + .7f * j / 7;
+                Band(m, p(j), p(j + 1), (dark ? .65f : 1.25f) * trail, edge, hot, camera,
+                     static_cast<uint8_t>(55 + 120 * trail));
             }
-            Star(m, p(16), 1.8f, t * 2, edge, camera);
+            Star(m, p(8), 1.8f, t * 2, edge, camera);
         }
         // A wandering discharge reaches into the tips without crossing the shell.
         auto surge = [&](int j) {

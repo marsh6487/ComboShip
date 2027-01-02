@@ -17,6 +17,7 @@ static int collisionCount=0;
 static void Collision(PlayState*, CollisionCheckContext*, Collider*, Collider*) { ++collisionCount; }
 static void Update(Actor*,PlayState*) {}
 static void (*sACVsFuncs[4][4])(PlayState*, CollisionCheckContext*, Collider*, Collider*) = {{Collision}};
+#include "../../fixtures/medallion_collision_inactive.h"
 #include "collision.inc"
 static int spawnReachesAllocation=0;
 #include "spawn.inc"

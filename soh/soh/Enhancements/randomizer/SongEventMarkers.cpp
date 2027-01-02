@@ -34,6 +34,18 @@ bool IsEnabled() {
     return IS_RANDO && Randomizer_GetSettingValue(RSK_SHUFFLE_SONG_EVENTS);
 }
 
+bool RoomReady(const PlayState* play) {
+    return play->roomCtx.curRoom.num >= 0;
+}
+
+bool AllowsWorldMarkerMessage(const PlayState* play) {
+    return play->msgCtx.msgMode == MSGMODE_NONE;
+}
+
+bool IsEntranceWalk(const PlayState*, const Player*) {
+    return false;
+}
+
 bool IsMirrored() {
     return CVarGetInteger("gEnhancements.MirroredWorld", 0) != 0;
 }
@@ -64,6 +76,18 @@ static bool IsEnabled() {
 
 static std::string DestinationLabel(int32_t source) {
     return EntranceTracker::DiscoveredShuffledEntranceDestination(source);
+}
+
+static bool IsShopSceneRevealing(const PlayState*, const Player*) {
+    return false;
+}
+
+static bool IsShopDoorway(int32_t) {
+    return false;
+}
+
+static int32_t ArrivalShopDoorway(const PlayState*, const Player*) {
+    return -1;
 }
 } // namespace EntranceMarkerHost
 

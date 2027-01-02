@@ -217,18 +217,17 @@ void Lights_BindAll(Lights* lights, LightNode* listHead, Vec3f* refPos, PlayStat
         Lights_BindPointWithReference,
     };
 
-    if (listHead != NULL) {
-        if ((refPos == NULL) && (lights->enablePosLights == 1)) {
-            do {
-                sBindFuncs[listHead->info->type](lights, &listHead->info->params, play);
-                listHead = listHead->next;
-            } while (listHead != NULL);
+    // Once all hardware slots are assigned, even a visible point light
+    // cannot bind. Avoid projecting every remaining light for each actor.
+    const s32 positional = (refPos == NULL) && (lights->enablePosLights == 1);
+    while (listHead != NULL && lights->numLights < ARRAY_COUNT(lights->l.l)) {
+        LightInfo* info = listHead->info;
+        if (positional) {
+            sBindFuncs[info->type](lights, &info->params, play);
         } else {
-            do {
-                sBindFuncsLegacy[listHead->info->type](lights, &listHead->info->params, refPos);
-                listHead = listHead->next;
-            } while (listHead != NULL);
+            sBindFuncsLegacy[info->type](lights, &info->params, refPos);
         }
+        listHead = listHead->next;
     }
 }
 

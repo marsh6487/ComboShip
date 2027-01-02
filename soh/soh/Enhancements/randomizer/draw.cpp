@@ -413,6 +413,9 @@ extern "C" void Randomizer_DrawKeyRing(PlayState* play, GetItemEntry* getItemEnt
 }
 
 extern "C" void Randomizer_DrawDoubleDefense(PlayState* play, GetItemEntry* getItemEntry) {
+    uint8_t color[4];
+    const int shimmer = OOT_SampleDoubleDefenseGiColor(color, false);
+
     OPEN_DISPS(play->state.gfxCtx);
 
     Gfx_SetupDL_25Xlu(play->state.gfxCtx);
@@ -426,14 +429,15 @@ extern "C" void Randomizer_DrawDoubleDefense(PlayState* play, GetItemEntry* getI
 
     gSPDisplayList(POLY_XLU_DISP++, (Gfx*)gGiHeartBorderDL);
 
+    // Give the Double Defense container its own swatch on both stock and Alt models.
+    gDPSetGrayscaleColor(POLY_XLU_DISP++, color[0], color[1], color[2], 255);
+    gSPGrayscale(POLY_XLU_DISP++, true);
+    gSPDisplayList(POLY_XLU_DISP++, (Gfx*)gGiHeartContainerDL);
     gSPGrayscale(POLY_XLU_DISP++, false);
-
-    POLY_XLU_DISP = GetItem_DrawDListWithCosmetics(POLY_XLU_DISP, gGiHeartContainerDL, GID_HEART_CONTAINER);
 
     CLOSE_DISPS(play->state.gfxCtx);
 
-    uint8_t color[4];
-    if (OOT_DoubleDefenseShimmerColor(color, false))
+    if (shimmer == CW_ITEM_SHIMMER_TINTED)
         NeiGi_DrawTintedShimmerOverlay(play, color, NULL);
 }
 

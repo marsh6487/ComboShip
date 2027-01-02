@@ -1122,7 +1122,7 @@ inline void MM_DrawForeignGrayscaleXlu(const ComboForeignDrawInfoOOT* info) {
     CLOSE_DISPS(gfxCtx);
 }
 
-// Double Defense: grayscale-white heart border dl0, then the plain container dl1 (both XLU).
+// Double Defense: white heart border dl0, then tinted container dl1 (both XLU).
 inline void MM_DrawForeignDoubleDefense(const ComboForeignDrawInfoOOT* info) {
     GraphicsContext* gfxCtx = gPlayState->state.gfxCtx;
     OPEN_DISPS(gfxCtx);
@@ -1132,8 +1132,11 @@ inline void MM_DrawForeignDoubleDefense(const ComboForeignDrawInfoOOT* info) {
     gDPSetGrayscaleColor(POLY_XLU_DISP++, 255, 255, 255, 255);
     gSPGrayscale(POLY_XLU_DISP++, true);
     gSPDisplayList(POLY_XLU_DISP++, (Gfx*)info->dls[0]);
-    gSPGrayscale(POLY_XLU_DISP++, false);
+    const auto* color = info->itemShimmerColor;
+    gDPSetGrayscaleColor(POLY_XLU_DISP++, color[0], color[1], color[2], 255);
+    gSPGrayscale(POLY_XLU_DISP++, true);
     gSPDisplayList(POLY_XLU_DISP++, (Gfx*)info->dls[1]);
+    gSPGrayscale(POLY_XLU_DISP++, false);
     CLOSE_DISPS(gfxCtx);
 }
 

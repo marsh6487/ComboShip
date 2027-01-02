@@ -10,6 +10,8 @@
 #include <mutex>
 #include <thread>
 
+#include "../../combo/gameplay/banjo/BanjoSfx.h"
+
 using s16 = int16_t;
 using u8 = uint8_t;
 using u32 = uint32_t;
@@ -25,7 +27,7 @@ static struct {
 static std::atomic<bool> gFscAudioMuted{false};
 static std::atomic<int> buffered{0};
 static unsigned synthUpdates, synthFrames, batches, weatherCalls, midnaCalls,
-    midnaResets, emoteCalls;
+    midnaResets, banjoCalls, banjoResets, emoteCalls;
 static int desired = 4096;
 
 static int AudioPlayer_Buffered() { return buffered; }
@@ -53,12 +55,30 @@ static void MMMidnaAudio_Mix(s16 *buffer, size_t frames) {
 static void MMMidnaAudio_Reset() { ++midnaResets; }
 [[maybe_unused]] static void MMOptionalSfx_Mix(s16 *, size_t) {}
 [[maybe_unused]] static void MMOptionalSfx_Reset() {}
+static float CVarGetFloat(const char *key, float fallback) {
+  if (std::strcmp(key, "gSettings.Audio.MasterVolume") == 0) {
+    assert(fallback == 0.4f);
+    return 0.5f;
+  }
+  assert(std::strcmp(key, "gSettings.Audio.SoundEffectsVolume") == 0 &&
+         fallback == 1.0f);
+  return 0.5f;
+}
+void BanjoSfx_Mix(s16 *buffer, size_t frames, float gain) {
+  assert(gain == 0.25f);
+  for (size_t i = 0; i < frames * 2; ++i) {
+    assert(buffer[i] == 1500);
+    buffer[i] += 100;
+  }
+  ++banjoCalls;
+}
+void BanjoSfx_Reset() { ++banjoResets; }
 [[maybe_unused]] static void PickupSfx_Mix(s16 *, size_t) {}
 [[maybe_unused]] static void PickupSfx_Reset() {}
 #if TEST_AUDIO_WORKER_EMOTES
 static void ComboEmotes_MixAudio(s16 *buffer, size_t frames) {
   for (size_t i = 0; i < frames * 2; ++i) {
-    assert(buffer[i] == 1500);
+    assert(buffer[i] == 1600);
     buffer[i] += 400;
   }
   ++emoteCalls;
@@ -67,9 +87,10 @@ static void ComboEmotes_MixAudio(s16 *buffer, size_t frames) {
 static void AudioPlayer_Play(const u8 *buffer, size_t bytes) {
   const auto *pcm = reinterpret_cast<const s16 *>(buffer);
   assert(weatherCalls == batches + 1 && midnaCalls == batches + 1);
+  assert(banjoCalls == batches + 1 && banjoResets == midnaResets);
   assert(emoteCalls == (TEST_AUDIO_WORKER_EMOTES ? batches + 1 : 0));
   for (size_t i = 0; i < bytes / sizeof(s16); ++i) {
-    assert(pcm[i] == (gFscAudioMuted ? 0 : (TEST_AUDIO_WORKER_EMOTES ? 1900 : 1500)));
+    assert(pcm[i] == (gFscAudioMuted ? 0 : (TEST_AUDIO_WORKER_EMOTES ? 2000 : 1600)));
   }
   buffered += bytes / (sizeof(s16) * 2);
   assert(buffered <= desired);
@@ -94,7 +115,7 @@ static void start() {
   audio.processing = false;
   buffered = 0;
   synthUpdates = synthFrames = batches = weatherCalls = midnaCalls =
-      midnaResets = emoteCalls = 0;
+      midnaResets = banjoCalls = banjoResets = emoteCalls = 0;
   audio.thread = std::thread(OTRAudio_Thread);
 }
 static void stop() {
@@ -175,7 +196,7 @@ int main(int argc, char **argv) {
     assert(awaitRefill());
     {
       std::lock_guard<std::mutex> lock(audio.mutex);
-      assert(midnaResets != 0);
+      assert(midnaResets != 0 && banjoResets == midnaResets);
       gFscAudioMuted = false;
       buffered = 0;
     }

@@ -126,6 +126,27 @@ class State {
     }
 };
 
+// This is a translucent, depth-tested billboard. A plane through the
+// player's center can cut the jaw, neck and clothing into two brightness
+// regions. Move the entire plane behind the silhouette along the camera
+// rays. Scaling about the eye preserves the projected footprint and UVs.
+inline Frame BehindPlayer(Frame frame, Vec3 eye) {
+    if (!frame.visible || !Finite(eye.x) || !Finite(eye.y) || !Finite(eye.z))
+        return frame;
+    const float dx = frame.origin.x - eye.x, dz = frame.origin.z - eye.z;
+    const float distance = std::hypot(dx, dz);
+    if (!Finite(distance) || distance < 0.01f)
+        return frame;
+    const float extra = std::min(0.5f, 0.40f * frame.bottomWidth / distance);
+    frame.origin.x += dx * extra;
+    frame.origin.y += (frame.origin.y - eye.y) * extra;
+    frame.origin.z += dz * extra;
+    frame.height *= 1.f + extra;
+    frame.bottomWidth *= 1.f + extra;
+    frame.topWidth *= 1.f + extra;
+    return frame;
+}
+
 struct Vertex {
     Vec3 position; // Local to the world-position origin; never inherits the GI model matrix.
     int16_t s = 0, t = 0;

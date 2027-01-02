@@ -42,5 +42,6 @@ typedef struct EnMThunder {
 // Sword clones each supply their own hand matrix.
 void EnMThunder_DrawChargeGlow(EnMThunder* thunder, PlayState* play, MtxF* handMtx);
 void FourSwordClone_DrawChargeGlowAll(EnMThunder* thunder, PlayState* play);
+s32 EnMThunder_TrySpawnOptionalBeam(PlayState* play, Player* player);
 
 #endif

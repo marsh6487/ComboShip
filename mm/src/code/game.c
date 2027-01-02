@@ -1,4 +1,5 @@
 #include "global.h"
+#include "../../../combo/gameplay/banjo/BanjoMask.h"
 #include "gui/UiVisibility.h"
 #include "ui_visibility.h"
 #include "audiomgr.h"
@@ -169,7 +170,7 @@ static void GameState_UpdateUiVisibility(GameState* gameState) {
         play->transitionTrigger != TRANS_TRIGGER_OFF || play->transitionMode != TRANS_MODE_OFF ||
         play->actorCtx.freezeFlashTimer != 0 || player->actor.freezeTimer != 0 ||
         gSaveContext.save.saveInfo.playerData.health <= 0 || (player->stateFlags1 & PLAYER_STATE1_20) ||
-        Play_InCsMode(play)) {
+        Play_InCsMode(play) || BanjoMask_IsEquipped(play, player)) {
         return;
     }
 

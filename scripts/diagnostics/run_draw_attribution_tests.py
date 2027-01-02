@@ -54,6 +54,11 @@ void GlobalOutdoorRain_RecordDraw(PlayState* p, int underwater, int snow, float 
 int32_t GlobalOutdoorRain_GetRenderColor(u8* r,u8* g,u8* b) { return 0; }
 f32 Rand_ZeroOne(void) { rngCalls++; return 0.5f; }
 f32 func_800746DC(void) { rngCalls++; return 0.25f; }
+// This attribution fixture deliberately uses the native rain path.
+static int DynamicRain_Pack(PlayState* p, int scene, View* view, Gfx** cursor, unsigned density,
+                            float wx, float wz, unsigned strike) { return 0; }
+static void DynamicRain_Cover(Gfx** cursor) { assert(0 && "native path has no roof packet"); }
+u16 OotStormLight(const PlayState* p) { return 0; }
 #include "rain_draw.inc"
 static int children, displayLists;
 void FrameInterpolation_RecordOpenChild(const void* a, int b) { children++; }

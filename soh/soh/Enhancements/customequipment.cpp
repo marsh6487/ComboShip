@@ -281,7 +281,10 @@ static bool IsScalingAdultItemAsChild() {
            CVarGetInteger(CVAR_ENHANCEMENT("ScaleAdultEquipmentAsChild"), 0) && !LINK_IS_ADULT;
 }
 
-extern "C" Gfx* CustomEquipment_GetTimePedestalSwordDL(void) {
+extern "C" Gfx* CustomEquipment_GetTimePedestalSwordDL(Vec3f* plantedAxis) {
+    if (plantedAxis != nullptr) {
+        *plantedAxis = {};
+    }
     Gfx* sword = PakLoader_GetTimePedestalSwordDL();
     if (sword != nullptr) {
         return sword;
@@ -289,7 +292,20 @@ extern "C" Gfx* CustomEquipment_GetTimePedestalSwordDL(void) {
     if (!CVarGetInteger(CVAR_SETTING("AltAssets"), 1) || TransformMasks_IsTransformedAny()) {
         return nullptr;
     }
-    return LoadCustomGfx(gCustomMasterSwordDL);
+    sword = LoadCustomGfx(gCustomMasterSwordDL);
+    if (sword != nullptr && plantedAxis != nullptr) {
+        // Din's raw adult grip and blade share the line (x, 271, 13). Only
+        // recognize the direct alias, optionally prefixed with its OTR marker.
+        // A seasonal matrix, another model or a PAK can have a different pivot.
+        const size_t count = ResourceGetSizeByName(gCustomMasterSwordDL) / sizeof(Gfx);
+        const size_t first = count >= 2 && ((u32)sword[0].words.w0 >> 24) == G_MARKER ? 2 : 0;
+        if (count == first + 3 && ((u32)sword[first].words.w0 >> 24) == G_DL_OTR_HASH &&
+            ((u32)sword[first + 2].words.w0 >> 24) == G_ENDDL &&
+            SwordAura_ResourceModel(gCustomMasterSwordDL, sword, count) == SWORD_AURA_DIN_ADULT) {
+            *plantedAxis = { 0.0f, 271.0f, 13.0f };
+        }
+    }
+    return sword;
 }
 
 static void BuildTimePedestalHandItemDL(PlayState* play, Gfx** dList, Gfx* hand, Gfx* sword) {
@@ -322,7 +338,7 @@ static void BuildTimePedestalHandItemDL(PlayState* play, Gfx** dList, Gfx* hand,
 }
 
 extern "C" s32 CustomEquipment_OverrideMasterSwordHand(PlayState* play, Gfx** dList) {
-    Gfx* sword = CustomEquipment_GetTimePedestalSwordDL();
+    Gfx* sword = CustomEquipment_GetTimePedestalSwordDL(nullptr);
     if (sword == nullptr) {
         return false;
     }

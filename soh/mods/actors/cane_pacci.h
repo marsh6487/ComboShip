@@ -113,7 +113,7 @@
 // L + R + A eats the structure you are holding and keeps it; holding the cane's C button
 // spends magic to build it again wherever you are standing. One slot.
 #define PACCI_UH_SUMMON_COST 48
-#define PACCI_UH_SUMMON_HOLD 20 // frames of held C before the recall fires
+#define PACCI_UH_SUMMON_HOLD 20 // frames to hold the cane binding before recall
 // Height above Link's feet the rebuilt structure appears at, so it does not
 // materialise inside the floor before the carry has taken it.
 #define PACCI_UH_SUMMON_RISE 40.0f
@@ -226,7 +226,7 @@ u8 Pacci_UltrahandArmed(void);
 // A dedicated input mode entered with C. While it is active it owns A, B and the
 // D-pad, so none of those mean what they normally would.
 u8 Pacci_UltrahandModeActive(void);
-void Pacci_UltrahandModeEnter(PlayState* play, Player* player);
+void Pacci_UltrahandModeEnter(PlayState* play, Player* player, u16 caneButtons);
 void Pacci_UltrahandModeExit(PlayState* play);
 /** One frame of the mode. Returns 1 while it owns the input. */
 u8 Pacci_UltrahandModeUpdate(PlayState* play, Player* player);
@@ -346,10 +346,7 @@ void Pacci_DropUltrahand(void);
  * (see Pacci_DropUltrahand) — this is for resetting the whole subsystem.
  */
 void Pacci_ReleaseAll(PlayState* play);
-/**
- * End a hold the player did not choose to end: a scene change, a hit, or a void-out. Every frame,
- * like the other ticks, because none of those three waits for the cane to be in hand.
- */
+/** Release outstanding Ultrahand objects before a scene transition. */
 void Pacci_UhAbortTick(PlayState* play);
 
 /** Drop pool entries whose actor died (scene unload, killed by something else). */

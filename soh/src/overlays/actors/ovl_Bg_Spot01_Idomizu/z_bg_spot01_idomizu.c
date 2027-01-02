@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_spot01_idomizu.h"
+#include "mods/scene_water.h"
 #include "mods/season_water_scroll.h"
 #include "objects/object_spot01_objects/object_spot01_objects.h"
 
@@ -95,7 +96,7 @@ void BgSpot01Idomizu_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexWaterScroll(play, 0, 127 - frames % 128, frames & 0x7F, 32, 32, 1, frames % 128, frames & 0x7F,
                                      32, 32, -1, 1, 1, 1));
 
-    gSPDisplayList(POLY_XLU_DISP++, gKakarikoWellWaterDL);
+    SceneWater_DrawSurface(play, gKakarikoWellWaterDL, false);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

@@ -1112,13 +1112,16 @@ ItemObtainability Randomizer::GetItemObtainabilityFromRandomizerGet(RandomizerGe
         case RG_PROGRESSIVE_MAGIC_METER:
         case RG_MAGIC_SINGLE:
         case RG_MAGIC_DOUBLE:
+            if (RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE)) {
+                const auto tier = gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel;
+                return tier < (randoGet == RG_MAGIC_SINGLE ? 1 : 2) ? CAN_OBTAIN : CANT_OBTAIN_ALREADY_HAVE;
+            }
             return infiniteUpgrades != RO_INF_UPGRADES_OFF
                        ? (Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MAGIC_METER) ? CANT_OBTAIN_ALREADY_HAVE
                                                                                     : CAN_OBTAIN)
                        : (gSaveContext.magicLevel < 2 ? CAN_OBTAIN : CANT_OBTAIN_ALREADY_HAVE);
         case RG_MAGIC_STAT_UPGRADE: {
-            uint8_t magicRequired = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE,
-                                                        RSK_MAGIC_STAT_UPGRADE_TOTAL, RSK_MAGIC_STAT_UPGRADE_REQUIRED);
+            uint8_t magicRequired = MagicStatRequired();
             return gSaveContext.ship.quest.data.randomizer.magicStatUpgrades < magicRequired ? CAN_OBTAIN
                                                                                              : CANT_OBTAIN_ALREADY_HAVE;
         }
@@ -2186,6 +2189,12 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
                 gSaveContext.isDoubleMagicAcquired = true;
             }
             gSaveContext.magicFillTarget = doubleMagic ? MAGIC_DOUBLE_METER : MAGIC_NORMAL_METER;
+            if (RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE)) {
+                const auto level = gSaveContext.ship.quest.data.randomizer.magicStatUpgrades;
+                gSaveContext.magicFillTarget =
+                    ComboRpgMagic_ComposeCapacity(level, MagicStatRequired(), MagicStatTotalCapacity(), nativeTier);
+                gSaveContext.isDoubleMagicAcquired = gSaveContext.magicFillTarget > MAGIC_NORMAL_METER;
+            }
             if (doubleMagic || RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE)) {
                 gSaveContext.magicLevel = 0;
             }
@@ -2984,20 +2993,16 @@ extern "C" u16 Randomizer_Item_Give(PlayState* play, GetItemEntry giEntry) {
             break;
         }
         case RG_MAGIC_STAT_UPGRADE: {
-            uint8_t required = StatUpgradeRequired(8, RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
-                                                   RSK_MAGIC_STAT_UPGRADE_REQUIRED);
+            uint8_t required = MagicStatRequired();
             uint8_t lvl = gSaveContext.ship.quest.data.randomizer.magicStatUpgrades;
-            bool adjustable = (bool)RAND_GET_OPTION(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE);
             if (lvl < required) {
                 ++lvl;
             }
             gSaveContext.ship.quest.data.randomizer.magicStatUpgrades = lvl;
-            gSaveContext.isMagicAcquired = true;
-            const int16_t fillCap = MagicStatCapacity(lvl, required, adjustable,
-                                                      gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
-            if (fillCap > MAGIC_NORMAL_METER) {
-                gSaveContext.isDoubleMagicAcquired = true;
-            }
+            const int16_t fillCap = ComboRpgMagic_ComposeCapacity(
+                lvl, required, MagicStatTotalCapacity(), gSaveContext.ship.quest.data.randomizer.comboNativeMagicLevel);
+            gSaveContext.isMagicAcquired = fillCap > 0;
+            gSaveContext.isDoubleMagicAcquired = fillCap > MAGIC_NORMAL_METER;
             gSaveContext.magicFillTarget = fillCap;
             gSaveContext.magicLevel = 0;
             Magic_Fill(play);

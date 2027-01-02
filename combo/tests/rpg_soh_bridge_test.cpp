@@ -1,4 +1,5 @@
 #include "rando/RpgStatsJson.h"
+#include "rando/RpgMagicConfig.h"
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -14,6 +15,8 @@
 #undef RANDO_ENUM_BEGIN
 #undef RANDO_ENUM_ITEM
 #undef RANDO_ENUM_END
+
+enum { RO_ITEM_POOL_PLENTIFUL, RO_ITEM_POOL_BALANCED, RO_ITEM_POOL_SCARCE, RO_ITEM_POOL_MINIMAL };
 
 struct TestOption {
     uint8_t value = 0;
@@ -51,7 +54,7 @@ static struct {
         } quest;
     } ship;
     int16_t health = 0x30, healthCapacity = 0x30, magicFillTarget = 0;
-    uint8_t magic = 0, magicLevel = 0, isMagicAcquired = 0, isDoubleMagicAcquired = 0;
+    uint8_t magic = 0, magicLevel = 0, isMagicAcquired = 0, isDoubleMagicAcquired = 0, fileNum = 0;
 } gSaveContext;
 using s16 = int16_t;
 using u8 = uint8_t;
@@ -236,6 +239,46 @@ int main() {
         check(gSaveContext.ship.quest.data.randomizer.magicStatUpgrades == test.after && gSaveContext.magic == 7 &&
                   fills == fillsBefore,
               "JSON roundtrip and repeated host returns preserve the two counters and remaining magic");
+    }
+    // The slider's maximum is the real completed meter, inclusive of the
+    // optional native tier, not the amount earned by RPG items alone.
+    ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE).value = 1;
+    ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_TOTAL).value = 19;
+    ctx->GetOption(RSK_MAGIC_STAT_UPGRADE_REQUIRED).value = 99;
+    for (int finalCapacity : { 72, 150, 240 }) {
+        for (bool includeNative : { false, true }) {
+            ctx->GetOption(RSK_MAGIC_STAT_MAX_CAPACITY).value = finalCapacity - 71;
+            ctx->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE).value = includeNative;
+            const int expectedStatTotal = finalCapacity - (includeNative ? 48 : 0);
+            const auto metadata = FreezeMagicRules();
+            check(metadata.at("total") == expectedStatTotal && metadata.at("includeNative") == includeNative,
+                  "frozen dump uses the slider's RPG contribution, not the whole composed maximum");
+            for (bool nativeFirst : { false, true }) {
+                gSaveContext = {};
+                if (includeNative && nativeFirst) {
+                    GiveNativeOotMagic(nullptr, RG_MAGIC_SINGLE);
+                    ComboRpgState first{};
+                    check(SOH_GetRpgMagicProgress(0, &first) && first.nativeMagicLevel == 1 &&
+                              first.level[COMBO_RPG_MAGIC] == 0 && ComboRpgState_MagicCapacity(&first, 0) == 48,
+                          "native-first gain is eligible for immediate MM mirror before any RPG item");
+                }
+                int previous = includeNative && nativeFirst ? 48 : 0;
+                for (int i = 0; i < 20; ++i) {
+                    GiveRpg(nullptr, RG_MAGIC_STAT_UPGRADE);
+                    check(gSaveContext.magicFillTarget > previous, "every required RPG pickup grows the meter");
+                    previous = gSaveContext.magicFillTarget;
+                }
+                if (includeNative && !nativeFirst)
+                    GiveNativeOotMagic(nullptr, RG_MAGIC_SINGLE);
+                check(gSaveContext.magicFillTarget == finalCapacity,
+                      "all RPG and optional native pickups reach the chosen final max in either order");
+                FleetRpg::Extract(shared);
+                ComboRpgState imported{};
+                ComboRpg::MergeJson(imported, shared.at("rpgStats"));
+                check(ComboRpgState_MagicCapacity(&imported, 0) == finalCapacity,
+                      "custom composed final maximum survives host snapshot");
+            }
+        }
     }
     isRando = false;
     FleetRpg::Extract(shared);

@@ -1,13 +1,19 @@
 #include "HudEditor.h"
 #include "macros.h"
 #include "2s2h/ShipInit.hpp"
+#include "../../../combo/hud/CurrentSeasonHudControls.h"
 #include "../../../combo/hud/DungeonKeyHud.h"
 #include "../../../combo/hud/HudLayoutEditor.h"
+#include "../../../combo/hud/MMTitleCardLayout.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
 #include "gui/UiVisibility.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+
+extern "C" {
+#include "mods/extended_inventory.h"
+}
 
 extern "C" int16_t OTRGetRectDimensionFromLeftEdge(float v);
 extern "C" int16_t OTRGetRectDimensionFromRightEdge(float v);
@@ -237,6 +243,16 @@ Rect ResolveLayoutRect(const HudEditorElement& element, Rect rect, bool keyStrip
 }
 
 std::optional<Element> DescribeLayoutElement(HudLayoutId id, const Rect* live) {
+    if (id == HUD_LAYOUT_MAP_TITLE || id == HUD_LAYOUT_BOSS_TITLE) {
+        const bool boss = id == HUD_LAYOUT_BOSS_TITLE;
+        const int dx = MmTitleCard_OffsetX(id), dy = MmTitleCard_OffsetY(id);
+        // Offer samples even when no title is currently visible. Both games'
+        // native coordinate system is centered at x=160.
+        const Rect sample =
+            boss ? Rect{ 80.f + dx, 162.f + dy, 160.f, 32.f } : Rect{ 40.f + dx, 108.f + dy, 240.f, 24.f };
+        return Element{ boss ? "Boss Title" : "Area Title", live ? *live : sample,
+                        Position{ MmTitleCard_XKey(id), MmTitleCard_YKey(id), nullptr, dx, dy, 0 } };
+    }
     const auto* sample = GetLayoutSample(id);
     if (!sample) {
         return std::nullopt;
@@ -306,7 +322,14 @@ bool CanEditLayout() {
 } // namespace
 
 Combo::HudLayout::Editor& MmHudLayout_GetEditor() {
-    static Combo::HudLayout::Editor editor{ DescribeLayoutElement, CanEditLayout };
+    static Combo::HudLayout::Editor editor{ DescribeLayoutElement,
+                                            CanEditLayout,
+                                            [] {
+                                                return Seasons_HasRod() ? static_cast<int>(Seasons_GetSeason()) : -1;
+                                            },
+                                            1,
+                                            "gNotifications.Position",
+                                            "gNotifications.Size" };
     return editor;
 }
 
@@ -371,6 +394,9 @@ enum Presets {
 
 void HudEditorWindow::DrawElement() {
     MmHudLayout_GetEditor().DrawStartButton();
+    if (CurrentSeasonHud::DrawPlacementControls()) {
+        Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+    }
     static HudEditor::Presets preset = HudEditor::Presets::VANILLA;
     if (UIWidgets::Combobox("Preset", &preset, presetNames)) {
         for (int i = HUD_EDITOR_ELEMENT_B; i < HUD_EDITOR_ELEMENT_MAX; i++) {

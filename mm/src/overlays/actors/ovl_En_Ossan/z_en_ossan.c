@@ -4,7 +4,6 @@
  * Description: Trading Post Shop
  */
 
-#include "gui/UiVisibility.h"
 #include "z_en_ossan.h"
 #include "black_market_shop_adapter.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
@@ -20,6 +19,7 @@
 
 #define LOOKED_AT_PLAYER (1 << 0)
 #define END_INTERACTION (1 << 1)
+#define PURAH_GREETING_STARTED (1 << 2)
 #define TRADING_POST_FRAME_TICKS 3
 #define TRADING_POST_BLEND_TICKS (4 * TRADING_POST_FRAME_TICKS)
 #define TRADING_POST_BLINK_TICKS (4 * TRADING_POST_FRAME_TICKS)
@@ -221,6 +221,10 @@ static bool EnOssan_IsPurah(EnOssan* this, PlayState* play) {
     return this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN && EnOssan_HasTradingPostModel(this, play);
 }
 
+bool EnOssan_IsPurahVoiceActor(PlayState* play, Actor* actor) {
+    return actor != NULL && actor->id == ACTOR_EN_OSSAN && EnOssan_IsPurah((EnOssan*)actor, play);
+}
+
 static void EnOssan_PlayPurahVoice(EnOssan* this, PlayState* play, MMTradingPostVoiceCue cue) {
     if (EnOssan_IsPurah(this, play)) {
         MMTradingPostVoice_Play(cue);
@@ -246,7 +250,23 @@ static bool EnOssan_UsesTradingPostPose(const EnOssan* this) {
     if (this->actor.params == ENOSSAN_PART_TIME_WORKER) {
         return this->animIndex != ANI_ANIM_APOLOGY_START && this->animIndex != ANI_ANIM_APOLOGY_LOOP;
     }
-    return this->actionFunc == EnOssan_Idle;
+    return true;
+}
+
+static void EnOssan_EnsureTradingPostModel(EnOssan* this, PlayState* play) {
+    if (!EnOssan_UsesTradingPostModel(this, play)) {
+        if (this->tradingPostModel == NULL) {
+            this->tradingPostModelChecked = false;
+        }
+        return;
+    }
+    if (!this->tradingPostModelChecked && this->tradingPostModel == NULL) {
+        this->tradingPostModel = TradingPostShopkeeper_LoadModel(this->actor.params == ENOSSAN_PART_TIME_WORKER);
+        this->tradingPostModelChecked = true;
+        if (this->tradingPostModel != NULL && EnOssan_UsesTradingPostPose(this)) {
+            this->tradingPostPoseBlend = TRADING_POST_BLEND_TICKS;
+        }
+    }
 }
 
 static void EnOssan_UpdateTradingPostMotion(EnOssan* this, PlayState* play, bool blinkStarted) {
@@ -464,7 +484,11 @@ void EnOssan_EndInteraction(PlayState* play, EnOssan* this) {
         CutsceneManager_Stop(this->csId);
         this->cutsceneState = ENOSSAN_CUTSCENESTATE_STOPPED;
     }
-    if (this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN) {
+    if (EnOssan_IsPurah(this, play)) {
+        this->animIndex = FSN_ANIM_SCRATCH_BACK;
+        SubS_ChangeAnimationByInfoS(&this->skelAnime, sCuriosityShopManAnimationInfo, this->animIndex);
+        EnOssan_SetupAction(this, EnOssan_Idle);
+    } else if (this->actor.params == ENOSSAN_CURIOSITY_SHOP_MAN) {
         // EnOssan_BeginInteraction includes the animation of him turning around, before being set to idle
         EnOssan_SetupAction(this, EnOssan_BeginInteraction);
     } else {
@@ -537,6 +561,16 @@ void EnOssan_Idle(EnOssan* this, PlayState* play) {
             CutsceneManager_Queue(this->csId);
             this->cutsceneState = ENOSSAN_CUTSCENESTATE_WAITING;
         }
+        if (EnOssan_IsPurah(this, play)) {
+            EnOssan_SetTalked(this);
+            this->textId = EnOssan_CuriosityShopMan_GetWelcome(this, play);
+            // The fitted pose is already facing the player. Select the matching counter loop directly.
+            this->animIndex++;
+            SubS_ChangeAnimationByInfoS(&this->skelAnime, sCuriosityShopManAnimationInfo, this->animIndex);
+            Message_StartTextbox(play, this->textId, &this->actor);
+            EnOssan_PlayPurahVoice(this, play, MM_TRADING_POST_PURAH_GREETING);
+            this->flags |= PURAH_GREETING_STARTED;
+        }
     } else {
         if (adapter != NULL ? ((adapter->canOfferTalk != NULL) && adapter->canOfferTalk(this, play))
                             : EnOssan_IsAtCounter(this, player)) {
@@ -551,10 +585,11 @@ void EnOssan_Idle(EnOssan* this, PlayState* play) {
 void EnOssan_BeginInteraction(EnOssan* this, PlayState* play) {
     AnimationInfoS* animationInfo = sAnimationInfoList[this->actor.params];
     const ComboBlackMarketShopAdapter* adapter = EnOssan_GetShopAdapter(this, play);
+    const bool purahGreetingStarted = this->flags & PURAH_GREETING_STARTED;
     s16 curFrame = this->skelAnime.curFrame;
     s16 endFrame = 0;
 
-    if (adapter == NULL) {
+    if (adapter == NULL && !purahGreetingStarted) {
         endFrame = Animation_GetLastFrame(animationInfo[this->animIndex].animation);
         if (this->animIndex == FSN_ANIM_TURN_AROUND_REVERSE) {
             endFrame = 0;
@@ -566,6 +601,13 @@ void EnOssan_BeginInteraction(EnOssan* this, PlayState* play) {
         } else {
             CutsceneManager_Queue(this->csId);
         }
+    }
+    if (purahGreetingStarted) {
+        if (this->cutsceneState != ENOSSAN_CUTSCENESTATE_WAITING) {
+            this->flags &= ~PURAH_GREETING_STARTED;
+            EnOssan_SetupStartShopping(play, this, false);
+        }
+        return;
     }
     if (adapter != NULL) {
         if (this->cutsceneState == ENOSSAN_CUTSCENESTATE_WAITING) {
@@ -771,7 +813,7 @@ void EnOssan_Hello(EnOssan* this, PlayState* play) {
         this->animIndex = ANI_ANIM_APOLOGY_LOOP;
         SubS_ChangeAnimationByInfoS(&this->skelAnime, animationInfo, ANI_ANIM_APOLOGY_LOOP);
     }
-    if ((adapter == NULL) && (this->animIndex == FSN_ANIM_SLAM_COUNTER_LOOP) &&
+    if ((adapter == NULL) && !EnOssan_IsPurah(this, play) && (this->animIndex == FSN_ANIM_SLAM_COUNTER_LOOP) &&
         Animation_OnFrame(&this->skelAnime, 18.0f)) {
         Actor_PlaySfx(&this->actor, NA_SE_EV_HANKO);
     }
@@ -1866,6 +1908,8 @@ void EnOssan_Update(Actor* thisx, PlayState* play) {
     EnOssan* this = (EnOssan*)thisx;
 
     if (this->actionFunc != EnOssan_InitShop) {
+        // Talk can be accepted before the actor's first draw; resolve the fitted role first.
+        EnOssan_EnsureTradingPostModel(this, play);
         const s16 previousEye = this->eyeTexIndex;
         this->blinkFunc(this);
         EnOssan_UpdateJoystickInputState(play, this);
@@ -1883,10 +1927,6 @@ void EnOssan_Update(Actor* thisx, PlayState* play) {
 }
 
 void EnOssan_DrawCursor(PlayState* play, EnOssan* this, f32 x, f32 y, f32 z, u8 drawCursor) {
-    if (UiVisibility_IsHidden()) {
-        return;
-    }
-
     s32 ulx;
     s32 uly;
     s32 lrx;
@@ -1918,10 +1958,6 @@ void EnOssan_DrawCursor(PlayState* play, EnOssan* this, f32 x, f32 y, f32 z, u8 
 
 void EnOssan_DrawTextRec(PlayState* play, s32 r, s32 g, s32 b, s32 a, f32 x, f32 y, f32 z, s32 s, s32 t, f32 dx,
                          f32 dy) {
-    if (UiVisibility_IsHidden()) {
-        return;
-    }
-
     f32 unk;
     s32 ulx;
     s32 uly;
@@ -2117,13 +2153,7 @@ static s32 EnOssan_TradingPostPoseOverride(PlayState* play, s32 limbIndex, Gfx**
 static void EnOssan_DrawShopkeeperModel(EnOssan* this, PlayState* play, EnOssanWorker worker,
                                         OverrideLimbDrawOpa overrideLimbDraw, PostLimbDrawOpa postLimbDraw) {
     if (this->actor.params == worker && EnOssan_UsesTradingPostModel(this, play)) {
-        if (!this->tradingPostModelChecked) {
-            this->tradingPostModel = TradingPostShopkeeper_LoadModel(worker == ENOSSAN_PART_TIME_WORKER);
-            this->tradingPostModelChecked = true;
-            if (this->tradingPostModel != NULL && EnOssan_UsesTradingPostPose(this)) {
-                this->tradingPostPoseBlend = TRADING_POST_BLEND_TICKS;
-            }
-        }
+        EnOssan_EnsureTradingPostModel(this, play);
         const TradingPostShopkeeperModel* model = this->tradingPostModel;
         if (model != NULL) {
             const TradingPostShopkeeperVisual* visual = &model->eyes[EnOssan_GetTradingPostEye(this)];

@@ -97,6 +97,39 @@ int main() {
     assert(std::isfinite(vertex.position.x) &&
            std::isfinite(vertex.position.z));
   }
+  // No visible beam vertex can cross the player's central head/neck volume.
+  // Check the original and displaced vertices project along identical rays.
+  for (float height : {44.f, 68.f, 102.f}) {
+    input.presentation.playerHeight = height;
+    const auto base = state.Step(input);
+    for (int i = 0; i < 72; ++i) {
+      float x = std::cos(i * 0.08726646f), z = std::sin(i * 0.08726646f);
+      Vec3 eye{base.origin.x + 2 * height * x, base.origin.y + height * 0.6f,
+               base.origin.z + 2 * height * z};
+      const auto back = BehindPlayer(base, eye);
+      const auto before = BuildMesh(base, eye), after = BuildMesh(back, eye);
+      assert(base.opacity == back.opacity && base.scroll == back.scroll);
+      for (size_t j = 0; j < before.vertices.size(); ++j) {
+        const auto a = before.vertices[j], b = after.vertices[j];
+        const float dx = back.origin.x + b.position.x - base.origin.x;
+        const float dz = back.origin.z + b.position.z - base.origin.z;
+        assert(dx * x + dz * z < -0.35f * height);
+        assert(a.s == b.s && a.t == b.t && a.alpha == b.alpha);
+        const float scale = back.height / base.height;
+        assert(std::abs(back.origin.x + b.position.x - eye.x -
+                        scale * (base.origin.x + a.position.x - eye.x)) <
+               .001f);
+        assert(std::abs(back.origin.y + b.position.y - eye.y -
+                        scale * (base.origin.y + a.position.y - eye.y)) <
+               .001f);
+        assert(std::abs(back.origin.z + b.position.z - eye.z -
+                        scale * (base.origin.z + a.position.z - eye.z)) <
+               .001f);
+      }
+    }
+  }
+  assert(BehindPlayer(frame, frame.origin).height == frame.height);
+  assert(!BehindPlayer({}, frame.origin).visible);
   const auto *texture = Texture().data();
   assert(texture == Texture().data());
   bool varies = false;

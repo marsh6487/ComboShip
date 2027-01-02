@@ -381,6 +381,9 @@ void NeiSave_Save(const SaveContext& saveContext, int sectionID, bool fullSave) 
     SaveManager::Instance->SaveArray("swordElements", 8,
                                      [](size_t i) { SaveManager::Instance->SaveData("", gNeiSave.swordElements[i]); });
     SaveManager::Instance->SaveData("swordElementSet", gNeiSave.swordElementSet);
+    SaveManager::Instance->SaveData("medallionAppearance",
+                                    (uint8_t)(gNeiSave.medallionAppearance <= 6 ? gNeiSave.medallionAppearance : 0));
+    SaveManager::Instance->SaveData("medallionCosmeticFlags", (uint8_t)(gNeiSave.medallionCosmeticFlags & 3u));
     TradeItems_SyncWrite(); // standalone legacy bridge; ComboShip uses the combined save + FleetSync
 }
 
@@ -531,6 +534,21 @@ void NeiSave_Load() {
     if (swordElementSet.is_number_integer() &&
         (swordElementSet.is_number_unsigned() || swordElementSet.get<int64_t>() >= 0)) {
         gNeiSave.swordElementSet = (uint8_t)(swordElementSet.get<uint64_t>() & 0xFFu);
+    }
+    // Absent keys default to None and both effects enabled. Validate before narrowing so
+    // malformed legacy/edited save values cannot wrap into a different appearance.
+    nlohmann::json medallionAppearance;
+    SaveManager::Instance->LoadData("medallionAppearance", medallionAppearance, nlohmann::json(0));
+    if (medallionAppearance.is_number_integer() &&
+        (medallionAppearance.is_number_unsigned() || medallionAppearance.get<int64_t>() >= 0) &&
+        medallionAppearance.get<uint64_t>() <= 6) {
+        gNeiSave.medallionAppearance = medallionAppearance.get<uint8_t>();
+    }
+    nlohmann::json medallionCosmeticFlags;
+    SaveManager::Instance->LoadData("medallionCosmeticFlags", medallionCosmeticFlags, nlohmann::json(0));
+    if (medallionCosmeticFlags.is_number_integer() &&
+        (medallionCosmeticFlags.is_number_unsigned() || medallionCosmeticFlags.get<int64_t>() >= 0)) {
+        gNeiSave.medallionCosmeticFlags = (uint8_t)(medallionCosmeticFlags.get<uint64_t>() & 3u);
     }
     // Cross-game: a pictograph synced from 2Ship (shared sidecar) wins over the SOH save copy.
     Picto_SyncRead();

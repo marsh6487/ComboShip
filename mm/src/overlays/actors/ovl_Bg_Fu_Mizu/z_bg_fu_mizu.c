@@ -4,6 +4,7 @@
  * Description: Water in Honey and Darling's Second Day game
  */
 
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "z_bg_fu_mizu.h"
 #include "objects/object_fu_kaiten/object_fu_kaiten.h"
 
@@ -87,7 +88,11 @@ void BgFuMizu_Draw(Actor* thisx, PlayState* play) {
 
     Gfx_SetupDL25_Opa(play->state.gfxCtx);
     MATRIX_FINALIZE_AND_LOAD(POLY_XLU_DISP++, play->state.gfxCtx);
+    const int dynamicWater = MMFieldWater_BeginActor(play, &POLY_XLU_DISP);
     gSPDisplayList(POLY_XLU_DISP++, object_fu_kaiten_DL_002FC0);
+    if (dynamicWater) {
+        MMFieldWater_End(&POLY_XLU_DISP);
+    }
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

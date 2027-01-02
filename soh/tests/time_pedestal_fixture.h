@@ -34,7 +34,21 @@ typedef struct PlayState PlayState;
 typedef struct Actor Actor;
 #include "time_pedestal_collision_types.h"
 typedef void (*ActorFunc)(Actor*, PlayState*);
-typedef int Gfx;
+typedef uint64_t u64;
+typedef struct {
+    struct {
+        uintptr_t w0, w1;
+    } words;
+} Gfx;
+enum {
+    G_SETTIMG_OTR_HASH = 0x20,
+    G_DL_OTR_HASH = 0x31,
+    G_VTX_OTR_HASH = 0x32,
+    G_MARKER = 0x33,
+    G_MTX_OTR = 0x36,
+    G_POPMTX = 0xD8,
+    G_ENDDL = 0xDF,
+};
 typedef int Mtx;
 typedef struct {
     u8 buttonItems[8];
@@ -108,10 +122,12 @@ struct Actor {
 typedef struct {
     int marker;
 } LinkAnimationHeader;
-typedef struct {
-    f32 curFrame, endFrame, animLength;
+typedef struct SkelAnime {
+    f32 curFrame, endFrame, animLength, playSpeed;
     LinkAnimationHeader* animation;
     u8 movementFlags;
+    s16 prevRot;
+    Vec3s jointTable[1], prevTransl, baseTransl;
 } SkelAnime;
 typedef struct {
     u16 unk_00, unk_02;
@@ -149,6 +165,8 @@ typedef struct Player {
     s16 getItemId;
     u16 getItemDirection;
     f32 linearVelocity;
+    Vec3f unk_450, unk_45C;
+    s16 doorTimer;
     Actor* interactRangeActor;
     Actor* heldActor;
     Actor* talkActor;
@@ -160,7 +178,7 @@ typedef struct {
 #include "mods/nei_save.h"
 typedef NeiSaveData FixtureNeiSave;
 typedef struct {
-    s16 camDataIdx, setting, status, uid;
+    s16 camDataIdx, setting, status, uid, unk_14C;
     Vec3f at, eye;
     f32 fov;
 } Camera;
@@ -279,6 +297,7 @@ struct PlayState {
 #define VB_TEMP_B_RESTORE_SWORDLESS 6
 #define VB_PLAYER_OVERRIDE_LIMB_DRAW 7
 #define VB_EXECUTE_PLAYER_STARTMODE_FUNC 8
+#define BTN_START 0x1000
 #define BTN_B 0x4000
 #define BTN_A 0x8000
 #define BTN_CLEFT 0x0002
@@ -350,7 +369,9 @@ enum {
 #define ANIMSFX_TYPE_VOICE 2
 #define ANIMSFX_TYPE_LANDING 3
 #define ANIMSFX_DATA(type, frame) (frame)
+#define R_UPDATE_RATE 3
 #define ANIMMODE_ONCE 0
+#define ANIM_FLAG_UPDATEY (1 << 1)
 #define ANIM_FLAG_NOMOVE (1 << 4)
 #define DECR(value) ((value) ? --(value) : 0)
 #define PLAYER_STATE1_IN_CUTSCENE (1U << 29)
@@ -405,8 +426,8 @@ extern bool fixtureRando;
 void func_80068DC0(PlayState*, CutsceneContext*);
 void Environment_PlaySceneSequence(PlayState*);
 void Fixture_AdultLoadRepair(void);
-void Fixture_UpdatePedestalFill(PlayState*, Player*);
 void Fixture_PlayerAnimationMove(PlayState*, Player*);
+void Fixture_FlushPlayerMove(PlayState*, Player*, f32);
 void Math_ApproachF(f32*, f32, f32, f32);
 void AnimationContext_SetMoveActor(PlayState*, Actor*, SkelAnime*, f32);
 u8 Fixture_GiveSword(PlayState*, u8);
@@ -461,11 +482,14 @@ u8 PowerKeg_IsOnBombActive(void);
 void Interface_ChangeHudVisibilityMode(s16);
 void func_808519EC(PlayState*, Player*, CsCmdActorCue*);
 void func_80851A50(PlayState*, Player*, CsCmdActorCue*);
+s32 LinkAnimation_Once(PlayState*, SkelAnime*);
 s32 LinkAnimation_Update(PlayState*, SkelAnime*);
 void LinkAnimation_Change(PlayState*, SkelAnime*, LinkAnimationHeader*, f32, f32, f32, u8, f32);
 void Fixture_PlayerStartMode(PlayState*, s32);
 void Player_StartMode_TimeTravel(PlayState*, Player*);
 void Player_StartMode_Idle(PlayState*, Player*);
+void Player_Action_80845CA4(Player*, PlayState*);
+s32 func_80845BA0(PlayState*, Player*, f32*, s32);
 void Player_Action_8084E9AC(Player*, PlayState*);
 void Player_Action_Idle(Player*, PlayState*);
 s32 Player_SetupAction(PlayState*, Player*, PlayerActionFunc, s32);
@@ -497,7 +521,8 @@ bool NeiArticulated_ApplySwitchHookHand(PlayState*, Player*, Gfx**, Gfx*);
 Gfx* PakLoader_GetEquipDL(Player*, s32);
 Gfx* PakLoader_GetTimePedestalSwordDL(void);
 Gfx* PakLoader_GetTimePedestalHandDL(void);
-Gfx* CustomEquipment_GetTimePedestalSwordDL(void);
+Gfx* CustomEquipment_GetTimePedestalSwordDL(Vec3f*);
+size_t ResourceGetSizeByName(const char*);
 void Fixture_RecordDraw(const void*);
 void Matrix_Push(void);
 void Matrix_Pop(void);

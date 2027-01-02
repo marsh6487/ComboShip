@@ -242,6 +242,9 @@ void FileChoose_DrawOptions(GameState* thisx);
 
 void FileChoose_DrawNameEntry(GameState* thisx);
 void FileChoose_DrawCharacter(GraphicsContext* gfxCtx, void* texture, s16 vtx);
+bool FileChoose_IsLivingMenu(FileChooseContext* thisx);
+void FileChoose_DrawLivingMoreInfo(FileChooseContext* thisx, s16 fileIndex, s16 left, s16 top, u8 alpha);
+
 
 void HandleMouseInput(Input* input);
 u8 HandleMouseCursor(FileChooseContext* thisx, Input* input, int minx, int miny, int maxx, int maxy);

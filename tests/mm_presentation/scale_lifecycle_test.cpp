@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 #include "combo/rando/CrossDungeonRuntime.h"
+#include "combo/hud/NotificationBannerState.h"
 #define COMBO_BUILD
 #include "combo/ComboGameMode.h"
 #include "combo/vanilla/ComboVanillaMode.h"
@@ -203,9 +204,19 @@ void MMAnchor_BroadcastCrossItem(int, const char *, const char *) {
 }
 struct Toast {
   std::string message, suffix;
+  ComboNotification::Kind kind = ComboNotification::Kind::Generic;
+  ComboNotification::Icon icon;
 };
 namespace Notification {
-void Emit(Toast) {}
+Toast last;
+int emitted = 0;
+ComboNotification::Icon IconForName(int owner, const char* name, const char* fallback) {
+    return { name && *name ? name : fallback, owner };
+}
+void Emit(Toast toast) {
+    last = toast;
+    ++emitted;
+}
 } // namespace Notification
 namespace CustomItem {
 /* CUSTOM_ITEM_FLAGS */
@@ -288,6 +299,9 @@ int main() {
   CollectForeign(0);
   assert(targetScale == 1 && targetDiskScale == 1 && targetGrants == 1);
   assert(CustomMessage::shown == "You found %gSilver Scale%w!");
+  assert(Notification::emitted == 1);
+  assert(Notification::last.kind == ComboNotification::Kind::Item);
+  assert(Notification::last.icon.path == "Silver Scale" && Notification::last.icon.owner == ComboRando::GAME_OOT);
   assert(RANDO_SAVE_CHECKS[0].obtained && mmWrites == 1);
   ReloadWithoutManualSave();
   assert(RANDO_SAVE_CHECKS[0].obtained && targetScale == 1 && restoredCrossDungeonCheckpoint == -1);
@@ -299,9 +313,13 @@ int main() {
   CollectForeign(1);
   assert(targetScale == 2 && targetGrants == 2 &&
          CustomMessage::shown == "You found %gGolden Scale%w!");
+  assert(Notification::emitted == 2);
+  assert(Notification::last.kind == ComboNotification::Kind::Item);
+  assert(Notification::last.icon.path == "Golden Scale" && Notification::last.icon.owner == ComboRando::GAME_OOT);
   ReloadWithoutManualSave();
   CollectForeign(0);
   assert(targetScale == 2 && targetGrants == 2 && broadcasts == 2);
+  assert(Notification::emitted == 2);
   // Existing native MM swim sharing is a prior progressive acquisition, not
   // this chest's grant.
   targetScale = targetDiskScale = 0;

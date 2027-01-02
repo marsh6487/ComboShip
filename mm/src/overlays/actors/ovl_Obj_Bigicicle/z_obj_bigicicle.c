@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_bigicicle.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "overlays/actors/ovl_Obj_Ice_Poly/z_obj_ice_poly.h"
 #include "overlays/effects/ovl_Effect_Ss_Hahen/z_eff_ss_hahen.h"
 #include "objects/object_bigicicle/object_bigicicle.h"
@@ -313,8 +314,12 @@ void ObjBigicicle_Update(Actor* thisx, PlayState* play) {
 void ObjBigicicle_Draw(Actor* thisx, PlayState* play) {
     ObjBigicicle* this = (ObjBigicicle*)thisx;
 
+    Gfx** cursor = &play->state.gfxCtx->polyXlu.p;
+    const int iceMaterial = MMFieldSurface_BeginActor(play, cursor, FIELD_SURFACE_ICE);
     Gfx_DrawDListXlu(play, D_80AE989C[this->unk_149]);
     Gfx_DrawDListXlu(play, D_80AE98A8[this->unk_149]);
     AnimatedMat_Draw(play, D_80AE9878);
     Gfx_DrawDListXlu(play, object_bigicicle_DL_0014F0);
+    if (iceMaterial)
+        MMFieldWater_End(cursor);
 }

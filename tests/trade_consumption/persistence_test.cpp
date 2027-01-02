@@ -1,6 +1,7 @@
 #include "z64save.h"
 #include "z64item.h"
 #include "mods/nei_save.h"
+#include "combo/MedallionCosmeticAnchor.h"
 #include <nlohmann/json.hpp>
 #include <array>
 #include <cassert>
@@ -26,10 +27,17 @@ constexpr size_t kTradeRevisionEnd = offsetof(NeiSaveData, tradeAdultRevision) +
 #ifdef PERSISTENCE_MM
 static_assert(offsetof(NeiSaveData, banjoMaskOwned) == kTradeRevisionEnd,
               "Banjo ownership must follow the existing trade revisions");
-constexpr size_t kSaveFieldEnd = offsetof(NeiSaveData, banjoMaskOwned) + sizeof(NeiSaveData{}.banjoMaskOwned);
+constexpr size_t kOldFieldEnd = offsetof(NeiSaveData, banjoMaskOwned) + sizeof(NeiSaveData{}.banjoMaskOwned);
+// Both cosmetic bytes occupy MM's old alignment padding. Fields after NEI in
+// ShipSaveInfo (and therefore the enclosing native save) must not move.
+static_assert(sizeof(NeiSaveData) == (kOldFieldEnd + alignof(NeiSaveData) - 1) / alignof(NeiSaveData) *
+                                        alignof(NeiSaveData));
 #else
-constexpr size_t kSaveFieldEnd = kTradeRevisionEnd;
+constexpr size_t kOldFieldEnd = kTradeRevisionEnd;
 #endif
+static_assert(offsetof(NeiSaveData, medallionAppearance) == kOldFieldEnd);
+static_assert(offsetof(NeiSaveData, medallionCosmeticFlags) == kOldFieldEnd + 1);
+constexpr size_t kSaveFieldEnd = offsetof(NeiSaveData, medallionCosmeticFlags) + 1;
 static_assert(sizeof(NeiSaveData) - kSaveFieldEnd < alignof(NeiSaveData),
               "Trade revisions and later save fields must remain at the end of the save");
 
@@ -264,6 +272,100 @@ static void TestShortAndExtraArrays() {
     }
 }
 
+static void AssertMedallionCosmetics(uint8_t appearance, uint8_t flags) {
+    assert(gNeiSave.medallionAppearance == appearance);
+    assert(gNeiSave.medallionCosmeticFlags == flags);
+}
+
+static void TestMedallionCosmeticRoundTrip() {
+    // All six appearances and None, with every toggle combination, survive
+    // native JSON serialization without touching adjacent progression fields.
+    for (uint8_t appearance = 0; appearance <= 6; ++appearance) {
+        for (uint8_t flags = 0; flags < 4; ++flags) {
+            gNeiSave = {};
+            gNeiSave.tradeAdultOwned = 123;
+            gNeiSave.tradeAdultRevision[22] = 987;
+#ifdef PERSISTENCE_MM
+            gNeiSave.banjoMaskOwned = 1;
+#endif
+            gNeiSave.medallionAppearance = appearance;
+            gNeiSave.medallionCosmeticFlags = flags;
+            const json encoded = EncodeNei();
+            assert(encoded.at("medallionAppearance") == appearance);
+            assert(encoded.at("medallionCosmeticFlags") == flags);
+            Load(encoded);
+            AssertMedallionCosmetics(appearance, flags);
+            assert(gNeiSave.tradeAdultOwned == 123 && gNeiSave.tradeAdultRevision[22] == 987);
+#ifdef PERSISTENCE_MM
+            assert(gNeiSave.banjoMaskOwned == 1);
+#endif
+        }
+    }
+    // Different save files must retain independent choices and old saves
+    // must not inherit the selected look or toggles of the previous file.
+    const json fileA = EncodeNei();
+    Load(json::object());
+    AssertMedallionCosmetics(0, 0);
+    gNeiSave.medallionAppearance = 2;
+    gNeiSave.medallionCosmeticFlags = 1;
+    const json fileB = EncodeNei();
+    Load(fileA);
+    AssertMedallionCosmetics(6, 3);
+    Load(fileB);
+    AssertMedallionCosmetics(2, 1);
+    Load(json::object());
+    AssertMedallionCosmetics(0, 0);
+}
+
+static void TestMedallionCosmeticMalformedData() {
+    const json invalid[] = {nullptr, -1, INT64_MIN, true, false, 2.0, "2",
+                            json::object(), json::array()};
+    for (const auto& value : invalid) {
+        Load(json{{"medallionAppearance", value}, {"medallionCosmeticFlags", value}});
+        AssertMedallionCosmetics(0, 0);
+    }
+    for (const uint64_t value : {UINT64_C(7), UINT64_C(257), UINT64_MAX}) {
+        Load(json{{"medallionAppearance", value}, {"medallionCosmeticFlags", value}});
+        AssertMedallionCosmetics(0, (uint8_t)(value & 3u));
+    }
+    // Save-time validation also protects against invalid in-memory values.
+    gNeiSave.medallionAppearance = 255;
+    gNeiSave.medallionCosmeticFlags = 255;
+    const json encoded = EncodeNei();
+    assert(encoded.at("medallionAppearance") == 0);
+    assert(encoded.at("medallionCosmeticFlags") == 3);
+    Load(encoded);
+    AssertMedallionCosmetics(0, 3);
+}
+
+static void TestMedallionCosmeticAnchor() {
+    using namespace MedallionCosmeticAnchor;
+#ifdef PERSISTENCE_MM
+    constexpr const char* marker = MmSlot;
+    constexpr const char* peer = OotSlot;
+#else
+    constexpr const char* marker = OotSlot;
+    constexpr const char* peer = MmSlot;
+#endif
+    Load(json{{"medallionAppearance", 5}, {"medallionCosmeticFlags", 2}});
+    const Local loaded(gNeiSave);
+    // Simulate application of an anchor whose bytes differ from the loaded file.
+    auto applied = [&] (const json& temp, int slot, bool restored, uint8_t appearance, uint8_t flags) {
+        Load(json{{"tradeAdultOwned", 321}, {"medallionAppearance", 1}, {"medallionCosmeticFlags", 3}});
+        loaded.PreserveUnlessMatched(gNeiSave, temp, marker, slot, restored);
+        AssertMedallionCosmetics(appearance, flags);
+        assert(gNeiSave.tradeAdultOwned == 321); // leave all other anchor data alone
+    };
+    applied(json{{"slot", 2}, {marker, 1}}, 1, true, 1, 3); // global slot can change independently
+    applied(json{{"slot", 1}, {marker, 2}}, 1, true, 5, 2);
+    applied(json{{"slot", 1}, {peer, 1}}, 1, true, 5, 2); // legacy/missing marker, peer marker irrelevant
+    applied(json{{"slot", 1}, {marker, 1}}, 1, false, 5, 2);
+    for (const json& invalid : {json(nullptr), json(-1), json(257), json(UINT64_MAX), json(true),
+                               json(1.0), json("1"), json::object(), json::array()}) {
+        applied(json{{"slot", 1}, {marker, invalid}}, 1, true, 5, 2);
+    }
+}
+
 #ifdef PERSISTENCE_MM
 static void TestMmMalformedRevisionContainers() {
     const std::array<uint32_t, kRevisionCount> zero{};
@@ -320,6 +422,10 @@ int main() {
     TestUint32Boundaries();
     TestLegacyAndMissingData();
     TestShortAndExtraArrays();
+    TestMedallionCosmeticRoundTrip();
+    TestMedallionCosmeticMalformedData();
+    TestMedallionCosmeticAnchor();
+    std::puts("PASS: medallion appearances and toggle combinations persist per file; legacy defaults, invalid data and stale anchors guarded");
 #ifdef PERSISTENCE_MM
     TestMmMalformedRevisionContainers();
     TestMmSparseAndInvalidEntries();

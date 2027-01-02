@@ -158,7 +158,9 @@ def main():
     for name in ("AdultLink_InternFacePath", "AdultLink_LoadIndexedDL", "AdultLink_LoadDL",
                  "AdultLink_LoadModelDL", "AdultLink_SeasonalNativeEquipment",
                  "AdultLink_OnFormChanged", "AdultLink_Setup", "AdultLink_ApplyNeiHeldHand",
-                 "AdultLink_ApplyRootTransform", "AdultLink_OverrideLimb", "AdultLink_Draw"):
+                 "AdultLink_ApplyRootTransform", "AdultLink_MedallionEchoLimb",
+                 "AdultLink_SoulweaverEchoLimb", "AdultLink_OverrideLimb",
+                 "AdultLink_BindRenderState", "AdultLink_Draw"):
         production += function(adult, name) + "\n"
     production += 'extern "C" {\n'
     for name in ("Player_ShouldHideBackEquipment", "Player_ApplyBackEquipmentVisibility"):

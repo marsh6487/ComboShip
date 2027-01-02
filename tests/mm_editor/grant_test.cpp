@@ -11,6 +11,7 @@ extern "C" {
 #include "2s2h/FleetShipCombo/FleetShipCombo.h"
 #include "vanilla/ComboVanillaMode.h"
 #include "tests/test_require.h"
+#include "combo/hud/NotificationBannerState.h"
 #include <cstring>
 #include <iostream>
 #include <unordered_map>
@@ -60,8 +61,17 @@ int32_t CVarGetInteger(const char *name, int32_t defaultValue) {
 namespace Notification {
 struct Options {
     std::string prefix, message, suffix;
+    ComboNotification::Kind kind = ComboNotification::Kind::Generic;
+    ComboNotification::Icon icon;
 };
-void Emit(Options) { ++notifications; }
+ComboNotification::Icon IconForItem(int id) {
+    return { std::to_string(id), 1 };
+}
+void Emit(Options option) {
+    REQUIRE(option.kind == ComboNotification::Kind::Item);
+    REQUIRE(!option.icon.path.empty());
+    ++notifications;
+}
 } // namespace Notification
 namespace Rando::MiscBehavior {
 std::string BankRewardSourceSuffix(RandoCheckId) { return ""; }

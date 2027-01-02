@@ -16,11 +16,10 @@
  *
  * Three sub-pages cycled with L (SoH freed-shoulder-button logic; the NES.c page-toggle
  * handler is patched to leave L to us on this page):
- *   0 "vanilla":   MM swords (Kokiri/Razor/Gilded) + MM shields (Hero/Mirror) functional;
- *                  OoT tunics/boots display-only (behavior per-item later).
+ *   0 "vanilla":   three sword lines, OoT shields, tunics and boots.
  *   1 "extended":  the full NEI ExtEquip grid (3 swords / 3 shields / 3 tunics / 3 boots).
- *                  A equips on the body, C-left/down/right assigns to that C button.
  *   2 "transform": Crossover-Items form selector (Link / Mario / Pikachu / Banjo).
+ * On either equipment grid, A equips on the body and C-left/down/right or D-pad binds a shortcut.
  */
 
 #include "z_kaleido_scope.h"
@@ -210,10 +209,6 @@ static void* KaleidoEquip_OotTex(const char* path) {
 //   rows 2/3 = empty. Strength/swim upgrades live on the quest page; these sockets have no items.
 // "Value" here = the cell is populated (drives landability + draw).
 // ---------------------------------------------------------------------------
-// Page-2 grid rows. The BOOTS row is NOT C-assignable: all three are real boots (equipped with A),
-// and its middle id (0xEA) belongs to the Pendant of Memories in the inventory/C-button id space.
-#define EQUIP_EXT_ROW_BOOTS 3
-
 static s16 KaleidoEquip_UpgradeValue(s16 row) {
     switch (row) {
         case 0:
@@ -295,7 +290,7 @@ void* KaleidoEquip_GetNameTex(void) {
 // Cell tables (cols 1..3 of the grid)
 // ---------------------------------------------------------------------------
 static void KaleidoEquip_GetCell(s16 subPage, s16 row, s16 col, EquipCell* out) {
-    // OoT tunic/boot icon set for the display-only rows (loads from the player's OoT archive)
+    // OoT tunic and boot icons from the player's OoT archive.
     static const char* sOotIcons[2][3] = {
         { "__OTR__textures/icon_item_static/gItemIconTunicKokiriTex",
           "__OTR__textures/icon_item_static/gItemIconTunicGoronTex",
@@ -483,6 +478,26 @@ static u8 KaleidoEquip_CellEquipped(EquipCell* cell) {
     }
 }
 
+void* KaleidoEquip_GetNativeShortcutIcon(u16 itemId) {
+    if (!IS_NATIVE_EQUIP_BUTTON_ITEM(itemId)) {
+        return NULL;
+    }
+    s16 offset = itemId - NATIVE_EQUIP_BUTTON_ITEM_BASE;
+    s16 row = offset / 3;
+    s16 col = offset % 3 + 1;
+    EquipCell cell;
+    KaleidoEquip_GetCell(EQUIP_SUBPAGE_VANILLA, row, col, &cell);
+
+    void* icon = KaleidoEquip_OotTex(cell.ootIcon);
+    if (icon != NULL) {
+        return icon;
+    }
+    if (row == EQUIP_TYPE_TUNIC || row == EQUIP_TYPE_BOOTS) {
+        return KaleidoEquip_OotTex(ExtEquip_GetIcon(row, (u8)col));
+    }
+    return ExtInv_GetItemIcon((u16)cell.item);
+}
+
 // Equipment cells represent acquired inventory, like the item and OoT equipment pages.
 // Keep cursor eligibility consistent with the draw and action ownership checks.
 static u8 KaleidoEquip_CursorCanSit(s16 row, s16 col) {
@@ -501,11 +516,7 @@ static u8 KaleidoEquip_CursorCanSit(s16 row, s16 col) {
 // ---------------------------------------------------------------------------
 // Equip actions (A button)
 // ---------------------------------------------------------------------------
-static void KaleidoEquip_EquipCell(PlayState* play, s16 row, s16 col) {
-    EquipCell cell;
-
-    KaleidoEquip_GetCell(sEquipSubPage, row, col, &cell);
-
+static void KaleidoEquip_ApplyCell(PlayState* play, EquipCell cell) {
     if (cell.equipType == CELL_EMPTY || cell.equipType == CELL_DISPLAY || !KaleidoEquip_CellOwned(&cell)) {
         Audio_PlaySfx(NA_SE_SY_ERROR);
         return;
@@ -633,6 +644,55 @@ static void KaleidoEquip_EquipCell(PlayState* play, s16 row, s16 col) {
     Audio_PlaySfx(NA_SE_SY_DECIDE);
 }
 
+static void KaleidoEquip_EquipCell(PlayState* play, s16 row, s16 col) {
+    EquipCell cell;
+    KaleidoEquip_GetCell(sEquipSubPage, row, col, &cell);
+    KaleidoEquip_ApplyCell(play, cell);
+}
+
+void KaleidoEquip_ToggleNativeShortcut(PlayState* play, u16 itemId) {
+    if (!IS_NATIVE_EQUIP_BUTTON_ITEM(itemId)) {
+        return;
+    }
+
+    s16 offset = itemId - NATIVE_EQUIP_BUTTON_ITEM_BASE;
+    s16 row = offset / 3;
+    EquipCell cell;
+    KaleidoEquip_GetCell(EQUIP_SUBPAGE_VANILLA, row, offset % 3 + 1, &cell);
+    if (!KaleidoEquip_CellOwned(&cell)) {
+        Audio_PlaySfx(NA_SE_SY_ERROR);
+        return;
+    }
+
+    if (ExtEquip_GetCurrent(row) != 0 || !KaleidoEquip_CellEquipped(&cell)) {
+        KaleidoEquip_ApplyCell(play, cell);
+        return;
+    }
+
+    switch (row) {
+        case EQUIP_TYPE_SWORD:
+            ExtEquip_RecordNativeSwordOwnership();
+            SET_EQUIP_VALUE(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_NONE);
+            BUTTON_ITEM_EQUIP(0, EQUIP_SLOT_B) = ITEM_NONE;
+            Interface_LoadItemIconImpl(play, EQUIP_SLOT_B);
+            ExtEquip_RefreshPlayer();
+            break;
+        case EQUIP_TYPE_SHIELD:
+            ExtEquip_RecordNativeShieldOwnership();
+            SET_EQUIP_VALUE(EQUIP_TYPE_SHIELD, EQUIP_VALUE_SHIELD_NONE);
+            Nei_Save()->vanillaShieldSkin = 0;
+            ExtEquip_RefreshPlayer();
+            break;
+        case EQUIP_TYPE_TUNIC:
+            Nei_Save()->vanillaTunic = 0;
+            break;
+        case EQUIP_TYPE_BOOTS:
+            Nei_Save()->vanillaBoots = 0;
+            break;
+    }
+    Audio_PlaySfx(NA_SE_SY_DECIDE);
+}
+
 static SwordElementMenu sSwordElementMenu;
 static s16 sSwordElementPage;
 static s16 sSwordElementRow;
@@ -738,8 +798,7 @@ void KaleidoEquip_UpdateSwordElement(PlayState* play) {
     pauseCtx->stickAdjX = pauseCtx->stickAdjY = 0;
 }
 
-// Ext page: C-left/down/right assigns the ext item to that C button for gameplay
-// toggling (SoH's extended-page C-assign, on MM's button tables).
+// Assign a gear cell to C-left/down/right or a D-pad direction for gameplay toggling.
 static void KaleidoEquip_AssignCButton(PlayState* play, s16 row, s16 col, u16 pressed) {
     EquipCell cell;
     s16 slot;
@@ -747,11 +806,12 @@ static void KaleidoEquip_AssignCButton(PlayState* play, s16 row, s16 col, u16 pr
     u16 buttonItem;
 
     KaleidoEquip_GetCell(sEquipSubPage, row, col, &cell);
-    if (cell.equipType < 0 || !KaleidoEquip_CellOwned(&cell)) {
+    if (!KaleidoEquip_CellOwned(&cell)) {
         Audio_PlaySfx(NA_SE_SY_ERROR);
         return;
     }
-    buttonItem = ExtEquip_GetButtonItemId(cell.equipType, cell.index);
+    buttonItem = sEquipSubPage == EQUIP_SUBPAGE_VANILLA ? NATIVE_EQUIP_BUTTON_ITEM_BASE + row * 3 + col - 1
+                                                        : ExtEquip_GetButtonItemId(cell.equipType, cell.index);
 
     if (pressed & BTN_CLEFT) {
         slot = EQUIP_SLOT_C_LEFT;
@@ -770,10 +830,10 @@ static void KaleidoEquip_AssignCButton(PlayState* play, s16 row, s16 col, u16 pr
             dpadSlot = EQUIP_SLOT_D_UP;
         if (dpadSlot == EQUIP_SLOT_D_NONE)
             return;
-        ExtButton_SetDpadItem(0, dpadSlot,
-                              ExtEquip_GetLegacyButtonItem(ExtButton_GetDpadItem(0, dpadSlot)) == (u16)cell.item
-                                  ? (u16)ITEM_NONE
-                                  : buttonItem);
+        u16 assigned = ExtButton_GetDpadItem(0, dpadSlot);
+        bool alreadyAssigned =
+            assigned == buttonItem || (cell.equipType >= 0 && ExtEquip_GetLegacyButtonItem(assigned) == (u16)cell.item);
+        ExtButton_SetDpadItem(0, dpadSlot, alreadyAssigned ? (u16)ITEM_NONE : buttonItem);
         DPAD_SLOT_EQUIP(0, dpadSlot) = SLOT_NONE;
         Interface_Dpad_LoadItemIconImpl(play, dpadSlot);
         Audio_PlaySfx(NA_SE_SY_DECIDE);
@@ -782,8 +842,9 @@ static void KaleidoEquip_AssignCButton(PlayState* play, s16 row, s16 col, u16 pr
         return;
     }
 
-    // Toggle: if the same ext item is already on this button, clear it back to empty.
-    if (ExtEquip_GetLegacyButtonItem(ExtButton_GetItem(0, slot)) == (u16)cell.item) {
+    // Press the same button again on this cell to remove the shortcut.
+    u16 assigned = ExtButton_GetItem(0, slot);
+    if (assigned == buttonItem || (cell.equipType >= 0 && ExtEquip_GetLegacyButtonItem(assigned) == (u16)cell.item)) {
         ExtButton_ClearItem(0, slot);
     } else {
         ExtButton_SetItem(0, slot, buttonItem);
@@ -1041,10 +1102,10 @@ void KaleidoScope_UpdateEquipmentCursor(PlayState* play) {
                 } else {
                     Audio_PlaySfx(NA_SE_SY_ERROR);
                 }
-            } else if (sEquipSubPage == EQUIP_SUBPAGE_VANILLA || !KaleidoEquip_OpenSwordElement(play)) {
+            } else if (!KaleidoEquip_OpenSwordElement(play)) {
                 KaleidoEquip_EquipCell(play, sEquipCursorY, sEquipCursorX);
             }
-        } else if ((sEquipSubPage == EQUIP_SUBPAGE_EXT) && (sEquipCursorX != 0) &&
+        } else if ((sEquipCursorX != 0) &&
                    CHECK_BTN_ANY(input->press.button,
                                  BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT | GameInteractor_Dpad(GI_DPAD_EQUIP, BTN_DPAD))) {
             KaleidoEquip_AssignCButton(play, sEquipCursorY, sEquipCursorX, input->press.button);

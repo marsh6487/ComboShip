@@ -19,7 +19,12 @@ extern "C" {
 #include "variables.h"
 #include "src/overlays/gamestates/ovl_file_choose/file_choose.h"
 #include "assets/textures/title_static/title_static.h"
+#include "mods/extended_inventory.h"
 }
+
+#include "soh/FleetShipCombo/FleetComboItems.h"
+#include "../../../../combo/menu/LivingFileSelectIconResources.h"
+#include "soh/ResourceManagerHelpers.h"
 
 /*
  * TODO:
@@ -491,7 +496,26 @@ static bool ShouldRenderItem(s16 fileIndex, u8 item) {
     return true;
 }
 
-static void DrawItems(FileChooseContext* thisx, s16 fileIndex, u8 alpha) {
+// The same native icon resources are used in both the legacy confirmation screen and the
+// living file card. Layout changes must never change the item identity or its ownership test.
+struct MoreInfoLayout {
+    int left;
+    int top;
+    int numerator;
+    int denominator;
+};
+
+static constexpr MoreInfoLayout LegacyLayout = { LEFT_OFFSET, TOP_OFFSET, 1, 1 };
+
+static void DrawInfoSprite(FileChooseContext* thisx, Sprite* sprite, const MoreInfoLayout& layout, int x, int y,
+                           int width, int height) {
+    SpriteLoad(thisx, sprite);
+    SpriteDraw(thisx, sprite, layout.left + x * layout.numerator / layout.denominator,
+               layout.top + y * layout.numerator / layout.denominator, width * layout.numerator / layout.denominator,
+               height * layout.numerator / layout.denominator);
+}
+
+static void DrawItems(FileChooseContext* thisx, s16 fileIndex, u8 alpha, const MoreInfoLayout& layout) {
     OPEN_DISPS(thisx->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -509,9 +533,8 @@ static void DrawItems(FileChooseContext* thisx, s16 fileIndex, u8 alpha) {
                                 ColorProduct(ColorProduct(data->color.a, DIM.a), alpha));
             }
 
-            SpriteLoad(thisx, &(data->sprite));
-            SpriteDraw(thisx, &(data->sprite), LEFT_OFFSET + data->pos.left, TOP_OFFSET + data->pos.top,
-                       data->size.width, data->size.height);
+            DrawInfoSprite(thisx, &data->sprite, layout, data->pos.left, data->pos.top, data->size.width,
+                           data->size.height);
         }
     }
 
@@ -656,7 +679,8 @@ static u16 GetMaxCounterValue(s16 fileIndex, CounterID counter) {
     return 0;
 }
 
-static void DrawCounterValue(FileChooseContext* thisx, s16 fileIndex, u8 alpha, CounterData* data) {
+static void DrawCounterValue(FileChooseContext* thisx, s16 fileIndex, u8 alpha, CounterData* data,
+                             const MoreInfoLayout& layout) {
     u16 currentValue;
     u16 maxValue;
 
@@ -697,39 +721,26 @@ static void DrawCounterValue(FileChooseContext* thisx, s16 fileIndex, u8 alpha, 
         currentValue -= 10;
     }
 
+    // Position the original native digit textures relative to the counter icon, then scale both
+    // together for the smaller card layout.
+    const int x = COUNTER_DIGITS_LEFT_OFFSET + data->pos.left;
+    const int y = COUNTER_DIGITS_TOP_OFFSET + data->pos.top;
     if (hundreds != 0) {
-        SpriteLoad(thisx, &counterDigitSprites[hundreds]);
-        SpriteDraw(thisx, &counterDigitSprites[hundreds], LEFT_OFFSET + COUNTER_DIGITS_LEFT_OFFSET - 6 + data->pos.left,
-                   TOP_OFFSET + COUNTER_DIGITS_TOP_OFFSET + data->pos.top, 8, 8);
-
-        SpriteLoad(thisx, &counterDigitSprites[tens]);
-        SpriteDraw(thisx, &counterDigitSprites[tens], LEFT_OFFSET + COUNTER_DIGITS_LEFT_OFFSET + data->pos.left,
-                   TOP_OFFSET + COUNTER_DIGITS_TOP_OFFSET + data->pos.top, 8, 8);
-
-        SpriteLoad(thisx, &counterDigitSprites[currentValue]);
-        SpriteDraw(thisx, &counterDigitSprites[currentValue],
-                   LEFT_OFFSET + COUNTER_DIGITS_LEFT_OFFSET + 6 + data->pos.left,
-                   TOP_OFFSET + COUNTER_DIGITS_TOP_OFFSET + data->pos.top, 8, 8);
+        DrawInfoSprite(thisx, &counterDigitSprites[hundreds], layout, x - 6, y, 8, 8);
+        DrawInfoSprite(thisx, &counterDigitSprites[tens], layout, x, y, 8, 8);
+        DrawInfoSprite(thisx, &counterDigitSprites[currentValue], layout, x + 6, y, 8, 8);
     } else if (tens != 0) {
-        SpriteLoad(thisx, &counterDigitSprites[tens]);
-        SpriteDraw(thisx, &counterDigitSprites[tens], LEFT_OFFSET + COUNTER_DIGITS_LEFT_OFFSET - 3 + data->pos.left,
-                   TOP_OFFSET + COUNTER_DIGITS_TOP_OFFSET + data->pos.top, 8, 8);
-
-        SpriteLoad(thisx, &counterDigitSprites[currentValue]);
-        SpriteDraw(thisx, &counterDigitSprites[currentValue],
-                   LEFT_OFFSET + COUNTER_DIGITS_LEFT_OFFSET + 3 + data->pos.left,
-                   TOP_OFFSET + COUNTER_DIGITS_TOP_OFFSET + data->pos.top, 8, 8);
+        DrawInfoSprite(thisx, &counterDigitSprites[tens], layout, x - 3, y, 8, 8);
+        DrawInfoSprite(thisx, &counterDigitSprites[currentValue], layout, x + 3, y, 8, 8);
     } else {
-        SpriteLoad(thisx, &counterDigitSprites[currentValue]);
-        SpriteDraw(thisx, &counterDigitSprites[currentValue], LEFT_OFFSET + COUNTER_DIGITS_LEFT_OFFSET + data->pos.left,
-                   TOP_OFFSET + COUNTER_DIGITS_TOP_OFFSET + data->pos.top, 8, 8);
+        DrawInfoSprite(thisx, &counterDigitSprites[currentValue], layout, x, y, 8, 8);
     }
 
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(thisx->state.gfxCtx);
 }
 
-static void DrawCounters(FileChooseContext* thisx, s16 fileIndex, u8 alpha) {
+static void DrawCounters(FileChooseContext* thisx, s16 fileIndex, u8 alpha, const MoreInfoLayout& layout) {
     OPEN_DISPS(thisx->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -741,11 +752,10 @@ static void DrawCounters(FileChooseContext* thisx, s16 fileIndex, u8 alpha) {
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, data->color.r, data->color.g, data->color.b,
                             ColorProduct(data->color.a, alpha));
 
-            SpriteLoad(thisx, &(data->sprite));
-            SpriteDraw(thisx, &(data->sprite), LEFT_OFFSET + data->pos.left, TOP_OFFSET + data->pos.top,
-                       data->size.width, data->size.height);
+            DrawInfoSprite(thisx, &data->sprite, layout, data->pos.left, data->pos.top, data->size.width,
+                           data->size.height);
 
-            DrawCounterValue(thisx, fileIndex, alpha, data);
+            DrawCounterValue(thisx, fileIndex, alpha, data, layout);
         }
     }
 
@@ -754,14 +764,153 @@ static void DrawCounters(FileChooseContext* thisx, s16 fileIndex, u8 alpha) {
 }
 
 static void DrawMoreInfo(FileChooseContext* thisx, s16 fileIndex, u8 alpha) {
-    DrawItems(thisx, fileIndex, alpha);
-    DrawCounters(thisx, fileIndex, alpha);
+    DrawItems(thisx, fileIndex, alpha, LegacyLayout);
+    DrawCounters(thisx, fileIndex, alpha, LegacyLayout);
 }
 
 #define CVAR_FILE_SELECT_MORE_INFO_DEFAULT false
 #define CVAR_FILE_SELECT_MORE_INFO_NAME CVAR_ENHANCEMENT("FileSelect.MoreInfo")
 #define CVAR_FILE_SELECT_MORE_INFO_VALUE \
     CVarGetInteger(CVAR_FILE_SELECT_MORE_INFO_NAME, CVAR_FILE_SELECT_MORE_INFO_DEFAULT)
+
+namespace {
+LivingFileIcons::Pager sLivingPager;
+
+const char* BottleIcon(u8 item) {
+    if (item >= ITEM_BOTTLE && item <= ITEM_POE)
+        return static_cast<const char*>(gItemIcons[item]);
+    switch (item) {
+        case ITEM_GOLD_DUST:
+            return "__OTR__icon_item_static_yar/gItemIconBottledGoldDustTex";
+        case ITEM_HOT_SPRING_WATER:
+            return "__OTR__icon_item_static_yar/gItemIconHotSpringWaterTex";
+        case ITEM_DEKU_PRINCESS:
+            return "__OTR__icon_item_static_yar/gItemIconBottledDekuPrincessTex";
+        case ITEM_SEAHORSE:
+            return "__OTR__icon_item_static_yar/gItemIconBottledSeahorseTex";
+        case ITEM_SPRING_WATER:
+            return "__OTR__icon_item_static_yar/gItemIconSpringWaterTex";
+        case ITEM_ZORA_EGG:
+            return "__OTR__icon_item_static_yar/gItemIconBottledZoraEggTex";
+        case ITEM_HYLIAN_LOACH:
+            return "__OTR__icon_item_static_yar/gItemIconBottledHylianLoachTex";
+        case ITEM_OBABA_DRINK:
+            return "__OTR__icon_item_static_yar/gItemIconEmptyBottle2Tex";
+        case ITEM_CHATEAU_ROMANI:
+            return "__OTR__icon_item_static_yar/gItemIconChateauRomaniTex";
+        case ITEM_BOTTLE_WITH_MAGIC_MUSHROOM:
+            return "__OTR__icon_item_static_yar/gItemIconBottledMushroomTex";
+        default:
+            return nullptr;
+    }
+}
+
+LivingFileIcons::Icons AcquiredIcons(s16 fileIndex) {
+    const auto& meta = *Save_GetSaveMetaInfo(fileIndex);
+    LivingFileIcons::Icons icons;
+    for (const auto& data : itemData) {
+        // The old confirmation UI has one bottle silhouette. The living card
+        // instead displays each actual bottle/content from the selected save.
+        if (data.item == ITEM_BOTTLE || !ShouldRenderItem(fileIndex, data.item) || !HasItem(fileIndex, data.item))
+            continue;
+        LivingFileIcons::Add(icons,
+                             { data.sprite.tex, static_cast<u8>(data.sprite.width), static_cast<u8>(data.sprite.height),
+                               data.sprite.im_fmt == G_IM_FMT_IA, data.color.r, data.color.g, data.color.b },
+                             data.item >= ITEM_SONG_MINUET && data.item <= ITEM_SONG_STORMS);
+    }
+    const char* const quivers[] = { dgItemIconQuiver30Tex, dgItemIconQuiver40Tex, dgItemIconQuiver50Tex };
+    const char* const bombBags[] = { dgItemIconBombBag20Tex, dgItemIconBombBag30Tex, dgItemIconBombBag40Tex };
+    const char* const bulletBags[] = { dgItemIconBulletBag30Tex, dgItemIconBulletBag40Tex, dgItemIconBulletBag50Tex };
+    auto addUpgrade = [&](int upgrade, const char* const(&paths)[3]) {
+        const u32 level = (meta.upgrades & gUpgradeMasks[upgrade]) >> gUpgradeShifts[upgrade];
+        if (level > 0 && level <= 3)
+            LivingFileIcons::Add(icons, { paths[level - 1] });
+    };
+    addUpgrade(UPG_QUIVER, quivers);
+    addUpgrade(UPG_BOMB_BAG, bombBags);
+    addUpgrade(UPG_BULLET_BAG, bulletBags);
+    const auto& p = meta.previewProgress;
+    // Current NEI bottle wheel is authoritative when populated. Legacy saves
+    // store their bottles only in the four native inventory cells.
+    const bool hasWheel = std::any_of(std::begin(p.bottleSlots), std::end(p.bottleSlots),
+                                      [](u8 item) { return BottleIcon(item) != nullptr; });
+    if (hasWheel) {
+        for (const auto& item : p.bottleSlots)
+            LivingFileIcons::Add(icons, { BottleIcon(item) }, true);
+    } else {
+        for (int slot = SLOT_BOTTLE_1; slot <= SLOT_BOTTLE_4; ++slot)
+            LivingFileIcons::Add(icons, { BottleIcon(meta.inventoryItems[slot]) }, true);
+    }
+    LivingFileIcons::AppendCommon(icons, p);
+    LivingFileIcons::AppendTrades(icons, p);
+    LivingFileIcons::AppendOotMasks(icons, p);
+    LivingFileIcons::AppendMmProgress(icons, p, ITEM_MM_MASK_POSTMAN);
+    LivingFileIcons::ResolveIcons(icons, true, [](const char* path) {
+        return ResourceMgr_FileExists(path) || (ResourceMgr_IsAltAssetsEnabled() && ResourceMgr_FileAltExists(path));
+    });
+    return icons;
+}
+} // namespace
+
+// OPEN_DISPS/CLOSE_DISPS declare the native C interpolation hooks in block scope.
+// Keep this helper at file scope so those declarations resolve to the C exports.
+static void DrawAcquiredIcon(FileChooseContext* thisx, const LivingFileIcons::Icon& icon, s16 x, s16 y, u8 alpha) {
+    const int height = 10;
+    const int width = icon.width == 16 && icon.height == 24 ? 7 : 10;
+    x += (11 - width) / 2;
+    OPEN_DISPS(thisx->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, icon.red, icon.green, icon.blue, alpha);
+    if (icon.intensityAlpha) {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, icon.path, G_IM_FMT_IA, G_IM_SIZ_8b, icon.width, icon.height, 0,
+                            G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                            G_TX_NOLOD, G_TX_NOLOD);
+    } else {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, icon.path, G_IM_FMT_RGBA, G_IM_SIZ_32b, icon.width, icon.height, 0,
+                            G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                            G_TX_NOLOD, G_TX_NOLOD);
+    }
+    gSPWideTextureRectangle(POLY_OPA_DISP++, x * 4, y * 4, (x + width) * 4, (y + height) * 4, G_TX_RENDERTILE, 0, 0,
+                            (icon.width << 10) / width, (icon.height << 10) / height);
+    CLOSE_DISPS(thisx->state.gfxCtx);
+}
+
+// Entry point for the native main file card. The confirmation screen retains
+// its traditional dimmed grid. The compact card shows acquired entries, which
+// leaves room for extended items and cross-game quest data without hover or
+// changing the existing menu choices.
+extern "C" void FileChoose_DrawLivingMoreInfo(FileChooseContext* thisx, s16 fileIndex, s16 left, s16 top, u8 alpha) {
+    if (!CVarGetInteger(CVAR_FILE_SELECT_MORE_INFO_NAME, 1) || fileIndex < 0 || fileIndex >= 3 ||
+        !Save_GetSaveMetaInfo(fileIndex)->valid) {
+        return;
+    }
+
+    Gfx_SetupDL_39Opa(thisx->state.gfxCtx);
+    const auto icons = AcquiredIcons(fileIndex);
+    // Keep native counts in the left margin, and use the bounded icon area
+    // only. The detail card is 158 px wide and 70 px tall.
+    constexpr int columns = 10;
+    constexpr int rows = 6;
+    constexpr int cell = 11;
+    const MoreInfoLayout counters = { left, top, 1, 2 };
+    DrawCounters(thisx, fileIndex, alpha, counters);
+    constexpr size_t fullCapacity = columns * rows;
+    const size_t capacity = icons.size() > fullCapacity ? fullCapacity - 2 : fullCapacity;
+    const size_t pageCount =
+        sLivingPager.Select(fileIndex, icons.size(), capacity, (thisx->state.input[0].press.button & BTN_L) != 0);
+    const size_t start = sLivingPager.page * capacity;
+    for (size_t i = start; i < std::min(start + capacity, icons.size()); ++i) {
+        const size_t index = i - start;
+        DrawAcquiredIcon(thisx, icons[i], left + 48 + (index % columns) * cell, top + (index / columns) * cell, alpha);
+    }
+    if (pageCount > 1) {
+        char pages[16];
+        snprintf(pages, sizeof(pages), "%d/%d", static_cast<int>(sLivingPager.page + 1), static_cast<int>(pageCount));
+        Interface_DrawTextLine(thisx->state.gfxCtx, pages, left + 48 + (columns - 2) * cell, top + (rows - 1) * cell,
+                               225, 198, 141, alpha, 0.63f, true);
+    }
+}
 
 void RegisterFileSelectMoreInfo() {
     COND_VB_SHOULD(VB_FILE_SELECT_DRAW_DEATHS, CVAR_FILE_SELECT_MORE_INFO_VALUE, {

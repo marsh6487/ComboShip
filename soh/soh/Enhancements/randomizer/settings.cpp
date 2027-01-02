@@ -1668,11 +1668,13 @@ void Settings::CreateOptions() {
             mOptions[RSK_POWER_UPGRADE_REQUIRED].Hide();
         }
     });
-    OPT_BOOL(RSK_MAGIC_STAT_UPGRADE, "Magic Stat Upgrade", CVAR_RANDOMIZER_SETTING("MagicStatUpgrade"), "Replaces progressive magic with a new item that fills the magic bar in smaller increments.\nCollecting the required cap fills the bar completely (default 8 items).\nLogic considers magic available after 2 magic stat items (half a normal magic bar).\nInfinite magic is not in the pool when enabled.");
+    OPT_BOOL(RSK_MAGIC_STAT_UPGRADE, "Magic Stat Upgrade", CVAR_RANDOMIZER_SETTING("MagicStatUpgrade"), "Adds Magic Stat Upgrade items that grow the magic meter in smaller increments.\nSet the final capacity independently of the item count. Optionally retain one native Power of Magic pickup.\nLogic requires at least half a normal magic bar (24 units); infinite magic is not in the pool.");
     OPT_CALLBACK(RSK_MAGIC_STAT_UPGRADE, {
         bool on = CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatUpgrade"), 0);
         if (on) {
             mOptions[RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE].Unhide();
+            mOptions[RSK_MAGIC_STAT_MAX_CAPACITY].Unhide();
+            mOptions[RSK_MAGIC_STAT_INCLUDE_NATIVE].Unhide();
             if (CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatUpgradeAdjustable"), 0)) {
                 mOptions[RSK_MAGIC_STAT_UPGRADE_TOTAL].Unhide();
                 mOptions[RSK_MAGIC_STAT_UPGRADE_REQUIRED].Unhide();
@@ -1681,6 +1683,8 @@ void Settings::CreateOptions() {
             mOptions[RSK_STARTING_MAGIC_METER].Disable("Disabled because the Magic Stat Upgrade controls the magic meter.");
         } else {
             mOptions[RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE].Hide();
+            mOptions[RSK_MAGIC_STAT_MAX_CAPACITY].Hide();
+            mOptions[RSK_MAGIC_STAT_INCLUDE_NATIVE].Hide();
             mOptions[RSK_MAGIC_STAT_UPGRADE_TOTAL].Hide();
             mOptions[RSK_MAGIC_STAT_UPGRADE_REQUIRED].Hide();
             mOptions[RSK_SARIA_HINT].Enable();
@@ -1713,12 +1717,15 @@ void Settings::CreateOptions() {
     OPT_U8(RSK_POWER_UPGRADE_REQUIRED, "Power % Required", {NumOpts(1, 100)}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("PowerUpgradeRequired"), "Percentage of Power Upgrade items needed to reach max power bonus.", WIDGET_CVAR_SLIDER_INT, 99, false, nullptr, IMFLAG_NONE);
     OPT_BOOL(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, "Adjustable Magic", CVAR_RANDOMIZER_SETTING("MagicStatUpgradeAdjustable"), "Enables custom Total and Percent Required sliders for Magic Stat Upgrades, overriding the default pool counts.\nMagic logic threshold is always half of a normal magic bar.");
     OPT_CALLBACK(RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, {
-        bool on = CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatUpgradeAdjustable"), 0);
+        bool on = CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatUpgrade"), 0) &&
+                  CVarGetInteger(CVAR_RANDOMIZER_SETTING("MagicStatUpgradeAdjustable"), 0);
         if (on) { mOptions[RSK_MAGIC_STAT_UPGRADE_TOTAL].Unhide(); mOptions[RSK_MAGIC_STAT_UPGRADE_REQUIRED].Unhide(); }
         else    { mOptions[RSK_MAGIC_STAT_UPGRADE_TOTAL].Hide();   mOptions[RSK_MAGIC_STAT_UPGRADE_REQUIRED].Hide();   }
     });
-    OPT_U8(RSK_MAGIC_STAT_UPGRADE_TOTAL, "Magic Total", {NumOpts(1, 100)}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MagicStatUpgradeTotal"), "How many Magic Stat Upgrade items are placed in the pool.",    WIDGET_CVAR_SLIDER_INT, 7,  false, nullptr, IMFLAG_NONE);
-    OPT_U8(RSK_MAGIC_STAT_UPGRADE_REQUIRED, "Magic % Required", {NumOpts(1, 100)}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MagicStatUpgradeRequired"), "Percentage of Magic Stat Upgrade items needed to reach full magic capacity.", WIDGET_CVAR_SLIDER_INT, 99, false, nullptr, IMFLAG_NONE);
+    OPT_U8(RSK_MAGIC_STAT_UPGRADE_TOTAL, "Magic Upgrade Items", {NumOpts(1, 100)}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MagicStatUpgradeTotal"), "Number of Magic Stat Upgrade items placed in the pool; does not set the meter capacity.",    WIDGET_CVAR_SLIDER_INT, 7,  false, nullptr, IMFLAG_NONE);
+    OPT_U8(RSK_MAGIC_STAT_UPGRADE_REQUIRED, "Magic % Required", {NumOpts(1, 100)}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MagicStatUpgradeRequired"), "Percentage needed to reach full RPG magic capacity. With a custom maximum or native magic, the effective requirement cannot exceed the available capacity points or pool count.", WIDGET_CVAR_SLIDER_INT, 99, false, nullptr, IMFLAG_NONE);
+    OPT_BOOL(RSK_MAGIC_STAT_INCLUDE_NATIVE, "Include Power of Magic", CVAR_RANDOMIZER_SETTING("MagicStatIncludeNative"), "Keep one native Power of Magic pickup (48 units) alongside the RPG upgrades. It adds to the RPG capacity regardless of pickup order.");
+    OPT_U8(RSK_MAGIC_STAT_MAX_CAPACITY, "Maximum Magic (units)", {MultiVecOpts({{"Automatic"}, NumOpts(72, 240)})}, OptionCategory::Setting, CVAR_RANDOMIZER_SETTING("MagicStatMaxCapacity"), "Final capacity after all required RPG upgrades and the optional Power of Magic. Automatic preserves the original RPG amount (96 classic or 100 adjustable) and adds 48 if native magic is included. Explicit values include the 48 native units.", WIDGET_CVAR_SLIDER_INT, 0, false, nullptr, IMFLAG_NONE);
     OPT_BOOL(RSK_CRAWL_SPEED_UPGRADE, "Crawl Speed Upgrade", CVAR_RANDOMIZER_SETTING("CrawlSpeedUpgrade"), "Adds Crawl Speed Upgrade items to the pool. Collecting them gradually increases Link's crawlspace movement speed up to 5x. Disables the Crawl Speed enhancement slider while active.");
     OPT_CALLBACK(RSK_CRAWL_SPEED_UPGRADE, {
         bool on = CVarGetInteger(CVAR_RANDOMIZER_SETTING("CrawlSpeedUpgrade"), 0);
@@ -2604,6 +2611,7 @@ void Settings::CreateOptions() {
                                   &mOptions[RSK_POWER_UPGRADE_ADJUSTABLE],
                                   &mOptions[RSK_MAGIC_STAT_UPGRADE],
                                   &mOptions[RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE],
+                                  &mOptions[RSK_MAGIC_STAT_INCLUDE_NATIVE],
                                   &mOptions[RSK_CRAWL_SPEED_UPGRADE],
                                   &mOptions[RSK_CRAWL_SPEED_UPGRADE_ADJUSTABLE],
                                   &mOptions[RSK_CLIMB_SPEED_UPGRADE],
@@ -2623,6 +2631,7 @@ void Settings::CreateOptions() {
                                   &mOptions[RSK_SPEED_UPGRADE_REQUIRED],
                                   &mOptions[RSK_POWER_UPGRADE_TOTAL],
                                   &mOptions[RSK_POWER_UPGRADE_REQUIRED],
+                                  &mOptions[RSK_MAGIC_STAT_MAX_CAPACITY],
                                   &mOptions[RSK_MAGIC_STAT_UPGRADE_TOTAL],
                                   &mOptions[RSK_MAGIC_STAT_UPGRADE_REQUIRED],
                                   &mOptions[RSK_CRAWL_SPEED_UPGRADE_TOTAL],
@@ -2799,6 +2808,8 @@ void Settings::CreateOptions() {
                                             &mOptions[RSK_POWER_UPGRADE_REQUIRED],
                                             &mOptions[RSK_MAGIC_STAT_UPGRADE],
                                             &mOptions[RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE],
+                                            &mOptions[RSK_MAGIC_STAT_INCLUDE_NATIVE],
+                                            &mOptions[RSK_MAGIC_STAT_MAX_CAPACITY],
                                             &mOptions[RSK_MAGIC_STAT_UPGRADE_TOTAL],
                                             &mOptions[RSK_MAGIC_STAT_UPGRADE_REQUIRED],
                                             &mOptions[RSK_CRAWL_SPEED_UPGRADE],
@@ -3090,6 +3101,8 @@ std::unordered_map<std::string, RandomizerSettingKey> Settings::PopulateOptionNa
             output[mOptions[count].GetName()] = static_cast<RandomizerSettingKey>(count);
         }
     }
+    // Preserve the serialized label in seeds created before the item-count rename.
+    output["Magic Total"] = RSK_MAGIC_STAT_UPGRADE_TOTAL;
     return output;
 }
 
@@ -3144,6 +3157,9 @@ void Settings::UpdateAllOptions() {
 void Context::FinalizeSettings(const std::set<RandomizerCheck>& excludedLocations,
                                const std::set<RandomizerTrick>& enabledTricks) {
     GenerateSongEvents();
+    if (mOptions[RSK_MAGIC_STAT_UPGRADE]) {
+        mOptions[RSK_STARTING_MAGIC_METER].Set(0);
+    }
 #ifdef COMBO_BUILD
     if (Combo_IsCombinedGame()) {
         // ComboShip: the Happy Mask Shop scene is the OOT->MM portal and never runs, so its hint can never
@@ -3668,6 +3684,8 @@ void Settings::ParseJson(const nlohmann::json& spoilerFileJson) {
     mContext->GetOption(RSK_SHUFFLE_MAGIC_MIRROR).Set(RO_GENERIC_OFF);
     mContext->GetOption(RSK_SHUFFLE_RITO_MASK).Set(RO_GENERIC_OFF);
     mContext->GetOption(RSK_SHUFFLE_ENEMY_DROPS).Set(RO_GENERIC_OFF);
+    mContext->GetOption(RSK_MAGIC_STAT_MAX_CAPACITY).Set(0);
+    mContext->GetOption(RSK_MAGIC_STAT_INCLUDE_NATIVE).Set(RO_GENERIC_OFF);
     // Pre-policy spoilers included Grace without a gate. Loading one after a
     // newer seed must restore that behavior rather than inherit its restriction.
     mContext->GetOption(RSK_HYLIAS_GRACE).Set(NEI_GRACE_ON);

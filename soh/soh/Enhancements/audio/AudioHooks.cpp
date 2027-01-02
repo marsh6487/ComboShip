@@ -29,9 +29,10 @@ void NotifySequenceName(int32_t playerIdx, int32_t seqId) {
         const char* sequenceName = AudioCollection::Instance->GetSequenceName(seqId);
         if (sequenceName != NULL) {
             Notification::Emit({
-                .message = ICON_FA_MUSIC " " + std::string(sequenceName),
+                .message = sequenceName,
                 .remainingTime = static_cast<float>(CVarGetInteger(CVAR_AUDIO("SeqNameNotificationDuration"), 10)),
                 .mute = true,
+                .kind = ComboNotification::Kind::Music,
             });
         }
     }

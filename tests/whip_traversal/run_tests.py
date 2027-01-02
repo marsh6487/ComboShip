@@ -31,6 +31,9 @@ with tempfile.TemporaryDirectory(prefix='whip-traversal-') as temporary:
     output = Path(temporary)
     for host in ('mm', 'soh'):
         logic = (ROOT / host / 'mods/items/logic/item_whip.c').read_text()
+        item_table = (ROOT / host / 'mods/extended_player.c').read_text()
+        if not re.search(r'\{ ITEM_WHIP, PLAYER_IA_WHIP,[^}]*?Player_UpperAction_Whip, Player_InitWhipIA,', item_table):
+            raise SystemExit(f'{host}: native Whip entry must install the Whip upper action')
         camera = (ROOT / host / 'mods/items/helpers/camera_helper.c').read_text()
         grapple = (ROOT / host / 'mods/items/helpers/grappling_helper.c').read_text()
         common = (ROOT / host / 'mods/items/custom_items_common.c').read_text()
@@ -53,11 +56,32 @@ with tempfile.TemporaryDirectory(prefix='whip-traversal-') as temporary:
         source += '\n'.join(function(logic, name) for name in (
             'Whip_IsGrappleActor', 'Whip_IsParalyzeTarget', 'Whip_IsDisarmTarget',
             'Whip_ApplyParalyze', 'Whip_ApplyDisarm', 'Whip_ApplyBoomerangDamage',
-            'Whip_FindGrappleActor', 'Whip_FindNearbyEnemy', 'WhipStateEquip', 'WhipStateExtending'))
+            'Whip_FindGrappleActor', 'Whip_FindNearbyEnemy', 'Whip_Start', 'WhipStateEquip', 'WhipStateExtending',
+            'Player_InitWhipIA', 'Handle_Whip'))
         drawing = (ROOT / host / 'mods/items/objects/object_whip.c').read_text()
         source += '\n' + '\n'.join(re.findall(r'^#define WHIP_BODY_(?:SEGMENT|MAX_SEGS|SCALE)[^\n]*', drawing, re.M))
         source += '\n' + function(drawing, 'Whip_DrawSnakeBody')
         (output/'production.inc').write_text(source)
+        cane = (ROOT / host / 'mods/items/logic/item_cane_of_somaria.c').read_text()
+        equip = (ROOT / host / 'mods/items/helpers/equip_helper.c').read_text()
+        pacci = (ROOT / host / 'mods/actors/cane_pacci.c').read_text()
+        pacci_header = (ROOT / host / 'mods/actors/cane_pacci.h').read_text()
+        states = cane[cane.index('static ItemEquipState sSomariaEquipState'):cane.index('// OWNERSHIP / PROGRESSION')]
+        if host == 'mm':
+            # The native player unity TU receives these aliases from the Mario glue.
+            mm_player_glue = (ROOT / 'mm/2s2h/expansions/sm64/sm64_mario.c').read_text()
+            flags = ('CLIMBING_LEDGE|GETTING_ITEM|LOADING|HANGING_OFF_LEDGE|DAMAGED|IN_ITEM_CS')
+            aliases = re.findall(r'^#define PLAYER_STATE1_(?:' + flags + r')\s+\S+', mm_player_glue, re.M)
+            states = '\n'.join([*aliases, states])
+        constants = re.findall(r'^#define (?:SOMARIA_SPAWN_FRAME|CANE_CAST_TIMEOUT_FRAMES) \d+',
+                               cane, re.M)
+        constants += re.findall(r'^#define PACCI_UH_SUMMON_HOLD \d+', pacci_header, re.M)
+        bodies = [function(equip, 'ItemEquip_Update'),
+                  function(pacci, 'Pacci_UltrahandRecallTick'), function(pacci, 'Pacci_UhAbortTick')]
+        bodies += [function(cane, name) for name in (
+            'Somaria_OnEquip', 'Somaria_OnUnequip', 'Cane_FirePendingCast',
+            'Handle_CaneOfSomaria', 'Player_InitCaneOfSomariaIA')]
+        (output / 'cane_production.inc').write_text('\n'.join([states, *constants, *bodies]))
         includes = ('.', host, host+'/include', host+'/include/PR', host+'/src', host+'/assets',
                     host+('/2s2h' if host=='mm' else '/soh'), 'libultraship/include', 'combo')
         for combo in (False, True):

@@ -691,7 +691,7 @@ void Message_DrawTextNES(PlayState* play, Gfx** gfxP, u16 textDrawPos) {
                     (msgCtx->msgMode == MSGMODE_TEXT_DISPLAYING)) {
                     stateTimerHi = msgCtx->decodedBuffer.schar[i + 1] << 8;
                     stateTimerHi += (uint8_t)msgCtx->decodedBuffer.schar[i + 2];
-                    Audio_PlaySfx(stateTimerHi);
+                    Message_PlayTextboxSfx(play, stateTimerHi);
                 }
                 if ((i + 1) == msgCtx->textDrawPos ||
                     ((i + 2) == msgCtx->textDrawPos && CVarGetInteger("gEnhancements.Fixes.ControlCharacters", 0))) {
@@ -1997,7 +1997,7 @@ void Message_DecodeNES(PlayState* play) {
                 (msgCtx->textBoxType == TEXTBOX_TYPE_B) || (msgCtx->unk11F0C == 3)) {
                 sfxHi = msgCtx->decodedBuffer.schar[decodedBufPos - 1] << 8;
                 sfxHi += (uint8_t)msgCtx->decodedBuffer.schar[decodedBufPos];
-                Audio_PlaySfx(sfxHi);
+                Message_PlayTextboxSfx(play, sfxHi);
             }
         } else if (curChar == MESSAGE_DELAY) {
             msgCtx->decodedBuffer.schar[++decodedBufPos] = font->msgBuf.schar[++msgCtx->msgBufPos];

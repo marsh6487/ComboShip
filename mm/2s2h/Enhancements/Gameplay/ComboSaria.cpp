@@ -7,6 +7,7 @@
 #include "entrances/ForestActorPlacements.h"
 #include "ComboResolve.h"
 #include "actors/PlacedSariaABI.h"
+#include "actors/PlacedSariaLook.h"
 #include "actors/ForestGiParticles.h"
 #include "../../../../soh/soh/Enhancements/randomizer/NeiGiRender.h"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
@@ -143,6 +144,7 @@ struct State {
     u8 eye = 0;
     bool talking = false;
     bool teaching = false;
+    PlacedSariaLook::Angles look{};
     ~State() {
         if (resources.owner)
             sBridge.release(resources.owner);
@@ -184,13 +186,63 @@ bool Bind(State& state, Actor* actor, PlayState* play) {
     return true;
 }
 
-s32 Override(PlayState*, s32 limb, Gfx** display, Vec3f*, Vec3s*, Actor* actor) {
-    auto& state = *sStates.at(actor);
+// The native flex traversal is synchronous and already has the state from
+// ComboSaria_Draw. Keep its eye selection and model pointer for all 16 limbs,
+// instead of re-entering the actor hash map on each callback.
+struct DrawContext {
+    Actor* actor;
+    const State& state;
+    u8 eye;
+    bool trackHead;
+};
+const DrawContext* sDrawContext = nullptr;
+
+struct ScopedDrawContext {
+    const DrawContext* previous;
+    explicit ScopedDrawContext(const DrawContext& current) : previous(sDrawContext) {
+        sDrawContext = &current;
+    }
+    ~ScopedDrawContext() {
+        sDrawContext = previous;
+    }
+};
+
+void UpdateLook(State& state, Actor* actor, PlayState* play, bool gift) {
+    PlacedSariaLook::Angles target{};
+    // Only the seated Termina Field song-giver. The ocarina-playing pose and
+    // the forest companion retain their authored motion and prop alignment.
+    if (gift && IsSeated(actor)) {
+        const Player* player = GET_PLAYER(play);
+        const s16 yaw = PlacedSariaLook::RelativeYaw(actor->yawTowardsPlayer, actor->shape.rot.y);
+        if (player && PlacedSariaLook::Notices(actor->xzDistToPlayer, actor->playerHeightRel, yaw)) {
+            Vec3f eyes = player->actor.focus.pos;
+            target = PlacedSariaLook::Target(yaw, Math_Vec3f_Pitch(&actor->focus.pos, &eyes));
+        }
+    }
+    PlacedSariaLook::Update(state.look, target);
+}
+
+s32 Override(PlayState*, s32 limb, Gfx** display, Vec3f* pos, Vec3s*, Actor* actor) {
+    if (!sDrawContext || sDrawContext->actor != actor)
+        return false;
+    const auto& state = sDrawContext->state;
     if (limb > 0 && limb < 17 && state.resources.poseLimbs[limb])
         *display = reinterpret_cast<Gfx*>(const_cast<char*>(state.resources.poseLimbs[limb]));
-    const u8 eye = EyeIndex(state, actor);
-    if (limb == 16 && state.resources.heads[eye])
-        *display = reinterpret_cast<Gfx*>(const_cast<char*>(state.resources.heads[eye]));
+    if (limb == 16) {
+        if (state.resources.heads[sDrawContext->eye])
+            *display = reinterpret_cast<Gfx*>(const_cast<char*>(state.resources.heads[sDrawContext->eye]));
+        if (sDrawContext->trackHead) {
+            // Native Saria's head uses local X for yaw and Z for pitch. The
+            // custom model shares the validated hierarchy but owns its fitted neck.
+            // Apply even at zero angles so the interpolation operation stream
+            // does not change when the player first enters or leaves range.
+            const Vec3f pivot = state.resources.custom ? *pos : Vec3f{ 900.0f, 0.0f, 0.0f };
+            Matrix_Translate(pivot.x, pivot.y, pivot.z, MTXMODE_APPLY);
+            Matrix_RotateXS(state.look.yaw, MTXMODE_APPLY);
+            Matrix_RotateZS(state.look.pitch, MTXMODE_APPLY);
+            Matrix_Translate(-pivot.x, -pivot.y, -pivot.z, MTXMODE_APPLY);
+        }
+    }
     return false;
 }
 
@@ -399,6 +451,7 @@ extern "C" void ComboSaria_Update(Actor* actor, PlayState* play) {
     Collider_UpdateCylinder(actor, &state.collider);
     CollisionCheck_SetOC(play, &play->colChkCtx, &state.collider.base);
     const bool gift = IsSongGift(actor, play);
+    UpdateLook(state, actor, play, gift);
     if (state.talking) {
         const u8 textState = Message_GetState(&play->msgCtx);
         if (textState == TEXT_STATE_EVENT && Message_ShouldAdvance(play)) {
@@ -444,8 +497,14 @@ extern "C" void ComboSaria_Draw(Actor* actor, PlayState* play) {
     const float drawScale = state.drawScale;
     if (state.resources.custom && std::isfinite(drawScale) && drawScale >= .5f && drawScale <= 2.f && drawScale != 1.f)
         Matrix_Scale(drawScale, drawScale, drawScale, MTXMODE_APPLY);
-    SkelAnime_DrawFlexOpa(play, state.animation.skeleton, state.animation.jointTable, state.animation.dListCount,
-                          Override, nullptr, actor);
+    {
+        const DrawContext drawContext{
+            actor, state, eye, play->sceneId == SCENE_00KEIKOKU && IsSongGiftParam(actor->params) && IsSeated(actor)
+        };
+        const ScopedDrawContext scope(drawContext);
+        SkelAnime_DrawFlexOpa(play, state.animation.skeleton, state.animation.jointTable, state.animation.dListCount,
+                              Override, nullptr, actor);
+    }
     Matrix_Pop();
     CLOSE_DISPS(play->state.gfxCtx);
     DrawShimmer(actor, play, IsSeated(actor));

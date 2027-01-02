@@ -13,7 +13,14 @@
 #define ANIM_INTERP 1
 
 #define PLAYER_FLEX_SKIN_STORE(matrix) MATRIX_TOMTX(matrix)
+#define DIN_TWO_HAND_SWORD PLAYER_IA_SWORD_BIGGORON
+#define DIN_TWO_HAND_LIMB(ptr) SEGMENTED_TO_VIRTUAL(ptr)
+#define DIN_TWO_HAND_HUMAN(player) ((player)->unk_6AD != 2)
 #include "../../../combo/actors/PlayerFlexSkinDraw.inc"
+#include "../../../combo/actors/DinTwoHandDraw.inc"
+#undef DIN_TWO_HAND_HUMAN
+#undef DIN_TWO_HAND_LIMB
+#undef DIN_TWO_HAND_SWORD
 #include "../../../combo/actors/NpcFlexSkinDraw.inc"
 #undef PLAYER_FLEX_SKIN_STORE
 
@@ -152,7 +159,7 @@ void SkelAnime_DrawFlexLimbLod(PlayState* play, s32 limbIndex, void** skeleton, 
     limbIndex++;
 
     rot = jointTable[limbIndex];
-    PlayerFlexSkin_AddIdleArmRotation(limbIndex, &rot);
+    PlayerFlexSkin_ApplyArmPose(limbIndex, &rot);
 
     pos.x = limb->jointPos.x;
     pos.y = limb->jointPos.y;
@@ -276,6 +283,7 @@ static void SkelAnime_DrawFlexLodImpl(PlayState* play, void** skeleton, Vec3s* j
         skinFrame.skeleton = skeleton;
         skinFrame.joints = jointTable;
         PlayerFlexSkin_LoadSeasonalIdle(play, arg, skeleton, jointTable, &skinFrame.idle);
+        DinTwoHand_Prepare(play, arg, skeleton, jointTable, &skinFrame.twoHand);
         skinFrame.seasonalRootActive =
             PlayerFlexSkin_LoadSeasonalRoot(play, arg, skeleton, jointTable, &skinFrame.seasonalRoot);
     }
@@ -1057,6 +1065,7 @@ void AnimationContext_SetLoadFrame(PlayState* play, LinkAnimationHeader* animati
 
     if (GameInteractor_Should(VB_LOAD_PLAYER_ANIMATION_FRAME, entry != NULL, entry, animation, frame, limbCount,
                               frameTable)) {
+        void* original = animation;
         // Retain the native animation identity and morph timing for fitted seasonal motions.
         animation = LinkLocomotion_SelectSeasonalFrame(play, animation, frame, limbCount, frameTable);
         if (ResourceMgr_OTRSigCheck(animation) != 0)
@@ -1075,6 +1084,7 @@ void AnimationContext_SetLoadFrame(PlayState* play, LinkAnimationHeader* animati
             return;
         }
         memcpy(ram, (uintptr_t)animData + (((sizeof(Vec3s) * limbCount + 2) * frame)), sizeof(Vec3s) * limbCount + 2);
+        LinkLocomotion_CopyArmedStride(play, original, frame, limbCount, frameTable);
     }
 }
 

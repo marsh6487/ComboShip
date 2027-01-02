@@ -22,10 +22,14 @@
  *
  *  Phase 3 (actions): per-remains A/B/R actions + friendly ally summons —
  *  Odolwa run/trail/moths/flight, Goht charge/pound/thunder/bombchu, Gyorg
- *  fish/whirlpool. Twinmold's Dark Link companion is NOT ported yet (stubbed).
+ *  fish/whirlpool, and Twinmold's wearable remains.
  */
 
 #include "boss_remains.h"
+
+#include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/ShipInit.hpp"
+#include "../../../combo/gameplay/banjo/BanjoMask.h"
 #include "mods/ext_buttons/ext_buttons.h"
 
 #include <libultraship/bridge.h> // CVarGetInteger
@@ -43,6 +47,8 @@ extern "C" {
 #include "functions.h"
 #include "macros.h"
 #include "variables.h"
+#include "expansions/sm64/sm64_mario.h"
+#include "mods/transformation_masks/transformation_masks.h"
 extern SaveContext gSaveContext;
 // Custom player animations retargeted to Link's skeleton, packed in npc_link_anims.o2r (auto-mounted
 // at boot). A SOH_PlayerAnimation resource is a raw s16 payload; ResourceMgr_LoadPlayerAnimAsHeader
@@ -78,7 +84,6 @@ void PowerKeg_SetBlast(Vec3f* center, f32 radius, s32 frame);
 // by BossRemains_EnsureActorsRegistered() (boss_remains_actor_reg.cpp). remains_ally_common.c MUST
 // precede the three actors: they call RemainsAlly_FindNearestEnemy / _HomeTowardPos / _FollowPlayer,
 // defined there. None of these are in CMake — they compile as part of this boss_remains.cpp TU.
-// NOTE: remains_ally_link.c (Twinmold's Dark Link) is NOT ported yet.
 #include "actors/remains_ally_common.h"
 #include "actors/remains_ally_common.c"
 #include "actors/remains_ally_bug.c"
@@ -341,7 +346,7 @@ const f32 kMaskTransZ[4] = { 700.0f, 900.0f, 900.0f, 900.0f };
 
 // Worn-mask placement on Link's head — final values tuned in-game (2ship) then baked. Rotation is in
 // degrees; the offset is ADDED to each mask's per-mask base translate; the scale MULTIPLIES each
-// mask's per-mask base scale. Shared by all four remains.
+// mask's per-mask base scale. Shared by the face-mounted remains.
 // TODO(port-verify): tuned on MM human Link's head node — OoT child/adult head nodes may need a
 // retune of these constants (visual only).
 constexpr s32 kRotXDeg = 180;
@@ -784,17 +789,6 @@ static void BossRemains_TickSummons(PlayState* play, Player* player) {
                     BossRemains_GyorgSummonFish(play, player);
                 }
             }
-            break;
-
-        case 3: // Twinmold — a DARK LINK companion walks with you for as long as the remains is worn.
-#if 0           // TODO: Dark Link companion ported separately — remains_ally_link is NOT ported yet.
-            if (!RemainsAllyLink_IsAlive()) {
-                Vec3f p = player->actor.world.pos;
-                p.x += Math_SinS(yaw) * -60.0f; // step in just behind Link
-                p.z += Math_CosS(yaw) * -60.0f;
-                RemainsAllyLink_Spawn(play, &p, yaw);
-            }
-#endif
             break;
 
         default:
@@ -1435,15 +1429,37 @@ static void BossRemains_SyncGohtSword(PlayState* play, Player* player) {
     }
 }
 
+namespace {
+bool Twinmold_CanWear(PlayState* play, Player* player) {
+    return RemainsEnabled() && play != nullptr && player != nullptr && player == GET_PLAYER(play) &&
+           !(player->stateFlags1 & PLAYER_STATE1_DEAD) && RemainsOwned(3) && !Sm64Mario_IsActive() &&
+           !BanjoMask_IsEquipped(play, player) && !TransformMasks_IsTransformedAny();
+}
+
+void RegisterTwinmoldSessionReset() {
+    const auto reset = [](int32_t) {
+        if (sWornRemains == ITEM_MM_REMAINS_TWINMOLD) {
+            sWornRemains = ITEM_NONE;
+        }
+    };
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnLoadGame>(reset);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnExitGame>(reset);
+}
+
+RegisterShipInitFunc initTwinmoldSession(RegisterTwinmoldSessionReset, {});
+} // namespace
+
 extern "C" void BossRemains_TickInput(PlayState* play, Player* player) {
+    if (sWornRemains == ITEM_MM_REMAINS_TWINMOLD && play != nullptr && player == GET_PLAYER(play) &&
+        !Twinmold_CanWear(play, player)) {
+        sWornRemains = ITEM_NONE;
+    }
     if (!RemainsEnabled() || play == nullptr || player == nullptr) {
         return;
     }
     // Keep the sword unequip in sync EVERY frame, before any early return below can skip it (so
     // doffing via textbox / mask-swap still restores the blade).
     BossRemains_SyncGohtSword(play, player);
-
-    // (Twinmold's Dark Link companion despawn lived here in MM — companion not ported yet.)
 
     // No wearing mid-textbox.
     if (play->msgCtx.msgMode != MSGMODE_NONE) {
@@ -1500,6 +1516,9 @@ extern "C" void BossRemains_TickInput(PlayState* play, Player* player) {
             continue;
         }
         if (BossRemains_ItemIndex(slots[i].item) < 0) {
+            continue;
+        }
+        if (slots[i].item == ITEM_MM_REMAINS_TWINMOLD && !Twinmold_CanWear(play, player)) {
             continue;
         }
         // Toggle: same remains → doff, different/none → don.

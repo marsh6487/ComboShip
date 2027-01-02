@@ -12,6 +12,8 @@
 #include "z64.h"
 #include "../custom_items.h"
 #include "../helpers/equip_helper.h"
+#include "mods/pak_loader/pak_loader.h"
+#include "../../../../combo/actors/DinHeld.h"
 #include "../helpers/rod_visual.h"
 #include "../logic/item_rod_ice.h"
 #include "macros.h"
@@ -107,6 +109,8 @@ void CustomItems_DrawIceRod(Player* player, PlayState* play) {
             // child Kokiri Sword grip. The wrist itself is below the fist.
             f32 gripY = !AdultLink_UsesAdultPresentation(player) ? 216.22f : 328.0f;
             f32 gripZ = !AdultLink_UsesAdultPresentation(player) ? 4.5f : -77.0f;
+            if (player == GET_PLAYER(play))
+                DinHeld_Palm(PakLoader_GetSeasonalSkeletonPath(), &gripY, &gripZ);
             Matrix_Translate(0.0f, gripY * player->actor.scale.x, gripZ * player->actor.scale.x, MTXMODE_APPLY);
             Matrix_RotateZ(DEG_TO_RAD(-122.0f), MTXMODE_APPLY);
             Matrix_Scale(0.05f, 0.05f, 0.05f, MTXMODE_APPLY);

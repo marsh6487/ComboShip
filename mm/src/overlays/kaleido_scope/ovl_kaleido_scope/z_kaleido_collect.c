@@ -25,8 +25,10 @@ s32 KaleidoScope_UpdateQuestStatusPoint(PauseContext* pauseCtx, s16 point);
 // ============================================================================
 #include "2s2h/CustomMessage/PauseItemDescriptions.h" // NEI: C-Up descriptions for the SW97 medallions
 #include "2s2h/Rando/NeiResourceRouting.h"
-#include "mods/nei_save.h"
+#include "combo/gameplay/MedallionAppearance.h"
+#include "combo/gameplay/medallion/FormChoice.h"
 #include "mods/extended_inventory.h"
+#include "mods/nei_save.h"
 #include "mods/spiritual_stones/spiritual_stones.h" // SpiritualStone_IsPassiveActive (stone dimming)
 
 extern const char* sCounterTextures[]; // GS-count digit textures (I8 8x16)
@@ -288,22 +290,27 @@ static s16 sNeiPausePlayTimer = 0; // watchdog so a blocked state (cutscene, wat
 // synchronously, so the success can never be dropped. -1 = none pending.
 s16 gNeiPausePlayForcedSong = -1;
 
-static void NeiPausePlay_Start(PlayState* play, s16 mmSongIndex) {
+static void NeiQuest_ClosePause(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
-    extern f32 sPauseMenuVerticalOffset; // z_kaleido_scope_NES.c:322 (file-global, not static)
+    extern f32 sPauseMenuVerticalOffset; // z_kaleido_scope_NES.c:322
+                                         // (file-global, not static)
 
-    sNeiPausePlaySong = mmSongIndex;
-    sNeiPausePlayPhase = 1;
-    sNeiPausePlayTimer = 200; // ~10s of gameplay frames
-    gNeiPausePlayForcedSong = -1;
-
-    // Close the pause menu exactly like the B/Start close path (z_kaleido_scope_NES.c:3609-3621).
+    // Close the pause menu exactly like the B/Start close path
+    // (z_kaleido_scope_NES.c:3609-3621).
     AudioOcarina_SetInstrument(OCARINA_INSTRUMENT_OFF);
     Interface_SetAButtonDoAction(play, DO_ACTION_NONE);
     pauseCtx->state = PAUSE_STATE_UNPAUSE_SETUP;
     sPauseMenuVerticalOffset = -6240.0f;
     Audio_PlaySfx_PauseMenuOpenOrClose(SFX_PAUSE_MENU_CLOSE);
     pauseCtx->mainState = PAUSE_MAIN_STATE_IDLE;
+}
+
+static void NeiPausePlay_Start(PlayState* play, s16 mmSongIndex) {
+    sNeiPausePlaySong = mmSongIndex;
+    sNeiPausePlayPhase = 1;
+    sNeiPausePlayTimer = 200; // ~10s of gameplay frames
+    gNeiPausePlayForcedSong = -1;
+    NeiQuest_ClosePause(play);
 }
 
 // NEI-DBG: pause-play tracing (remove after diagnosis)
@@ -543,7 +550,11 @@ void KaleidoScope_DrawOotQuestStatus(PlayState* play) {
             if (tex != NULL) {
                 gDPPipeSync(POLY_OPA_DISP++);
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
-                gDPSetEnvColor(POLY_OPA_DISP++, sMedR[i], sMedG[i], sMedB[i], 0);
+                if (Nei_Save()->medallionAppearance == MedallionAppearance_FromQuestPoint(i)) {
+                    gDPSetEnvColor(POLY_OPA_DISP++, 255, 230, 120, 0);
+                } else {
+                    gDPSetEnvColor(POLY_OPA_DISP++, sMedR[i], sMedG[i], sMedB[i], 0);
+                }
                 OotQuest_DrawIcon(gfxCtx, vtx, i, tex, 24, 24);
             }
         }
@@ -888,7 +899,19 @@ static void OotQuest_HandleSelect(PlayState* play, Input* input) {
 
     // Medallions (0..5): equip to a C button (C-left/down/right), or to a D-pad slot when the
     // DpadEquips enhancement is on. Item id comes from the table (medallions are NOT contiguous).
-    if (point <= 5 && OotQuest_Has(point)) {
+    if (point >= 0 && point <= 5 && OotQuest_Has(point)) {
+        if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
+            const int result = FormChoice_QueueQuest(play, sOotMedallionItemIds[point]);
+            input->press.button &= ~BTN_A;
+            if (result == FORM_CHOICE_QUEST_QUEUED) {
+                NeiQuest_ClosePause(play);
+            } else if (result == FORM_CHOICE_QUEST_DISABLED) {
+                Nei_Save()->medallionAppearance =
+                    MedallionAppearance_ToggleQuestPoint(Nei_Save()->medallionAppearance, point, true);
+            }
+            Audio_PlaySfx(result == FORM_CHOICE_QUEST_REJECTED ? NA_SE_SY_ERROR : NA_SE_SY_DECIDE);
+            return;
+        }
         u8 item = sOotMedallionItemIds[point];
 
         // C-Up reads the medallion out, the way it does on the item page. This page is the only

@@ -39,6 +39,7 @@ extern "C" s16 CutsceneManager_StartWithPlayerCs(s16 csId, Actor*) { ++cutscenes
 extern "C" void Message_OpenText(PlayState* play, u16 textId) {
     decodedTitlePlay = nullptr;
     ++presentations; lastTitle = textId; play->msgCtx.currentTextId = textId;
+    play->msgCtx.msgLength = 12; // Model the decoded title data at the message boundary.
 }
 extern "C" void func_80150A84(PlayState*) {}
 extern "C" void Message_DecodeNES(PlayState* play) { decodedTitlePlay = play; }
@@ -209,10 +210,12 @@ int main() {
             Cutscene_HandleEntranceTriggers(&play);
             Require(presentations == old + 1 && lastTitle == gSceneTable[scene].titleTextId,
                     "every direct crossing must display the native MM destination title");
-            Require(play.msgCtx.msgMode == MSGMODE_SCENE_TITLE_CARD_FADE_IN_BACKGROUND &&
-                    play.msgCtx.stateTimer == 30 && play.msgCtx.textColorAlpha == 0 &&
-                    XREG(74) == 0x42 && XREG(75) == 0x1E && hud == HUD_VISIBILITY_NONE,
-                    "crossing must retain the native MM scene-title layout and lifecycle setup");
+            Require(play.msgCtx.msgMode == MSGMODE_NONE && play.msgCtx.msgLength == 0 &&
+                        play.msgCtx.stateTimer == 0 && play.msgCtx.textColorAlpha == 0 &&
+                        sPassiveLocationTitle.owner == &play && sPassiveLocationTitle.textId == lastTitle &&
+                        sPassiveLocationTitle.mode == MSGMODE_SCENE_TITLE_CARD_FADE_IN_BACKGROUND &&
+                        sPassiveLocationTitle.timer == 30 && XREG(74) == 0x42 && XREG(75) == 0x1E,
+                    "crossing retains the native fade and layout outside the gameplay message channel");
             Require(!std::memcmp(&before, &gSaveContext, sizeof(before)),
                     "title handling must preserve the cycle, progression, entrance and positioned spawn");
             gSaveContext.respawnFlag = 2;
@@ -300,6 +303,11 @@ int main() {
     gSaveContext.respawnFlag = 0; entranceFlags = 0;
     Cutscene_HandleEntranceTriggers(&native);
     Require(presentations == beforeNative + 1, "ordinary room entrances with no card bit must retain native suppression");
+    hud = 0xFFFF;
+    Message_DisplaySceneTitleCard(&native, 0x1BB2);
+    Require(native.msgCtx.msgMode == MSGMODE_SCENE_TITLE_CARD_FADE_IN_BACKGROUND &&
+                native.msgCtx.stateTimer == 30 && XREG(74) == 0x6A,
+            "day card retains the native modal message lifecycle");
     Require(nativeTitleBegins == presentations,
             "every native title must notify the optional presenter exactly once");
     std::puts("PASS MM native destination titles: composed boot, message layout, cutscene/hide guards, consumption and solo parity");

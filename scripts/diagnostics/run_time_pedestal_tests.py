@@ -135,7 +135,6 @@ def main():
             "void Fixture_HudRestore(PlayState* play) { InterfaceContext* interfaceCtx = &play->interfaceCtx; s16 sp28 = 0;\n" +
             hud_zero + " else " + hud_one + "\n}\n" + parameter["func_80084BF4"])
         player = functions(player_source)
-        fill_update = re.search(r"    BgTokiSwd_UpdateTimePedestalFill\(play, this\);", player["Player_UpdateCommon"])[0]
         turn_list = re.search(r"static s8 sActionHandlerListTurnInPlace\[\] = \{.*?^};", player_source, re.M | re.S)[0]
         (build / "interaction.c").write_text('#include "time_pedestal_fixture.h"\n' + turn_list + '\n' +
             'static s32 sUpperBodyIsBusy;\n' +
@@ -150,17 +149,47 @@ def main():
             re.search(r"static AnimSfxEntry D_808551AC\[\] = \{.*?^};", player_source, re.M | re.S)[0] + "\n" +
             player["func_80851A50"])
         player_body += "\nstatic Vec3f D_808546F4 = { -1.0f, 69.0f, 20.0f };\n"
-        player_body += "\nvoid Fixture_UpdatePedestalFill(PlayState* play, Player* this) {\n" + fill_update + "\n}\n"
         move = player["Player_UpdateCommon"]
         move = block_from(move, move.index("        if (this->skelAnime.movementFlags & 8)"))
         player_body += "\n" + functions((ROOT / "soh/src/code/z_lib.c").read_text())["Math_ApproachF"]
         player_body += "\nvoid Fixture_PlayerAnimationMove(PlayState* play, Player* this) {\n" + move + "\n}\n"
+        # A held fade still reaches the root-movement queue even without a fresh
+        # Link animation sample. Consume the queued translation as the engine does.
+        movement = functions((ROOT / "soh/src/code/z_skelanime.c").read_text(),
+                             {"SkelAnime_UpdateTranslation", "AnimationContext_MoveActor", "LinkAnimation_Once"})
+        # Run the real arrival clock, including the initial frame-zero hold.
+        # The engine fixture supplies animation samples at the resource boundary.
+        player_body += "static void LinkAnimation_AnimateFrame(PlayState* play, SkelAnime* skelAnime) {}\n"
+        player_body += movement["LinkAnimation_Once"] + "\n"
+        movement_types = (ROOT / "soh/include/z64animation.h").read_text()
+        player_body += struct_typedef(movement_types, "AnimEntryMoveActor") + "\n"
+        player_body += "typedef union { AnimEntryMoveActor move; } AnimationEntryData;\n"
+        player_body += movement["SkelAnime_UpdateTranslation"] + "\n" + movement["AnimationContext_MoveActor"] + "\n"
+        player_body += ("void Fixture_FlushPlayerMove(PlayState* play, Player* player, f32 scale) {\n"
+                        "    AnimationEntryData data = { .move = { &player->actor, &player->skelAnime, scale } };\n"
+                        "    AnimationContext_MoveActor(play, &data);\n}\n")
         for name in ("D_808549F0", "D_808549F4"):
             player_body += re.search(r"static AnimSfxEntry " + name + r"\[\] = \{.*?^};", player_source, re.M | re.S)[0] + "\n"
         for name in ("Player_StartMode_TimeTravel", "func_8083C0E8", "func_8084E988",
                      "Player_FinishTimePedestalArrival", "Player_Action_8084E9AC"):
             if name in player:
                 player_body += player[name] + "\n"
+        # Run the native idle entrance and its action countdown on dry ground.
+        # Water, conveyors, item use, talk and door-camera effects are absent here.
+        starting = player["Player_SetStartingMovement"]
+        player_body += """
+static f32 sWaterSpeedFactor = 1.0f;
+static s16 sConveyorSpeed, sConveyorYaw;
+static void func_80832440(PlayState* play, Player* player) {}
+static void func_8005B1A4(Camera* camera) {}
+static s32 func_80845C68(PlayState* play, s32 data) { return data; }
+static s32 Player_ActionHandler_13(Player* player, PlayState* play) { return false; }
+static s32 Player_ActionHandler_Talk(Player* player, PlayState* play) { return false; }
+static void func_8083CF5C(Player* player, PlayState* play) { func_8083C0E8(player, play); }
+"""
+        player_body += player["func_80838E70"] + "\n"
+        player_body += starting[:starting.index("{") + 1] + "\n" + starting[starting.index("    func_80838E70("):] + "\n"
+        player_body += player["Player_StartMode_Idle"] + "\n" + player["Player_Action_80845CA4"] + "\n"
         init = player["Player_Init"]
         start = init.find("    if (BgTokiSwd_BeginTimePedestalArrival")
         if start < 0:
@@ -190,6 +219,7 @@ def main():
         # compound allocator are exercised by the dedicated visibility fixture.
         sword_boundary = '''
 typedef struct GraphicsContext GraphicsContext;
+static Gfx* Player_GetSeasonalAimingWeapon(PlayState* play, Player* player) { return NULL; }
 static u8 FourSword_IsEquipped(void) { return 0; }
 static u8 WeaponUpgrade_ApplyHeldSwordDL(Gfx** dList, void* hand, Player* player, u8 r, u8 g, u8 b) {
     abort();
@@ -206,7 +236,7 @@ typedef void (*PostLimbDrawOpa)(PlayState*, s32, Gfx**, Vec3s*, void*);
 #define SEGMENTED_TO_VIRTUAL(pointer) (pointer)
 #define MATRIX_TOMTX(matrix) ((void)(matrix))
 #define PlayerFlexSkin_RecordDraw(...) ((void)0)
-static void PlayerFlexSkin_AddIdleArmRotation(s32 limbIndex, Vec3s* rotation) {}
+static void PlayerFlexSkin_ApplyArmPose(s32 limbIndex, Vec3s* rotation) {}
 static void Matrix_TranslateRotateZYX(Vec3f* pos, Vec3s* rotation) {}
 static Gfx* PlayerFlexSkin_SelectDraw(s32 index, Gfx* selected, Gfx* original, Gfx** rigid) {
     *rigid = selected;
@@ -250,11 +280,13 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
             render["Player_CaptureDrawnSwordAura"] + "\n" + limb_done + "\n" + struct_typedef(animation_header, "LodLimb") +
             "\n" + flex_boundary + flex_limb + "\n" + flex_wrapper)
         pak_source = (ROOT / "soh/mods/pak_loader/pak_loader.cpp").read_text().replace('extern "C" ', '')
-        pak_names = ("PakLoader_IsRemoteRenderActive", "sBodySelectionEnabled", "FindEquip",
+        pak_names = ("PakLoader_IsRemoteRenderActive", "sBodySelectionEnabled", "GerudoOwnsLocalBody", "FindEquip",
                      "PakLoader_GetEquipDL", "PakLoader_UsedCombinedDL")
         pak = functions(pak_source, pak_names)
-        (build / "pak.cpp").write_text('#include "time_pedestal_fixture.h"\n' +
+        (build / "pak.cpp").write_text('#include "time_pedestal_fixture.h"\n#include <cstring>\n' +
             "extern std::map<u32, Gfx*> fixturePakEquipment;\n"
+            "extern const char* fixtureForcedForm;\n"
+            "static const char* O2rLoader_GetForcedName() { return fixtureForcedForm; }\n"
             "static int sForcedModelIndex = -1, sSelectedEquipIndex = -1, sForcedEquipIndex = -1;\n"
             "static s32 sSeasonalModelIndex = -1;\n"
             "static bool sRemoteRenderActive = false;\n"
@@ -268,6 +300,7 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
                            {"LoadGfxByName", "LoadCustomGfx", "CustomEquipment_GetTimePedestalSwordDL",
                             "CustomEquipment_OverrideMasterSwordHand"})
         (build / "custom.cpp").write_text('#include "time_pedestal_fixture.h"\n' +
+            '#include "combo/render/sword_element_aura_identity.h"\n' +
             "static const char* ResolveCustomFPSHand(const char* path) { return path; }\n"
             "#define BuildHandItemDL Fixture_BuildHandItemDL\n"
             "#define BuildTimePedestalHandItemDL(p,d,h,s) Fixture_BuildHandItemDL(p,d,h,s,false)\n" +
@@ -320,6 +353,7 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
             buttons_source[buttons_source.index('extern "C" {'):])
         # No MM transformation or sword hand-model registration is active in these cases.
         (build / "render_boundaries.cpp").write_text('#include "time_pedestal_fixture.h"\n'
+            '#include "tests/fixtures/medallion_pose_inactive.h"\n'
             'extern "C" {\n'
             'Gfx *gPlayerLeftHandOpenDLs[4]{}, *sPlayerRightHandOpenDLs[4]{};\n'
             'void DinFireSword_CopyHandModel(Player*, void*, void*) {}\n'

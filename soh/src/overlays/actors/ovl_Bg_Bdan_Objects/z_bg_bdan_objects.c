@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_bdan_objects.h"
+#include "mods/scene_water.h"
 #include "objects/object_bdan_objects/object_bdan_objects.h"
 
 #define FLAGS ACTOR_FLAG_UPDATE_CULLING_DISABLED
@@ -455,7 +456,7 @@ void BgBdanObjects_Draw(Actor* thisx, PlayState* play) {
     }
 
     if (thisx->params == 2) {
-        Gfx_DrawDListXlu(play, gJabuWaterDL);
+        SceneWater_DrawSurface(play, gJabuWaterDL, true);
     } else {
         Gfx_DrawDListOpa(play, sDLists[thisx->params]);
     }

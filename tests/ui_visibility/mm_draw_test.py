@@ -26,11 +26,16 @@ prelude = r'''
 #include <stdint.h>
 #include <stdio.h>
 typedef int32_t s32;
+typedef uint32_t u32;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint8_t u8;
+enum { MSGMODE_NONE = 0 };
 typedef struct { uintptr_t command; } Gfx;
 typedef struct { Gfx *p, *d; } Arena;
 typedef struct { Arena work, polyOpa, polyXlu, overlay, debug; } GraphicsContext;
 typedef struct { GraphicsContext *gfxCtx; } GameState;
-typedef struct { int currentTextId; } MessageContext;
+typedef struct { u32 msgLength; u16 currentTextId; u8 msgMode; s16 stateTimer; } MessageContext;
 typedef struct { GameState state; MessageContext msgCtx; } PlayState;
 typedef struct { int unused; } Actor;
 static int hidden, stateAdvances, inCutscene;
@@ -52,6 +57,8 @@ static bool Play_InCsMode(PlayState *play) { return inCutscene; }
 // it, even when their resulting command streams will not be submitted.
 static void Message_DrawMain(PlayState *play, Gfx **p) {
     ++stateAdvances;
+    if (play->msgCtx.stateTimer > 0)
+        --play->msgCtx.stateTimer;
     (*p)++;
     --play->state.gfxCtx->polyOpa.d;
     ++play->state.gfxCtx->polyXlu.p;
@@ -64,15 +71,28 @@ static void EnMag_DrawInner(Actor *actor, PlayState *play, Gfx **p) {
 '''
 
 test = r'''
-static void check(void (*draw)(PlayState *), bool hide, bool navigation) {
+static void check(void (*draw)(PlayState *), bool hide, bool navigation, bool passive) {
     Gfx work[64], opa[64], xlu[64], overlay[64], debug[64];
     GraphicsContext gfx = { { work, work+64 }, { opa, opa+64 },
                             { xlu, xlu+64 }, { overlay, overlay+64 }, { debug, debug+64 } };
     PlayState play = { .state = { &gfx } };
     hidden = hide;
     stateAdvances = 0;
+    if (passive) {
+        play.msgCtx = (MessageContext){ .msgLength = 10, .currentTextId = 42, .msgMode = 1, .stateTimer = 5 };
+        Message_StorePassiveLocationTitle(&play);
+        assert(Message_HasPassiveLocationTitle(&play));
+    }
     draw(&play);
     assert(stateAdvances == 1);
+    if (passive) {
+        assert(sPassiveLocationTitle.timer == 4 && sPassiveLocationTitle.textId == 42);
+        assert(play.msgCtx.msgMode == MSGMODE_NONE && play.msgCtx.msgLength == 0 && play.msgCtx.currentTextId == 0);
+        // A real message must take priority over the stored title.
+        play.msgCtx = (MessageContext){ .msgLength = 12, .currentTextId = 43, .msgMode = 1, .stateTimer = 9 };
+        assert(!Message_HasPassiveLocationTitle(&play));
+        sPassiveLocationTitle.owner = NULL;
+    }
     assert(gfx.polyOpa.d == opa+63); // Allocation lifetime must survive.
     assert(hidden == hide); // Drawing navigation must preserve the chosen state.
     if (hide && !navigation) {
@@ -85,13 +105,15 @@ static void check(void (*draw)(PlayState *), bool hide, bool navigation) {
 }
 static void drawTitle(PlayState *play) { Actor actor = {0}; EnMag_Draw(&actor, play); }
 int main(void) {
-    check(Message_Draw, false, false);
-    check(Message_Draw, true, false);
-    check(Message_Draw, false, false); // No stale hidden state after toggling back.
-    check(drawTitle, false, true);
-    check(drawTitle, true, true);
-    check(drawTitle, false, true);
-    puts("PASS MM title stays visible while hidden; messages remain suppressed, draw state and allocations live");
+    check(Message_Draw, false, true, false);
+    check(Message_Draw, true, true, false);
+    check(Message_Draw, false, true, true);
+    check(Message_Draw, true, true, true);
+    check(Message_Draw, false, true, false); // No stale hidden state after toggling back.
+    check(drawTitle, false, true, false);
+    check(drawTitle, true, true, false);
+    check(drawTitle, false, true, false);
+    puts("PASS MM title and narrative messages stay visible while hidden; draw state and allocations live");
 }
 '''
 
@@ -102,6 +124,8 @@ navigation_prelude = r'''
 #include "global.h"
 #include "overlays/gamestates/ovl_title/z_title.h"
 #include "overlays/gamestates/ovl_file_choose/z_file_select.h"
+#include "2s2h/Enhancements/Saving/LivingFileSelect.h"
+#include "menu/LivingFileSelectScene.h"
 #include "overlays/gamestates/ovl_select/z_select.h"
 #include "misc/nintendo_rogo_static/nintendo_rogo_static.h"
 #include "ui_visibility.h"
@@ -110,6 +134,22 @@ navigation_prelude = r'''
 #include <string.h>
 static int hidden, rotation, fileUpdates, fileDraws, pulses, skyboxes, fills;
 static int menuDraws, loadingDraws, frameStarts, frameStops;
+static int livingEnabled, previews, stageDraws;
+static LivingFileSelectSceneState sLivingStage;
+s32 MM_LivingFileSelect_Enabled(void) { return livingEnabled; }
+s32 MM_LivingFileSelect_GetPreview(const FileSelectState *file, s16 slot, s32 *entrance,
+                                  u16 *time, u8 *season, u8 *playerForm) {
+  assert(slot == 1 && entrance == NULL && playerForm == NULL);
+  ++previews;
+  *time = 0x9000; *season = 2;
+  return true;
+}
+static void LivingStage_Draw(GameState *state, View *view, void *staticSegment, void *parameterSegment,
+                             void *titleSegment, int slot, unsigned season, uint16_t time, int stickX) {
+  assert(slot == 1 && season == 2 && time == 0x9000 && stickX == 25);
+  ++stageDraws;
+  ++state->gfxCtx->work.p;
+}
 static Mtx matrix;
 static Gfx work[512], opa[2048], xlu[512], overlay[512], debug[512];
 static Gfx sScreenFillSetupDL[] = { gsSPEndDisplayList() };
@@ -168,7 +208,7 @@ navigation_test = r'''
 int main(void) {
   GraphicsContext gfx={0};
   for (int step=0; step<3; ++step) {
-    hidden=step==1;
+    hidden=step==1; livingEnabled=step!=0;
     ConsoleLogoState logo={0}; logo.state.gfxCtx=&gfx; logo.coverAlpha=128;
     reset(&gfx); ConsoleLogo_Draw(&logo.state);
     assert(rotation==300*step && gfx.polyOpa.p>opa && gfx.overlay.p>overlay);
@@ -176,9 +216,14 @@ int main(void) {
     for (int menu=0; menu<3; ++menu) {
       FileSelectState file={0}; file.state.gfxCtx=&gfx; file.menuMode=menu;
       file.state.input[0].rel.stick_x=50; file.screenFillAlpha=128;
+      file.configMode=step==2 ? CM_2S2H_NEW_FILE_SETUP : CM_MAIN_MENU;
+      file.buttonIndex=1; file.state.input[0].cur.right_stick_x=25;
+      const int livingDraw = livingEnabled && menu==FS_MENU_MODE_CONFIG;
+      const int previousStages=stageDraws, previousPreviews=previews;
       reset(&gfx); FileSelect_Main(&file.state);
       assert(file.windowAlpha==1 && file.highlightColor[3]==1 && file.stickXDir==1);
-      assert(gfx.work.p==work+3 && gfx.polyOpa.p>opa && gfx.polyXlu.p>xlu && gfx.overlay.p>overlay);
+      assert(gfx.work.p==work+3+livingDraw && gfx.polyOpa.p>opa && gfx.polyXlu.p>xlu && gfx.overlay.p>overlay);
+      assert(stageDraws==previousStages+livingDraw && previews==previousPreviews+livingDraw);
     }
     for (int running=0; running<2; ++running) {
       MapSelectState select={0}; select.state.gfxCtx=&gfx; select.state.running=running;
@@ -189,6 +234,7 @@ int main(void) {
   }
   assert(fileUpdates==9 && fileDraws==9 && pulses==9 && skyboxes==9 && fills==9);
   assert(frameStarts==9 && frameStops==9 && menuDraws==3 && loadingDraws==3);
+  assert(previews==2 && stageDraws==2);
   puts("PASS native MM boot/file-select/debug navigation: visible while hidden, updates and fades preserved");
 }
 '''
@@ -221,7 +267,10 @@ def navigation():
 
 def main():
     navigation()
-    source = prelude + function((ROOT/'mm/src/code/z_message.c').read_text(), 'Message_Draw')
+    message = (ROOT / 'mm/src/code/z_message.c').read_text()
+    start = message.rindex('static struct {', 0, message.index('} sPassiveLocationTitle;'))
+    source = prelude + message[start:message.index('void Message_OpenText(', start)]
+    source += function(message, 'Message_Draw')
     source += function((ROOT/'mm/src/overlays/actors/ovl_En_Mag/z_en_mag.c').read_text(), 'EnMag_Draw') + test
     with tempfile.TemporaryDirectory(prefix='mm-ui-draw-') as directory:
         path = Path(directory)/'test.c'

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include "ship/resource/archive/GerudoPoc14Priority.h"
 #include "spdlog/spdlog.h"
 
 #include "ship/resource/archive/Archive.h"
@@ -337,7 +338,21 @@ std::shared_ptr<Archive> ArchiveManager::AddArchive(std::shared_ptr<Archive> arc
         mGameVersions.push_back(archive->GetGameVersion());
     }
     const auto fileList = archive->ListFiles();
+    // The bundled approved Gerudo rig and its weighted mesh are an atomic
+    // resource family. Legacy nei_forms.o2r copies can still provide all
+    // their other forms and missing animation resources, but may not mix
+    // their older 21-matrix skeleton/face/DLs into the 18-matrix POC14 family.
+    const bool incomingGerudo = GerudoPoc14Priority::Approved(archive);
+    unsigned legacyGerudo = 0;
     for (auto& [hash, filename] : *fileList.get()) {
+        if (!incomingGerudo && std::string_view(filename).starts_with("objects/forms/gerudo/")) {
+            const auto current = mFileToArchive.find(hash);
+            if (current != mFileToArchive.end() &&
+                GerudoPoc14Priority::Preserve(filename, incomingGerudo, current->second)) {
+                ++legacyGerudo;
+                continue;
+            }
+        }
         mHashes[hash] = filename;
         mFileToArchive[hash] = archive;
 
@@ -347,6 +362,8 @@ std::shared_ptr<Archive> ArchiveManager::AddArchive(std::shared_ptr<Archive> arc
             mDirectories.insert(dir);
         }
     }
+    if (legacyGerudo)
+        SPDLOG_INFO("Preserved {} approved Gerudo POC14 resources over {}", legacyGerudo, archive->GetPath());
     return archive;
 }
 

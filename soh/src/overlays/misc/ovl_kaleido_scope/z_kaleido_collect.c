@@ -6,6 +6,9 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "mods/extended_inventory.h"
+#include "mods/nei_save.h"
+#include "combo/gameplay/MedallionAppearance.h"
+#include "combo/gameplay/medallion/FormChoice.h"
 #include "mods/spiritual_stones/spiritual_stones.h"
 #include "expansions/sw97/sw97_config.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -19,6 +22,7 @@ void KaleidoScope_DrawMmQuestStatus(PlayState* play, GraphicsContext* gfxCtx);
 // the native FREE_PLAY success flow — for OoT's own songs this fires their REAL effects (warp songs
 // warp, Sun's/Storms act) because OoT free-play handles them natively. Defined at the end of this file.
 static void NeiPausePlay_Start(PlayState* play, u8 ocarinaSlot);
+static void NeiQuest_ClosePause(PlayState* play);
 
 // Skijer 2026-07-29: the old "arrow mode" toggle is GONE. Picking which elemental arrow rides a
 // C button is the job of the SW97 wheel on the item page (z_kaleido_item.c), so the quest page's
@@ -297,14 +301,29 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
             // C-button equips the hovered medallion. The shoulder button belongs to the MM/OoT layout
             // flip now (Skijer 2026-07-29) — it no longer toggles an arrow mode here.
             if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) && (pauseCtx->cursorSpecialPos == 0)) {
-                Sw97_TryEquipMedallion(play, input);
-                // Spiritual stones: A toggles passive buff, C/DPad equips for warp use.
-                SpiritualStone_TryToggleAtCursor(play, input);
-                SpiritualStone_TryEquipAtCursor(play, input);
-                // Quartz of Motion (Stone of Agony level 2): A opens the
-                // tracking-category list. It takes over pauseCtx->unk_1E4 while
-                // open, so the driving happens in z_kaleido_scope_PAL.c.
-                {
+                // A opens the native full/appearance choice after unpause. Keep cosmetic-only
+                // selection when alternative spell gameplay is disabled. C/D-pad still equips.
+                if (sp216 >= 0 && sp216 < 6 && CHECK_QUEST_ITEM(sp216) && CHECK_BTN_ALL(input->press.button, BTN_A)) {
+                    const int result = FormChoice_QueueQuest(play, ITEM_MEDALLION_FOREST + sp216);
+                    input->press.button &= ~BTN_A;
+                    if (result == FORM_CHOICE_QUEST_QUEUED) {
+                        NeiQuest_ClosePause(play);
+                    } else if (result == FORM_CHOICE_QUEST_DISABLED) {
+                        Nei_Save()->medallionAppearance =
+                            MedallionAppearance_ToggleQuestPoint(Nei_Save()->medallionAppearance, sp216, true);
+                    }
+                    Audio_PlaySoundGeneral(result == FORM_CHOICE_QUEST_REJECTED ? NA_SE_SY_ERROR : NA_SE_SY_DECIDE,
+                                           &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                           &gSfxDefaultReverb);
+                }
+                if (pauseCtx->state == 6) {
+                    Sw97_TryEquipMedallion(play, input);
+                    // Spiritual stones: A toggles passive buff, C/DPad equips for warp use.
+                    SpiritualStone_TryToggleAtCursor(play, input);
+                    SpiritualStone_TryEquipAtCursor(play, input);
+                    // Quartz of Motion (Stone of Agony level 2): A opens the
+                    // tracking-category list. It takes over pauseCtx->unk_1E4 while
+                    // open, so the driving happens in z_kaleido_scope_PAL.c.
                     extern s32 Quartz_TryOpenAtCursor(PlayState * play, Input * input);
                     Quartz_TryOpenAtCursor(play, input);
                 }
@@ -474,7 +493,11 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
 
         if (CHECK_QUEST_ITEM(sp218)) {
             gDPPipeSync(POLY_OPA_DISP++);
-            gDPSetEnvColor(POLY_OPA_DISP++, D_8082A0D8[sp218], D_8082A0E4[sp218], D_8082A0F0[sp218], 0);
+            if (Nei_Save()->medallionAppearance == MedallionAppearance_FromQuestPoint(sp218)) {
+                gDPSetEnvColor(POLY_OPA_DISP++, 255, 230, 120, 0);
+            } else {
+                gDPSetEnvColor(POLY_OPA_DISP++, D_8082A0D8[sp218], D_8082A0E4[sp218], D_8082A0F0[sp218], 0);
+            }
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->questVtx[sp21A], 4, 0);
 
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
@@ -1136,20 +1159,22 @@ static u32 MmPage_SongFlag(u8 slot) {
     return (slot < 14) ? (1u << slot) : (1u << (slot + 2));
 }
 
-static void NeiPausePlay_Start(PlayState* play, u8 ocarinaSlot) {
+static void NeiQuest_ClosePause(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
-
-    sNeiPausePlaySong = ocarinaSlot;
-    sNeiPausePlayPhase = 1;
-    sNeiPausePlayTimer = 200;
-    gNeiPausePlayForcedSong = -1;
-
     // Close the pause menu exactly like the B/Start path (z_kaleido_scope_PAL.c:4108-4112).
     AudioOcarina_SetInstrument(0);
     pauseCtx->state = 0x12;
     WREG(2) = -6240;
     func_800F64E0(0);
     pauseCtx->unk_1E4 = 0;
+}
+
+static void NeiPausePlay_Start(PlayState* play, u8 ocarinaSlot) {
+    sNeiPausePlaySong = ocarinaSlot;
+    sNeiPausePlayPhase = 1;
+    sNeiPausePlayTimer = 200;
+    gNeiPausePlayForcedSong = -1;
+    NeiQuest_ClosePause(play);
 }
 
 // Called every frame from Player_Update. Mirror of the 2ship-side machine: once gameplay resumes,

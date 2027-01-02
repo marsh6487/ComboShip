@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_icicle.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "objects/object_icicle/object_icicle.h"
 
@@ -241,5 +242,9 @@ void BgIcicle_Update(Actor* thisx, PlayState* play) {
 }
 
 void BgIcicle_Draw(Actor* thisx, PlayState* play) {
+    Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
+    const int iceMaterial = MMFieldSurface_BeginActor(play, cursor, FIELD_SURFACE_ICE);
     Gfx_DrawDListOpa(play, (Gfx*)gIcicleDL);
+    if (iceMaterial)
+        MMFieldWater_End(cursor);
 }

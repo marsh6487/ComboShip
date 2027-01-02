@@ -45,6 +45,7 @@ FIXTURE = r'''
 #include <type_traits>
 #include <vector>
 #include "combo/rando/RpgStats.h"
+#include "combo/rando/RpgMagicConfig.h"
 #include "combo/hud/MagicMeterGeometry.h"
 using s8 = int8_t; using u8 = uint8_t; using s16 = int16_t;
 using s32 = int32_t;
@@ -77,22 +78,31 @@ int CVarGetInteger(const char*, int value) { return value; }
 int CVarGetColor24(const char*, int value) { return value; }
 enum { VB_MAGIC_FILL_TARGET, VB_MAGIC_STEP_CAPACITY_TARGET };
 enum RandomizerSettingKey { RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE, RSK_MAGIC_STAT_UPGRADE_TOTAL,
-                            RSK_MAGIC_STAT_UPGRADE_REQUIRED, RSK_MAGIC_STAT_UPGRADE };
+                            RSK_MAGIC_STAT_UPGRADE_REQUIRED, RSK_MAGIC_STAT_UPGRADE,
+                            RSK_MAGIC_STAT_MAX_CAPACITY, RSK_MAGIC_STAT_INCLUDE_NATIVE, RSK_ITEM_POOL };
+enum { RO_ITEM_POOL_BALANCED, RO_ITEM_POOL_PLENTIFUL, RO_ITEM_POOL_SCARCE, RO_ITEM_POOL_MINIMAL };
 struct Option { int value; int Get() const { return value; } operator bool() const { return value; } };
 namespace Rando { struct Context {
     bool adjustable = false;
     int required = 14;
     bool enabled = true;
+    int maxCapacityIndex = 0, pool = RO_ITEM_POOL_BALANCED;
+    bool includeNative = false;
     static Context* GetInstance() { static Context ctx; return &ctx; }
     Option GetOption(RandomizerSettingKey key) {
         return { key == RSK_MAGIC_STAT_UPGRADE ? enabled :
                  key == RSK_MAGIC_STAT_UPGRADE_ADJUSTABLE ? adjustable :
-                 key == RSK_MAGIC_STAT_UPGRADE_TOTAL ? required - 1 : 99 };
+                 key == RSK_MAGIC_STAT_UPGRADE_TOTAL ? required - 1 :
+                 key == RSK_MAGIC_STAT_MAX_CAPACITY ? maxCapacityIndex :
+                 key == RSK_MAGIC_STAT_INCLUDE_NATIVE ? includeNative :
+                 key == RSK_ITEM_POOL ? pool : 99 };
     }
 }; }
 #define RAND_GET_OPTION(key) (Rando::Context::GetInstance()->GetOption(key))
-/* CAPACITY */
 /* REQUIRED */
+/* TOTAL_CAPACITY */
+/* MAGIC_REQUIRED */
+/* CAPACITY */
 static bool isRando = true;
 #define IS_RANDO isRando
 static std::vector<std::string> phases;
@@ -187,6 +197,36 @@ int main() {
       }
     }
     assert(largestCapacity == 196);
+    // New option indices are checked independently of the production composition.
+    // A configured 144-unit maximum includes one 48-unit native tier here.
+    auto* custom = Rando::Context::GetInstance();
+    custom->adjustable = false;
+    custom->maxCapacityIndex = 73;
+    custom->includeNative = true;
+    custom->pool = RO_ITEM_POOL_SCARCE;
+    assert(MagicStatTotalCapacity() == 96 && MagicStatRequired() == 6);
+    for (int level = 1; level <= 6; ++level) {
+        const int capacity = 48 + level * 16;
+        gSaveContext = {};
+        auto& r = gSaveContext.ship.quest.data.randomizer;
+        r.magicStatUpgrades = level; r.comboNativeMagicLevel = 1;
+        gSaveContext.isMagicAcquired = 1;
+        gSaveContext.isDoubleMagicAcquired = 1;
+        gSaveContext.magic = capacity / 2;
+        const int saved = gSaveContext.magic;
+        /* LOAD */
+        phases.clear();
+        GameInteractor_ExecuteOnLoadGame(0);
+        for (int frame = 0; frame < 128; ++frame) Tick(&play);
+        assert(gSaveContext.magicCapacity == capacity && gSaveContext.magic == saved);
+        assert(gSaveContext.magicState == MAGIC_STATE_IDLE);
+        Magic_Fill(&play);
+        for (int frame = 0; frame < 128; ++frame) Tick(&play);
+        assert(gSaveContext.magic == capacity && gSaveContext.magicState == MAGIC_STATE_IDLE);
+        ++cases;
+    }
+    custom->maxCapacityIndex = 0; custom->includeNative = false;
+    custom->pool = RO_ITEM_POOL_BALANCED;
     assert(MagicMeter_BarWidth(96) == 96 && MagicMeter_BarWidth(100) == 100);
     assert(MagicMeter_BarWidth(120) == 110 && MagicMeter_BarWidth(132) == 116);
     const int16_t expandedBar = MagicMeter_BarWidth(largestCapacity);
@@ -359,6 +399,8 @@ def main():
         'AMOUNT': re.search(r'\b[su]8\s+magic;', save)[0],
         'CAPACITY': function(stats, 'MagicStatCapacity'),
         'REQUIRED': function(stats, 'StatUpgradeRequired'),
+        'TOTAL_CAPACITY': function(stats, 'MagicStatTotalCapacity'),
+        'MAGIC_REQUIRED': function(stats, 'MagicStatRequired'),
         'FILL_HOOK': hook(hooks, 'VB_MAGIC_FILL_TARGET'),
         'CAPACITY_HOOK': hook(hooks, 'VB_MAGIC_STEP_CAPACITY_TARGET'),
         'MAGIC_FILL': function(native, 'Magic_Fill'),

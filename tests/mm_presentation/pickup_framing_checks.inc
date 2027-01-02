@@ -37,6 +37,24 @@ assert(std::abs(receiptPose.first-.21f)<.00001f && std::abs(receiptPose.second-5
   assert(std::abs(nativePose.second-(height+8.3f))<.00001f);
  }
  ResetEligibility();
+ Fixture::seasonalPath = "objects/seasonal_outfits/din/summer/gLinkAdultSkel";
+ localPlay.viewProjectionMtxF.yy = .02f;
+ localPlay.viewProjectionMtxF.yw = .4f;
+ localPlay.viewProjectionMtxF.ww = 2.f;
+ MmReceiptFixture::player.stateFlags1 = PLAYER_STATE1_400;
+ const auto dinPose = FixtureMmReceiptPose();
+ assert(std::abs(dinPose.first - .126f) < .00001f &&
+        std::abs(dinPose.second - 49.1f) < .001f);
+ MmReceiptFixture::player.stateFlags1 = 0;
+ const auto ordinaryPose = FixtureMmReceiptPose();
+ assert(std::abs(ordinaryPose.first - .21f) < .00001f &&
+        std::abs(ordinaryPose.second - 53.3f) < .00001f);
+ MmReceiptFixture::player.stateFlags1 = PLAYER_STATE1_400;
+ const auto goronPose = FixtureMmReceiptPose(PLAYER_FORM_GORON);
+ assert(std::abs(goronPose.first - .21f) < .00001f &&
+        std::abs(goronPose.second - 98.3f) < .00001f);
+ Fixture::seasonalPath = nullptr;
+ ResetEligibility();
  std::cout<<"PASS real MM adult receipt hand-anchor eligibility and native child/transformed pose controls\n";
 }
 const auto pickupVertices=FixtureMmPickupVertices();

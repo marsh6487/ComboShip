@@ -14,7 +14,9 @@ typedef enum {
     /* 0x01 */ ENMTHUNDER_TYPE_RAZOR_SWORD,
     /* 0x02 */ ENMTHUNDER_TYPE_GILDED_SWORD,
     /* 0x03 */ ENMTHUNDER_TYPE_GREAT_FAIRYS_SWORD,
-    /* 0x80 */ ENMTHUNDER_TYPE_UNK = 0x80
+    /* 0x80 */ ENMTHUNDER_TYPE_UNK = 0x80,
+    /* 0x81 */ ENMTHUNDER_TYPE_SHADOW_BEAM,
+    /* 0x82 */ ENMTHUNDER_TYPE_FIERCE_BEAM,
 } EnMThunderType;
 
 typedef void (*EnMThunderActionFunc)(struct EnMThunder*, PlayState*);
@@ -39,5 +41,7 @@ typedef struct EnMThunder {
     CwSpinAttackState spinStyle;
     CwSpinStyle rodBurstStyle;
 } EnMThunder; // size = 0x1C4
+
+s32 EnMThunder_TrySpawnOptionalBeam(PlayState* play, Player* player);
 
 #endif // Z_EN_M_THUNDER_H

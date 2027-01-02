@@ -1,6 +1,7 @@
 // Engine service doubles host the unmodified production bodies inserted by
 // run_tests.py. They are a logic boundary, not substitutes for engine ABI or
 // in-game rendering/collision/camera testing.
+#include "combo/gameplay/banjo/BanjoMask.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -120,6 +121,8 @@ f32 MmForm_GetSpeedMultiplier() { return 1.0f; }
 static f32 BossRemains_RunSpeedMul() { return 1.0f; }
 static f32 GerudoMhr_RunSpeedMul() { return 1.0f; }
 static f32 KafeiForm_RunSpeedMul() { return 1.0f; }
+// The Deku transformation owns the player in this fixture.
+bool BanjoMask_IsTalonTrotting(const PlayState*, const Player*) { return false; }
 static void Player_SetupTurnInPlace(PlayState*, Player*, s16) { std::abort(); }
 /* PRODUCTION_MOVEMENT_INPUT */
 static void OotNeutralIdleTail(Player* self, PlayState* play) {
@@ -197,6 +200,19 @@ static void SkelAnime_DrawFlexOpa(PlayState* state, void*, Vec3s*, s32, Override
     Require(actor == &player.actor, "spin draw keeps live actor");
     ++drawCalls; skeletonMatrix = currentMatrix;
     post(state, PLAYER_LIMB_HAT, nullptr, nullptr, actor);
+}
+// The Gerudo flex path shares the draw site but must never receive Deku spin.
+static int gerudoSkeleton;
+static int gerudoDraws;
+static bool PlayerFlexSkin_IsGerudoPoc14(void* skeleton, s32) {
+    return skeleton == &gerudoSkeleton;
+}
+static void SkelAnime_DrawFlexLodWithXlu(PlayState* state, void* skeleton, Vec3s* joints, s32 count, Override override,
+                                         Post post, void* actor, s32 lod) {
+    Require(gFormState.currentForm == MM_PLAYER_FORM_GERUDO && skeleton == &gerudoSkeleton && lod == 0,
+            "only the Gerudo flex rig uses the translucent draw");
+    ++gerudoDraws;
+    SkelAnime_DrawFlexOpa(state, skeleton, joints, count, override, post, actor);
 }
 static void DrawSkeleton(Player* player, PlayState* play) {
     /* PRODUCTION_SKELETON_DRAW */
@@ -289,10 +305,17 @@ int main(int argc, char** argv) {
                 "hat trail base follows rendered spin matrix");
     } else if (name == "draw-gates") {
         gFormState.dekuSpinRotAccum = 0x4000;
+        gFormState.formSkelAnime.skeleton = &gerudoSkeleton;
         for (s32 form = 0; form < MM_PLAYER_FORM_MAX; ++form) {
             gFormState.currentForm = static_cast<MmPlayerTransformation>(form);
             DrawAndCheckMatrix(); RequireDrawYaw(form == MM_PLAYER_FORM_DEKU ? 0x5000 : 0x1000);
         }
+        Require(gerudoDraws == 1, "exactly one Gerudo flex draw across all forms");
+        gFormState.formSkelAnime.skeleton = nullptr;
+        gFormState.currentForm = MM_PLAYER_FORM_GERUDO;
+        DrawAndCheckMatrix();
+        RequireDrawYaw(0x1000);
+        Require(gerudoDraws == 1, "legacy Gerudo keeps the opaque draw");
         gFormState.currentForm = MM_PLAYER_FORM_DEKU;
         for (MmFormStateId state : {MMFORM_STATE_INACTIVE, MMFORM_STATE_TRANSFORMING, MMFORM_STATE_DETRANSFORMING}) {
             gFormState.state = state; DrawAndCheckMatrix(); RequireDrawYaw(0x1000);

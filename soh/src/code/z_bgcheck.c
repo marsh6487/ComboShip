@@ -2806,6 +2806,34 @@ void DynaPoly_Alloc(PlayState* play, DynaCollisionContext* dyna) {
     DynaSSNodeList_Alloc(play, &dyna->polyNodes, dyna->polyNodesMax);
 }
 
+// Transient reverse lookup for interaction resets during Actor_UpdateAll.
+// Store indices, never BgActor pointers (Unbound may grow the table mid-tick).
+// Zero means absent, -1 means ambiguous. Deletions can leave stale candidates,
+// so even a single match must pass the native live-slot and identity checks.
+static DynaCollisionContext* sInteractionOwner;
+static s32 sInteractionSlots[1024];
+
+static u32 DynaPoly_InteractionBucket(const Actor* actor) {
+    return ((u32)((uintptr_t)actor >> 3) * 2654435761u) >> 22;
+}
+
+static void DynaPoly_IndexInteraction(Actor* actor, s32 bgId) {
+    s32* slot = &sInteractionSlots[DynaPoly_InteractionBucket(actor)];
+    *slot = (*slot == 0) ? bgId + 1 : -1;
+}
+
+void DynaPoly_SetInteractionContext(DynaCollisionContext* dyna) {
+    sInteractionOwner = dyna;
+    if (dyna != NULL) {
+        memset(sInteractionSlots, 0, sizeof(sInteractionSlots));
+        for (s32 i = 0; i < dyna->bgActorMax; i++) {
+            if ((dyna->bgActorFlags[i] & 1) && dyna->bgActors[i].actor != NULL) {
+                DynaPoly_IndexInteraction(dyna->bgActors[i].actor, i);
+            }
+        }
+    }
+}
+
 /**
  * Set BgActor
  * original name: DynaPolyInfo_setActor
@@ -2836,6 +2864,9 @@ s32 DynaPoly_SetBgActor(PlayState* play, DynaCollisionContext* dyna, Actor* acto
     }
 
     BgActor_SetActor(&dyna->bgActors[bgId], actor, colHeader);
+    if (dyna == sInteractionOwner) {
+        DynaPoly_IndexInteraction(actor, bgId);
+    }
     dyna->bitFlag |= DYNAPOLY_INVALIDATE_LOOKUP;
 
     dyna->bgActorFlags[bgId] &= ~2;
@@ -3110,6 +3141,21 @@ void DynaPoly_ExpandSRT(PlayState* play, DynaCollisionContext* dyna, s32 bgId, s
 void func_8003F8EC(PlayState* play, DynaCollisionContext* dyna, Actor* actor) {
     DynaPolyActor* dynaActor;
     s32 i;
+
+    if (dyna == sInteractionOwner && dyna == &play->colCtx.dyna) {
+        s32 slot = sInteractionSlots[DynaPoly_InteractionBucket(actor)];
+        if (slot == 0) {
+            return;
+        }
+        if (slot > 0) {
+            dynaActor = DynaPoly_GetActor(&play->colCtx, slot - 1);
+            if (dynaActor != NULL && &dynaActor->actor == actor) {
+                DynaPolyActor_UnsetAllInteractFlags(dynaActor);
+            }
+            return;
+        }
+        // Hash collision or reused slot. Preserve the original scan order.
+    }
 
     for (i = 0; i < dyna->bgActorMax; i++) {
         if ((dyna->bgActorFlags[i] & 1)) {

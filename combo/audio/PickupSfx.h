@@ -21,6 +21,7 @@ struct PlayState;
 #ifdef COMBO_BUILD
 #ifdef MM_BUILD_DLL
 #define PickupSfx_TryPlay MM_PickupSfx_TryPlay
+#define PickupSfx_UpdateWallet MM_PickupSfx_UpdateWallet
 #define PickupSfx_ItemCue MM_PickupSfx_ItemCue
 #define PickupSfx_GiveRecoveryHeart MM_PickupSfx_GiveRecoveryHeart
 #define PickupSfx_UsingMagicRefill MM_PickupSfx_UsingMagicRefill
@@ -34,6 +35,7 @@ struct PlayState;
 #define PickupSfx_Reset MM_PickupSfx_Reset
 #else
 #define PickupSfx_TryPlay OOT_PickupSfx_TryPlay
+#define PickupSfx_UpdateWallet OOT_PickupSfx_UpdateWallet
 #define PickupSfx_ItemCue OOT_PickupSfx_ItemCue
 #define PickupSfx_RandomizedItemCue OOT_PickupSfx_RandomizedItemCue
 #define PickupSfx_TryPlayRandomizedItem OOT_PickupSfx_TryPlayRandomizedItem
@@ -51,6 +53,8 @@ extern "C" {
 #endif
 
 bool PickupSfx_TryPlay(PickupSfxCue cue);
+// Native and accelerated steps share a game frame token. False permits native audio fallback.
+bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame);
 PickupSfxCue PickupSfx_ItemCue(int item);
 bool PickupSfx_GiveRecoveryHeart(struct PlayState* play);
 bool PickupSfx_UsingMagicRefill(const struct PlayState* play);
@@ -84,6 +88,14 @@ void PickupSfx_Reset();
 #else
 static inline bool PickupSfx_TryPlay(PickupSfxCue cue) {
     (void)cue;
+    return false;
+}
+static inline bool PickupSfx_UpdateWallet(int before, int after, int remaining, int capacity, uint32_t frame) {
+    (void)before;
+    (void)after;
+    (void)remaining;
+    (void)capacity;
+    (void)frame;
     return false;
 }
 static inline bool PickupSfx_UsingMagicRefill(const struct PlayState* play) {

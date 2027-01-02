@@ -1,6 +1,7 @@
 #include "rando/SharedItems.h"
 #include "rando/CrossWorldRando.h"
 #include "rando/CrossDungeonCoordinator.h"
+#include "rando/CrossRupeeReward.h"
 #include "rando/RpgStats.h"
 #include <mutex>
 #include <atomic>
@@ -101,6 +102,11 @@ static void grantMm(const char*) {
 }
 static void (*SOH_GrantCrossItem)(const char*) = grantOot;
 static void (*MM_GrantCrossItem)(const char*) = grantMm;
+// Currency delivery has dedicated wallet/bank tests. Leave the optional DLL seams
+// unbound here to exercise the existing shared-item delivery paths.
+static int (*SOH_CreditCrossRupees)(int, int) = nullptr;
+static int (*MM_CreditCrossRupees)(int, int) = nullptr;
+static void (*MM_DepositCrossRupees)(int, int, bool) = nullptr;
 static void Combo_OnTriforceProgress(int, int) {
 }
 namespace ComboAnchor {

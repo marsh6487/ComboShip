@@ -19,13 +19,15 @@ for actor, prefix in [('En_Fsn','EnFsn'),('En_Ossan','EnOssan'),('En_Sob1','EnSo
       for (int hide=0; hide<3; ++hide) {{
        enabled=1; hidden=hide==1; gfx.overlay.p=overlay;
        {prefix}_DrawCursor({cursor_args}, 100,100,1,1);
-       assert(hidden ? gfx.overlay.p==overlay : gfx.overlay.p>overlay);
+       assert(gfx.overlay.p>overlay);
        gfx.overlay.p=overlay;
+       {prefix}_DrawCursor({cursor_args}, 100,100,1,0);
+       assert(gfx.overlay.p==overlay); // Idle shop cursor must still be absent.
        {prefix}_DrawTextRec(&play,255,255,255,255,100,100,1,0,0,1,1);
-       assert(hidden ? gfx.overlay.p==overlay : gfx.overlay.p>overlay);
+       assert(gfx.overlay.p>overlay);
       }}
     }}\n'''
-test += 'puts("PASS native MM shop cursors/prompts: all four shops normal, hidden, restored"); }\n'
+test += 'puts("PASS native MM shop cursors/prompts: four shops retain active selection; idle cursor remains absent"); }\n'
 with tempfile.TemporaryDirectory(prefix='mm-ui-shops-') as directory:
     path = Path(directory)/'test.c'
     path.write_text(source+test)

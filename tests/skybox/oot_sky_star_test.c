@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "../../libultraship/include/fast/FieldSkyHost.h"
 
 // Only engine service/type boundaries are supplied here. The included bodies
 // are extracted from z_vr_box.c and z_kankyo.c on every run, never copied.
@@ -35,6 +36,9 @@ enum { SKYBOX_NONE, SKYBOX_NORMAL_SKY, SKYBOX_2, SKYBOX_3, SKYBOX_CONFIG_24 = 24
 #define CLOSE_DISPS(ctx) ((ctx)->polyOpa = polyOpa)
 #define gSPNoOp(command) ((command)->opcode = 1, ++sNoOps)
 
+#define gSPFieldGrass(command, field, a, b) ((command)->opcode = (field))
+
+static bool sDynamicSky;
 static u16 sCurrentTime;
 static int sEnabled = 1, sAlt = 1, sFailures, sChecks, sNoOps, sSettingReads, sBuilds;
 static float sOvercast;
@@ -45,6 +49,9 @@ static Gfx* sSkyboxStarsDList;
 static const char sOotSkyTextures[2][4][5][96] = { 0 };
 
 static int CVarGetInteger(const char* key, int fallback) {
+    if (strcmp(key, FIELD_SKY_CVAR) == 0) {
+        return sDynamicSky;
+    }
     ++sSettingReads;
     return strcmp(key, "gEnhancements.Graphics.UseOotSkyTextures") ? fallback : sEnabled;
 }
@@ -85,9 +92,15 @@ static void Verify(PlayState* play, bool expectOot, bool expectNativeStars, cons
     Environment_SetupSkyboxStars(play);
     Check((sSkyboxStarsDList != NULL) == expectNativeStars, description);
     Check(sNoOps == (expectNativeStars ? 1 : 0), "only visible native stars reserve draw commands");
-    Check(play->state.gfxCtx->polyOpa == commands + (expectNativeStars ? 1 : 0),
+    int markerCount = sDynamicSky && expectNativeStars;
+    Check(play->state.gfxCtx->polyOpa == commands + markerCount + (expectNativeStars ? 1 : 0),
           "suppressed stars leave the display-list cursor unchanged");
     if (expectNativeStars) {
+        Check(sSkyboxStarsDList == commands + markerCount && sSkyboxStarsDList->opcode == 1,
+              "native fallback starts at the reserved command");
+        if (markerCount) {
+            Check(commands[0].opcode == FIELD_SKY_NATIVE_STARS, "dynamic replacement marker precedes native stars");
+        }
         Check(sEnvSkyboxNumStars == gSkyboxNumStars, "native fallback keeps the configured star count");
         Check(D_801F4F28 > 0.0f, "native fallback keeps the time/weather alpha");
     } else if ((expectOot && !play->envCtx.skyboxDisabled) || play->envCtx.skybox1Index != 0 ||
@@ -111,7 +124,11 @@ int main(void) {
     play.envCtx.skyboxDisabled = 0;
     sEnabled = 0;
     Verify(&play, false, true, "disabling OoT sky immediately restores native stars");
+    sDynamicSky = true;
+    Verify(&play, false, true, "dynamic sky preserves a marked native fallback");
     sEnabled = 1;
+    Verify(&play, true, false, "texture-owned stars leave no dynamic marker");
+    sDynamicSky = false;
     Verify(&play, true, false, "reenabling OoT sky suppresses native stars again");
     sAlt = 0;
     Verify(&play, false, true, "Alt Assets off preserves native stars");

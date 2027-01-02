@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,7 @@ typedef int32_t s32;
 typedef int8_t s8;
 typedef float f32;
 typedef struct { f32 x, y, z; } Vec3f;
+typedef struct PlayState PlayState;
 
 /* PRODUCTION_FORM_ENUM */
 /* PRODUCTION_STEP_DECLARATIONS */
@@ -19,6 +21,7 @@ enum {
     SEASON_SUMMER = 1, SEASON_WINTER = 3, PLAYER_BOOTS_KOKIRI = 0, PLAYER_BOOTS_IRON = 1,
     PLAYER_STATE2_IDLE_FIDGET = 1, PLAYER_STATE2_CRAWLING = 2, PLAYER_STATE2_FOOTSTEP = 4,
     NA_SE_PL_WALK_GROUND = 0x0800, NA_SE_PL_WALK_SAND = 0x0801,
+    NA_SE_PL_WALK_WATER0 = 0x0804, NA_SE_PL_JUMP_WATER0 = 0x0814, NA_SE_PL_LAND_WATER0 = 0x0824,
     NA_SE_PL_WALK_HEAVYBOOTS = 0x08B0, NA_SE_PL_JUMP = 0x0810, NA_SE_PL_LAND = 0x0820,
     NA_SE_PL_JUMP_HEAVYBOOTS = 0x08B1, NA_SE_PL_LAND_HEAVYBOOTS = 0x08B2,
     NA_SE_PL_HOBBERBOOTS_LV = 0x08C9, SFX_FLAG = 0x0800, COUNT_STEPS = 0, R_UPDATE_RATE = 3,
@@ -33,11 +36,11 @@ typedef struct {
     f32 linearVelocity, unk_868;
 } Player;
 static struct { struct { struct { s32 gameComplete, count[1]; } stats; } ship; } gSaveContext;
-static void* gPlayState;
+static PlayState* gPlayState;
 static AgeProperties age;
 static Player player;
 static s32 currentForm = MM_PLAYER_FORM_DEKU, rolling, mmAvailable = 1, acceptMm = 1, winter;
-static s32 mmCalls, exCalls, nativeCalls, hoverCalls, acceptedMm;
+static s32 mmCalls, exCalls, nativeCalls, hoverCalls, acceptedMm, puddleContact;
 static u16 lastMmId, lastNativeId;
 static f32 lastFreq, lastVol, lastNativeParam;
 static f32* queuedFreq;
@@ -77,6 +80,16 @@ s32 MmSfx_PlayEx(u16 id, Vec3f* pos, u8 token, f32* freq, f32* vol, s8* reverb) 
     captureMm(id, pos, freq, vol);
     return mmAvailable && acceptMm;
 }
+// Deku fixture never enables either alternate water-step mode.
+u8 Hydromancer_IsActive(Player* self) { return 0; }
+static inline int MedallionCosmeticWaterSteps(Player* self) { return 0; }
+static inline void HydroFootstep(Player* self, int heavy) { require(0, "inactive water step emitted a ripple"); }
+// The real renderer/native host integration is tested in the wet-surface fixtures.
+// This sink lets the extracted animation functions exercise both dry and wet audio routes.
+static inline int OotSurfaceWetness_FootContact(PlayState* play, Player* self) {
+    require(play == gPlayState && self == &player, "step passes native play and player identities");
+    return puddleContact;
+}
 s32 RocBoots_OnWater(void) { return 0; }
 s32 SeasonWeather_ParticleSeasonForPlay(void* play) { return winter ? SEASON_WINTER : SEASON_SUMMER; }
 void func_800F4010(Vec3f* pos, u16 id, f32 param) {
@@ -91,6 +104,11 @@ f32 ExtEquip_LegCycleRateMul(void) { return 1.0f; }
 s32 Player_IsHovering(Player* self) { return 0; }
 s32 Player_IsFloatedWithoutBoots(Player* self) { return 0; }
 void Actor_PlaySfx_Flagged2(Actor* actor, u16 id) { ++hoverCalls; }
+// Banjo has a separate controls fixture. Deku and the other forms here leave the native step active.
+static inline bool BanjoMask_UsesStrideSfx(const PlayState* play, const Player* self) { return false; }
+static inline bool BanjoMask_UsesCarryStrideSfx(const PlayState* play, const Player* self) { return false; }
+// Older production bodies selected by --source-ref used this name.
+#define Player_BanjoPlayStep BanjoMask_UsesStrideSfx
 
 /* PRODUCTION_BODIES */
 
@@ -104,7 +122,7 @@ static void reset(void) {
     player.linearVelocity = 3.0f;
     currentForm = MM_PLAYER_FORM_DEKU;
     mmAvailable = acceptMm = 1;
-    rolling = winter = mmCalls = exCalls = nativeCalls = hoverCalls = acceptedMm = 0;
+    rolling = winter = mmCalls = exCalls = nativeCalls = hoverCalls = acceptedMm = puddleContact = 0;
     lastMmId = lastNativeId = lastToken = 0;
     lastFreq = lastVol = lastNativeParam = 0;
     queuedFreq = queuedVol = NULL;
@@ -220,6 +238,12 @@ static void controls(void) {
     reset(); player.stateFlags2 = PLAYER_STATE2_IDLE_FIDGET | PLAYER_STATE2_CRAWLING;
     Player_PlaySteppingSfx(&player, 6.0f);
     require(gSaveContext.ship.stats.count[COUNT_STEPS] == 0, "keep fidget/crawl statistic gate");
+    reset(); puddleContact = 1;
+    Player_PlaySteppingSfx(&player, 1.5f);
+    require(nativeCalls == 1 && mmCalls == 0 && lastNativeId == NA_SE_PL_WALK_WATER0,
+            "a confirmed surface contact plays exactly one native puddle step");
+    near(lastNativeParam, 1.5f, "puddle step retains native speed parameter");
+    require(gSaveContext.ship.stats.count[COUNT_STEPS] == 1, "puddle step retains the step statistic");
 }
 
 static void legacy(void) {
@@ -257,6 +281,10 @@ static void jump_land(void) {
     require(lastNativeId == NA_SE_PL_JUMP_HEAVYBOOTS && mmCalls == 0, "keep heavy-boot jump audio");
     Player_PlayLandingSfx(&player);
     require(lastNativeId == NA_SE_PL_LAND_HEAVYBOOTS && mmCalls == 0, "keep heavy-boot landing audio");
+    reset(); puddleContact = 1;
+    Player_PlayLandingSfx(&player);
+    require(nativeCalls == 1 && mmCalls == 0 && lastNativeId == NA_SE_PL_LAND_WATER0,
+            "a confirmed surface contact plays exactly one native puddle landing");
 }
 
 static void winter_surface(void) {

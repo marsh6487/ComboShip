@@ -55,9 +55,12 @@ u8 MasterCycle_IsRiding(void);
 #include "soh/Enhancements/speedrun/Speedrun.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "../../../combo/hud/DungeonKeyHud.h"
+#include "../../../combo/hud/BanjoHudDraw.h"
 #include "../../../combo/hud/HudLayoutNative.h"
 #include "../../../combo/hud/PickupCounterWallet.h"
 #include "../../../combo/hud/MagicMeterGeometry.h"
+#include "../../../combo/hud/MagicMeterNotchesDraw.h"
+#include "../../../combo/hud/MagicMeterFrameShadow.h"
 #include "../../../combo/hud/RupeeCounterDigits.h"
 Color_RGB8 Randomizer_GetDungeonHudKeyColor(s16 scene, Color_RGB8 fallback);
 extern MessageTableEntry* sNesMessageEntryTablePtr;
@@ -4020,21 +4023,21 @@ void Interface_DrawMagicBar(PlayState* play) {
 
         Gfx_SetupDL_39Overlay(play->state.gfxCtx);
 
-        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b, interfaceCtx->magicAlpha);
         gDPSetEnvColor(OVERLAY_DISP++, 100, 50, 50, 255);
 
-        OVERLAY_DISP =
-            Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterEndTex, 8, 16, PosX_Start, magicBarY, 8, 16, 1 << 10, 1 << 10);
-
-        OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gMagicMeterMidTex, 24, 16, PosX_MidEnd, magicBarY, barWidth, 16,
-                                      1 << 10, 1 << 10);
-
-        gDPLoadTextureBlock(OVERLAY_DISP++, gMagicMeterEndTex, G_IM_FMT_IA, G_IM_SIZ_8b, 8, 16, 0,
-                            G_TX_MIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, 3, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-
-        gSPWideTextureRectangle(OVERLAY_DISP++, (rMagicBarX + barWidth + 8) << 2, magicBarY << 2,
-                                (rMagicBarX + barWidth + 16) << 2, (magicBarY + 16) << 2, G_TX_RENDERTILE, 256, 0,
-                                1 << 10, 1 << 10);
+        // Match 2Ship's texture-shaped, bottom-right shadow beneath all three
+        // frame pieces. The original fill and cost ruler retain their bounds.
+        if (CVarGetInteger(CVAR_COSMETIC("HUD.MagicBar.PosType"), 0) != HIDDEN) {
+            MagicMeterFrameShadow_DrawPiece(&OVERLAY_DISP, gMagicMeterEndTex, 8, 16, PosX_Start, magicBarY, 8, 16,
+                                            false, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b,
+                                            interfaceCtx->magicAlpha);
+            MagicMeterFrameShadow_DrawPiece(&OVERLAY_DISP, gMagicMeterMidTex, 24, 16, PosX_MidEnd, magicBarY, barWidth,
+                                            16, false, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b,
+                                            interfaceCtx->magicAlpha);
+            MagicMeterFrameShadow_DrawPiece(&OVERLAY_DISP, gMagicMeterEndTex, 8, 16, rMagicBarX + barWidth + 8,
+                                            magicBarY, 8, 16, true, sMagicBorder.r, sMagicBorder.g, sMagicBorder.b,
+                                            interfaceCtx->magicAlpha);
+        }
 
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, 0, 0, 0, PRIMITIVE, PRIMITIVE,
@@ -4089,6 +4092,13 @@ void Interface_DrawMagicBar(PlayState* play) {
             gSPWideTextureRectangle(OVERLAY_DISP++, rMagicFillX << 2, (magicBarY + 3) << 2,
                                     (rMagicFillX + fillWidth) << 2, (magicBarY + 10) << 2, G_TX_RENDERTILE, 0, 0,
                                     1 << 10, 1 << 10);
+        }
+        if (CVarGetInteger(MAGIC_METER_NOTCHES_CVAR, 1) &&
+            CVarGetInteger(CVAR_COSMETIC("HUD.MagicBar.PosType"), 0) != HIDDEN &&
+            !Flags_GetRandomizerInf(RAND_INF_HAS_INFINITE_MAGIC_METER)) {
+            MagicMeterNotches_Draw(&OVERLAY_DISP, capacity, barWidth, rMagicFillX, magicBarY + 3, 7, 1.0f, true,
+                                   interfaceCtx->magicAlpha, MAGIC_REQ(MAGIC_METER_COST_BASIC),
+                                   MAGIC_REQ(MAGIC_METER_COST_STANDARD), MAGIC_REQ(MAGIC_METER_COST_HEAVY));
         }
     }
 
@@ -4391,6 +4401,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     Player* player = GET_PLAYER(play);
     PauseContext* pauseCtx = &play->pauseCtx;
+    const bool showEquipment = pauseCtx->state != 0 || pauseCtx->debugState != 0 || !BanjoMask_IsEquipped(play, player);
     s16 temp; // Used as both an alpha value and a button index
     s16 dxdy;
     s16 width;
@@ -4719,15 +4730,15 @@ void Interface_DrawItemButtons(PlayState* play) {
     if (interfaceCtx->bAlpha != 0) {
         OotHudLayout_Record(HUD_LAYOUT_B, PosX_BtnB, PosY_BtnB, BBtnScaled, BBtnScaled);
     }
-    if (interfaceCtx->cLeftAlpha != 0) {
+    if (showEquipment && interfaceCtx->cLeftAlpha != 0) {
         OotHudLayout_Record(HUD_LAYOUT_C_LEFT, C_Left_BTN_Pos[0], C_Left_BTN_Pos[1], R_ITEM_BTN_WIDTH(1),
                             R_ITEM_BTN_WIDTH(1));
     }
-    if (interfaceCtx->cDownAlpha != 0) {
+    if (showEquipment && interfaceCtx->cDownAlpha != 0) {
         OotHudLayout_Record(HUD_LAYOUT_C_DOWN, C_Down_BTN_Pos[0], C_Down_BTN_Pos[1], R_ITEM_BTN_WIDTH(2),
                             R_ITEM_BTN_WIDTH(2));
     }
-    if (interfaceCtx->cRightAlpha != 0) {
+    if (showEquipment && interfaceCtx->cRightAlpha != 0) {
         OotHudLayout_Record(HUD_LAYOUT_C_RIGHT, C_Right_BTN_Pos[0], C_Right_BTN_Pos[1], R_ITEM_BTN_WIDTH(3),
                             R_ITEM_BTN_WIDTH(3));
     }
@@ -4742,30 +4753,32 @@ void Interface_DrawItemButtons(PlayState* play) {
     OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, BBtn_Size, BBtn_Size, PosX_BtnB, PosY_BtnB,
                                   BBtnScaled, BBtnScaled, BBtn_factor, BBtn_factor);
 
-    // C-Left Button Color & Texture
-    gDPPipeSync(OVERLAY_DISP++);
-    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cLeftButtonColor.r, cLeftButtonColor.g, cLeftButtonColor.b,
-                    interfaceCtx->cLeftAlpha);
-    gSPWideTextureRectangle(OVERLAY_DISP++, C_Left_BTN_Pos[0] << 2, C_Left_BTN_Pos[1] << 2,
-                            (C_Left_BTN_Pos[0] + R_ITEM_BTN_WIDTH(1)) << 2,
-                            (C_Left_BTN_Pos[1] + R_ITEM_BTN_WIDTH(1)) << 2, G_TX_RENDERTILE, 0, 0,
-                            R_ITEM_BTN_DD(1) << 1, R_ITEM_BTN_DD(1) << 1);
+    if (showEquipment) {
+        // C-Left Button Color & Texture
+        gDPPipeSync(OVERLAY_DISP++);
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cLeftButtonColor.r, cLeftButtonColor.g, cLeftButtonColor.b,
+                        interfaceCtx->cLeftAlpha);
+        gSPWideTextureRectangle(OVERLAY_DISP++, C_Left_BTN_Pos[0] << 2, C_Left_BTN_Pos[1] << 2,
+                                (C_Left_BTN_Pos[0] + R_ITEM_BTN_WIDTH(1)) << 2,
+                                (C_Left_BTN_Pos[1] + R_ITEM_BTN_WIDTH(1)) << 2, G_TX_RENDERTILE, 0, 0,
+                                R_ITEM_BTN_DD(1) << 1, R_ITEM_BTN_DD(1) << 1);
 
-    // C-Down Button Color & Texture
-    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cDownButtonColor.r, cDownButtonColor.g, cDownButtonColor.b,
-                    interfaceCtx->cDownAlpha);
-    gSPWideTextureRectangle(OVERLAY_DISP++, C_Down_BTN_Pos[0] << 2, C_Down_BTN_Pos[1] << 2,
-                            (C_Down_BTN_Pos[0] + R_ITEM_BTN_WIDTH(2)) << 2,
-                            (C_Down_BTN_Pos[1] + R_ITEM_BTN_WIDTH(2)) << 2, G_TX_RENDERTILE, 0, 0,
-                            R_ITEM_BTN_DD(2) << 1, R_ITEM_BTN_DD(2) << 1);
+        // C-Down Button Color & Texture
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cDownButtonColor.r, cDownButtonColor.g, cDownButtonColor.b,
+                        interfaceCtx->cDownAlpha);
+        gSPWideTextureRectangle(OVERLAY_DISP++, C_Down_BTN_Pos[0] << 2, C_Down_BTN_Pos[1] << 2,
+                                (C_Down_BTN_Pos[0] + R_ITEM_BTN_WIDTH(2)) << 2,
+                                (C_Down_BTN_Pos[1] + R_ITEM_BTN_WIDTH(2)) << 2, G_TX_RENDERTILE, 0, 0,
+                                R_ITEM_BTN_DD(2) << 1, R_ITEM_BTN_DD(2) << 1);
 
-    // C-Right Button Color & Texture
-    gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cRightButtonColor.r, cRightButtonColor.g, cRightButtonColor.b,
-                    interfaceCtx->cRightAlpha);
-    gSPWideTextureRectangle(OVERLAY_DISP++, C_Right_BTN_Pos[0] << 2, C_Right_BTN_Pos[1] << 2,
-                            (C_Right_BTN_Pos[0] + R_ITEM_BTN_WIDTH(3)) << 2,
-                            (C_Right_BTN_Pos[1] + R_ITEM_BTN_WIDTH(3)) << 2, G_TX_RENDERTILE, 0, 0,
-                            R_ITEM_BTN_DD(3) << 1, R_ITEM_BTN_DD(3) << 1);
+        // C-Right Button Color & Texture
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, cRightButtonColor.r, cRightButtonColor.g, cRightButtonColor.b,
+                        interfaceCtx->cRightAlpha);
+        gSPWideTextureRectangle(OVERLAY_DISP++, C_Right_BTN_Pos[0] << 2, C_Right_BTN_Pos[1] << 2,
+                                (C_Right_BTN_Pos[0] + R_ITEM_BTN_WIDTH(3)) << 2,
+                                (C_Right_BTN_Pos[1] + R_ITEM_BTN_WIDTH(3)) << 2, G_TX_RENDERTILE, 0, 0,
+                                R_ITEM_BTN_DD(3) << 1, R_ITEM_BTN_DD(3) << 1);
+    }
 
     if ((pauseCtx->state < 8) || (pauseCtx->state >= 18)) {
         if ((play->pauseCtx.state != 0) || (play->pauseCtx.debugState != 0)) {
@@ -4809,7 +4822,7 @@ void Interface_DrawItemButtons(PlayState* play) {
         }
     }
 
-    if (interfaceCtx->naviCalling && (play->pauseCtx.state == 0) && (play->pauseCtx.debugState == 0) &&
+    if (showEquipment && interfaceCtx->naviCalling && (play->pauseCtx.state == 0) && (play->pauseCtx.debugState == 0) &&
         (play->csCtx.state == CS_STATE_IDLE)) {
         if (!sCUpInvisible) {
             // C-Up Button Texture, Color & Label (Navi Text)
@@ -6198,6 +6211,7 @@ void Interface_Draw(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     MessageContext* msgCtx = &play->msgCtx;
     Player* player = GET_PLAYER(play);
+    const bool showEquipment = pauseCtx->state != 0 || pauseCtx->debugState != 0 || !BanjoMask_IsEquipped(play, player);
     s16 svar1;
     s16 svar2;
     s16 svar3;
@@ -6219,6 +6233,7 @@ void Interface_Draw(PlayState* play) {
     }
 
     OotUiDrawScope uiScope = OotUi_BeginDraw(play->state.gfxCtx);
+    const bool showShoppingWallet = uiScope.hidden && PickupCounter_IsShopping(play);
     OPEN_DISPS(play->state.gfxCtx);
 
     gSPSegment(OVERLAY_DISP++, 0x02, interfaceCtx->parameterSegment);
@@ -6256,6 +6271,13 @@ void Interface_Draw(PlayState* play) {
         if (fullUi) {
             s16 PosX_RC;
             s16 PosY_RC;
+            // Retain only wallet commands while the rest of Hidden UI is discarded.
+            if (showShoppingWallet) {
+                OotUi_EndDraw(play->state.gfxCtx, uiScope);
+                gSPSegment(OVERLAY_DISP++, 0x02, interfaceCtx->parameterSegment);
+                func_8008A994(interfaceCtx);
+                Gfx_SetupDL_39Overlay(play->state.gfxCtx);
+            }
             if (GameInteractor_Should(VB_RENDER_RUPEE_COUNTER, true)) {
                 // Rupee Icon
                 if (CVarGetInteger(CVAR_ENHANCEMENT("DynamicWalletIcon"), 0)) {
@@ -6343,6 +6365,10 @@ void Interface_Draw(PlayState* play) {
                     OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gRupeeCounterIconTex, 16, 16, PosX_RC, PosY_RC, 16, 16,
                                                   1 << 10, 1 << 10);
                 }
+            }
+
+            if (showShoppingWallet) {
+                uiScope = OotUi_BeginDraw(play->state.gfxCtx);
             }
 
             if (GameInteractor_Should(VB_RENDER_KEY_COUNTER, true)) {
@@ -6471,6 +6497,10 @@ void Interface_Draw(PlayState* play) {
                 }
             }
 
+            if (showShoppingWallet) {
+                OotUi_EndDraw(play->state.gfxCtx, uiScope);
+                Gfx_SetupDL_39Overlay(play->state.gfxCtx);
+            }
             if (GameInteractor_Should(VB_RENDER_RUPEE_COUNTER, true)) {
                 // Rupee Counter
                 gDPPipeSync(OVERLAY_DISP++);
@@ -6499,6 +6529,9 @@ void Interface_Draw(PlayState* play) {
                                                      PosX_RC + x, PosY_RC, 8, 16, 1 << 10, 1 << 10);
                     }
                 }
+            }
+            if (showShoppingWallet) {
+                uiScope = OotUi_BeginDraw(play->state.gfxCtx);
             }
         } else {
             // Make sure item counts have black backgrounds
@@ -6580,13 +6613,23 @@ void Interface_Draw(PlayState* play) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
 
+        // Minimal UI still draws contextual A and B action text.
+        const BanjoHudActions banjoHud = pauseCtx->state == 0 && pauseCtx->debugState == 0 && player != NULL
+                                             ? BanjoMask_GetHudActions(play, player)
+                                             : (BanjoHudActions){ 0 };
         bool bButtonHasAmmo = (player != NULL && PLAYER_ON_REAL_HORSE(player)) || (play->shootingGalleryStatus > 1) ||
                               (play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY && Flags_GetSwitch(play, 0x38));
         // The interface and minigames own B before the player's form or mask.
-        const char* playerBAction = !interfaceCtx->unk_1FA && !bButtonHasAmmo && interfaceCtx->bAlpha != 0
-                                        ? Interface_GetPlayerBActionLabel(play, player)
-                                        : NULL;
-        if (!interfaceCtx->unk_1FA && playerBAction == NULL) {
+        const bool banjoOwnsB = banjoHud.active && !interfaceCtx->unk_1FA && !bButtonHasAmmo;
+        const uint8_t* banjoBLabel =
+            banjoOwnsB && interfaceCtx->bAlpha != 0 && CVarGetInteger(CVAR_COSMETIC("HUD.BButton.PosType"), 0) != HIDDEN
+                ? BanjoHud_LabelTexture(banjoHud.b)
+                : NULL;
+        const char* playerBAction =
+            !banjoOwnsB && !interfaceCtx->unk_1FA && !bButtonHasAmmo && interfaceCtx->bAlpha != 0
+                ? Interface_GetPlayerBActionLabel(play, player)
+                : NULL;
+        if (!interfaceCtx->unk_1FA && playerBAction == NULL && !banjoOwnsB) {
             // B Button Icon & Ammo Count
             u16 bItem = ExtButton_GetItem(0);
             if (bItem == ITEM_NONE && TransformMasks_IsFDSkinMode() && !bButtonHasAmmo) {
@@ -6608,7 +6651,7 @@ void Interface_Draw(PlayState* play) {
                     Interface_DrawAmmoCount(play, 0, interfaceCtx->bAlpha);
                 }
             }
-        } else {
+        } else if (!banjoOwnsB || banjoBLabel != NULL) {
             // B Button Do Action Label
             s16 PosX_adjust;
             s16 PosY_adjust;
@@ -6664,22 +6707,32 @@ void Interface_Draw(PlayState* play) {
                               PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
 
-            gDPLoadTextureBlock_4b(
-                OVERLAY_DISP++, playerBAction != NULL ? playerBAction : interfaceCtx->doActionSegment[1], G_IM_FMT_IA,
-                DO_ACTION_TEX_WIDTH(), DO_ACTION_TEX_HEIGHT(), 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP,
-                G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            const void* bTexture =
+                playerBAction != NULL ? (const void*)playerBAction : interfaceCtx->doActionSegment[1];
+            if (banjoBLabel != NULL) {
+                bTexture = banjoBLabel;
+                gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);
+            }
+            gDPLoadTextureBlock_4b(OVERLAY_DISP++, bTexture, G_IM_FMT_IA, DO_ACTION_TEX_WIDTH(), DO_ACTION_TEX_HEIGHT(),
+                                   0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                   G_TX_NOLOD, G_TX_NOLOD);
 
             R_B_LABEL_DD = (1 << 10) / (WREG(37 + languageOffset) / 100.0f);
+            const s16 labelScale = banjoBLabel != NULL ? 1024 : R_B_LABEL_DD;
             gSPWideTextureRectangle(OVERLAY_DISP++, BbtnPosX << 2, BbtnPosY << 2,
                                     (BbtnPosX + DO_ACTION_TEX_WIDTH()) << 2, (BbtnPosY + DO_ACTION_TEX_HEIGHT()) << 2,
-                                    G_TX_RENDERTILE, 0, 0, R_B_LABEL_DD, R_B_LABEL_DD);
+                                    G_TX_RENDERTILE, 0, 0, labelScale, labelScale);
+            if (banjoOwnsB && banjoHud.forwardEgg) {
+                BanjoHud_DrawForwardEggHint(&OVERLAY_DISP, BbtnPosX, BbtnPosY, DO_ACTION_TEX_WIDTH(),
+                                            interfaceCtx->bAlpha);
+            }
         }
 
         gDPPipeSync(OVERLAY_DISP++);
 
         // C-Left Button Icon & Ammo Count
         // SM64 Mario mode: C-buttons become moves (spin/dash), not items — hide the icon.
-        if (gSaveContext.equips.buttonItems[1] < ITEM_LAST_USED && ExtButton_GetItem(1) != ITEM_NONE &&
+        if (showEquipment && gSaveContext.equips.buttonItems[1] < ITEM_LAST_USED && ExtButton_GetItem(1) != ITEM_NONE &&
             !CVarGetInteger("gSm64Mario", 0)) {
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->cLeftAlpha);
             gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
@@ -6693,7 +6746,7 @@ void Interface_Draw(PlayState* play) {
         gDPPipeSync(OVERLAY_DISP++);
 
         // C-Down Button Icon & Ammo Count
-        if (gSaveContext.equips.buttonItems[2] < ITEM_LAST_USED && ExtButton_GetItem(2) != ITEM_NONE &&
+        if (showEquipment && gSaveContext.equips.buttonItems[2] < ITEM_LAST_USED && ExtButton_GetItem(2) != ITEM_NONE &&
             !CVarGetInteger("gSm64Mario", 0)) {
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->cDownAlpha);
             gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
@@ -6707,7 +6760,7 @@ void Interface_Draw(PlayState* play) {
         gDPPipeSync(OVERLAY_DISP++);
 
         // C-Right Button Icon & Ammo Count
-        if (gSaveContext.equips.buttonItems[3] < ITEM_LAST_USED && ExtButton_GetItem(3) != ITEM_NONE &&
+        if (showEquipment && gSaveContext.equips.buttonItems[3] < ITEM_LAST_USED && ExtButton_GetItem(3) != ITEM_NONE &&
             !CVarGetInteger("gSm64Mario", 0)) {
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->cRightAlpha);
             gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
@@ -6721,7 +6774,8 @@ void Interface_Draw(PlayState* play) {
         // SM64 Mario mode: hide the whole D-pad HUD (cross + equipped items).
         // The caps live on the D-pad but are shown in the dedicated ImGui
         // power-up panel instead, so the on-screen D-pad would be redundant.
-        if (CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0) != 0 && !CVarGetInteger("gSm64Mario", 0)) {
+        if (showEquipment && CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0) != 0 &&
+            !CVarGetInteger("gSm64Mario", 0)) {
             // DPad is only greyed-out when all 4 DPad directions are too
             uint16_t dpadAlpha =
                 MAX(MAX(MAX(interfaceCtx->dpadUpAlpha, interfaceCtx->dpadDownAlpha), interfaceCtx->dpadLeftAlpha),
@@ -6905,7 +6959,12 @@ void Interface_Draw(PlayState* play) {
         gSPMatrix(OVERLAY_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_MODELVIEW | G_MTX_LOAD);
         gSPVertex(OVERLAY_DISP++, &interfaceCtx->actionVtx[4], 4, 0);
 
-        if ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3)) {
+        if (BanjoHud_UsesCustomA(banjoHud, interfaceCtx->unk_1F0)) {
+            const uint8_t* label = BanjoHud_LabelTexture(banjoHud.a);
+            if (label != NULL && interfaceCtx->aAlpha != 0) {
+                Interface_DrawActionLabel(play->state.gfxCtx, (void*)label);
+            }
+        } else if ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3)) {
             Interface_DrawActionLabel(play->state.gfxCtx, interfaceCtx->doActionSegment[0]);
         } else {
             Interface_DrawActionLabel(play->state.gfxCtx, interfaceCtx->doActionSegment[1]);
@@ -7683,6 +7742,53 @@ void Interface_DrawTotalGameplayTimer(PlayState* play) {
     }
 }
 
+static bool Interface_UpdateRupees(void) {
+#ifdef COMBO_BUILD
+    // ComboShip: repair any latent unclamped rupee value.
+    if (gSaveContext.rupees > OotWallet_PlayCapacity()) {
+        gSaveContext.rupees = OotWallet_PlayCapacity();
+    }
+#endif
+
+    const int before = gSaveContext.rupees;
+    const bool pending = gSaveContext.rupeeAccumulator != 0;
+    if (pending) {
+        if (gSaveContext.rupeeAccumulator > 0) {
+            if (gSaveContext.rupees < OotWallet_PlayCapacity()) {
+                gSaveContext.rupeeAccumulator--;
+                gSaveContext.rupees++;
+            } else {
+                // "Rupee Amount MAX = %d"
+                osSyncPrintf("ルピー数ＭＡＸ = %d\n", OotWallet_PlayCapacity());
+                gSaveContext.rupees = OotWallet_PlayCapacity();
+                gSaveContext.rupeeAccumulator = 0;
+            }
+        } else if (gSaveContext.rupees != 0) {
+            if (gSaveContext.rupeeAccumulator <= -50) {
+                gSaveContext.rupeeAccumulator += 10;
+                gSaveContext.rupees -= 10;
+
+                if (gSaveContext.rupees < 0) {
+                    gSaveContext.rupees = 0;
+                }
+            } else {
+                gSaveContext.rupeeAccumulator++;
+                gSaveContext.rupees--;
+            }
+        } else {
+            gSaveContext.rupeeAccumulator = 0;
+        }
+    }
+    const int after = gSaveContext.rupees;
+    if (!PickupSfx_UpdateWallet(before, after, gSaveContext.rupeeAccumulator, OotWallet_PlayCapacity(),
+                                gPlayState ? gPlayState->state.frames : UINT32_MAX) &&
+        after != before) {
+        Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    }
+    return pending;
+}
+
 void Interface_Update(PlayState* play) {
     static u8 D_80125B60 = 0;
     static s16 sPrevTimeSpeed = 0;
@@ -7905,46 +8011,7 @@ void Interface_Update(PlayState* play) {
         (play->transitionTrigger == TRANS_TRIGGER_OFF) && (play->transitionMode == TRANS_MODE_OFF) &&
         !Play_InCsMode(play)) {}
 
-#ifdef COMBO_BUILD
-    // ComboShip: repair any latent unclamped rupee value.
-    if (gSaveContext.rupees > OotWallet_PlayCapacity()) {
-        gSaveContext.rupees = OotWallet_PlayCapacity();
-    }
-#endif
-
-    if (gSaveContext.rupeeAccumulator != 0) {
-        if (gSaveContext.rupeeAccumulator > 0) {
-            if (gSaveContext.rupees < OotWallet_PlayCapacity()) {
-                gSaveContext.rupeeAccumulator--;
-                gSaveContext.rupees++;
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            } else {
-                // "Rupee Amount MAX = %d"
-                osSyncPrintf("ルピー数ＭＡＸ = %d\n", OotWallet_PlayCapacity());
-                gSaveContext.rupees = OotWallet_PlayCapacity();
-                gSaveContext.rupeeAccumulator = 0;
-            }
-        } else if (gSaveContext.rupees != 0) {
-            if (gSaveContext.rupeeAccumulator <= -50) {
-                gSaveContext.rupeeAccumulator += 10;
-                gSaveContext.rupees -= 10;
-
-                if (gSaveContext.rupees < 0) {
-                    gSaveContext.rupees = 0;
-                }
-
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            } else {
-                gSaveContext.rupeeAccumulator++;
-                gSaveContext.rupees--;
-                Audio_PlaySfxGeneral(NA_SE_SY_RUPY_COUNT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-            }
-        } else {
-            gSaveContext.rupeeAccumulator = 0;
-        }
+    if (Interface_UpdateRupees()) {
         if (gSaveContext.rupeeAccumulator == 0 && gSaveContext.ship.pendingSale != ITEM_NONE) {
             u16 tempSaleItem = gSaveContext.ship.pendingSale;
             u16 tempSaleMod = gSaveContext.ship.pendingSaleMod;

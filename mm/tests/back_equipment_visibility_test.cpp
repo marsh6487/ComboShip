@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include "2s2h/Rando/NeiArticulatedPresentation.h"
 #include "2s2h/Rando/NeiLanternPresentation.h"
 

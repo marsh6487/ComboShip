@@ -282,17 +282,22 @@ assert(play.envCtx.precipitation[PRECIP_SNOW_MAX]==20);
 ''')
 
 run('winter_water',r'''
-int activeSeason=SEASON_WINTER;u8 bootsWorn=0;static u8 sRocOnWater=0;
+int activeSeason=SEASON_WINTER;u8 bootsWorn=0,hydroActive=0;static u8 sRocOnWater=0;
 int MMWeather_Season(){return activeSeason;}
 u8 Seasons_SeasonCount(){return activeSeason >= 0 ? 1 : 0;}
 u8 Seasons_GetSeason(){return activeSeason >= 0 ? activeSeason : SEASON_OFF;}
 u8 RocBoots_IsWorn(){return bootsWorn;}
+u8 Hydromancer_WalksOnWater(Player*){return hydroActive;}
 ''',[(body('mm/mods/items/logic/item_rod_of_seasons.c','Seasons_WalksOnWater') if 'Seasons_WalksOnWater' in rodsource else 'u8 Seasons_WalksOnWater(){return 0;}'), body('mm/mods/equipment/behaviors/equip_roc_boots.c','RocBoots_WalksOnWater')],r'''
 Player p{};p.transformation=PLAYER_FORM_HUMAN;p.actor.depthInWater=1;
 assert(RocBoots_WalksOnWater(&p)==2);assert(RocBoots_WalksOnWater(&p)==1);
 p.stateFlags1|=PLAYER_STATE1_8000000;assert(!RocBoots_WalksOnWater(&p));
 p.stateFlags1=0;p.actor.velocity.y=1;assert(!RocBoots_WalksOnWater(&p));
 p.actor.velocity.y=0;activeSeason=-1;assert(!RocBoots_WalksOnWater(&p));
+hydroActive=1;assert(RocBoots_WalksOnWater(&p)==2);assert(RocBoots_WalksOnWater(&p)==1);
+p.stateFlags1|=PLAYER_STATE1_8000000;assert(!RocBoots_WalksOnWater(&p));
+p.stateFlags1=0;p.actor.velocity.y=1;assert(!RocBoots_WalksOnWater(&p));
+p.actor.velocity.y=0;hydroActive=0;assert(!RocBoots_WalksOnWater(&p));
 bootsWorn=1;assert(RocBoots_WalksOnWater(&p)==2);
 p.transformation=PLAYER_FORM_ZORA;assert(!RocBoots_WalksOnWater(&p));
 ''')

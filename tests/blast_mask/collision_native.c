@@ -4,6 +4,7 @@
  * calculation and damage calculation below execute production code.
  */
 #include "global.h"
+#include "combo/gameplay/banjo/BanjoSfx.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "overlays/actors/ovl_En_Bom/z_en_bom.h"
 #include "overlays/effects/ovl_Effect_Ss_Dead_Sound/z_eff_ss_dead_sound.h"
@@ -33,6 +34,7 @@ bool GameInteractor_Should(GIVanillaBehavior behavior, uint32_t result, ...) { r
 void GameInteractor_ExecuteOnPlayerHoldUpShield(void) {}
 void osSyncPrintfUnused(const char* format, ...) {}
 u8 Randomizer_SoulCanDamageActor(PlayState* play, Actor* actor) { return 1; }
+#include "tests/fixtures/medallion_collision_inactive.h"
 u8 DinFireSword_DamageEntry(PlayState* play, Actor* actor, ColliderInfo* attack, u32 flags, u8 value) { return value; }
 void DinFireSword_FinishAcceptedHit(PlayState* play, Collider* collider, ColliderInfo* attack, u32 flags, u8 damage) {}
 static u8 NEI_PlayerDamageBoostActive(void) { return 0; }
@@ -42,6 +44,21 @@ void ActorShape_Init(ActorShape* shape, f32 yOffset, ActorShadowFunc shadow, f32
 void ActorShadow_DrawCircle(Actor* actor, Lights* lights, PlayState* play) {}
 f32 Rand_ZeroOne(void) { return 0; }
 void Audio_PlayActorSound2(Actor* actor, u16 sfx) {}
+void BanjoSfx_Play(BanjoSfxCue cue) {
+    (void)cue;
+    assert(0 && "Blast Mask explosions and ordinary bombs must use native OoT sounds");
+}
+static bool BanjoEgg_HasNativeSprite(void) {
+    assert(0 && "Blast Mask explosions and ordinary bombs must not request Banjo egg art");
+    return false;
+}
+static bool BanjoEgg_Shatter(PlayState* play, const Actor* egg) {
+    assert(0 && "Blast Mask explosions and ordinary bombs must not shatter into eggshell");
+    return false;
+}
+static void BanjoEgg_UpdateSparkles(PlayState* play, EnBom* egg) {
+    assert(0 && "Blast Mask explosions and ordinary bombs must not emit Banjo egg sparkles");
+}
 void Actor_MoveXZGravity(Actor* actor) {}
 void Actor_UpdateBgCheckInfo(PlayState* play, Actor* actor, f32 wall, f32 floor, f32 ceiling, s32 flags) {}
 void Actor_PlaySfx_SurfaceBomb(PlayState* play, Actor* actor) {}

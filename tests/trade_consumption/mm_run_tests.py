@@ -27,6 +27,7 @@ HOOK_PATHS = {
     "mm/src/overlays/actors/ovl_En_Akindonuts/z_en_akindonuts.c",
     "mm/2s2h/Rando/ActorBehavior/ActorBehavior.cpp",
     "mm/2s2h/Rando/MiscBehavior/OnCycleSave.cpp",
+    "mm/2s2h/Rando/MiscBehavior/MiscBehavior.cpp",
     "mm/mods/extended_equipment.c",
 }
 
@@ -150,6 +151,16 @@ sell_unit = actor_head + function(sell, "func_80ADBAB8") + function(sell, "func_
 akind_unit = actor_head + function(akind, "func_80BECFBC") + function(akind, "func_80BEF20C") + function(akind, "func_80BEF360")
 
 rando = '#include "mm_fixture.h"\n'
+rando += '#include "combo/ComboGameMode.h"\n'
+rando += 'int gComboGameMode = COMBO_GAME_BOTH;\n'
+rando += 'namespace Rando::MiscBehavior { bool HasRoomKey(); }\n'
+key_behavior = "mm/2s2h/Rando/MiscBehavior/MiscBehavior.cpp"
+key_text = source(key_behavior)
+key_hook = re.search(r"COND_VB_SHOULD\(VB_CHECK_FOR_ROOM_KEY, IS_RANDO, (\{.*?\})\);", key_text)
+assert key_hook
+if 'bool Rando::MiscBehavior::HasRoomKey()' in key_text:
+    rando += function(key_behavior, "Rando::MiscBehavior::HasRoomKey")
+rando += 'namespace Rando::MiscBehavior {\nstatic void ProbeRoomKey(bool* should) ' + key_hook[1] + '\n}\n'
 rando += function("mm/2s2h/Rando/ActorBehavior/ActorBehavior.cpp", "MiscVanillaBehaviorHandler")
 path = "mm/2s2h/Enhancements/Cycle/KeepExpressMail.cpp"
 text = source(path)
@@ -174,6 +185,7 @@ int GameInteractor_Should(int id, int initial, ...) {
     va_list args;
     va_start(args, initial);
     if (fixtureRando) {
+        if (id == VB_CHECK_FOR_ROOM_KEY) Rando::MiscBehavior::ProbeRoomKey(&should);
         va_list copy; va_copy(copy, args);
         MiscVanillaBehaviorHandler(id, &should, copy);
         va_end(copy);
@@ -206,7 +218,7 @@ with tempfile.TemporaryDirectory(prefix="trade-consumption-mm-") as temporary:
     failures = 0
     for mode, defines in [("standalone", []), ("combo", ["-DCOMBO_BUILD"])]:
         flags = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-parentheses", "-O0", *defines,
-                 "-I" + str(build), "-I" + str(HERE)]
+                 "-I" + str(build), "-I" + str(HERE), "-I" + str(ROOT)]
         if args.sanitize:
             flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
         objects = []

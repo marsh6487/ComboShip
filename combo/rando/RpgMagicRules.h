@@ -13,6 +13,7 @@ struct RpgMagicRules {
     bool enabled = false;
     uint8_t required = 8;
     uint8_t total = 96;
+    bool includeNative = false;
 };
 
 inline RpgMagicRules ParseRpgMagicRules(const std::string& ootDumpJson) {
@@ -24,12 +25,27 @@ inline RpgMagicRules ParseRpgMagicRules(const std::string& ootDumpJson) {
         return {};
     const int required = magic.at("required").get<int>();
     const int total = magic.at("total").get<int>();
-    if (required < 1 || required > 100 || (total != 96 && total != 100))
+    if (required < 1 || required > 100 || total < 1 || total > UINT8_MAX)
         throw std::runtime_error("invalid frozen RPG magic rules");
-    return { true, static_cast<uint8_t>(required), static_cast<uint8_t>(total) };
+    return { true, static_cast<uint8_t>(required), static_cast<uint8_t>(total), magic.value("includeNative", false) };
 }
 
 inline constexpr const char* kRpgMagicItem = "Magic Stat Upgrade";
+inline constexpr const char* kRpgNativeMagicItem = "Progressive Magic Meter";
+
+inline bool IsNativeOotMagicItem(const std::string& name) {
+    return name == kRpgNativeMagicItem || name == "Magic Meter" || name == "Enhanced Magic Meter";
+}
+
+inline int RpgNativeOotMagicTier(const std::vector<std::string>& owned) {
+    int tier = std::min<int>(std::count(owned.begin(), owned.end(), kRpgNativeMagicItem), 2);
+    // Explicit tier items describe a floor, not another progressive grant.
+    if (std::find(owned.begin(), owned.end(), "Magic Meter") != owned.end())
+        tier = std::max(tier, 1);
+    if (std::find(owned.begin(), owned.end(), "Enhanced Magic Meter") != owned.end())
+        tier = 2;
+    return tier;
+}
 inline constexpr const char* kRpgMagicOraclePrefix = "__combo_rpg_magic:";
 
 inline bool IsNativeMmMagicItem(const std::string& name) {
@@ -43,9 +59,15 @@ inline void AddRpgMagicOracleView(const RpgMagicRules& rules, const std::vector<
     if (!rules.enabled)
         return;
     const int level = std::min<int>(std::count(ootOwned.begin(), ootOwned.end(), kRpgMagicItem), rules.required);
-    mmSeen.push_back(
-        kRpgMagicOraclePrefix +
-        nlohmann::json({ { "required", rules.required }, { "total", rules.total }, { "level", level } }).dump());
+    // Native Power of Magic belongs to the OoT donor pool, but its tier
+    // contributes to both hosts even when Shared Magic is disabled. Carry
+    // the actual tier in the private oracle token, never as a duplicate item.
+    const int nativeTier = rules.includeNative ? RpgNativeOotMagicTier(ootOwned) : 0;
+    mmSeen.push_back(kRpgMagicOraclePrefix + nlohmann::json({ { "required", rules.required },
+                                                              { "total", rules.total },
+                                                              { "level", level },
+                                                              { "nativeMagicLevel", nativeTier } })
+                                                 .dump());
 }
 
 inline bool ParseRpgMagicOracleItem(const std::string& item, ComboRpgState& state) {
@@ -56,13 +78,16 @@ inline bool ParseRpgMagicOracleItem(const std::string& item, ComboRpgState& stat
     const int required = magic.at("required").get<int>();
     const int total = magic.at("total").get<int>();
     const int level = magic.at("level").get<int>();
-    if (required < 1 || required > 100 || (total != 96 && total != 100) || level < 0 || level > required)
+    const int nativeTier = magic.value("nativeMagicLevel", 0);
+    if (required < 1 || required > 100 || total < 1 || total > UINT8_MAX || level < 0 || level > required ||
+        nativeTier < 0 || nativeTier > 2)
         throw std::runtime_error("invalid RPG magic oracle input");
     state.knownMask |= 1 << COMBO_RPG_MAGIC;
     state.enabledMask |= 1 << COMBO_RPG_MAGIC;
     state.required[COMBO_RPG_MAGIC] = required;
     state.level[COMBO_RPG_MAGIC] = level;
     state.magicTotal = total;
+    state.nativeMagicLevel = std::max<int>(state.nativeMagicLevel, nativeTier);
     return true;
 }
 } // namespace ComboRando

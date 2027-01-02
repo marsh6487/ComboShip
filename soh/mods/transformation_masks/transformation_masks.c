@@ -489,7 +489,11 @@ void TransformMasks_Update(PlayState* play, Player* player) {
                     // Not transformed + in water: only Zora mask allowed.
                     if (!isTransformed && MmForm_GetMaskType(item) != TRANSFORM_MASK_ZORA)
                         break;
-                    TransformMasks_HandleMaskUse(play, player, item);
+                    if (item != ITEM_MASK_GERUDO || MmForm_GetCurrentForm() == MM_PLAYER_FORM_GERUDO) {
+                        TransformMasks_HandleMaskUse(play, player, item);
+                    } else {
+                        Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+                    }
                     break;
                 }
             }
@@ -511,7 +515,11 @@ void TransformMasks_Update(PlayState* play, Player* player) {
                     if (item != ITEM_NONE && MmForm_GetMaskType(item) != TRANSFORM_MASK_NONE) {
                         if (!isTransformed && MmForm_GetMaskType(item) != TRANSFORM_MASK_ZORA)
                             break;
-                        TransformMasks_HandleMaskUse(play, player, item);
+                        if (item != ITEM_MASK_GERUDO || MmForm_GetCurrentForm() == MM_PLAYER_FORM_GERUDO) {
+                            TransformMasks_HandleMaskUse(play, player, item);
+                        } else {
+                            Sfx_PlaySfxCentered(NA_SE_SY_ERROR);
+                        }
                         break;
                     }
                 }
@@ -611,10 +619,15 @@ u8 TransformMasks_GetWaterMode(void) {
 // These bodies ship in soh.o2r, so they must not be gated on mm.o2r being mounted.
 static u8 MaskShipsOutsideMmAssets(s32 item) {
     return item == ITEM_MM_MASK_GARO || item == ITEM_MM_MASK_KEATON || item == ITEM_MM_MASK_KAFEI ||
-           item == ITEM_RITO_MASK || item == ITEM_MASK_KEATON;
+           item == ITEM_RITO_MASK || item == ITEM_MASK_KEATON || item == ITEM_MASK_GERUDO;
 }
 
 u8 TransformMasks_TryFormFromItem(PlayState* play, Player* player, s32 item) {
+    // Finish an already active full transformation before switching modes.
+    // Otherwise use the existing skin-only model route for Gerudo.
+    if (item == ITEM_MASK_GERUDO && !TransformMasks_IsTransformedAny() && CustomForms_TrySkinItem(play, player, item)) {
+        return 1;
+    }
     if (TransformMasks_IsEnabled() || MaskShipsOutsideMmAssets(item)) {
         if (TransformMasks_GetMaskType(item) != TRANSFORM_MASK_NONE) {
             TransformMasks_HandleMaskUse(play, player, item);

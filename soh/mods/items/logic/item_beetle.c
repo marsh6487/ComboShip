@@ -28,6 +28,10 @@
 #include "objects/gameplay_keep/gameplay_keep.h" // gGlowCircleDL for our own target indicator
 #include "assets/objects/gameplay_keep/gameplay_keep.h"
 
+// A short first tap must survive the native held-item draw animation.
+static u8 sBeetleDrawPending = 0;
+s32 Player_UpperAction_Beetle(Player* this, PlayState* play);
+
 static u8 sBeetleColInitialized = 0;
 static PlayState* sBeetleOwner = NULL;
 static Player* sBeetlePlayer = NULL;
@@ -670,6 +674,7 @@ static void Beetle_ResetTransient(Player* p, PlayState* play) {
     sBeetleView.camera = NULL;
     sBeetleOwner = play;
     sBeetlePlayer = p;
+    sBeetleDrawPending = 0;
     sBeetleColInitialized = sBeetlePrevInvinc = 0;
     beetleSubCamId = SUBCAM_FREE;
     sBeetleCamera = sBeetleReturnCamera = NULL;
@@ -691,27 +696,22 @@ void Handle_Beetle(Player* p, PlayState* play) {
     ItemInput_Update(&in, ITEM_BEETLE, p, play);
 
     if (!in.wasEquipped) {
+        sBeetleDrawPending = 0;
         if (beetleActive)
             Beetle_Stop(p, play);
         return;
     }
 
-    if (beetleActive &&
-        (play->transitionTrigger != TRANS_TRIGGER_OFF || play->csCtx.state != CS_STATE_IDLE || p->csAction != 0 ||
-         (beetleState == BEETLE_STATE_FLYING && !sBeetleAutonomous && !Beetle_HasFlightCamera(play)))) {
-        Beetle_Stop(p, play);
+    if (play->transitionTrigger != TRANS_TRIGGER_OFF || play->csCtx.state != CS_STATE_IDLE || p->csAction != 0 ||
+        (beetleActive && beetleState == BEETLE_STATE_FLYING && !sBeetleAutonomous && !Beetle_HasFlightCamera(play))) {
+        sBeetleDrawPending = 0;
+        if (beetleActive)
+            Beetle_Stop(p, play);
         return;
     }
 
-    if (beetleState != BEETLE_STATE_FLYING && beetleState != BEETLE_STATE_RETURNING) {
-        if (ItemInput_IsBlocked(p, play)) {
-            if (beetleActive)
-                Beetle_Stop(p, play);
-            return;
-        }
-    }
-
     if (ItemInput_CheckDamage(p, &sBeetlePrevInvinc)) {
+        sBeetleDrawPending = 0;
         if (beetleState == BEETLE_STATE_FLYING) {
             Beetle_StartReturn(p, play);
         } else if (beetleActive) {
@@ -720,13 +720,40 @@ void Handle_Beetle(Player* p, PlayState* play) {
         return;
     }
 
+    // Only a real item press arms the draw. Do not start first person until
+    // the native upper-body action has finished switching the held item.
+    const u8 changing = (p->stateFlags1 & PLAYER_STATE1_START_CHANGING_HELD_ITEM) != 0;
     if (!beetleActive) {
-        if (in.isPressed)
+        if (in.otherButtonPressed) {
+            sBeetleDrawPending = 0;
+        } else if (in.isPressed && (changing || !ItemInput_IsBlocked(p, play))) {
+            sBeetleDrawPending = 45;
+        } else if (sBeetleDrawPending > 0) {
+            sBeetleDrawPending--;
+        }
+    }
+
+    if (beetleState != BEETLE_STATE_FLYING && beetleState != BEETLE_STATE_RETURNING) {
+        if (ItemInput_IsBlocked(p, play)) {
+            if (!changing || beetleActive)
+                sBeetleDrawPending = 0;
+            if (beetleActive)
+                Beetle_Stop(p, play);
+            return;
+        }
+    }
+
+    if (!beetleActive) {
+        if (sBeetleDrawPending && p->heldItemAction == PLAYER_IA_BEETLE &&
+            p->upperActionFunc == Player_UpperAction_Beetle) {
+            sBeetleDrawPending = 0;
             Beetle_Start(p, play);
+        }
         return;
     }
 
-    if (beetleState == BEETLE_STATE_AIMING && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
+    if (beetleState == BEETLE_STATE_AIMING && !(in.equippedButton & BTN_B) &&
+        CHECK_BTN_ALL(play->state.input[0].press.button, BTN_B)) {
         Beetle_Stop(p, play);
         return;
     }
@@ -758,7 +785,14 @@ s32 Player_UpperAction_Beetle(Player* this, PlayState* play) {
 }
 
 void Player_InitBeetleIA(PlayState* play, Player* this) {
+    ItemInputState in;
+    ItemInput_Update(&in, ITEM_BEETLE, this, play);
+    const u8 pending = sBeetleOwner == play && sBeetlePlayer == this ? sBeetleDrawPending : 0;
     Beetle_ResetTransient(this, play);
+    // Init may run before or after the custom-item tick. Preserve a user's
+    // pending press, but never launch simply because the native item is restored.
+    if (in.wasEquipped && !in.otherButtonPressed)
+        sBeetleDrawPending = in.isPressed ? 45 : pending;
     Beetle_InitCollider(play, this);
     beetleWingScale = BEETLE_WING_SCALE_MAX;
     beetleWingDir = -1;

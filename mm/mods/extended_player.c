@@ -100,6 +100,7 @@ extern void Player_InitHyliasGraceIA(PlayState* play, Player* this);
 extern void Player_InitZonaiPermafrostIA(PlayState* play, Player* this);
 extern void Player_InitSwitchHookIA(PlayState* play, Player* this);
 extern void Player_InitMogmaMittsIA(PlayState* play, Player* this);
+extern s32 Player_UpperAction_Whip(Player* this, PlayState* play);
 extern void Player_InitWhipIA(PlayState* play, Player* this);
 extern void Player_InitDominionRodIA(PlayState* play, Player* this);
 extern void Player_InitTimeGateIA(PlayState* play, Player* this);
@@ -300,7 +301,7 @@ static const NeiItem sNeiItems[] = {
       "Werfen.&Zerschmettere Eis und Feinde!^Mit %g\xA4%w verfolgt sie&automatisch den Feind.&Zerbricht %rRotes "
       "Eis%w!^%rHinweis%w: Deine Geschwindigkeit&ist reduziert während sie&ausgerüstet ist." },
     { ITEM_WHIP, PLAYER_IA_WHIP, PLAYER_MODELGROUP_DEFAULT, SLOT_WHIP, AGE_REQ_NONE, (void*)gItemIconWhipTex,
-      func_8083485C, Player_InitWhipIA, Randomizer_DrawWhip, RG_WHIP,
+      Player_UpperAction_Whip, Player_InitWhipIA, Randomizer_DrawWhip, RG_WHIP,
       "You got the %yWhip%w!&A versatile tool for combat&and exploration.^Press %y\xA1%w to lash forward.&It latches "
       "onto beams and bars&for pendulum swinging.^%ySwinging%w: Use the stick to&control the pendulum.&Release to "
       "launch with momentum!^%yCombat%w: Paralyze enemies,&pull shields, and disarm.&Also grabs items!",

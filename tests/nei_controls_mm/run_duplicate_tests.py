@@ -10,6 +10,7 @@ EXTRA=r'''
 #include "mods/items/helpers/equip_helper.h"
 CustomItemState gCustomItemState{};
 static bool bombMode;
+u8 Cane_UltrahandOwnsInput(PlayState*) {return Pacci_UltrahandModeActive();}
 u8 Sw97_IsBowItem(u16 item){return item==ITEM_BOW;}
 u8 Sw97_IsSlingItem(u16 item){return item==ITEM_FAIRY_SLINGSHOT;}
 u8 Sw97_EffectiveElement(u8){return bombMode?SW97_ELEM_BOMB:SW97_ELEM_NONE;}

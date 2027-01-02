@@ -1,3 +1,4 @@
+#include "../pickup_sfx/wallet_stub.h"
 #include "global.h"
 #include "audio/DinsFireSfx.h"
 #include "render/DinsFireNative.h"
@@ -454,11 +455,13 @@ static void TestReceipt() {
     assert(grants == 0 && writes == 0 && gSaveContext.rupees == 500);
     ReceiveMarketItem(entry); // The native acquisition flag is also required.
     assert(grants == 0 && writes == 0);
+    const unsigned walletSounds = sWalletPaymentSounds;
     NativeAcquire(entry);
     assert(grants == 1 && writes == 1 && sReceipt.delivered && gSaveContext.rupees == 500 - price);
     assert(persisted["rupees"] == 500 - price && persisted["market"]["state"]["purchased"] == 1);
     NativeAcquire(entry);
     assert(grants == 1 && writes == 1 && gSaveContext.rupees == 500 - price);
+    assert(sWalletPaymentSounds == walletSounds + 1);
     assert(!Purchase());
     MonitorReceipt(); assert(browseStarts == 0);
     player.stateFlags1 = 0; play.msgCtx.msgMode = 1;

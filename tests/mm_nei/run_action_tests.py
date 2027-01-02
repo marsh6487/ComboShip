@@ -107,13 +107,14 @@ run('ordinary_tool_camera', r'''
 #include "mods/sound_translator/mm_sfx_ids.h"
 #include "mods/transformation_masks/transformation_masks.h"
 #include "expansions/ssbb/ssbb_spawn.h"
+#include "tests/fixtures/medallion_reset_inactive.h"
 #define linearVelocity speedXZ
 CustomItemState gCustomItemState{};u8 sDekuLeafBlowEffectFired=0,sDekuLeafColInitialized=1;
 bool done=false,magic=true,asset=true,blocked=false,autoAnimate=false;ItemInputState next{};
 s8 sDekuLeafPrevInvinc=0,sShovelPrevInvinc=0;
 static u8 sShAimManual=0;
 PlayerAnimationHeader anim{};int digs=0,spent=0;
-int beetleLifetimeResets=0;
+int beetleLifetimeResets=0,formChoiceLifetimeReleases=0;
 #define NEI_ANIM_DEKULEAF_BLOW "leaf"
 #define NEI_ANIM_DAMPE_DIG "dig"
 s32 ItemMagic_HasEnough(PlayState*,s16){return magic;}
@@ -155,8 +156,15 @@ extern "C" void Beetle_ResetTransient(Player* player,PlayState* play){
         !gCustomItemState.beetleFirstPersonActive&&!gCustomItemState.beetleGrabbed);
  ++beetleLifetimeResets;
 }
+extern "C" void Whip_ResetTransient(Player*,PlayState*){}
 void HGrace_ResetTransient(){} // Fairy reset behavior is exercised by tests/mm_grace.
 void GustJar_StopSfx(){} // Gust Jar source ownership is exercised by run_use_tests.py.
+// No form-choice dialog is active in these ordinary-tool lifetimes. Track
+// the native teardown call; active choice behavior is covered separately.
+static void FormChoice_Release(PlayState* play,Player* player,int close){
+ assert(player==GET_PLAYER(play)&&close==0);
+ ++formChoiceLifetimeReleases;
+}
 void WolfLinkHost_Destroy(PlayState*,Player*){}
 void WolfLinkHost_RestorePlayerInput(Player*,Input*){}
 extern "C" void PikachuForm_Destroy(PlayState*){}
@@ -229,7 +237,8 @@ for(int tool=0;tool<2;tool++){
  if(tool==0)DekuLeaf_StartBlow(&p,&play);else Shovel_Start(&p,&play);
  sShAimManual=1;
  Player_Destroy(&p.actor,&play);
- assert(!sShAimManual&&beetleLifetimeResets==tool+1);
+ assert(!sShAimManual&&beetleLifetimeResets==tool+1&&formChoiceLifetimeReleases==tool+1);
+ for(int form=0;form<6;++form)assert(sMedallionFixtureResetCount[form]==(unsigned)(tool+1)&&sMedallionFixtureResetOwner[form]==&p);
  assert(!dlActive&&!dlBlowing&&!dlGliding&&!shActive&&!shAnimating);
  p=Player{}; // same address reused for the new Clock Tower entrance Player
  assert(SelectInput(&p,&play).cur.stick_x==40);
@@ -238,7 +247,8 @@ for(int tool=0;tool<2;tool++){
 DekuLeaf_StartGlide(&p,&play);Shovel_Start(&p,&play);
 p=Player{};InitToolLifetime(&p.actor,&play);
 assert(!dlActive&&!dlGliding&&!shActive&&!sDekuLeafColInitialized);
-assert(beetleLifetimeResets==3);
+assert(beetleLifetimeResets==3&&formChoiceLifetimeReleases==2);
+for(int form=0;form<6;++form)assert(sMedallionFixtureResetCount[form]==3&&sMedallionFixtureResetOwner[form]==&p);
 // Advance real PlayerAnimation_Once at the native 20 Hz rate, without manually forcing completion.
 autoAnimate=true;play.state.framerateDivisor=2;
 for(int tool=0;tool<2;tool++){

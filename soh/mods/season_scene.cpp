@@ -95,6 +95,13 @@ extern "C" s32 SeasonScene_IsWaterScrollFrozen(const PlayState* play) {
            CVarGetInteger(SOH_SEASON_WEATHER_CVAR("Season"), -2) == SEASON_WINTER;
 }
 
+// The visual policy is separate from collision suppression. Native Lake
+// Hylia's movable lake remains actor-owned; authored static pools dry too.
+extern "C" s32 SeasonScene_DriesRoomPools(const PlayState* play) {
+    return play && gSaveContext.gameMode == GAMEMODE_NORMAL && SeasonScene_Active() &&
+           Seasons_GetSeason() == SEASON_SUMMER && play->sceneNum != SCENE_GROTTOS && !ZorasDomain_IsAlwaysThawed(play);
+}
+
 /**
  * Called right before the rod reloads the scene in place. That reload respawns Link through
  * RESPAWN_MODE_DOWN — the same path a fall into a pit takes — so vanilla charges him the void-out
@@ -731,7 +738,10 @@ static void SeasonScene_SetWaterLook(SeasonWaterLook look) {
             // The original is a 128-bit SETTIMG_OTR_HASH: its second word (the texture's CRC64) is
             // still there and would be executed as an opcode after the one-word replacement.
             ResourceMgr_PatchGfxByName(row->dlPath, hashTag.c_str(), row->textureInstruction + 1, gsSPNoOp());
-        } else if (look == SEASON_LOOK_INVISIBLE && std::strcmp(row->scene, "kakusiana") != 0) {
+        } else if (look == SEASON_LOOK_INVISIBLE && std::strcmp(row->scene, "kakusiana") != 0 &&
+                   std::strcmp(row->scene, "spot04") != 0 && std::strcmp(row->scene, "spot09") != 0) {
+            // Kokiri and Gerudo now use per-triangle material roles instead
+            // of patching potentially replaced display-list instruction offsets.
             for (s32 t = 0; t < row->triangleCount; t++) {
                 std::string triangleTag = "seasonWaterTri_" + std::to_string(row->triangles[t]);
 

@@ -563,7 +563,9 @@ extern "C" size_t AudioCollection_SequenceMapSize() {
 extern "C" void AudioCollection_EmitSongNameNotification(s32 seqId) {
     const char* sequenceName = AudioCollection_GetSequenceName(seqId);
     if (sequenceName != NULL) {
-        Notification::Emit({ .message = "Currently playing: " + std::string(sequenceName),
-                             .remainingTime = (float)CVarGetInteger(CVAR_AUDIO("SeqNameOverlayDuration"), 5) });
+        Notification::Emit({ .message = sequenceName,
+                             .remainingTime = (float)CVarGetInteger(CVAR_AUDIO("SeqNameNotificationDuration"), 10),
+                             .mute = true,
+                             .kind = ComboNotification::Kind::Music });
     }
 }

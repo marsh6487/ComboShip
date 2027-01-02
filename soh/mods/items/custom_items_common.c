@@ -190,6 +190,7 @@ CustomItemState gCustomItemState = { .timer1 = 0,
                                      .whipExtendYaw = 0,
                                      .whipExtendPitch = 0,
                                      .whipFirstPersonActive = 0,
+                                     .whipSwingSubCamId = SUBCAM_FREE,
                                      // Switch Hook
                                      .switchHookActive = 0,
                                      .switchHookState = 0,
@@ -261,7 +262,7 @@ static void CustomItems_CleanupUnequipped(Player* p, PlayState* play) {
         Handle_LightRod(p, play);
     if (gCustomItemState.dominionRodActive && !IsItemEquipped(ITEM_DOMINION_ROD))
         Handle_DominionRod(p, play);
-    if (gCustomItemState.somariaActive && !IsItemEquipped(ITEM_CANE_OF_SOMARIA))
+    if (!Cane_UltrahandOwnsInput(play) && gCustomItemState.somariaActive && !IsItemEquipped(ITEM_CANE_OF_SOMARIA))
         Handle_CaneOfSomaria(p, play);
     if (gCustomItemState.hyliasGraceActive && !IsItemEquipped(ITEM_HYLIAS_GRACE))
         Handle_HyliasGrace(p, play);
@@ -511,7 +512,14 @@ static void FleetWarp_Tick(Player* p, PlayState* play) {
     }
 }
 
+void Pacci_UhAbortTick(PlayState* play);
+
 void CustomItems_Update(Player* p, PlayState* play) {
+    if (Cane_UltrahandOwnsInput(play) ||
+        (gCustomItemState.somariaActive && play->transitionTrigger == TRANS_TRIGGER_START)) {
+        Handle_CaneOfSomaria(p, play);
+    }
+    Pacci_UhAbortTick(play);
     FleetWarp_Tick(p, play); // cross-game loading zone (intercept vanilla exit + flip)
 
     // Shared world-time arbiter (Champion's Tunic slow-mo, Zonai Permafrost stop, Phantom
@@ -828,7 +836,7 @@ void CustomItems_Update(Player* p, PlayState* play) {
     // `buttonItems` array at index 8 — so custom items like Roc's
     // Feather equipped to B never had their handler dispatched. Fix:
     // i = 0..7 covers B + 3 C-buttons + 4 D-pad slots cleanly.
-    for (u8 i = 0; i < 8; i++) {
+    for (u8 i = 0; i < 8 && !Cane_UltrahandOwnsInput(play); i++) {
         u16 item = ExtButton_GetItem(i);
         // Independent bindings share one item state machine. Poll its union
         // of C/D edges once rather than advancing it once per bound slot.
@@ -966,9 +974,6 @@ void CustomItems_Update(Player* p, PlayState* play) {
         extern void Pacci_ThrowTick(PlayState * play);
         Pacci_CutTick(play);
         Pacci_ThrowTick(play);
-        // Last, so it tears down a frame that everything above has already had its say in.
-        extern void Pacci_UhAbortTick(PlayState * play);
-        Pacci_UhAbortTick(play);
     }
     // The same job for anything the switch magnet put on a plate — Stasis, mostly. Outside the
     // cane's block on purpose: a switch a frozen block was left standing on has to stay down while

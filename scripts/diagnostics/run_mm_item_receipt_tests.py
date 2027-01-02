@@ -47,6 +47,7 @@ concrete_names = set(re.findall(r'"([^"\n]*)"',
 assert concrete_names <= donor_names, f'Unknown exact donor keys: {concrete_names - donor_names}'
 preamble = r'''
 #include "combo/ComboGameMode.h"
+#include "combo/hud/NotificationBannerState.h"
 extern "C" { int gComboGameMode = COMBO_GAME_BOTH; }
 #include <cassert>
 #include <cstdint>
@@ -92,7 +93,18 @@ void SetActiveCustomMessage(std::string msg,Entry e) { e.msg=msg;shown=e;++shown
 void StartTextbox(std::string msg,Entry e) { e.msg=msg;shown=e;++shownCount; }
 std::string RemoveColorCodes(std::string s) { return s; }
 }
-namespace Notification { struct Info { const char* itemIcon=nullptr;std::string message,suffix; };void Emit(Info){} }
+namespace Notification {
+struct Info {
+ const char* itemIcon=nullptr;
+ std::string message,suffix;
+ ComboNotification::Kind kind=ComboNotification::Kind::Generic;
+ ComboNotification::Icon icon;
+};
+Info shown;
+int shownCount=0;
+ComboNotification::Icon IconForItem(int id) { return {std::to_string(id),1}; }
+void Emit(Info info) { shown=info; ++shownCount; }
+}
 namespace ComboRando {
 struct ForeignItem { int itemGame=0;std::string itemName="Deku Leaf",displayName="Deku Leaf (OOT)";bool advancement=true,trap=false;std::string category="major"; };
 std::string ShownForeignName(const ForeignItem&,const char* p) {return std::string(p)+" (OOT)";}
@@ -222,9 +234,13 @@ int main(int argc,char** argv) {
  const int beforeStartingText=CustomMessage::shownCount;
  const int beforeStartingGrant=granted;
  const int beforeStartingDelivery=delivered;
+ const int beforeStartingToast=Notification::shownCount;
  param=RC_STARTING_ITEM_DEKU_MASK;checks[param]={RI_OOT_NEI_DEKU_LEAF};
  Apply(&actor,&play);
  assert(granted==beforeStartingGrant+1 && checks[RC_STARTING_ITEM_DEKU_MASK].obtained);
+ assert(Notification::shownCount==beforeStartingToast+1);
+ assert(Notification::shown.kind==ComboNotification::Kind::Item);
+ assert(Notification::shown.icon.path==std::to_string(RI_OOT_NEI_DEKU_LEAF));
  param=RC_STARTING_ITEM_SONG_OF_HEALING;checks[param]={RI_COMBO_FOREIGN};
  Apply(&actor,&play);
  assert(delivered==beforeStartingDelivery+1 && checks[RC_STARTING_ITEM_SONG_OF_HEALING].obtained);

@@ -24,6 +24,11 @@ def run(out, sanitize):
     ])
     getters += extract(ROOT / "soh/src/code/z_bg_item.c", ["DynaPolyActor_Init"])
     getters += extract(rod, ["Seasons_WalksOnWater"])
+    getters += extract(ROOT / "soh/src/code/z_play.c", [
+        "FieldGrass_Coord", "FieldGrass_Point", "FieldGrass_GrottoMouths",
+        "FieldGrass_InScene", "SceneWater_IceEnabled", "SceneWater_Enabled", "SceneWater_Begin",
+        "SceneWater_DrawSurfaceMode", "SceneWater_DrawSurface", "SceneWater_DrawCascade", "SceneWater_DrawDomainPool", "SceneWater_BeginRoom",
+    ])
     getters += extract(ROOT / "soh/src/code/z_scene_table.c", ["func_8009E730"])
     (out / "zoras_domain_native.inc").write_text(getters)
 
@@ -42,7 +47,7 @@ def run(out, sanitize):
     water += '\nstatic void SeasonScene_SetWaterLook(u8 look) { zoraWaterLook = look; }\n'
     water += extract(scene, ["SeasonScene_Active", "SeasonScene_RestoreWaterBoxes",
                             "SeasonScene_SuppressWaterBoxes", "SeasonScene_WaterLook"])
-    for name in ("SeasonScene_IsWaterScrollFrozen", "SeasonScene_UpdateWater"):
+    for name in ("SeasonScene_IsWaterScrollFrozen", "SeasonScene_DriesRoomPools", "SeasonScene_UpdateWater"):
         water += '\nextern "C" ' + production_function(source.replace('extern "C" ', ''), name)
     (out / "water.cpp").write_text(water)
 

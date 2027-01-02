@@ -185,11 +185,11 @@ int main(void) {
     REQUIRE(title.endAlpha == 7 && title.tlozAlpha == 15 &&
             title.ootAlpha == 15);
     REQUIRE(gfx.polyXlu.p > xlu); /* Physical hand Triforce stays submitted. */
-    REQUIRE(hidden ? gfx.overlay.p == overlay : gfx.overlay.p > overlay);
+    REQUIRE(gfx.overlay.p > overlay);
     reset(&gfx);
     EndTitle_DrawNintendoLogo(&title.actor, &play);
     REQUIRE(title.endAlpha == 10);
-    REQUIRE(hidden ? gfx.overlay.p == overlay : gfx.overlay.p > overlay);
+    REQUIRE(gfx.overlay.p > overlay);
     TargetContext target = {0};
     Actor hovered = {0};
     hovered.category = ACTORCAT_NPC;
@@ -209,7 +209,7 @@ int main(void) {
     card.height = 16;
     reset(&gfx);
     TitleCard_Draw(&play, &card);
-    REQUIRE(hidden ? gfx.overlay.p == overlay : gfx.overlay.p > overlay);
+    REQUIRE(gfx.overlay.p > overlay);
     REQUIRE(card.alpha == 255);
     EnMag mag = {0};
     reset(&gfx);

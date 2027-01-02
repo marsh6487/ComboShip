@@ -9,6 +9,7 @@
 #include "z64.h"
 #include "macros.h"
 #include "mods/extended_inventory.h"
+#include "mods/market_weather.h"
 #include "overlays/actors/ovl_En_Weather_Tag/z_en_weather_tag.h"
 #include <algorithm>
 #include <array>
@@ -283,7 +284,14 @@ extern "C" void SeasonWeather_Update(PlayState* play) {
         sPlay = play;
         sScene = play->sceneNum;
     }
-    const int season = SeasonWeather_SeasonForPlay(play);
+    // Permit the two existing seasonal rain controls here without enabling
+    // unrelated outdoor lighting, particles or sky overrides in image rooms.
+    int season = SeasonWeather_SeasonForPlay(play);
+    if (season == -1 && MarketWeather_IsExterior(play)) {
+        const int local = ResolveSeasonForPlay(play, false, true);
+        if (local == SEASON_SPRING || local == SEASON_AUTUMN)
+            season = local;
+    }
     const bool rainySeason = season == SEASON_SPRING || season == SEASON_AUTUMN;
     const int mode = rainySeason ? RainMode(season) : 0;
     if (season != sSeason || mode != sRainMode) {

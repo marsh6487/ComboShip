@@ -104,18 +104,26 @@ int main() {
                                             "Stats##Soh",
                                             "Item Tracker",
                                             "Check Tracker##MM",
-                                            "Notifications Window",
-                                            "Notifications Window##MM",
                                             "Additional Timers",
                                             "Display Overlay",
                                             "Input Viewer",
-                                            "Cane Wheel HUD"};
+                                            "Cane Wheel HUD",
+                                            "Future Current Season Graphic",
+                                            "Future Song Event Markers"};
   const std::vector<std::string> settings = {
       "Input Viewer Settings", "Item Tracker Settings##MM",
       "Time Splits Settings Window", "Configure Controller",
       "2S2H Input Editor"};
-  const std::vector<std::string> recovery = {"FileBrowser", "Modal Window",
-                                             "Modal Window##MM", "2ship (MM)"};
+  const std::vector<std::string> recovery = { "FileBrowser",
+                                              "Modal Window",
+                                              "Modal Window##MM",
+                                              "2ship (MM)",
+                                              "OoT Current Season Graphic",
+                                              "MM Current Season Graphic",
+                                              "OoT Song Event Markers",
+                                              "MM Song Event Markers",
+                                              "OoT Pickup Counter",
+                                              "MM Pickup Counter", "Notifications Window", "Notifications Window##MM" };
   for (const auto &group : {passive, settings, recovery})
     for (const auto &name : group)
       gui->mGuiWindows[name] = std::make_shared<Ship::GuiWindow>();
@@ -163,5 +171,6 @@ int main() {
   gui.reset();
   ImGui::DestroyContext();
   std::cout << "PASS GUI routing: passive suppression, live updates, "
-               "menu/settings/popup/framebuffer recovery\n";
+               "menu/settings/popup/framebuffer recovery, independent season "
+               "and world navigation cards\n";
 }

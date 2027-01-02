@@ -2086,6 +2086,16 @@ void CollisionCheck_AC_CylVsJntSph(struct PlayState* play, CollisionCheckContext
     }
 }
 
+// MM cylinders have signed 16-bit positions and dimensions. Widen before
+// subtracting and keep tangency for the native overlap and contact calculation.
+static inline s32 CollisionCheck_CylindersApart(const Cylinder16* a, const Cylinder16* b) {
+    const s32 radii = (s32)a->radius + b->radius;
+    const s32 dx = (s32)a->pos.x - b->pos.x;
+    const s32 dz = (s32)a->pos.z - b->pos.z;
+
+    return dx < -radii || dx > radii || dz < -radii || dz > radii;
+}
+
 /**
  * AC overlap check. Calculates the center of each collider element and the point of contact.
  */
@@ -2104,6 +2114,10 @@ void CollisionCheck_AC_CylVsCyl(struct PlayState* play, CollisionCheckContext* c
             return;
         }
         if (CollisionCheck_NoSharedFlags(&atCyl->elem, &acCyl->elem)) {
+            return;
+        }
+        // Preserve the bumper hook above even for distant attacks.
+        if (CollisionCheck_CylindersApart(&atCyl->dim, &acCyl->dim)) {
             return;
         }
 
@@ -3020,6 +3034,11 @@ ColChkVsFunc sACVsFuncs[COLSHAPE_MAX][COLSHAPE_MAX] = {
     },
 };
 
+extern int Zephyr_CollisionTargetAllowed(struct PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionTargetAllowed(struct PlayState* play, Collider* at, Actor* target);
+extern int Pyreborn_CollisionTargetAllowed(struct PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionOverlapAllowed(struct PlayState* play, Actor* left, Actor* right);
+
 /**
  * Iterates through all AC colliders, performing AC collisions with the AT collider.
  */
@@ -3035,6 +3054,15 @@ void CollisionCheck_AC(struct PlayState* play, CollisionCheckContext* colChkCtx,
             }
             if ((acCol->acFlags & atCol->atFlags & AC_TYPE_ALL) && (atCol != acCol)) {
                 if (!(atCol->atFlags & AT_SELF) && (atCol->actor != NULL) && (acCol->actor == atCol->actor)) {
+                    continue;
+                }
+                if (!Zephyr_CollisionTargetAllowed(play, atCol, acCol->actor)) {
+                    continue;
+                }
+                if (!Nightstalker_CollisionTargetAllowed(play, atCol, acCol->actor)) {
+                    continue;
+                }
+                if (!Pyreborn_CollisionTargetAllowed(play, atCol, acCol->actor)) {
                     continue;
                 }
                 sACVsFuncs[atCol->shape][acCol->shape](play, colChkCtx, atCol, acCol);
@@ -3472,6 +3500,14 @@ void CollisionCheck_OC(struct PlayState* play, CollisionCheckContext* colChkCtx)
         for (rightColP = leftColP + 1; rightColP < colChkCtx->colOC + colChkCtx->colOCCount; rightColP++) {
             if ((*rightColP == NULL) || CollisionCheck_SkipOC(*rightColP) ||
                 CollisionCheck_Incompatible(*leftColP, *rightColP)) {
+                continue;
+            }
+            if (((*leftColP)->shape == COLSHAPE_CYLINDER) && ((*rightColP)->shape == COLSHAPE_CYLINDER) &&
+                CollisionCheck_CylindersApart(&((ColliderCylinder*)*leftColP)->dim,
+                                              &((ColliderCylinder*)*rightColP)->dim)) {
+                continue;
+            }
+            if (!Nightstalker_CollisionOverlapAllowed(play, (*leftColP)->actor, (*rightColP)->actor)) {
                 continue;
             }
             vsFunc = sOCVsFuncs[(*leftColP)->shape][(*rightColP)->shape];

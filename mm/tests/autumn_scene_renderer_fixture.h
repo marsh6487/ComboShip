@@ -1,9 +1,16 @@
 // Run the native forest through production call/branch, hash resolution, color
 // and triangle handlers. Archive services and triangle rasterization are seams;
 // packet resolution and texture writebacks execute the real renderer bodies.
+#include "fast/FieldWater.h"
 #include <limits>
 #include <stack>
 #include <unordered_set>
+// The extracted production image-signature guard uses the host module query.
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #define SPDLOG_TRACE(...) ((void)0)
 #define SPDLOG_ERROR(...) ((void)0)
 #include "autumn_scene_vertex_contract.inc"
@@ -13,6 +20,7 @@ namespace Ship {
 namespace ForestRendererFixture {
 using F3DGfx = Gfx;
 using F3DVtx = Vtx;
+namespace FieldWater = Fast::FieldWater;
 struct Override {
     size_t execDepthAtPush;
 };
@@ -55,6 +63,7 @@ struct Stats {
     std::map<std::string, std::pair<unsigned, unsigned>> materials; // total, tinted
 };
 struct Interpreter {
+    FieldWater::Batch mFieldWater;
     Rdp rdp;
     Rdp* mRdp = &rdp;
     bool mMarkerOn = false;

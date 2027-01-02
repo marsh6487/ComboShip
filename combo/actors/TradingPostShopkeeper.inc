@@ -206,8 +206,7 @@ std::vector<int16_t> LoadMotion(Ship::ResourceManager& manager, const std::strin
 }
 
 const TradingPostShopkeeperModel* LoadTradingPostShopkeeper(
-    const std::shared_ptr<Ship::ResourceManager>& manager, bool partTimer, bool validateMmDonor) {
-    const ModelPaths& paths = partTimer ? kIrene : kPurah;
+    const std::shared_ptr<Ship::ResourceManager>& manager, const ModelPaths& paths, bool validateMmDonor) {
     try {
         const std::string root(paths.root);
         if (!manager || !HasResource(*manager, root + "Skel")) {
@@ -269,6 +268,11 @@ const TradingPostShopkeeperModel* LoadTradingPostShopkeeper(
         // An incomplete optional pack can fail during resource import.
         return nullptr;
     }
+}
+
+const TradingPostShopkeeperModel* LoadTradingPostShopkeeper(
+    const std::shared_ptr<Ship::ResourceManager>& manager, bool partTimer, bool validateMmDonor) {
+    return LoadTradingPostShopkeeper(manager, partTimer ? kIrene : kPurah, validateMmDonor);
 }
 
 void ReleaseTradingPostShopkeeper(const TradingPostShopkeeperModel* model) {

@@ -97,18 +97,16 @@ Combo's headless builder mirrors the same two eligibility assignments in
 `BenPort.cpp`; it is source-traced rather than executed by this fixture.
 
 Native start mode D sets the negative twenty counter and the native blocking
-`PLAYER_STATE1_20000000` bit. The actual event-processing predicate rejects the
-starting check during an incoming transition; after clearing transition state,
-the arrival player bit independently keeps it queued. Clearing that bit lets
-the event spawn on the first subsequent call. The fixture does not execute the
-full movement/camera controller `Player_Action_35` or claim that cor's actual
-scene entry selects mode D. Source trace shows that controller increments the
-negative counter toward zero before `Player_StopCutscene`; modes E/F use their
-own counters. Actual scene/respawn parameters are required to identify cor's
-selected mode and measured wait.
+`PLAYER_STATE1_20000000` bit. The fixture represents the installed native walk
+action and keeps the remaining movement and camera engine at the simulation
+boundary. Both starting checks remain queued until the fade has ended and South
+Clock Town's room is ready. An active textbox or separate cutscene still blocks
+them. Ordinary checks also still wait for Link's walk-in to end.
 
-At the first safe opportunity each starting check spawns overhead and grants
-on its first item update. The next check can spawn while the first receipt is
-still visible. The fixture verifies two notifications, one grant per check,
-and no get-item offer, textbox, freeze or movement-speed change, even with
-the item-cutscene setting at Never and the native pre-dawn border active.
+Each starter spawns overhead during the walk and can update under the native
+Misc actor freeze mask. A failed actor allocation keeps the event queued. The
+first item update grants the award, then the other starter can arrive while
+the first receipt is still visible. The fixture verifies two notifications,
+one grant per check, and no get-item offer, textbox, freeze or movement-speed
+change, even with the item-cutscene setting at Never and the native pre-dawn
+border active. Actual on-screen timings still need an in-game capture.

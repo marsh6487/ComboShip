@@ -2,6 +2,7 @@
 // init/update/draw bodies. Hooks, resource availability and GPU setup are boundaries.
 #include "global.h"
 #include "gui/UiVisibility.h"
+#include "hud/MMTitleCardLayout.h"
 #include "2s2h/Enhancements/Gameplay/ComboOpeningForest.h"
 #include "2s2h/GameInteractor/GameInteractor_VanillaBehavior.h"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
@@ -73,6 +74,24 @@ extern "C" void FrameInterpolation_RecordOpenChild(const void*, int) {}
 extern "C" void FrameInterpolation_RecordCloseChild() {}
 extern "C" Gfx* Gfx_SetupDL52_NoCD(Gfx* gfx) { return gfx; }
 
+// Exercise native HUD offsets while replacing only editor rectangle recording.
+static int bossTitleX, bossTitleY;
+static float titleBounds[4];
+static unsigned titleRecords;
+extern "C" s32 CVarGetInteger(const char* key, s32 fallback) {
+    if (!std::strcmp(key, MM_BOSS_TITLE_X)) return bossTitleX;
+    if (!std::strcmp(key, MM_BOSS_TITLE_Y)) return bossTitleY;
+    return fallback;
+}
+extern "C" void MmHudLayout_Record(HudLayoutId id, float x, float y, float width, float height) {
+    assert(id == HUD_LAYOUT_BOSS_TITLE);
+    ++titleRecords;
+    titleBounds[0] = x;
+    titleBounds[1] = y;
+    titleBounds[2] = width;
+    titleBounds[3] = height;
+}
+
 /* NATIVE_TITLE_CARD */
 /* ENHANCEMENT */
 
@@ -100,6 +119,8 @@ static void Reset() {
     gSaveContext.showTitleCard = true;
     std::memset(&gSaveContext.save.saveInfo, 0x5A, sizeof(gSaveContext.save.saveInfo));
     playerInCutscene = hideTitleCards = trueHiddenUI = false;
+    bossTitleX = bossTitleY = 0;
+    titleRecords = 0;
     auto owner = std::make_shared<Ship::ResourceManager>();
     owner->archive->files.insert(kTexture);
     Ship::CrossRMRegistry::managers = {{"mm", owner}};
@@ -164,6 +185,9 @@ int main() {
     for (int i = 0; i < 45; ++i) Tick();
     Require(card.alpha == 255, "the production MM title update must fade the card fully in");
     TitleCard_Draw(&play.state, &card);
+    Require(titleRecords == 1 && titleBounds[0] == 88 && titleBounds[1] == 108 &&
+                titleBounds[2] == 144 && titleBounds[3] == 24,
+            "the native HUD editor must record the unshifted location title bounds");
     int matchingTextures = 0;
     for (auto* command = overlay; command != graphics.overlay.p; ++command)
         matchingTextures += command->words.w1 == (uintptr_t)card.texture;
@@ -171,13 +195,20 @@ int main() {
     auto* beforeHiddenDraw = graphics.overlay.p;
     const auto beforeHiddenDuration = card.durationTimer;
     trueHiddenUI = true;
+    bossTitleX = 14;
+    bossTitleY = -7;
     Tick();
     TitleCard_Draw(&play.state, &card);
-    Require(graphics.overlay.p == beforeHiddenDraw && card.durationTimer < beforeHiddenDuration,
-            "True Hidden must suppress the routed OoT place card while native title duration continues");
+    Require(graphics.overlay.p > beforeHiddenDraw && card.durationTimer < beforeHiddenDuration,
+            "True Hidden must retain the routed OoT place card while native title duration continues");
+    Require(titleRecords == 2 && titleBounds[0] == 102 && titleBounds[1] == 101 &&
+                titleBounds[2] == 144 && titleBounds[3] == 24,
+            "HUD offsets must move the recorded title without resizing it, including in True Hidden");
+    bossTitleX = bossTitleY = 0;
+    auto* beforeRevealedDraw = graphics.overlay.p;
     trueHiddenUI = false;
     TitleCard_Draw(&play.state, &card);
-    Require(graphics.overlay.p > beforeHiddenDraw, "revealing UI must restore the routed OoT place card");
+    Require(graphics.overlay.p > beforeRevealedDraw, "revealing UI must leave the routed OoT place card visible");
     for (int i = 0; i < 240; ++i) Tick();
     Require(!CardActive(), "a visit must finish its title without restarting each frame");
     Require(!std::memcmp(&before, &gSaveContext, sizeof(before)),

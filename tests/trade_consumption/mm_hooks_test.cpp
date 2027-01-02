@@ -1,4 +1,5 @@
 #include "mm_fixture.h"
+#include "combo/ComboGameMode.h"
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -24,6 +25,7 @@ static void Reset(PlayState& play) {
     gSaveContext.save.playerForm = PLAYER_FORM_HUMAN;
     gPlayState = &play;
     fixtureRando = fixtureKeepExpress = fixtureVeto = fixtureAdvance = false;
+    fixtureRoomKeyFlag = false;
     fixtureApproveGive = true;
     fixtureRandoOptions[0] = fixtureRandoOptions[1] = false;
     gFcCombo_SuppressRecord = 0;
@@ -33,6 +35,30 @@ static void Reset(PlayState& play) {
 static void Own(u8 item, int index) {
     Nei_Save()->tradeAdultOwned |= 1u << index;
     gSaveContext.save.saveInfo.inventory.items[gItemSlots[item]] = item;
+}
+static void RoomKeyAccess(PlayState& play) {
+    Reset(play);
+    fixtureRando = true;
+    Check(!GameInteractor_Should(VB_CHECK_FOR_ROOM_KEY, false), "unearned key cannot open the inn room");
+    TradeAdult_GiveItem(ITEM_ROOM_KEY);
+    Check(INV_CONTENT(ITEM_ROOM_KEY) == ITEM_NONE, "cross-game key remains absent from the native slot");
+#ifdef COMBO_BUILD
+    gComboGameMode = COMBO_GAME_BOTH;
+    Check(GameInteractor_Should(VB_CHECK_FOR_ROOM_KEY, false), "earned cross-game key opens before native materialization");
+    TradeAdult_ConsumeItem(ITEM_ROOM_KEY);
+    Check(!GameInteractor_Should(VB_CHECK_FOR_ROOM_KEY, false), "retired key history cannot open the inn room");
+    TradeAdult_GiveItem(ITEM_ROOM_KEY);
+    gComboGameMode = COMBO_GAME_MM;
+#endif
+    Check(!GameInteractor_Should(VB_CHECK_FOR_ROOM_KEY, false), "solo rando requires the native key flag");
+    fixtureRoomKeyFlag = true;
+    INV_CONTENT(ITEM_ROOM_KEY) = ITEM_LETTER_MAMA;
+    Check(GameInteractor_Should(VB_CHECK_FOR_ROOM_KEY, false), "native acquired key works with another trade selected");
+    fixtureRando = false;
+    Check(!GameInteractor_Should(VB_CHECK_FOR_ROOM_KEY, false), "vanilla ownership is untouched");
+#ifdef COMBO_BUILD
+    gComboGameMode = COMBO_GAME_BOTH;
+#endif
 }
 static void DeleteScript(Actor& actor, PlayState& play, u8 item) {
     MsgScriptCmdDeleteItem command = { 0, 0, item };
@@ -287,6 +313,7 @@ static void CycleBoundaries(PlayState& play) {
 int main() {
     PlayState play{};
     AcquisitionAndDeletion(play);
+    RoomKeyAccess(play);
     OldBootsMigration(play);
     ScriptVetoes(play);
     ScrubHandoffs(play);

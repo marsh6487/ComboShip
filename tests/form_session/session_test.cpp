@@ -406,6 +406,7 @@ static void TransformMasks_Init(PlayState* play, Player* player) {
     Require(!sDekuBubbleActive && !sZoraBoomerangActive, "Player_Init retained departed form aim aliases");
     MmForm_Init(play, player);
 }
+#include "tests/fixtures/medallion_reset_inactive.h"
 /* PRODUCTION_PLAYER_INIT */
 
 static void ArmDeparted(MmPlayerTransformation form = MM_PLAYER_FORM_FIERCE_DEITY) {
@@ -509,6 +510,10 @@ int main(int argc, char** argv) {
         sDekuBubbleActive = sZoraBoomerangActive = 1;
         Player_Init(&player.actor, &play);
         Require(beetleResetCalls == 1, "Player_Init did not reset Beetle state exactly once");
+        for (int form = 0; form < 6; ++form) {
+            Require(sMedallionFixtureResetCount[form] == 1 && sMedallionFixtureResetOwner[form] == &player,
+                    "Player_Init missed a medallion reset or reset the wrong owner");
+        }
         Require(!sDekuBubbleActive && !sZoraBoomerangActive, "new player inherited form aim aliases");
         Require(gFormState.currentForm == MM_PLAYER_FORM_FIERCE_DEITY, "per-player aim reset discarded logical form");
     } else if (test == "file-switch" || test == "same-slot-load") {

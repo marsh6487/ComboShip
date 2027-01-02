@@ -1,6 +1,7 @@
 /* Native-header fixture. The runner inserts the real dispatch and cutscene
  * predicates below with controlled latch, audio and callback boundaries. */
 #include "global.h"
+#include "gameplay/banjo/BanjoMask.h"
 #include "gui/UiVisibility.h"
 #include "libultraship/bridge/consolevariablebridge.h"
 #include <stdio.h>
@@ -15,6 +16,7 @@ static PlayState play;
 static PlayState otherPlay;
 static Player player;
 static int enabled, hidden, debugEnabled, moonJump, conflictOverride;
+static bool banjoEquipped;
 static unsigned toggles, cues, checks;
 static u16 lastCue;
 static const char* caseName;
@@ -33,6 +35,10 @@ int UiVisibility_IsEnabled(void) {
 
 int UiVisibility_IsHidden(void) {
     return enabled && hidden;
+}
+
+bool BanjoMask_IsEquipped(const PlayState* context, const Player* current) {
+    return context == &play && current == &player && banjoEquipped;
 }
 
 void UiVisibility_Toggle(void) {
@@ -132,6 +138,7 @@ static void reset(const char* name, int initialHidden) {
     enabled = 1;
     hidden = initialHidden;
     debugEnabled = moonJump = conflictOverride = 0;
+    banjoEquipped = false;
     toggles = cues = 0;
     lastCue = 0;
     caseName = name;
@@ -195,6 +202,13 @@ static void checkAllowedControl(int initialHidden) {
 }
 
 static void checkInputOwnership(int initialHidden) {
+    reset("Banjo's flight and Talon Trot share L", initialHidden);
+    banjoEquipped = true;
+    play.state.input[0].press.button |= BTN_A;
+    dispatch(&play.state, 0);
+    banjoEquipped = false;
+    dispatch(&play.state, 1);
+
     reset("disabled enhancement preserves chosen latch", initialHidden);
     enabled = 0;
     dispatch(&play.state, 0);

@@ -1,5 +1,6 @@
 #include "global.h"
 #include "variables.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include <vector>
 #ifdef ZELDA_TEST_MM
 #include "mods/forms/custom_forms.h"
+#include "mods/extended_player.h"
 #endif
 #include "combo/actors/ZeldaRunPolicy.h"
 
@@ -35,7 +37,47 @@ extern "C" int32_t CVarGetInteger(const char *key, int32_t fallback) {
 extern "C" int ResourceMgr_OTRSigCheck(char *path) {
   return path && !std::strncmp(path, "__OTR__", 7);
 }
+static bool gerudoAsset, gerudoFighter;
+static const char* forcedForm;
+static LinkAnimationHeader gerudoRun = { { 20 }, { nullptr } };
+#ifdef ZELDA_TEST_MM
+extern "C" u8 CustomForms_GerudoPoc14() { return form == CUSTOM_FORM_GERUDO && gerudoAsset; }
+extern "C" u8 CustomForms_GerudoMovesetActive(Player* who) { return who == &player && gerudoFighter; }
+#else
+extern "C" const char* O2rLoader_GetForcedName() { return forcedForm; }
+extern "C" u8 GerudoMhr_ForcesFighter(Player* who) { return who == &player && gerudoFighter; }
+extern "C" uint8_t ResourceMgr_FileExists(const char* path) {
+  return gerudoAsset && std::strstr(path, "/POC14/FreeRun");
+}
+#endif
+extern "C" LinkAnimationHeader* ResourceMgr_LoadPlayerAnimAsHeader(const char* path) {
+  assert(gerudoAsset && std::strstr(path, "/POC14/FreeRun"));
+  return &gerudoRun;
+}
+#include "combo/actors/DinSwordArms.h"
+static const char *activeOutfit;
+static const char *PakLoader_GetSeasonalSkeletonPath() { return activeOutfit; }
+static FlexSkeletonHeader overlay;
+#ifdef ZELDA_TEST_MM
+static FlexSkeletonHeader *sSkel = &overlay;
+static bool sReady, sIsForm, sIsSeasonalRig, sIsChildRig;
+#else
+static int sForcedModelIndex = -1;
+static bool remoteDraw;
+static bool PakLoader_IsRemoteRenderActive() { return remoteDraw; }
+static bool sBodySelectionEnabled() { return activeOutfit != nullptr; }
+static int sGetActiveIndex() { return 0; }
+constexpr int PAK_SOURCE_O2R = 2;
+struct PakModel {
+  int source;
+  FlexSkeletonHeader *o2rAdultSkel;
+  FlexSkeletonHeader *o2rChildSkel;
+};
+static std::array<PakModel, 1> sModels{{{PAK_SOURCE_O2R, &overlay, &overlay}}};
+#endif
+#include "draw_rig.inc"
 #include "native_eligibility.inc"
+
 #include "combo/actors/ZeldaRunBridge.inc"
 
 namespace Ship {
@@ -76,8 +118,12 @@ struct PlayerAnimation : Ship::ClipResource {
 };
 }
 using PrivateLinkAnimationHeader = LinkAnimationHeader;
-static const char *activeOutfit;
-static const char * PakLoader_GetSeasonalSkeletonPath() { return activeOutfit; }
+static std::array<s16, 20 * (3 * PLAYER_LIMB_MAX + 1)> stockRunFrames;
+static PrivateLinkAnimationHeader stockRun = { { 20 }, { stockRunFrames.data() } };
+static AnimationHeaderCommon* ResourceMgr_LoadAnimByName(const char* path) {
+  assert(LinkLocomotion::IsFreeCycle(path, true));
+  return &stockRun.common;
+}
 #include "private_locomotion.inc"
 
 static void Age(bool adult) {
@@ -257,6 +303,199 @@ int main() {
   player.stateFlags1 &= ~PLAYER_STATE1_CARRYING_ACTOR;
   activeOutfit = nullptr;
   assert(LinkLocomotion_SelectSeasonalFrame(&play, idle, 0, PLAYER_LIMB_MAX, joints) == idle);
+  // The normal run supplies the lower body and upper pivot at the weapon clip's phase.
+  // Held arms, motion translation and expression remain in the weapon pose.
+  auto checkStride = [&](void* clip, int frame, s16 expected, bool changed = true) {
+    for (auto& joint : joints) joint = {99, 99, 99};
+    LinkLocomotion_CopyArmedStride(&play, clip, frame, PLAYER_LIMB_MAX, joints);
+    for (int i = 0; i <= PLAYER_LIMB_MAX; ++i) {
+      const s16 value = changed && i >= PLAYER_LIMB_ROOT && i <= kLinkLocomotionUpperPivot ? expected : 99;
+      assert(joints[i].x == value && joints[i].y == value && joints[i].z == value);
+    }
+  };
+  player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+  player.modelAnimType = PLAYER_ANIMTYPE_1;
+  player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
+  std::fill_n(stockRunFrames.begin() + 7 * words, words, 42);
+  checkStride(sword, 7, 42);
+  checkStride(sword, 20, 0, false);
+  checkStride(run, 7, 0, false);
+  checkStride(heldAttack, 7, 0, false);
+  for (bool adult : {false, true}) {
+    Age(adult);
+    for (const auto* season : {"spring", "summer", "autumn", "winter"}) {
+      std::string path = std::string("__OTR__objects/seasonal_outfits/din/") + (adult ? "adult/" : "child/") +
+                         season + (adult ? "/gLinkAdultSkel" : "/gLinkChildSkel");
+      activeOutfit = path.c_str();
+      const auto gait = LinkLocomotion::ClipPath(adult, true, activeOutfit);
+      auto resource = std::make_shared<SOH::PlayerAnimation>(20 * words, 0);
+      std::fill_n(resource->data.begin() + 7 * words, words, 63);
+      archives->files[gait] = resource;
+      ++archives->revision;
+      checkStride(sword, 7, 63);
+      player.modelAnimType = PLAYER_ANIMTYPE_3;
+      checkStride(heldRun, 7, 63);
+      player.modelAnimType = PLAYER_ANIMTYPE_1;
+      archives->files.erase(gait);
+      ++archives->revision;
+      checkStride(sword, 7, 42);
+      activeOutfit = nullptr;
+    }
+  }
+  Age(false);
+  activeOutfit = childSpring;
+  player.modelAnimType = PLAYER_ANIMTYPE_3;
+  const auto heldIdlePath = LinkLocomotion::SeasonalClipPath(childSpring, false, "HeldIdle");
+  archives->files[heldIdlePath] = std::make_shared<SOH::PlayerAnimation>(89 * words, 17);
+  const auto freePath = LinkLocomotion::ClipPath(false, true, childSpring);
+  archives->files[freePath] = std::make_shared<SOH::PlayerAnimation>(20 * words, 73);
+  ++archives->revision;
+  for (const int item : {int(PLAYER_IA_DEKU_STICK), int(PLAYER_IA_ROD_FIRE), int(PLAYER_IA_ROD_ICE),
+                         int(PLAYER_IA_ROD_LIGHT)}) {
+    player.itemAction = player.heldItemAction = item;
+    assert(ZeldaRun_UsesDinGrip(&player));
+    for (const int f : {0, 7, 19}) {
+      for (auto& joint : joints) joint = {99, 99, 99};
+      LinkLocomotion_CopyArmedStride(&play, heldRun, f, PLAYER_LIMB_MAX, joints);
+      assert(joints[PLAYER_LIMB_HEAD].x == 73 && joints[PLAYER_LIMB_HEAD].z == 73);
+      for (int j = 14; j <= 19; ++j)
+        assert(joints[j].x == 17 && joints[j].y == 17 && joints[j].z == 17);
+    }
+  }
+  archives->files.erase(heldIdlePath);
+  archives->files.erase(freePath);
+  ++archives->revision;
+  activeOutfit = nullptr;
+  player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
+  player.modelAnimType = PLAYER_ANIMTYPE_1;
+  std::puts("PASS seasonal stick/rod stable grip and same-phase head, unmatched rig fallback");
+  player.meleeWeaponState = 1;
+  checkStride(sword, 7, 0, false);
+  player.meleeWeaponState = 0;
+  player.actor.bgCheckFlags = BGCHECKFLAG_GROUND | BGCHECKFLAG_WATER;
+  checkStride(sword, 7, 0, false);
+  player.actor.bgCheckFlags = 0;
+  checkStride(sword, 7, 0, false);
+  player.itemAction = player.heldItemAction = PLAYER_IA_NONE;
+  // The game can keep a stock animation skeleton while drawing Din.
+  // Exercise the real local rig lookups and all three animation destinations.
+  {
+    void *limbs[21]{};
+    LodLimb arm[6]{};
+    for (int j = 0; j < 6; ++j)
+      limbs[13 + j] = &arm[j];
+    overlay.sh.segment = limbs;
+    overlay.sh.limbCount = 21;
+    player.modelAnimType = PLAYER_ANIMTYPE_3;
+#ifdef ZELDA_TEST_MM
+    player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_TWO_HANDED;
+    sReady = true;
+#else
+    player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_BIGGORON;
+#endif
+    const char *cycles[] = {"wait_long", "walk_long", "run_long",
+                            "walk_endL_long", "walk_endR_long"};
+    int frames[] = {89, 29, 20, 11, 11};
+    int start[] = {0, 1, 30, 50, 61};
+    auto *blend = static_cast<Vec3s *>(const_cast<void *>(locomotionBlend));
+    for (size_t rig = 0; rig < std::size(sDinTwoHandRigs); ++rig) {
+      const auto &spec = sDinTwoHandRigs[rig];
+      Age(spec.adult);
+      for (int j = 0; j < 6; ++j)
+        std::memcpy(&arm[j].jointPos, spec.joints[j], sizeof(Vec3s));
+      activeOutfit = rig < 2 ? nullptr : spec.adult ? summer : childSpring;
+      player.skelAnime.skeleton = rig < 2 ? limbs : nullptr;
+#ifdef ZELDA_TEST_MM
+      sIsForm = sIsSeasonalRig = rig >= 2;
+      sIsChildRig = !spec.adult;
+      if (spec.adult)
+        player.skelAnime.skeleton = nullptr;
+#endif
+      assert(ZeldaRun_UsesDinGrip(&player));
+      for (int c = 0; c < 5; ++c) {
+        std::string path =
+            (rig == 1 && c < 3
+                 ? "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/"
+                 : "__OTR__objects/gameplay_keep/gPlayerAnim_link_fighter_") +
+            std::string(cycles[c]);
+        for (int f = 0; f < frames[c]; ++f) {
+          for (auto *dest : {joints, morph, blend}) {
+            std::memset(dest, 0, sizeof(Vec3s) * PLAYER_LIMB_MAX);
+            LinkLocomotion_CopyArmedStride(&play, path.data(), f,
+                                           PLAYER_LIMB_MAX, dest);
+            const auto &expected =
+                DinSwordArms::sDinSwordArms[rig][start[c] + (c ? f : 0)];
+            assert(!std::memcmp(dest + 14, expected, sizeof(expected)));
+            assert(dest[0].x == 0 && dest[13].z == 0 && dest[20].x == 0 &&
+                   dest[21].z == 0);
+          }
+        }
+        assert(DinSwordArms::Sample(LinkLocomotion::CanonicalPath(path),
+                                    frames[c]) == -1);
+      }
+      player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+      // Exercise mounted Alt Assets, malformed clips and the stock leg
+      // fallback with the real two-handed sword, including the wrap.
+      const auto gait =
+          LinkLocomotion::ClipPath(spec.adult, true, activeOutfit);
+      const auto *upright = rig == 1 ? DinSwordArms::kAdultRunPivot
+                                     : DinSwordArms::kOutfitRunPivot;
+      manager->alt = true;
+      archives->files.erase(gait);
+      for (int mode = 0; mode < 3; ++mode) {
+        auto resource = std::make_shared<SOH::PlayerAnimation>(
+            20 * words - (mode == 1), 73);
+        if (mode == 2)
+          archives->files.erase("alt/" + gait);
+        else
+          archives->files["alt/" + gait] = resource;
+        ++archives->revision;
+        char standalone[] =
+            "__OTR__objects/object_link_boy/AdultDinV6/SwordContact/run_long";
+        for (int f = 0; f < 20; ++f) {
+          for (auto *dest : {joints, morph, blend}) {
+            LinkLocomotion_CopyArmedStride(&play,
+                                           rig == 1 ? standalone : heldRun, f,
+                                           PLAYER_LIMB_MAX, dest);
+            const auto &pivot = dest[kLinkLocomotionUpperPivot];
+            if (mode == 0) {
+              assert(pivot.x == 73 && pivot.y == 73 && pivot.z == 73);
+            } else {
+              assert(!std::memcmp(&pivot, &upright[f], sizeof(Vec3s)));
+              assert(pivot.y > -1900 && pivot.y < -500);
+              assert(dest[PLAYER_LIMB_ROOT].x == (f == 7 ? 42 : 0));
+            }
+            assert(!std::memcmp(dest + 14,
+                                DinSwordArms::sDinSwordArms[rig][30 + f],
+                                6 * sizeof(Vec3s)));
+          }
+        }
+      }
+      manager->alt = false;
+      ++arm[0].jointPos.x;
+      checkStride(heldRun, 7, 42);
+      --arm[0].jointPos.x;
+      player.actor.bgCheckFlags = 0;
+      auto unchanged = [&](char *name, Vec3s *dst) {
+        std::memset(dst, 0, sizeof(Vec3s) * PLAYER_LIMB_MAX);
+        LinkLocomotion_CopyArmedStride(&play, name, 3, PLAYER_LIMB_MAX, dst);
+        assert(dst[14].x == 0 && dst[18].z == 0);
+      };
+      unchanged(heldAttack, joints);
+      unchanged(heldRun, unrelated);
+      player.meleeWeaponState = 1;
+      unchanged(heldRun, joints);
+      player.meleeWeaponState = 0;
+      ++arm[0].jointPos.x;
+      unchanged(heldRun, joints);
+    }
+    activeOutfit = nullptr;
+    player.skelAnime.skeleton = nullptr;
+    player.itemAction = player.heldItemAction = PLAYER_IA_NONE;
+    std::puts("PASS native sword frames, standalone and seasonal rigs, "
+              "live/morph/blend, attack and foreign rig exclusions");
+  }
+  player.modelAnimType = 0;
   assert(ZeldaRun_Select(&player, run) == run);
   enabled = true;
   auto *selected =
@@ -327,6 +566,24 @@ int main() {
   enabled = false;
   assert(ZeldaRun_Select(&player, run) == run);
   assert(ages == ZeldaRun::Both); // Off does not erase preference
+  // Cosmetic Gerudo uses her accepted free gait independently of the Zelda Run toggle.
+  gerudoAsset = true;
+#ifdef ZELDA_TEST_MM
+  form = CUSTOM_FORM_GERUDO;
+#else
+  forcedForm = "gerudo";
+#endif
+  assert(ZeldaRun_Select(&player, run) == &gerudoRun);
+  assert(ZeldaRun_Select(&other, run) == run);
+  assert(ZeldaRun_Select(&player, sword) == sword);
+  gerudoFighter = true;
+  assert(ZeldaRun_Select(&player, run) == run);
+  gerudoFighter = false;
+  player.meleeWeaponState = 1;
+  assert(ZeldaRun_Select(&player, run) == run);
+  player.meleeWeaponState = 0;
+  gerudoAsset = false;
+  assert(ZeldaRun_Select(&player, run) == run);
   puts("PASS Zelda run: native ages/forms, original fallback, exact clip "
        "filter, 20-frame header, built-in clip and Alt path");
 }

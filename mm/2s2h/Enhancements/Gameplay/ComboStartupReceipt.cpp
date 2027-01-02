@@ -144,8 +144,15 @@ void GiveReceipt(Actor* actor, PlayState* play) {
         CustomMessage::SetActiveCustomMessage(message.msg, message);
     else
         // Keep attribution ASCII: the default ImGui font has no em-dash glyph.
-        Notification::Emit({ .message = "You received",
-                             .suffix = std::string(sReceipt.value.displayName) + " - " + CW_STARTUP_SOURCE });
+        Notification::Emit(
+            { .message = "You received",
+              .suffix = std::string(sReceipt.value.displayName) + " - " + CW_STARTUP_SOURCE,
+              .kind = sReceipt.value.trap ? ComboNotification::Kind::Generic : ComboNotification::Kind::Item,
+              .icon = sReceipt.value.trap
+                          ? ComboNotification::Icon{}
+                          : (sReceipt.value.itemGame == kMmGame
+                                 ? Notification::IconForItem(sReceipt.value.getItemId)
+                                 : Notification::IconForName(sReceipt.value.itemGame, sReceipt.value.itemName)) });
     // These callbacks are presentation only: inventory, traps, story and sharing
     // already completed before the durable receipt became READY.
     sReceipt.presented = true;

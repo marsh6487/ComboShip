@@ -17,6 +17,7 @@ extern "C" void Horse_ResetMountState(void);
 #include "../../combo/NeiWolfAssetResource.h"
 #include "../../combo/menu/ItemGrantAuditBridge.h"
 #include "../../combo/gameplay/CrossoverAssetPath.h"
+#include "../../combo/gameplay/banjo/BanjoSfx.h"
 #include "../../combo/actors/SeasonalOutfits.h"
 #include "BenPort.h"
 #ifdef COMBO_BUILD
@@ -48,6 +49,7 @@ extern "C" void Horse_ResetMountState(void);
 #include "vanilla/ComboVanillaPolicy.h"
 #include "vanilla/ComboVanillaMode.h"
 #include "rando/StartupCheckReceipt.h"
+#include "../../combo/rando/CrossRupeeReward.h"
 #include "mods/combo_rpg.h"
 #include "../../combo/rando/RpgMagicRules.h"
 
@@ -1502,6 +1504,9 @@ void OTRAudio_Thread() {
             MMWeatherAudio_Mix(audio_buffer, totalFrames);
             MMMidnaAudio_Mix(audio_buffer, totalFrames);
             MMOptionalSfx_Mix(audio_buffer, totalFrames);
+            BanjoSfx_Mix(audio_buffer, totalFrames,
+                         CVarGetFloat("gSettings.Audio.MasterVolume", 0.4f) *
+                             CVarGetFloat("gSettings.Audio.SoundEffectsVolume", 1.0f));
 #ifdef COMBO_BUILD
             PickupSfx_Mix(audio_buffer, totalFrames);
 #endif
@@ -1512,6 +1517,7 @@ void OTRAudio_Thread() {
             if (gFscAudioMuted.load(std::memory_order_relaxed)) {
                 MMMidnaAudio_Reset();
                 MMOptionalSfx_Reset();
+                BanjoSfx_Reset();
 #ifdef COMBO_BUILD
                 PickupSfx_Reset();
 #endif
@@ -1581,6 +1587,7 @@ extern "C" void OTRAudio_Exit() {
 #endif
     MMMidnaAudio_Reset();
     MMOptionalSfx_Reset();
+    BanjoSfx_Reset();
 #ifdef COMBO_BUILD
     PickupSfx_Reset();
 #endif
@@ -5567,7 +5574,8 @@ extern "C" COMBO_EXPORT void Combo_MM_Rando_SetOwnedItems(const char* itemNamesJ
             // frozen RPG rules after native grants so fixed/starting magic is
             // retained regardless of input ordering. This is not a pickup.
             auto& player = gSaveContext.save.saveInfo.playerData;
-            rpgMagic.nativeMagicLevel = player.isMagicAcquired + player.isDoubleMagicAcquired;
+            rpgMagic.nativeMagicLevel =
+                std::max<int>(rpgMagic.nativeMagicLevel, player.isMagicAcquired + player.isDoubleMagicAcquired);
             Nei_Save()->comboRpg = rpgMagic;
             const int16_t capacity = ComboRpg_MagicCapacity(0);
             player.isMagicAcquired = capacity > 0;
@@ -5803,6 +5811,30 @@ extern "C" COMBO_EXPORT void MM_GrantCrossItem(const char* itemName) {
     }
 }
 
+extern "C" COMBO_EXPORT int MM_CreditCrossRupees(int slot, int amount) {
+    if (!Combo_IsCombinedGame() || !IS_RANDO || gSaveContext.fileNum != slot || amount <= 0)
+        return -1;
+    const int capacity = RandoCapacity_HasSpendableWallet() ? CUR_CAPACITY(UPG_WALLET) : 0;
+    const int pending = RandoCapacity_InfiniteWallet() ? std::max(0, static_cast<int>(gSaveContext.rupeeAccumulator))
+                                                       : gSaveContext.rupeeAccumulator;
+    const auto credit =
+        ComboRando::CreditCrossRupees(gSaveContext.save.saveInfo.playerData.rupees, pending, capacity, amount);
+    gSaveContext.save.saveInfo.playerData.rupees = static_cast<s16>(credit.balance);
+    gSaveContext.rupeeAccumulator = static_cast<s16>(credit.pendingOverflow);
+    SaveManager_SaveCurrentForCombo();
+    return credit.overflow;
+}
+
+// Shared implementation with the existing Auto Bank Deposit timesaver.
+int DepositWalletOverflowInBank(int amount, bool notify);
+
+extern "C" COMBO_EXPORT void MM_DepositCrossRupees(int slot, int amount, bool notify) {
+    if (!Combo_IsCombinedGame() || !IS_RANDO || gSaveContext.fileNum != slot || amount <= 0)
+        return;
+    if (DepositWalletOverflowInBank(amount, notify) > 0)
+        SaveManager_SaveCurrentForCombo();
+}
+
 extern "C" COMBO_EXPORT bool MM_GrantBossWarpReward(int slot, const char* itemName) {
     if (gSaveContext.fileNum != slot || !IS_RANDO)
         return false;
@@ -5832,7 +5864,10 @@ extern "C" COMBO_EXPORT int MM_BossWarpRewardReady(int slot) {
 }
 
 extern "C" COMBO_EXPORT void MM_ShowBossWarpReward(const char* itemName) {
-    Notification::Emit({ .message = "Dungeon reward", .suffix = itemName });
+    Notification::Emit({ .message = "Dungeon reward",
+                         .suffix = itemName,
+                         .kind = ComboNotification::Kind::Item,
+                         .icon = Notification::IconForName(-1, itemName) });
 }
 
 // The peer's half of a shared item (OoT obtained it): grant only, never share back.

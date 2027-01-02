@@ -5,6 +5,7 @@
 #include "2s2h/BenPort.h"
 #include "2s2h/CustomItem/CustomItem.h"
 #include "2s2h/CustomMessage/CustomMessage.h"
+#include "2s2h/Enhancements/Gameplay/SceneEntry.h"
 #ifdef COMBO_BUILD
 #include "rando/SoloEntranceMmRuntime.h"
 #endif
@@ -495,16 +496,6 @@ uint32_t GameInteractor_CustomOcarinaControls(Input* input) {
 void ProcessEvents(Actor* actor) {
     Player* player = GET_PLAYER(gPlayState);
 
-    // If the player has a message active, stop
-    if (gPlayState->msgCtx.msgMode != 0) {
-        return;
-    }
-
-    // If the player is in a blocking cutscene, stop
-    if (Player_InBlockingCsMode(gPlayState, player)) {
-        return;
-    }
-
     // If player is dead, stop
     if (player->stateFlags1 & PLAYER_STATE1_DEAD) {
         return;
@@ -520,6 +511,22 @@ void ProcessEvents(Actor* actor) {
 
     // If there are no events that need to happen, stop
     if (GameInteractor::Instance->events.empty()) {
+        return;
+    }
+
+    const auto* pendingItem = std::get_if<GIEventGiveItem>(&GameInteractor::Instance->events.front());
+    const bool startingReward = pendingItem && pendingItem->allowEntranceWalk && !pendingItem->showGetItemCutscene;
+    const bool readyStartingReward = startingReward && MmSceneEntry::CanDeliverStartingReward(gPlayState, player);
+    const bool deliverDuringTitle = readyStartingReward && MmSceneEntry::IsPassiveLocationTitle(gPlayState);
+    const bool deliverDuringWalk = readyStartingReward && MmSceneEntry::IsWalkingIn(gPlayState, player) &&
+                                   (gPlayState->sceneId == SCENE_CLOCKTOWER || deliverDuringTitle);
+
+    // Location titles must not delay startup overhead receipts. All real
+    // dialogue, day cards, normal item presentations and other events still wait.
+    if (gPlayState->msgCtx.msgMode != MSGMODE_NONE && !deliverDuringTitle) {
+        return;
+    }
+    if (Player_InBlockingCsMode(gPlayState, player) && !deliverDuringWalk) {
         return;
     }
 
@@ -557,6 +564,16 @@ void ProcessEvents(Actor* actor) {
                 }
             },
             e->drawItem);
+        if (!enItem00) {
+            // Keep the pending check queued if the actor pool is temporarily full.
+            GameInteractor::Instance->currentEvent = GIEventNone{};
+            return;
+        }
+        if (deliverDuringWalk || deliverDuringTitle) {
+            // Misc actors can freeze during entry even though the player
+            // hook is already running. Keep the overhead receipt updating.
+            enItem00->actor.flags |= ACTOR_FLAG_FREEZE_EXCEPTION;
+        }
         enItem00->actor.destroy = [](Actor* actor, PlayState* play) {
             if (!(CUSTOM_ITEM_FLAGS & CustomItem::CALLED_ACTION)) {
                 // Event was not handled, requeue it

@@ -102,12 +102,10 @@ void OOT_SampleCollectibleShimmerColor(int32_t profile, uint8_t color[4]) {
     color[2] = sHeartsColor.b;
     color[3] = 255;
 }
-int OOT_DoubleDefenseShimmerColor(uint8_t color[4], bool foreign) {
+int OOT_SampleDoubleDefenseGiColor(uint8_t color[4], bool foreign) {
     sFailures += foreign;
-    if (!sDoubleDefenseShimmer)
-        return CW_ITEM_SHIMMER_NONE;
     memcpy(color, sDoubleDefenseColor, sizeof(sDoubleDefenseColor));
-    return CW_ITEM_SHIMMER_TINTED;
+    return sDoubleDefenseShimmer ? CW_ITEM_SHIMMER_TINTED : CW_ITEM_SHIMMER_NONE;
 }
 void NeiGi_DrawTintedShimmerOverlay(PlayState* play, const uint8_t color[4], const char* owner) {
     ++sShimmerDraws;
@@ -204,13 +202,16 @@ static void DrawCases(int tintHearts, int tintMagic) {
     ItemBHeart_Draw(&sBossHeart.actor, &sPlay);
     CheckStream("boss container translucent", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, tintHearts, sHeartsColor);
     Reset();
+    const Color_RGB8 defenseColor = { sDoubleDefenseColor[0], sDoubleDefenseColor[1], sDoubleDefenseColor[2] };
     Randomizer_DrawDoubleDefense(&sPlay, NULL);
-    CheckStreamWithBorder("Double Defense white border and body", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, tintHearts,
-                          sHeartsColor, 1);
+    CheckStreamWithBorder("Double Defense white border and body", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, 1,
+                          defenseColor, 1);
     sFailures += sShimmerDraws != 1 || sSampledProfile != -1 || sShimmerScale != 1.0f;
     sDoubleDefenseShimmer = 0;
     Reset();
     Randomizer_DrawDoubleDefense(&sPlay, NULL);
+    CheckStreamWithBorder("Double Defense without item effects", sXlu, sGfx.polyXlu.p, gGiHeartContainerDL, 1,
+                          defenseColor, 1);
     sFailures += sShimmerDraws != 0;
 }
 static void CheckDropShimmer(void) {

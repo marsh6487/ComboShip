@@ -5,6 +5,7 @@
  */
 
 #include "z_bg_ice_objects.h"
+#include "render/FieldSurfaceHost.h"
 #include "objects/object_ice_objects/object_ice_objects.h"
 
 #define FLAGS 0
@@ -234,5 +235,11 @@ void BgIceObjects_Draw(Actor* thisx, PlayState* play) {
     s32 pad;
     BgIceObjects* this = (BgIceObjects*)thisx;
 
+    Gfx** cursor = &play->state.gfxCtx->polyOpa.p;
+    const int iceMaterial =
+        FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     Gfx_DrawDListOpa(play, object_ice_objects_DL_000190);
+    FieldSurface_EndActor(cursor, iceMaterial);
 }

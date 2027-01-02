@@ -11,7 +11,7 @@ out.mkdir(parents=True, exist_ok=True)
 cc, cxx = (sys.argv[2:4] if len(sys.argv)>3 else ['cc','c++'])
 source_path = root / 'soh/src/code/z_kankyo.c'
 source = source_path.read_text()
-functions=[]
+functions=[re.search(r"static u8 sVisibleStrike[^;]*;", source)[0]]
 for name in ['func_8006FB94','func_800766C4','Environment_UpdateLightningStrike']:
     match=re.search(r'^[\w* ]+\b'+name+r'\([^;]*?\)\s*\{.*?^}',source,re.M|re.S)
     assert match,name

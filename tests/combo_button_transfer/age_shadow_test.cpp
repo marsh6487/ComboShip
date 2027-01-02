@@ -65,6 +65,8 @@ static s32 sNonLogicSourceAge, sNonLogicEntrance;
 #define gDPSetCombineLERP(...) ((void)0)
 static InterfaceContext hud{};
 static InterfaceContext* interfaceCtx = &hud;
+// The extracted per-button gates run with the equipment HUD enabled.
+static constexpr bool showEquipment = true;
 static int icons = 0, ammo = 0;
 static void* ExtInv_GetItemIcon(u16 item) { assert(item != ITEM_NONE); return &hud; }
 static void* PikaMode_ButtonIcon(s32, void* texture) { return texture; }

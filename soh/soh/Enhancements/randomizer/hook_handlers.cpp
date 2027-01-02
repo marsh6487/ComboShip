@@ -30,6 +30,7 @@ extern "C" u8 Randomizer_GetSettingValue(RandomizerSettingKey randoSettingKey);
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/SohGui/ImGuiUtils.h"
 #include "soh/Notification/Notification.h"
+#include "../../../../combo/hud/NotificationOotPickups.h"
 #include "soh/SaveManager.h"
 #include "soh/ShipInit.hpp"
 #include "soh/ObjectExtension/ObjectExtension.h"
@@ -735,7 +736,10 @@ void OOT_DeliverForeign(RandomizerCheck rc) {
             gComboCrossDeliver((int)fi->itemGame, fi->itemName.c_str(), checkName.c_str());
         Anchor_BroadcastCrossItem((int)fi->itemGame, fi->itemName.c_str(), checkName.c_str());
         const char* resolved = Randomizer_ComboForeignLatchedName((int32_t)rc);
-        Notification::Emit({ .message = "You found", .suffix = ComboRando::ShownForeignName(*fi, resolved) });
+        Notification::Emit({ .message = "You found",
+                             .suffix = ComboRando::ShownForeignName(*fi, resolved),
+                             .kind = ComboNotification::Kind::Item,
+                             .icon = Notification::IconForName((int)fi->itemGame, resolved, fi->itemName.c_str()) });
         SPDLOG_INFO("[ComboShip] OOT delivered foreign item '{}' to MM (from check '{}')", fi->itemName, checkName);
     } else {
         SPDLOG_WARN("[ComboShip] OOT foreign sentinel at '{}' but no foreign-map entry; dropping", checkName);
@@ -823,7 +827,10 @@ extern "C" COMBO_EXPORT int SOH_BossWarpRewardReady(int slot) {
 }
 
 extern "C" COMBO_EXPORT void SOH_ShowBossWarpReward(const char* itemName) {
-    Notification::Emit({ .message = "Dungeon reward", .suffix = itemName });
+    Notification::Emit({ .message = "Dungeon reward",
+                         .suffix = itemName,
+                         .kind = ComboNotification::Kind::Item,
+                         .icon = Notification::IconForName(-1, itemName) });
 }
 
 // ComboShip (#164): combo Hint Tracker reveal reporter, defined in OTRGlobals.cpp (it owns the
@@ -1943,6 +1950,8 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
                         .itemIcon = GetTextureForItemId(item00->itemEntry.itemId),
                         .message = message,
                         .suffix = SohUtils::GetItemName(item00->itemEntry.itemId),
+                        .kind = ComboNotification::Kind::Item,
+                        .icon = ComboNotification::OotPickupIcon(item00->itemEntry.itemId),
                     });
                 } else if (item00->itemEntry.modIndex == MOD_RANDOMIZER
 #ifdef COMBO_BUILD
@@ -1978,6 +1987,9 @@ void RandomizerOnVanillaBehaviorHandler(GIVanillaBehavior id, bool* should, va_l
                     Notification::Emit({
                         .message = message,
                         .suffix = itemName,
+                        .kind = item00->itemEntry.getItemId == RG_ICE_TRAP ? ComboNotification::Kind::Generic
+                                                                           : ComboNotification::Kind::Item,
+                        .icon = Notification::IconForItem(item00->itemEntry.getItemId),
                     });
                 }
 

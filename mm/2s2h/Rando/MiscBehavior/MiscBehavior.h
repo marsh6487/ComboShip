@@ -13,6 +13,7 @@ namespace MiscBehavior {
 
 void Init();
 void OnFileLoad();
+bool HasRoomKey();
 
 void CheckQueue();
 void CheckQueueReset();

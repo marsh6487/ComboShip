@@ -197,11 +197,31 @@ int main(int argc, char** argv) {
     assert(std::equal(original.begin(), original.end(), winterSource->ImageData));
     CheckMetadata(*winterSource, *frostCopy);
     assert(BuildSurfaceTexture(winterSource, 0x000000FF) == nullptr);
+    // The North Clock Town wall trim can be supplied as a decoded HD image
+    // while its declared N64 texture format is still RGBA16.
+    for (const auto flags : { TEX_FLAG_LOAD_AS_IMG, TEX_FLAG_LOAD_AS_RAW }) {
+        auto trim = Texture(original, 3, 1);
+        trim->GetInitData()->Path = "scenes/nonmq/Z2_BACKTOWN/Z2_BACKTOWNTex_00FE60";
+        trim->Type = Fast::TextureType::RGBA16bpp;
+        trim->Flags = flags;
+        for (const auto& [palette, lift] :
+             { std::pair{ 0xF3974FFFu, 1.0f }, std::pair{ 0xDCECF5FFu, 1.8f }, std::pair{ 0xF6C1D9FFu, 1.8f } }) {
+            auto tinted = BuildSurfaceTexture(trim, palette, lift);
+            assert(tinted != nullptr);
+            CheckMetadata(*trim, *tinted);
+            assert(std::memcmp(tinted->ImageData, original.data(), 3) != 0);
+            assert(std::memcmp(tinted->ImageData + 3, original.data() + 3, original.size() - 3) == 0);
+            assert(std::equal(original.begin(), original.end(), trim->ImageData));
+        }
+    }
+    std::puts("PASS North Clock Town HD trim: autumn, winter, spring, protected rock and alpha");
 
     for (unsigned invalid = 0; invalid < 5; ++invalid) {
         auto texture = Texture(original, 3, 1);
-        if (invalid == 0)
+        if (invalid == 0) {
             texture->Type = Fast::TextureType::RGBA16bpp;
+            texture->Flags = 0; // A native packed texture cannot carry RGBA8 bytes.
+        }
         if (invalid == 1)
             texture->Width = 0;
         if (invalid == 2)

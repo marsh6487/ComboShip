@@ -2,8 +2,6 @@
 #include "mods/partners/Partners.h"
 #include "prevent_bss_reordering.h"
 #include "global.h"
-#include "gui/UiVisibility.h"
-#include "ui_visibility.h"
 #include <libultraship/log/luslog.h> // 2S2H [Port] lusprintf (LUS 464 exports it via API_EXPORT)
 #include "segment_symbols.h"
 #include "z64horse.h"
@@ -16,12 +14,15 @@
 #include "ComboItemReceiptRender.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/Enhancements/Graphics/OotLocationTitleCard.h"
+#include "hud/MMTitleCardLayout.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 #include "assets/archives/schedule_dma_static/schedule_dma_static_yar.h"
 #include "assets/archives/icon_item_static/icon_item_static_yar.h"
 #include "assets/archives/icon_item_24_static/icon_item_24_static_yar.h"
 #include "assets/interface/message_static/message_static.h"
 #include "assets/interface/message_texture_static/message_texture_static.h"
+#include "overlays/actors/ovl_En_Fsn/z_en_fsn.h"
+#include "overlays/actors/ovl_En_Ossan/z_en_ossan.h"
 #include <string.h>
 
 #include "2s2h_assets.h"
@@ -1428,6 +1429,17 @@ static u8 sButtonColorIndicesJPN[] = { 2, 1, 3, 6, 6, 6, 3, 3, 3, 3, 1, 6 };
 
 #define MESSAGE_ITEM_NONE 9999
 
+void Message_PlayTextboxSfx(PlayState* play, u16 sfxId) {
+    const u8 bank = SFX_BANK(sfxId);
+    Actor* speaker = play->msgCtx.talkActor;
+    // MM also stores character cues in the environment and enemy banks.
+    if ((bank == BANK_VOICE || bank == BANK_ENV || bank == BANK_ENEMY) &&
+        (EnFsn_IsPurahVoiceActor(play, speaker) || EnOssan_IsPurahVoiceActor(play, speaker))) {
+        return;
+    }
+    Audio_PlaySfx(sfxId);
+}
+
 void Message_DrawTextDefault(PlayState* play, Gfx** gfxP) {
     MessageContext* msgCtx = &play->msgCtx;
     u16 j;
@@ -1641,7 +1653,7 @@ void Message_DrawTextDefault(PlayState* play, Gfx** gfxP) {
 
             case 0x120: // MESSAGE_SFX
                 if (((i + 1) == msgCtx->textDrawPos) && (msgCtx->msgMode == MSGMODE_TEXT_DISPLAYING)) {
-                    Audio_PlaySfx(msgCtx->decodedBuffer.wchar[i + 1]);
+                    Message_PlayTextboxSfx(play, msgCtx->decodedBuffer.wchar[i + 1]);
                 }
                 if ((i + 1) == msgCtx->textDrawPos) {
                     msgCtx->textDrawPos++;
@@ -3465,7 +3477,7 @@ void Message_Decode(PlayState* play) {
                     (msgCtx->textBoxType == TEXTBOX_TYPE_3) || (msgCtx->textBoxType == TEXTBOX_TYPE_6) ||
                     (msgCtx->textBoxType == TEXTBOX_TYPE_8) || (msgCtx->textBoxType == TEXTBOX_TYPE_9) ||
                     (msgCtx->textBoxType == TEXTBOX_TYPE_B) || (msgCtx->unk11F0C == 3)) {
-                    Audio_PlaySfx(msgCtx->decodedBuffer.wchar[decodedBufPos]);
+                    Message_PlayTextboxSfx(play, msgCtx->decodedBuffer.wchar[decodedBufPos]);
                 }
             } else if (curChar == 0x128) {
                 msgCtx->decodedBuffer.wchar[++decodedBufPos] = font->msgBuf.wchar[++msgCtx->msgBufPos];
@@ -3561,7 +3573,44 @@ void func_80150A84(PlayState* play) {
     }
 }
 
+// A location banner borrows the decoded title glyphs, not the gameplay
+// message channel. Any real message replaces it immediately.
+static struct {
+    PlayState* owner;
+    u32 length;
+    u16 textId;
+    u8 mode;
+    s16 timer;
+} sPassiveLocationTitle;
+
+static s32 Message_HasPassiveLocationTitle(PlayState* play) {
+    return sPassiveLocationTitle.owner == play && sPassiveLocationTitle.mode != MSGMODE_NONE &&
+           play->msgCtx.msgMode == MSGMODE_NONE && play->msgCtx.msgLength == 0;
+}
+
+static void Message_LoadPassiveLocationTitle(PlayState* play) {
+    MessageContext* msg = &play->msgCtx;
+    msg->msgLength = sPassiveLocationTitle.length;
+    msg->currentTextId = sPassiveLocationTitle.textId;
+    msg->msgMode = sPassiveLocationTitle.mode;
+    msg->stateTimer = sPassiveLocationTitle.timer;
+}
+
+static void Message_StorePassiveLocationTitle(PlayState* play) {
+    MessageContext* msg = &play->msgCtx;
+    sPassiveLocationTitle.owner = msg->msgMode == MSGMODE_NONE ? NULL : play;
+    sPassiveLocationTitle.length = msg->msgLength;
+    sPassiveLocationTitle.textId = msg->currentTextId;
+    sPassiveLocationTitle.mode = msg->msgMode;
+    sPassiveLocationTitle.timer = msg->stateTimer;
+    msg->msgLength = 0;
+    msg->currentTextId = 0;
+    msg->msgMode = MSGMODE_NONE;
+    msg->stateTimer = 0;
+}
+
 void Message_OpenText(PlayState* play, u16 textId) {
+    sPassiveLocationTitle.owner = NULL;
     OotLocationTitle_Reset();
     MessageContext* msgCtx = &play->msgCtx;
     Font* font = &msgCtx->font;
@@ -3861,6 +3910,10 @@ void Message_DisplaySceneTitleCard(PlayState* play, u16 textId) {
     msgCtx->textboxColorAlphaCurrent = msgCtx->textboxColorAlphaTarget = msgCtx->textColorAlpha = 0;
     msgCtx->stateTimer = 30;
 
+    const s32 passive = !(msgCtx->currentTextId >= 0x1BB2 && msgCtx->currentTextId <= 0x1BB6) &&
+                        !(play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON) &&
+                        gSaveContext.gameMode == GAMEMODE_NORMAL;
+
     // Day/Dawn/Night.. Messages
     if ((msgCtx->currentTextId >= 0x1BB2) && (msgCtx->currentTextId <= 0x1BB6)) {
         XREG(74) = 0x6A;
@@ -3873,9 +3926,14 @@ void Message_DisplaySceneTitleCard(PlayState* play, u16 textId) {
         XREG(77) = 0x3C;
         XREG(76) = 0x1C;
         msgCtx->unk11F1A[0] = msgCtx->unk11F1A[1] = msgCtx->unk11F1A[2] = 0;
-        Interface_SetHudVisibility(HUD_VISIBILITY_NONE);
+        if (!passive) {
+            Interface_SetHudVisibility(HUD_VISIBILITY_NONE);
+        }
     }
     OotLocationTitle_Begin(play);
+    if (passive) {
+        Message_StorePassiveLocationTitle(play);
+    }
 }
 
 void Message_BombersNotebookQueueEvent(PlayState* play, u8 event) {
@@ -4664,6 +4722,8 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
         return;
     MessageContext* msgCtx = &play->msgCtx;
     Gfx* gfx;
+    const int dx = MmTitleCard_OffsetX(HUD_LAYOUT_MAP_TITLE);
+    const int dy = MmTitleCard_OffsetY(HUD_LAYOUT_MAP_TITLE);
 
     gfx = *gfxP;
     Gfx_SetupDL39_Ptr(&gfx);
@@ -4680,9 +4740,9 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
     // gSPTextureRectangle(gfx++, 0, XREG(77) << 2, 320 << 2, (XREG(77) + XREG(76)) << 2, G_TX_RENDERTILE, 0, 0, 204,
     //                     1 << 10);
     f32 tileOffset = 204.0f / ((320.0f + (OTRGetDimensionFromRightEdge(0) * 2.0f)) / 320.0f);
-    gSPWideTextureRectangle(gfx++, OTRGetRectDimensionFromLeftEdge(0) << 2, XREG(77) << 2,
-                            OTRGetRectDimensionFromRightEdge(320) << 2, (XREG(77) + XREG(76)) << 2, G_TX_RENDERTILE, 8,
-                            0, (u32)tileOffset - 1, 1 << 10);
+    gSPWideTextureRectangle(gfx++, OTRGetRectDimensionFromLeftEdge(0) * 4, (XREG(77) + dy) * 4,
+                            OTRGetRectDimensionFromRightEdge(320) * 4, (XREG(77) + XREG(76) + dy) * 4, G_TX_RENDERTILE,
+                            8, 0, (u32)tileOffset - 1, 1 << 10);
     // #endregion
     gDPPipeSync(gfx++);
     gDPSetCombineLERP(gfx++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0);
@@ -4691,8 +4751,17 @@ void Message_DrawSceneTitleCard(PlayState* play, Gfx** gfxP) {
     if ((msgCtx->currentTextId < 0x1BB2) || (msgCtx->currentTextId >= 0x1BB7)) {
         msgCtx->unk11FF8 = XREG(75);
     }
+    // Do not accumulate offsets during repeated draws or modify the stored
+    // decoder origin used by later title messages.
     msgCtx->unk11FFA = XREG(74);
+    const s16 oldX = msgCtx->unk11FF8;
+    const s16 oldY = msgCtx->unk11FFA;
+    msgCtx->unk11FF8 += dx;
+    msgCtx->unk11FFA += dy;
+    MmHudLayout_Record(HUD_LAYOUT_MAP_TITLE, 40.f + dx, XREG(77) + dy, 240.f, XREG(76));
     Message_DrawTextNES(play, &gfx, 0);
+    msgCtx->unk11FF8 = oldX;
+    msgCtx->unk11FFA = oldY;
     *gfxP = gfx++;
 }
 
@@ -5810,7 +5879,7 @@ void Message_Draw(PlayState* play) {
     Gfx* nextDisplayList;
     Gfx* polyOpa;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
-    MmUiDrawState uiDraw = MmUiDraw_Begin(gfxCtx, UiVisibility_IsHidden());
+    // Dialogue, choices, title cards and the ocarina staff are not passive HUD.
 
     OPEN_DISPS(gfxCtx);
 
@@ -5819,7 +5888,14 @@ void Message_Draw(PlayState* play) {
     gSPDisplayList(OVERLAY_DISP++, nextDisplayList);
 
     if ((play->msgCtx.currentTextId != 0x5E6) || !Play_InCsMode(play)) {
+        const s32 passiveTitle = Message_HasPassiveLocationTitle(play);
+        if (passiveTitle) {
+            Message_LoadPassiveLocationTitle(play);
+        }
         Message_DrawMain(play, &nextDisplayList);
+        if (passiveTitle) {
+            Message_StorePassiveLocationTitle(play);
+        }
     }
 
     gSPEndDisplayList(nextDisplayList++);
@@ -5827,7 +5903,6 @@ void Message_Draw(PlayState* play) {
     POLY_OPA_DISP = nextDisplayList;
 
     CLOSE_DISPS(gfxCtx);
-    MmUiDraw_End(gfxCtx, uiDraw);
 }
 
 s16 sTextboxXPositions[TEXTBOX_TYPE_MAX] = {
@@ -5917,6 +5992,76 @@ s16 D_801D0464[] = {
     0x1B92,
     0x1B8E,
 };
+
+static void Message_UpdateSceneTitleCard(PlayState* play) {
+    MessageContext* msgCtx = &play->msgCtx;
+    switch (msgCtx->msgMode) {
+        case MSGMODE_SCENE_TITLE_CARD_FADE_IN_BACKGROUND:
+            if (OotLocationTitle_Update(play))
+                break;
+            msgCtx->textboxColorAlphaCurrent += XREG(73);
+            if (msgCtx->textboxColorAlphaCurrent >= 255) {
+                msgCtx->textboxColorAlphaCurrent = 255;
+                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_FADE_IN_TEXT;
+            }
+            break;
+
+        case MSGMODE_SCENE_TITLE_CARD_FADE_IN_TEXT:
+            if (OotLocationTitle_Update(play))
+                break;
+            msgCtx->textColorAlpha += XREG(73);
+            if (msgCtx->textColorAlpha >= 255) {
+                msgCtx->textColorAlpha = 255;
+                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_DISPLAYING;
+            }
+            break;
+
+        case MSGMODE_SCENE_TITLE_CARD_DISPLAYING:
+            if (OotLocationTitle_Update(play))
+                break;
+            msgCtx->stateTimer--;
+            if (msgCtx->stateTimer == 0) {
+                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_FADE_OUT_TEXT;
+            }
+            break;
+
+        case MSGMODE_SCENE_TITLE_CARD_FADE_OUT_TEXT:
+            if (OotLocationTitle_Update(play))
+                break;
+            msgCtx->textColorAlpha -= XREG(70);
+            if (msgCtx->textColorAlpha <= 0) {
+                msgCtx->textColorAlpha = 0;
+                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_FADE_OUT_BACKGROUND;
+            }
+            break;
+
+        case MSGMODE_SCENE_TITLE_CARD_FADE_OUT_BACKGROUND:
+            if (OotLocationTitle_Update(play))
+                break;
+            msgCtx->textboxColorAlphaCurrent -= XREG(70);
+            if (msgCtx->textboxColorAlphaCurrent <= 0) {
+                if ((msgCtx->currentTextId >= 0x1BB2) && (msgCtx->currentTextId <= 0x1BB6) &&
+                    (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) {
+                    Message_StartTextbox(play, 0x5E6, NULL);
+                    Interface_SetHudVisibility(HUD_VISIBILITY_NONE_ALT);
+                } else {
+                    //! FAKE: debug?
+                    if (msgCtx->currentTextId >= 0x100) {
+                        if (msgCtx && msgCtx && msgCtx) {}
+                    }
+                    msgCtx->textboxColorAlphaCurrent = 0;
+                    msgCtx->msgLength = 0;
+                    msgCtx->msgMode = MSGMODE_NONE;
+                    msgCtx->currentTextId = 0;
+                    msgCtx->stateTimer = 0;
+                }
+            }
+            break;
+
+        default:
+            break;
+    }
+}
 
 void Message_Update(PlayState* play) {
     static u8 D_801D0468 = 0;
@@ -6016,6 +6161,16 @@ void Message_Update(PlayState* play) {
         }
     } else {
         msgCtx->stickYRepeatState = 0;
+    }
+
+    if (Message_HasPassiveLocationTitle(play)) {
+        Message_LoadPassiveLocationTitle(play);
+        Message_UpdateSceneTitleCard(play);
+        Message_StorePassiveLocationTitle(play);
+    } else if (sPassiveLocationTitle.owner == play) {
+        // Ocarina and other directly opened messages can bypass OpenText.
+        sPassiveLocationTitle.owner = NULL;
+        OotLocationTitle_Reset();
     }
 
     if (msgCtx->msgLength == 0) {
@@ -6606,65 +6761,11 @@ void Message_Update(PlayState* play) {
             break;
 
         case MSGMODE_SCENE_TITLE_CARD_FADE_IN_BACKGROUND:
-            if (OotLocationTitle_Update(play))
-                break;
-            msgCtx->textboxColorAlphaCurrent += XREG(73);
-            if (msgCtx->textboxColorAlphaCurrent >= 255) {
-                msgCtx->textboxColorAlphaCurrent = 255;
-                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_FADE_IN_TEXT;
-            }
-            break;
-
         case MSGMODE_SCENE_TITLE_CARD_FADE_IN_TEXT:
-            if (OotLocationTitle_Update(play))
-                break;
-            msgCtx->textColorAlpha += XREG(73);
-            if (msgCtx->textColorAlpha >= 255) {
-                msgCtx->textColorAlpha = 255;
-                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_DISPLAYING;
-            }
-            break;
-
         case MSGMODE_SCENE_TITLE_CARD_DISPLAYING:
-            if (OotLocationTitle_Update(play))
-                break;
-            msgCtx->stateTimer--;
-            if (msgCtx->stateTimer == 0) {
-                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_FADE_OUT_TEXT;
-            }
-            break;
-
         case MSGMODE_SCENE_TITLE_CARD_FADE_OUT_TEXT:
-            if (OotLocationTitle_Update(play))
-                break;
-            msgCtx->textColorAlpha -= XREG(70);
-            if (msgCtx->textColorAlpha <= 0) {
-                msgCtx->textColorAlpha = 0;
-                msgCtx->msgMode = MSGMODE_SCENE_TITLE_CARD_FADE_OUT_BACKGROUND;
-            }
-            break;
-
         case MSGMODE_SCENE_TITLE_CARD_FADE_OUT_BACKGROUND:
-            if (OotLocationTitle_Update(play))
-                break;
-            msgCtx->textboxColorAlphaCurrent -= XREG(70);
-            if (msgCtx->textboxColorAlphaCurrent <= 0) {
-                if ((msgCtx->currentTextId >= 0x1BB2) && (msgCtx->currentTextId <= 0x1BB6) &&
-                    (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) {
-                    Message_StartTextbox(play, 0x5E6, NULL);
-                    Interface_SetHudVisibility(HUD_VISIBILITY_NONE_ALT);
-                } else {
-                    //! FAKE: debug?
-                    if (msgCtx->currentTextId >= 0x100) {
-                        if (msgCtx && msgCtx && msgCtx) {}
-                    }
-                    msgCtx->textboxColorAlphaCurrent = 0;
-                    msgCtx->msgLength = 0;
-                    msgCtx->msgMode = MSGMODE_NONE;
-                    msgCtx->currentTextId = 0;
-                    msgCtx->stateTimer = 0;
-                }
-            }
+            Message_UpdateSceneTitleCard(play);
             break;
 
         case MSGMODE_NEW_CYCLE_0:
@@ -6758,6 +6859,7 @@ void Message_SetTables(PlayState* play) {
 }
 
 void Message_Init(PlayState* play) {
+    sPassiveLocationTitle.owner = NULL;
     OotLocationTitle_Reset();
     Font* font;
     MessageContext* msgCtx = &play->msgCtx;

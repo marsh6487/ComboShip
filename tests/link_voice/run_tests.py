@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='link-native-voices-') as tmp:
     adult=(ROOT/'mm/mods/items/logic/adult_link_render.cpp').read_text()
     (tmp/'age_state.inc').write_text(function(save,'Nei_Save')+function(adult[adult.index('extern "C" s32 AdultLink_IsActive'):],'AdultLink_IsActive'))
     forms=(ROOT/'mm/mods/forms/custom_forms.cpp').read_text()
-    (tmp/'form_voice.inc').write_text(function(forms[forms.index('extern "C" u8 CustomForms_VoiceOverride'):],'CustomForms_VoiceOverride'))
+    (tmp/'form_voice.inc').write_text(function(forms,'CustomForms_GameplayForm')+function(forms[forms.index('extern "C" u8 CustomForms_VoiceOverride'):],'CustomForms_VoiceOverride'))
     actor=(ROOT/'mm/src/code/z_actor.c').read_text()
     (tmp/'player_sfx.inc').write_text(function(actor,'Player_PlaySfx'))
     interactor=(ROOT/'mm/2s2h/GameInteractor/GameInteractor.cpp').read_text()

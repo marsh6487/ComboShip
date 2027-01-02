@@ -7,11 +7,13 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from run_tests import PREFIX,flags,function,claim_definition
 EXTRA=r'''
 #include "mods/spiritual_stones/spiritual_stones.h"
-static bool hasStone=true;
+#include "mods/nei_save.h"
+static void SetStoneOwnership(bool value) {
+    Nei_Save()->ootQuestItems = value ? (7u << OOT_QUEST_KOKIRI_EMERALD) : 0u;
+}
 static int sOotQuestCursorPoint=0x12,sPendingWarpStone=-1;
 static s16 sHoldFrames[SPIRITUAL_STONE_COUNT];
 static int summoned=-1,prompted=-1;
-static bool OotQuest_Has(s16){return hasStone;}
 void Interface_Dpad_LoadItemIcon(PlayState* play,u8 btn){Interface_Dpad_LoadItemIconImpl(play,btn);}
 static bool StonesEnabled(){return true;}
 static auto& State(){return gSaveContext.save.shipSaveInfo.spiritualStones;}
@@ -56,21 +58,36 @@ int main(int argc,char**argv){
   altQuestEnabled = false;
   assert(OotQuest_Tex(questIcon) == questIcon);
 
+  // Exercise the real ownership helper, including each independent quest bit.
+  for (unsigned mask = 0; mask < 8; ++mask) {
+   Reset();
+   Nei_Save()->ootQuestItems = mask << OOT_QUEST_KOKIRI_EMERALD;
+   for (int stone = 0; stone < SPIRITUAL_STONE_COUNT; ++stone) {
+    SpiritualStone_TogglePassive(stone);
+    assert(State().passive[stone] == bool(mask & (1u << stone)));
+   }
+   SpiritualStone_TogglePassive(-1);
+   SpiritualStone_TogglePassive(SPIRITUAL_STONE_COUNT);
+   for (int stone = 0; stone < SPIRITUAL_STONE_COUNT; ++stone) {
+    assert(State().passive[stone] == bool(mask & (1u << stone)));
+   }
+  }
   Reset();
+  SetStoneOwnership(true);
   play.state.input[0].press.button = BTN_A;
   sOotQuestCursorPoint = 0x12;
   assert(!State().passive[SPIRITUAL_STONE_KOKIRI]);
   StoneSelect(&play, &play.state.input[0]);
   assert(State().passive[SPIRITUAL_STONE_KOKIRI]);
-  hasStone = false;
+  SetStoneOwnership(false);
   StoneSelect(&play, &play.state.input[0]);
   assert(State().passive[SPIRITUAL_STONE_KOKIRI]);
-  hasStone = true;
+  SetStoneOwnership(true);
   StoneSelect(&play, &play.state.input[0]);
   assert(!State().passive[SPIRITUAL_STONE_KOKIRI]);
  }
  for(int stone=0;stone<3;++stone)for(int b=0;b<7;++b){
-  Reset();play={};pacci=riding=false;hasStone=true;memset(sHoldFrames,0,sizeof(sHoldFrames));
+  Reset();play={};pacci=riding=false;SetStoneOwnership(true);memset(sHoldFrames,0,sizeof(sHoldFrames));
   sPendingWarpStone=summoned=prompted=-1;sOotQuestCursorPoint=0x12+stone;
   if(!strcmp(argv[1],"assign")){
    // An existing unrelated C mapping and full payload must survive D assignment.
@@ -79,9 +96,9 @@ int main(int argc,char**argv){
    play.state.input[0].press.button=masks[b];StoneSelect(&play,&play.state.input[0]);
    assert((b<3?ExtButton_GetItem(0,b+1):ExtButton_GetDpadItem(0,b-3))==items[stone]&&"all spiritual stones equip directly onto every C/D direction");
    if(b>=3){assert(!memcmp(&bank,&gSaveContext.save.saveInfo.equips,sizeof(bank)));assert(!memcmp(&ext,&gSaveContext.save.shipSaveInfo.extButtons,sizeof(ext)));}
-   hasStone=false;Reset();hasStone=false;StoneSelect(&play,&play.state.input[0]);
+   SetStoneOwnership(false);Reset();SetStoneOwnership(false);StoneSelect(&play,&play.state.input[0]);
    assert(cIcons==0&&dIcons==0);
-   dpadEnabled=0;hasStone=true;play.state.input[0].press.button=BTN_DUP;StoneSelect(&play,&play.state.input[0]);assert(dIcons==0);
+   dpadEnabled=0;SetStoneOwnership(true);play.state.input[0].press.button=BTN_DUP;StoneSelect(&play,&play.state.input[0]);assert(dIcons==0);
   }else{
    if(b<3)ExtButton_SetItem(0,b+1,items[stone]);else ExtButton_SetDpadItem(0,b-3,items[stone]);
    for(auto& warp:State().warp)warp.entranceId=1;
@@ -114,6 +131,8 @@ def main():
  code=PREFIX+claim_definition(read)+EXTRA+'\n'+buttons[buttons.index('u16 ExtButton_GetItem'):buttons.rindex('} // extern')]
  if 'static const char* OotQuest_LocalTex(' in collect:
   code+='\n'+function(collect,'OotQuest_LocalTex')
+ code+='\n'+function(collect,'OotQuest_Has')
+ code+='\n'+function(stone,'StoneOwned')
  code+='\n'+function(collect,'OotQuest_Tex')+'\n'+function(stone,'SpiritualStone_TogglePassive')
  code+='\nvoid StoneSelect(PlayState* play,Input* input){s16 point=sOotQuestCursorPoint;\n'+collect[first:last]+'}\n'
  code+='\n'+function(stone,'StoneItemId')+'\n'+function(stone,'SpiritualStone_TickHold')+CHECKS

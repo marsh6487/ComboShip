@@ -30,6 +30,9 @@ extern "C" {
  * Call once during game initialization.
  */
 void PakLoader_Init(void);
+// Title-only exact-path adult seasonal preview. Mounts a matching discovered
+// private body without selecting it as the live player's model.
+u8 PakLoader_MountSeasonalPreview(const char* skeletonPath);
 
 /**
  * Check if a custom model is active and ready to draw.
@@ -44,12 +47,16 @@ u8 PakLoader_HasActiveModel(void);
  */
 void PakLoader_SwapSkeleton(Player* player);
 
+// Borrow the local draw rig without swapping the player's animation skeleton.
+void** PakLoader_GetDrawSkeleton(const Player* player);
+
 /* Actual selected o2r skeleton path for optional weighted player companions.
  * Raw PAK/ZOBJ models return NULL and retain ordinary rigid Flex rendering. */
 const char* PakLoader_GetSkinSkeletonPath(void** skeleton);
 
 /* Active private seasonal root, or NULL for the normal/forced/remote body. */
 const char* PakLoader_GetSeasonalSkeletonPath(void);
+const char* PakLoader_GetSeasonalAlias(const char* symbol);
 // Exact open-hand aliases from the active private Adult body, before equipment mix.
 Gfx* PakLoader_GetSeasonalOpenHand(u8 left);
 s32 PakLoader_GetOutfitSetCount(void);

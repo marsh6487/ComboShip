@@ -2950,6 +2950,27 @@ static ColChkVsFunc sACVsFuncs[4][4] = {
       CollisionCheck_AC_QuadVsQuad },
 };
 
+extern int Zephyr_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target);
+extern int Pyreborn_CollisionTargetAllowed(PlayState* play, Collider* at, Actor* target);
+extern int Nightstalker_CollisionOverlapAllowed(PlayState* play, Actor* left, Actor* right);
+
+// Both native cylinder tests use the same world-space XZ separation. Reject only
+// clear misses before eligibility queries. Keep a margin for sqrtf roundoff and
+// let the native tests resolve tangency, Y shifts and the actual contact data.
+static inline s32 CollisionCheck_CylindersApart(const Collider* a, const Collider* b) {
+    if (a->shape != COLSHAPE_CYLINDER || b->shape != COLSHAPE_CYLINDER) {
+        return false;
+    }
+    const Cylinder16* ca = &((const ColliderCylinder*)a)->dim;
+    const Cylinder16* cb = &((const ColliderCylinder*)b)->dim;
+    const f32 dx = ca->pos.x - cb->pos.x;
+    const f32 dz = ca->pos.z - cb->pos.z;
+    const f32 radii = ca->radius + cb->radius;
+
+    return SQ(dx) + SQ(dz) > SQ(radii) * 1.00001f + 0.01f;
+}
+
 /**
  * Iterates through all AC colliders, performing AC collisions with the AT collider.
  */
@@ -2966,11 +2987,23 @@ void CollisionCheck_AC(PlayState* play, CollisionCheckContext* colChkCtx, Collid
             if (colAC->actor != NULL && colAC->actor->update == NULL) {
                 continue;
             }
-            if (!Randomizer_SoulCanDamageActor(play, colAC->actor)) {
-                continue;
-            }
             if ((colAC->acFlags & colAT->atFlags & AC_TYPE_ALL) && (colAT != colAC)) {
                 if (!(colAT->atFlags & AT_SELF) && colAT->actor != NULL && colAC->actor == colAT->actor) {
+                    continue;
+                }
+                if (CollisionCheck_CylindersApart(colAT, colAC)) {
+                    continue;
+                }
+                if (!Randomizer_SoulCanDamageActor(play, colAC->actor)) {
+                    continue;
+                }
+                if (!Zephyr_CollisionTargetAllowed(play, colAT, colAC->actor)) {
+                    continue;
+                }
+                if (!Nightstalker_CollisionTargetAllowed(play, colAT, colAC->actor)) {
+                    continue;
+                }
+                if (!Pyreborn_CollisionTargetAllowed(play, colAT, colAC->actor)) {
                     continue;
                 }
                 sACVsFuncs[colAT->shape][colAC->shape](play, colChkCtx, colAT, colAC);
@@ -3263,6 +3296,12 @@ void CollisionCheck_OC(PlayState* play, CollisionCheckContext* colChkCtx) {
         for (right = left + 1; right < colChkCtx->colOC + colChkCtx->colOCCount; right++) {
             if (*right == NULL || CollisionCheck_SkipOC(*right) == 1 ||
                 CollisionCheck_Incompatible(*left, *right) == 1) {
+                continue;
+            }
+            if (CollisionCheck_CylindersApart(*left, *right)) {
+                continue;
+            }
+            if (!Nightstalker_CollisionOverlapAllowed(play, (*left)->actor, (*right)->actor)) {
                 continue;
             }
             vsFunc = sOCVsFuncs[(*left)->shape][(*right)->shape];

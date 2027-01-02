@@ -15,12 +15,15 @@ namespace Fast {
 struct PerFrameCB {
     uint32_t noise_frame;
     float noise_scale;
-    uint32_t padding[2]; // constant buffers must be multiples of 16 bytes in size
+    float shadow_eye_phase;
+    float medallion_seconds;
 };
+
+static_assert(sizeof(PerFrameCB) == 16, "PerFrameCB must match HLSL register packing");
 
 // SOH [Enhancement] Toon lighting: the per-object dominant light + frame-global ramp shape. Kept in
 // its own constant buffer (register b3) rather than PerFrameCB so that buffer stays purely frame-global;
-// this one is re-uploaded per toon draw. The padding keeps each float3 on a 16-byte boundary so the
+// upload only when the packed data changes. The padding keeps each float3 on a 16-byte boundary so the
 // layout matches the HLSL cbuffer packing rules. Total size 64 bytes (multiple of 16).
 struct PerToonCB {
     float toon_light_dir[3];
@@ -65,6 +68,9 @@ struct TextureData {
 };
 
 struct FramebufferDX11 {
+    // The two optional scaled decal modes are a function of render target height.
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> scaledDecal[2];
+    uint32_t decalHeight = 0;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> render_target_view;
     Microsoft::WRL::ComPtr<ID3D11DepthStencilView> depth_stencil_view;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> depth_stencil_srv;
@@ -84,6 +90,7 @@ struct ShaderProgramD3D11 {
     uint8_t numInputs;
     uint8_t numFloats;
     bool usedTextures[SHADER_MAX_TEXTURES];
+    bool medallion = false, medallionScene = false;
     bool opt_toon = false; // SOH [Enhancement] toon lighting variant
 };
 
@@ -113,6 +120,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
     void SetViewport(int x, int y, int width, int height) override;
     void SetScissor(int x, int y, int width, int height) override;
     void SetUseAlpha(bool useAlpha) override;
+    bool DrawFieldWater(const FieldWater::Batch& batch) override;
     void DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) override;
     bool SupportsIndexedTriangles() const override { return true; }
     void DrawIndexedTriangles(float vertices[], size_t floatCount, const uint16_t* indices,
@@ -152,6 +160,32 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
     D3D_FEATURE_LEVEL mFeatureLevel;
 
   private:
+    struct MedallionResources {
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> field, scene;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> color;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> wrap, clamp;
+        UINT width = 0, height = 0;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        int source = -1;
+        bool captured = false, initialized = false;
+    } mMedallion;
+    void BindMedallionTextures();
+    struct FieldWaterPass {
+        Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
+        Microsoft::WRL::ComPtr<ID3D11PixelShader> ps, fogPs, skyPs;
+        Microsoft::WRL::ComPtr<ID3D11InputLayout> layout;
+        Microsoft::WRL::ComPtr<ID3D11Buffer> vb, cb;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> scene, waves, fogGrid, ice, sky;
+        std::shared_ptr<const FieldWater::IceLayers> loadedIce, loadedSky;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> color, fogTexture;
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilView> sourceDepth, readDepth;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> border, wrap;
+        Microsoft::WRL::ComPtr<ID3D11BlendState> alpha;
+        Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth, noDepth;
+        UINT width = 0, height = 0;
+        DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        bool msaa = false, failed = false, fogFailed = false, skyFailed = false;
+    } mFieldWaterPass;
     void InitializeTriangleIndexBuffer();
     void SubmitIndexedTriangles(const uint16_t* indices, size_t indexCount);
     void DrawTrianglesInternal(float vertices[], size_t floatCount, size_t triangleCount, const uint16_t* indices);
@@ -181,7 +215,18 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
 
     uint32_t mMsaaNumQualityLevels[D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT];
 
-    Microsoft::WRL::ComPtr<ID3D11RasterizerState> mRasterizerState;
+    enum RasterPreset { Solid, Decal, CullFront, CullBack, Wire, Field, FieldMSAA, RasterCount };
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> mRasterizerStates[RasterCount];
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> mBoundRasterizer;
+    int mDecalMode = 0;
+    void InitRasterizers();
+    void PrepareScaledDecals(FramebufferDX11& fb, uint32_t height);
+    // Filter (point/linear) and the resolved U/V wrap, mirror or clamp modes.
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> mSamplerPool[2][3][3];
+    bool mSamplerBound[SHADER_MAX_TEXTURES] = {};
+    bool mMedallionSamplersBound = false;
+    bool mToonUploaded = false;
+    bool mTextureInfoUploaded = false;
     // Cache includes depth test/write, decal compare and the stencil mode.
     Microsoft::WRL::ComPtr<ID3D11DepthStencilState> mDepthStencilStates[64];
     int mLastStencilMode = -1;
@@ -206,7 +251,7 @@ class GfxRenderingAPIDX11 final : public GfxRenderingAPI {
 #endif
 
     PerFrameCB mPerFrameCbData;
-    PerDrawCB mPerDrawCbData;
+    PerDrawCB mPerDrawCbData{};
     PerPrimDepthCB mPerPrimDepthCbData;
     PerToonCB mPerToonCbData{};
 
@@ -247,3 +292,4 @@ std::string gfx_direct3d_common_build_shader(size_t& numFloats, const CCFeatures
 } // namespace Fast
 #endif
 #endif
+

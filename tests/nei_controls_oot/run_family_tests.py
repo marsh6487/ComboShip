@@ -37,6 +37,13 @@ CustomItemState gCustomItemState{};
 static int dpad=1,claimed,dispatchCalls,maskCalls,summons,prompts;
 static int formUses;
 static s16 sWornRemains=ITEM_NONE;
+static bool ownsTwinmold=true;
+bool RemainsEnabled() {return true;}
+bool RemainsOwned(s32 slot) {return slot==3 && ownsTwinmold;}
+bool BanjoMask_IsEquipped(const PlayState*,const Player*) {return false;}
+extern "C" u8 Sm64Mario_IsActive() {return 0;}
+extern "C" u8 TransformMasks_IsTransformedAny() {return 0;}
+extern "C" u8 Cane_UltrahandOwnsInput(PlayState*) {return 0;}
 bool DpadEquipsEnabled() {return dpad;}
 void BossRemains_StopOdolwaSfx() {}
 extern "C" void Player_PlaySfx(Actor*,u16) {}
@@ -68,7 +75,7 @@ for name in ("StoneBoundCButtonSlot","ButtonMaskForSlot","StoneBoundButtonMask")
 production+="\n"+function(stones,"SpiritualStone_TickHold")
 production+="\n"+"\n".join(re.findall(r"^#define SHADOW_EXCHANGE_[^\n]*",sw97,re.M))+"\n"+function(sw97,"Sw97_TickShadowExchange")
 production+="\nstatic void PikaItems(PlayState* play,Player* player) {\n"+pika+"\nadvance_anim: return;\n}\n"
-production+="\n"+function(remains,"BossRemains_ItemIndex")+"\nstatic void RemainsInput(PlayState* play,Player* player) {\n"+reader
+production+="\n"+function(remains,"BossRemains_ItemIndex")+"\n"+function(remains,"Twinmold_CanWear")+"\nstatic void RemainsInput(PlayState* play,Player* player) {\n"+reader
 checks=r'''
 static const u16 masks[8]={BTN_B,BTN_CLEFT,BTN_CDOWN,BTN_CRIGHT,BTN_DUP,BTN_DDOWN,BTN_DLEFT,BTN_DRIGHT};
 static void reset() {
@@ -79,6 +86,7 @@ static void reset() {
 int main(int argc,char** argv) {
  PlayState play{};Player player{};
  if(argc>1 && !strcmp(argv[1],"remains")) {
+  play.actorCtx.actorLists[ACTORCAT_PLAYER].head=&player.actor;
   for(u16 item: {u16(ITEM_MM_REMAINS_ODOLWA),u16(ITEM_MM_REMAINS_GOHT),u16(ITEM_MM_REMAINS_GYORG),u16(ITEM_MM_REMAINS_TWINMOLD)})for(int button=1;button<8;button++) {
    reset();sWornRemains=ITEM_NONE;gSaveContext.equips.buttonItems[button]=item;play.state.input[0].press.button=masks[button];
    RemainsInput(&play,&player);assert(sWornRemains==item);
@@ -87,6 +95,11 @@ int main(int argc,char** argv) {
    claimed=0;gSaveContext.buttonStatus[button<4?button:button+1]=BTN_DISABLED;
    RemainsInput(&play,&player);assert(sWornRemains==ITEM_NONE && "disabled gameplay button toggles boss remains");
   }
+  reset();sWornRemains=ITEM_NONE;ownsTwinmold=false;
+  gSaveContext.equips.buttonItems[1]=ITEM_MM_REMAINS_TWINMOLD;
+  play.state.input[0].press.button=BTN_CLEFT;
+  RemainsInput(&play,&player);assert(sWornRemains==ITEM_NONE && "Twinmold must be owned");
+  ownsTwinmold=true;
   puts("PASS OoT boss remains: four wear toggles across seven buttons, claimed D-pad and gameplay statuses");return 0;
  }
  if(argc>1 && !strcmp(argv[1],"pika")) {

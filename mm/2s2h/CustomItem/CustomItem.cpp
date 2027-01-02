@@ -3,6 +3,8 @@
 #include "2s2h/CustomMessage/CustomMessage.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "mods/items/logic/adult_link_render.h"
+#include "mods/pak_loader/pak_loader.h"
+#include "../../../combo/actors/DinPickup.h"
 
 extern "C" {
 #include "z64actor.h"
@@ -263,6 +265,14 @@ void CustomItem00_Update(Actor* actor, PlayState* play) {
                         (leftHand->z + rightHand->z) * 0.5f + 3.3f * Math_CosS(player->actor.shape.rot.y);
                 } else {
                     actor->world.pos.y += height;
+                }
+                if (GET_PLAYER_FORM == PLAYER_FORM_HUMAN && (player->stateFlags1 & PLAYER_STATE1_400) &&
+                    DinPresentation_Seasonal(PakLoader_GetSeasonalSkeletonPath())) {
+                    const float lift = actor->shape.yOffset * actor->scale.y;
+                    const auto fit = DinPickup_Fit(&play->viewProjectionMtxF, actor->world.pos.x,
+                                                   actor->world.pos.y + lift, actor->world.pos.z);
+                    Actor_SetScale(actor, actor->scale.y * fit.scale);
+                    actor->world.pos.y += lift - actor->shape.yOffset * actor->scale.y - fit.lower;
                 }
             }
 

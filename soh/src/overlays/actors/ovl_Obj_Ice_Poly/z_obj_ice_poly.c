@@ -5,6 +5,7 @@
  */
 
 #include "z_obj_ice_poly.h"
+#include "render/FieldSurfaceHost.h"
 #include "objects/gameplay_keep/gameplay_keep.h"
 
 #define FLAGS ACTOR_FLAG_UPDATE_CULLING_DISABLED
@@ -203,7 +204,13 @@ void ObjIcePoly_Draw(Actor* thisx, PlayState* play) {
                Gfx_TwoTexScrollEx(play->state.gfxCtx, 0, 0, play->gameplayFrames % 0x100, 0x20, 0x10, 1, 0,
                                   (play->gameplayFrames * 2) % 0x100, 0x40, 0x20, 0, 1, 0, 2));
     gDPSetEnvColor(POLY_XLU_DISP++, 0, 50, 100, this->alpha);
+    Gfx** cursor = &POLY_XLU_DISP;
+    const int iceMaterial =
+        FieldSurface_BeginActor(cursor, FIELD_SURFACE_ICE,
+                                play->envCtx.lightSettings.ambientColor[1] + play->envCtx.lightSettings.light1Color[1],
+                                play->gameplayFrames, play->pauseCtx.state || play->pauseCtx.debugState);
     gSPDisplayList(POLY_XLU_DISP++, gEffIceFragment3DL);
+    FieldSurface_EndActor(cursor, iceMaterial);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }

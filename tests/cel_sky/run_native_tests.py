@@ -12,7 +12,7 @@ sys.path.insert(0,str(ROOT/'scripts/diagnostics'))
 from run_time_pedestal_tests import block_from
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--sanitize',action='store_true')
-parser.add_argument('--case',choices=('native_actor','native_sky','native_fairy','native_light','native_teardown'))
+parser.add_argument('--case',choices=('native_actor','native_sky','native_mm_sky','native_fairy','native_light','native_teardown'))
 args=parser.parse_args()
 source=(ROOT/'soh/src/code/z_actor.c').read_text()
 actor=block_from(source,source.index('void Actor_DrawAll('))
@@ -29,6 +29,11 @@ skin=(ROOT/'soh/expansions/ssbb/ssbb_skin.c').read_text()
 skin_cleanup=block_from(skin,skin.index('void SSBBSkin_Destroy('))
 play=block_from(play,play.index('void Play_Draw('))
 sky=play[play.index('        if ((HREG(80) != 10) || (HREG(83) != 0))'):play.index('        FrameTiming_EndNamedSpan("play_draw", "sun_moon", drawPhase);')]
+mm_play=(ROOT/'mm/src/code/z_play.c').read_text()
+mm_sky_start=mm_play.index('if (CVarGetInteger(FIELD_SKY_CVAR, 0)')
+mm_sky=block_from(mm_play,mm_sky_start)
+mm_sky=re.sub(r'\bthis\b','play',mm_sky)
+
 fairy=(ROOT/'soh/src/overlays/actors/ovl_En_Elf/z_en_elf.c').read_text()
 fairy_lights=block_from(fairy,fairy.index('void EnElf_UpdateLights('))
 fairy_lights=re.sub(r'\bthis\b','self',fairy_lights)
@@ -39,7 +44,7 @@ setter=block_from(lights,lights.index('void Lights_PointSetColorAndRadius('))
 flags=['-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-omit-frame-pointer','-fno-pie','-no-pie'] if args.sanitize else []
 with tempfile.TemporaryDirectory(prefix='cel-native-') as temporary:
  build=Path(temporary)
- for name,marker,production in [('native_actor','NATIVE_ACTOR_DRAW_ALL',actor),('native_sky','NATIVE_SKY_PHASE',sky),('native_fairy','NATIVE_FAIRY_LIGHTS',fairy_lights),('native_light','NATIVE_LIGHT_SETTER',setter),('native_teardown','NATIVE_TEARDOWN_PHASE',teardown)]:
+ for name,marker,production in [('native_actor','NATIVE_ACTOR_DRAW_ALL',actor),('native_sky','NATIVE_SKY_PHASE',sky),('native_mm_sky','NATIVE_MM_SKY_PHASE',mm_sky),('native_fairy','NATIVE_FAIRY_LIGHTS',fairy_lights),('native_light','NATIVE_LIGHT_SETTER',setter),('native_teardown','NATIVE_TEARDOWN_PHASE',teardown)]:
   if args.case and args.case!=name: continue
   cpp=build/(name+'.cpp')
   cpp.write_text((ROOT/'tests/cel_sky'/(name+'_test.cpp')).read_text().replace('/* '+marker+' */',production).replace('/* NATIVE_FAIRY_UPDATE */',fairy_update).replace('/* PRODUCTION_UI_DRAW_SCOPE */',ui_scope).replace('/* NATIVE_WOLF_CLEANUP */',skin_cleanup+'\n'+wolf_cleanup))

@@ -99,7 +99,10 @@ enum {
 static Player player;
 static PlayState play;
 static PlayState* gPlayState = &play;
+static u8 Cane_UltrahandOwnsInput(PlayState*) { return 0; }
 static Input* sControlInput = &play.state.input[0];
+static u8 sMedallionExplicitItemUse;
+static int FormChoice_Request(PlayState*, Player*, s32) { return 0; }
 static bool sDekuBubbleActive, sZoraBoomerangActive, sUseHeldItem, sHeldItemButtonIsHeldDown;
 static bool blocksSword, riding, transformed = true, muted, worldHit;
 static int surfaceBg = BGCHECK_SCENE, stonePops, genericPops, atSubmits, upperStarts, fires;

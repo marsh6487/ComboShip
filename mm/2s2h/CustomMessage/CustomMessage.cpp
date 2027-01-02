@@ -1,5 +1,6 @@
 
 #include "CustomMessage.h"
+#include "combo/gameplay/medallion/FormChoice.h"
 #include "ComboCapeReceiptChoice.h"
 #include "sword_element_message.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
@@ -218,6 +219,18 @@ void CustomMessage::LoadCustomMessageIntoFont(CustomMessage::Entry entry) {
 }
 
 void CustomMessage::RegisterHooks() {
+    GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnOpenText>(
+        FORM_CHOICE_TEXT_ID, [](u16*, bool* fromTable) {
+            const int kind = FormChoice_CurrentKind();
+            if (!kind)
+                return;
+            CustomMessage::Entry entry;
+            entry.msg = std::string(FormChoice_Title(kind)) + "\002\021\302" + FormChoice_FullLabel(kind) + "\021" +
+                        (FormChoice_RemovesAppearance() ? "Remove its appearance" : FormChoice_AppearanceLabel(kind));
+            CustomMessage::LoadCustomMessageIntoFont(entry);
+            *fromTable = false;
+        });
+
     GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnOpenText>(
         CUSTOM_MESSAGE_ID, [](u16* textId, bool* loadFromMessageTable) {
             *loadFromMessageTable = false;
