@@ -71,6 +71,37 @@ int main() {
   assert(pool.params.wetness[3] == 1.f && pool.count == 1);
   assert(pool.IsSurface(Vertex{-100, 0, 1200}, Vertex{-150, 0, 1300},
                         Vertex{-200, 0, 1200}, false, true, ""));
+  // Exact native road/swamp tiles, including edges beyond swim bounds.
+  for (auto name : {"Z2_20SICHITAI/Z2_20SICHITAI_room_00Tex_01CB88",
+                    "Z2_20SICHITAI/Z2_20SICHITAITex_00F360",
+                    "Z2_20SICHITAI/Z2_20SICHITAI_room_02Tex_00DCE0",
+                    "Z2_20SICHITAI2/Z2_20SICHITAI2Tex_00D8F0",
+                    "Z2_24KEMONOMITI/Z2_24KEMONOMITITex_002730"}) {
+    const std::string material = std::string("@mm:alt/scenes/nonmq/") + name;
+    const float y = material.find("24KEMONOMITI") == material.npos ? 0.f : -190.f;
+    const Vertex a{10000, y, 10000}, b{10200, y, 10000}, d{10000, y, 10200};
+    pool.Begin(0, 0, 0.f);
+    pool.Policy(FIELD_ROOM_SWAMP);
+    assert(pool.Material(a, b, d, false, true, material, false) == 0.f);
+    assert(pool.Material(a, b, d, false, true, "redirected_hd_texture", false,
+                         Fast::FieldWater::RegionalPoolCode(material)) == 0.f);
+    assert(pool.Material(a, b, d, false, true, material, true) == -1.f);
+    assert(pool.Material(a, b, d, false, true, "scenes/nonmq/Z2_20SICHITAI/grass", false) == -1.f);
+    pool.Policy(FIELD_ROOM_SWAMP | FIELD_ROOM_DRY);
+    assert(pool.Material(a, b, d, false, true, material, false) == -2.f);
+    assert(pool.Material(a, b, Vertex{10000,y+100,10200}, false,true,material,false) == -1.f);
+    pool.Begin(FIELD_SURFACE_ICE, 0, 0.f);
+    pool.Policy(FIELD_ROOM_SWAMP);
+    assert(pool.Material(a,b,d,false,true,material,false) == 4.f);
+  }
+  pool.Begin(FIELD_SURFACE_ACTOR, 0, 0.f);
+  pool.ActorStyle(FIELD_WATER_POISON | FIELD_WATER_NATIVE_DEPTH);
+  assert(pool.params.wetness[3] == 1.f && pool.nativeDepthOverlay);
+  pool.vertices.push_back({});
+  assert(pool.OverlayMode());
+  pool.Begin(FIELD_SURFACE_ACTOR, 0, 0.f);
+  assert(!pool.nativeDepthOverlay && pool.params.wetness[3] == 0.f);
+  std::puts("PASS native swamp/road materials, dry omission and Woodfall actor styles");
   pool.Begin(0, 0, 0.f);
   assert(pool.params.wetness[3] == 0.f && !pool.count);
   pool.Bounds(10, 0, 0);

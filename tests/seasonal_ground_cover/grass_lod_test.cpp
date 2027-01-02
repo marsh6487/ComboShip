@@ -509,6 +509,25 @@ int main() {
     CoverRollbackTest();
     CoverContextTest();
     KokiriRoadTest();
+    for (const char* name : {"scene_texture_06/scene_texture_06_Tex_001C60",
+                             "scene_texture_06/scene_texture_06_Tex_002460",
+                             "scene_texture_06/scene_texture_06_Tex_004460",
+                             "scene_texture_06/scene_texture_06_Tex_004C60",
+                             "scene_texture_08/scene_texture_08_Tex_001000",
+                             "scene_texture_08/scene_texture_08_Tex_004800"}) {
+        const auto path = std::string("misc/") + name;
+        assert(IsGround(path, true) && IsGround("__OTR__@mm:alt/" + path, true));
+        assert(!IsGround(path, false) && !IsGroundCover(path, true));
+    }
+    assert(MMSharedCanopyTile("__OTR__@mm:alt/misc/scene_texture_06/scene_texture_06_Tex_002460"));
+    assert(!MMSharedCanopyTile("misc/scene_texture_06/scene_texture_06_Tex_004460"));
+    struct WorldVertex { float wx, wy, wz; };
+    const WorldVertex a{0,0,0}, b{0,0,10}, c{10,0,0};
+    assert(UpwardGround(a,b,c) && !UpwardGround(a,c,b));
+    for (const char* suffix : {"000000", "000800", "003000", "003400", "004000"}) {
+        const auto path = std::string("misc/scene_texture_08/scene_texture_08_Tex_") + suffix;
+        assert(!IsGround(path, true) && IsGroundCover(path, true));
+    }
     assert(IsGroundCover("scenes/shared/spot00_scene/stone_paver",false));
     assert(IsGroundCover("@mm:scenes/nonmq/Z2_F01/Z2_F01Tex_ABCDEFG",true));
     assert(!IsGroundCover("@oot:scenes/shared/spot00_scene/s00_yuka_04_85D00",false));

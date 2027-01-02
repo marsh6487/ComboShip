@@ -367,14 +367,18 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
         return false;
     const int season = MMWeather_SeasonForPlay(play);
     const bool cold = season == SEASON_WINTER;
-    const bool frozen = (cold || (capture & FIELD_CAPTURE_ENVIRONMENT)) && MMWeather_IsWinterWater(play);
     const int scene = play->sceneId;
-    const bool wooded = scene == SCENE_LOST_WOODS || scene == SCENE_24KEMONOMITI || scene == SCENE_26SARUNOMORI;
+    const bool swamp = scene == SCENE_20SICHITAI || scene == SCENE_20SICHITAI2;
+    const bool dry = MMFieldWater_IsSummerDry(play);
+    const bool frozen = !dry && scene != SCENE_20SICHITAI && scene != SCENE_21MITURINMAE &&
+                        (cold || (capture & FIELD_CAPTURE_ENVIRONMENT)) && MMWeather_IsWinterWater(play);
+    const bool wooded =
+        swamp || scene == SCENE_LOST_WOODS || scene == SCENE_24KEMONOMITI || scene == SCENE_26SARUNOMORI;
     const bool hot = scene == SCENE_00KEIKOKU || scene == SCENE_IKANA || scene == SCENE_IKANAMAE;
     const bool exterior = EligibleForContext(play, 0);
     const u16 weather = FieldEnvironmentHost_Weather(capture, exterior, MmStormLight(play));
-    FieldEnvironmentPacket env = FieldEnvironmentHost_Packet(capture, gSaveContext.save.time, season, exterior, wooded,
-                                                             hot, !frozen && scene != SCENE_20SICHITAI);
+    FieldEnvironmentPacket env =
+        FieldEnvironmentHost_Packet(capture, gSaveContext.save.time, season, exterior, wooded, hot, !frozen && !dry);
     // The renderer can fill empty lamp slots at the Mayor's courtyard without
     // displacing any native point lights or changing actor-owned lighting.
     if (scene == SCENE_TOWN && (env.flags & 1u))
@@ -411,7 +415,7 @@ int MMDynamicFog_Begin(PlayState* play, Gfx** cursor) {
 
     // Water is an independent receiver even when the dynamic water option is off.
     const CollisionHeader* header = play->colCtx.colHeader;
-    if (header && header->waterBoxes) {
+    if (!dry && header && header->waterBoxes) {
         unsigned count = 0;
         for (int i = 0; i < header->numWaterBoxes && count < 32; ++i) {
             const WaterBox* box = &header->waterBoxes[i];

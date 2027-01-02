@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "2s2h/BenPort.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #ifdef COMBO_BUILD
@@ -4460,7 +4461,7 @@ s32 WaterBox_GetSurfaceImpl(PlayState* play, CollisionContext* colCtx, f32 x, f3
     *bgId = BGCHECK_SCENE;
     colHeader = colCtx->colHeader;
 
-    if ((colHeader->numWaterBoxes != 0) && (colHeader->waterBoxes != NULL)) {
+    if (!MMFieldWater_IsSummerDry(play) && (colHeader->numWaterBoxes != 0) && (colHeader->waterBoxes != NULL)) {
         for (curWaterBox = colHeader->waterBoxes; curWaterBox < colHeader->waterBoxes + colHeader->numWaterBoxes;
              curWaterBox++) {
             room = 0x3F & (curWaterBox->properties >> 13);
@@ -4543,7 +4544,7 @@ s32 WaterBox_GetSurface2(PlayState* play, CollisionContext* colCtx, Vec3f* pos, 
         return -1;
     }
 
-    for (i = 0; i < colHeader->numWaterBoxes; i++) {
+    for (i = 0; !MMFieldWater_IsSummerDry(play) && i < colHeader->numWaterBoxes; i++) {
         waterBox = &colHeader->waterBoxes[i];
 
         room = WATERBOX_ROOM(waterBox->properties);

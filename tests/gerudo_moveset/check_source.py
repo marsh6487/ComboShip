@@ -42,3 +42,16 @@ for hostpath in ("mm/mods/forms/form_gerudo.cpp", "soh/mods/transformation_masks
     assert "POC14/CombatRun" in source and "POC14/CombatSprint" in source
     assert "armedData" in source and "GerudoPoc14_ComposeRun" in source
 print("PASS separate native dual-sword carry and free-run routing")
+
+pak=read("soh/mods/pak_loader/pak_loader.cpp")
+assert 'forced && std::strcmp(forced, "gerudo") == 0' in pak
+for signature in ('static inline s32 sGetActiveIndex(void) {',
+                  'extern "C" u8 PakLoader_HasActiveModel(void) {',
+                  'extern "C" Gfx* PakLoader_GetEquipDL(Player* player, s32 limbIndex) {',
+                  'extern "C" void* PakLoader_GetEyeTexture(s32 eyeIndex) {',
+                  'extern "C" void* PakLoader_GetMouthTexture(s32 mouthIndex) {'):
+    start=pak.index(signature)
+    assert "GerudoOwnsLocalBody()" in pak[start:pak.index("}",start)]
+assert "GerudoPoc14Priority::Preserve" in read("libultraship/src/ship/resource/archive/ArchiveManager.cpp")
+assert 'GerudoPoc14Constrained(spring)' in read("combo/actors/PlayerFlexSkinBridge.inc")
+print("PASS connected Gerudo resource precedence and exclusive local body/face/hand selection")

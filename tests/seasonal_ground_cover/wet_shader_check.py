@@ -1045,6 +1045,9 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
             else (0x1908,0x8058,0x1401,C.cast(C.c_char_p(waves),P),256,256) if i==2
             else (0x1908,0x8814,0x1406,terrain.ctypes.data,128,128))
         g("TexImage2D",None,U,I,I,I,I,I,U,U,P)(0x0DE1,0,inner,tw,th,0,fmt,ty,data)
+        if i==2:
+            g("GenerateMipmap",None,U)(0x0DE1)
+            g("TexParameteri",None,U,U,I)(0x0DE1,0x2801,0x2703)
     g("UseProgram",None,U)(prog)
     for i,name in enumerate((b"sceneTex",b"depthTex",b"waveTex",b"fogTex")):
         g("Uniform1i",None,I,I)(g("GetUniformLocation",I,U,S)(prog,name),i)

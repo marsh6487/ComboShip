@@ -23,7 +23,56 @@ static float MaxWake(const Capture& c) {
     return wake;
 }
 
+
+// Project using the actual native column convention, including aspect and
+// D3D depth packing, then undo with the exact constants consumed by HLSL.
+static void CheckDXReconstruction() {
+    constexpr float sx=1.55f, sy=1.73f, aspect=.81f, A=1.002002f, B=-.2002002f;
+    const View view{13,27,1802,1011};
+    for(float yaw : {-.71f,.38f}) for(float pitch : {-.48f,.23f}) {
+        const float r[3]={std::cos(yaw),-std::sin(yaw),0.f};
+        const float u[3]={-std::sin(yaw)*std::sin(pitch),-std::cos(yaw)*std::sin(pitch),std::cos(pitch)};
+        const float f[3]={std::sin(yaw)*std::cos(pitch),std::cos(yaw)*std::cos(pitch),std::sin(pitch)};
+        const float eye[3]={-7.3f,12.2f,2.7f};
+        float p[4][4]{};
+        for(int i=0;i<3;++i) {
+            const int j=i==0?0:3-i;
+            const float sign=i==1?-1.f:1.f;
+            p[j][0]=sign*r[i]*sx; p[j][1]=sign*u[i]*sy;
+            p[j][2]=sign*f[i]*A; p[j][3]=sign*f[i];
+            p[3][0]-=eye[i]*60.f*r[i]*sx; p[3][1]-=eye[i]*60.f*u[i]*sy;
+            p[3][2]-=eye[i]*60.f*f[i]*A; p[3][3]-=eye[i]*60.f*f[i];
+        }
+        p[3][2]+=60.f*B;
+        Fast::FieldWater::Batch batch;
+        assert(batch.Camera(p,aspect,view,FogColor{50,80,100}));
+        auto v=batch.params;
+        v.Target(1920.f,1080.f,true);
+        for(float d : {.23f,2.5f,18.f,37.f}) for(float ndcX : {-.74f,.48f}) {
+            const float ndcY=-.36f;
+            float world[3]{};
+            for(int i=0;i<3;++i)
+                world[i]=eye[i]+d*(f[i]+r[i]*ndcX/(sx*aspect)+u[i]*ndcY/sy);
+            const float game[4]={world[0]*60,world[2]*60,-world[1]*60,1.f};
+            float clip[4]{};
+            for(int i=0;i<4;++i) for(int j=0;j<4;++j) clip[i]+=game[j]*p[j][i];
+            const float uvX=(view.x+view.width*.5f*(1.f+aspect*clip[0]/clip[3]))/1920.f;
+            const float uvY=1.f-(view.y+view.height*.5f*(1.f+clip[1]/clip[3]))/1080.f;
+            const float depth=.5f*(1.f+clip[2]/clip[3]);
+            const float nx=(uvX-v.viewport[0])/v.viewport[2];
+            const float ny=(uvY-v.viewport[1])/v.viewport[3];
+            const float distance=-.5f*v.depthMode[1]/(.5f*(v.depthMode[0]+1.f)-depth);
+            for(int i=0;i<3;++i) {
+                const float actual=v.eyeTime[i]+distance*(v.forwardLight[i]+v.rightX[i]*nx/v.rightX[3]+v.upY[i]*ny/v.upY[3]);
+                assert(std::abs(actual-world[i])<.003f);
+            }
+        }
+    }
+    std::cout << "PASS pitched/yawed DX11 hardware depth, offset viewport and exact world inverse projection\n";
+}
+
 int main() {
+    CheckDXReconstruction();
     Capture c;
     // A diagonal bridge crosses a water box. The rail is 15 units wide
     // and 36 above the deck. Reversing room DL order must not lift mist.
@@ -85,7 +134,16 @@ int main() {
     Start(c, 2, 0);
     c.SetCell(64, 64, 0.f, false);
     c.SetCell(64, 64, 3.f, false, true);
-    assert(c.batch.fogGrid[64 * Size + 64][0] == 3.f); // distinct upper floor
+    assert(c.batch.fogGrid[64 * Size + 64][0] == 0.f); // narrow prop above occupied floor
+    c.player.z = 3.f;
+    c.SetCell(64, 64, 3.f, false, true);
+    assert(c.batch.fogGrid[64 * Size + 64][0] == 3.f); // occupied upper crossing
+    c.player.z = 0.f;
+    c.SetCell(62, 62, 0.f, false);
+    c.SetCell(64, 62, 0.f, false);
+    c.SetCell(63, 62, 1.8f, false, true);
+    c.SuppressRaisedPropRidges();
+    assert(c.batch.fogGrid[62 * Size + 63][0] == 0.f);
     c.SetCell(63, 63, 0.f, true);
     c.SetCell(63, 63, .6f, false, true);
     assert(c.batch.fogGrid[63 * Size + 63][0] ==
@@ -111,17 +169,23 @@ int main() {
     assert(!c.cold && !c.cavern && c.game==1u);
     const Vertex a{-600.f,0.f,-600.f}, b{600.f,0.f,-600.f}, d{-600.f,0.f,600.f};
     c.AddNear(a,b,d);
-    assert(c.nearTriangles==1 && c.nearCells<=256 && c.triangles==1);
+    assert(c.nearTriangles==1 && c.nearCells<=400 && c.triangles==1);
     unsigned filled=0;
     for (const auto& cell:c.batch.fogGrid) filled+=cell[2]>0.f;
-    assert(filled>16 && filled<=256);
+    assert(filled>16 && filled<=400);
     c.AddNear(Vertex{900.f,0.f,900.f},Vertex{1200.f,0.f,900.f},Vertex{900.f,0.f,1200.f});
     c.AddNear(Vertex{-120.f,480.f,-120.f},Vertex{120.f,480.f,-120.f},Vertex{-120.f,480.f,120.f});
     assert(c.nearTriangles==1);
     for(unsigned i=0;i<256;++i) c.AddNear(a,b,d);
-    assert(c.nearCells<=12000 && c.nearTriangles<=128);
+    assert(c.nearCells<=MaxNearCells && c.nearTriangles<=MaxNearTriangles);
     assert(c.rasterCells<=MaxRasterCells && c.triangles<=MaxTriangles);
 
+    Start(c,13,1);
+    c.hasCamera=true;
+    c.batch.params.eyeTime[1]=-6.5f;
+    c.AddNear(Vertex{-60.f,0.f,360.f},Vertex{60.f,0.f,360.f},Vertex{-60.f,0.f,540.f});
+    assert(c.nearTriangles==1); // behind player, within camera coverage
+    assert(c.batch.fogGrid[49*Size+63][2]>0.f);
     Start(c,13,1);
     c.SetCell(63,64,0.f,false);
     c.SetCell(65,64,.25f,false);

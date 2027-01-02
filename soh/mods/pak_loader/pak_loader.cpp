@@ -9,6 +9,7 @@
 #include "pak_loader.h"
 #include "pak_selection.h"
 #include "mods/transformation_masks/transformation_masks.h"
+#include "mods/o2r_loader/o2r_loader.h"
 
 extern "C" Gfx* ResourceMgr_LoadGfxByName(const char* path);
 extern "C" char* ResourceMgr_LoadIfDListByName(const char* path);
@@ -304,8 +305,19 @@ static inline bool sBodySelectionEnabled(void) {
            (!PakLoader_IsRemoteRenderActive() && sSeasonalModelIndex >= 0);
 }
 
+// Gerudo guise owns the entire local body/face/hand resource family. The
+// seasonal and generic model selection is restored automatically on removal.
+static bool GerudoOwnsLocalBody() {
+    if (PakLoader_IsRemoteRenderActive())
+        return false;
+    const char* forced = O2rLoader_GetForcedName();
+    return forced && std::strcmp(forced, "gerudo") == 0;
+}
+
 // Forced/custom-form and remote model choices retain their established priority.
 static inline s32 sGetActiveIndex(void) {
+    if (GerudoOwnsLocalBody())
+        return -1;
     if (sForcedModelIndex >= 0 && sForcedModelIndex < (s32)sModels.size()) {
         return sForcedModelIndex;
     }
@@ -3615,6 +3627,8 @@ extern "C" Gfx* PakLoader_GetTimePedestalHandDL(void) {
 }
 
 extern "C" Gfx* PakLoader_GetEquipDL(Player* player, s32 limbIndex) {
+    if (GerudoOwnsLocalBody())
+        return nullptr;
     // Gate: at least one of body-model toggle, forced body, selected equipment,
     // forced equipment, or a per-slot mix override must be active. Equipment-
     // only selection AND slot mixes work without "Enable Custom Player Model"
@@ -4311,6 +4325,8 @@ extern "C" void* HarpoonSkinSync_GetVanillaEyeTexture(int32_t eyeIndex, int32_t 
 extern "C" void* HarpoonSkinSync_GetVanillaMouthTexture(int32_t mouthIndex, int32_t isAdult);
 
 extern "C" void* PakLoader_GetEyeTexture(s32 eyeIndex) {
+    if (GerudoOwnsLocalBody())
+        return nullptr;
     if (void* harpoonEye =
             HarpoonSkinSync_GetVanillaEyeTexture(eyeIndex, gSaveContext.linkAge == 0 /* LINK_AGE_ADULT */)) {
         return harpoonEye;
@@ -4319,6 +4335,8 @@ extern "C" void* PakLoader_GetEyeTexture(s32 eyeIndex) {
 }
 
 extern "C" void* PakLoader_GetMouthTexture(s32 mouthIndex) {
+    if (GerudoOwnsLocalBody())
+        return nullptr;
     if (void* harpoonMouth =
             HarpoonSkinSync_GetVanillaMouthTexture(mouthIndex, gSaveContext.linkAge == 0 /* LINK_AGE_ADULT */)) {
         return harpoonMouth;
@@ -4619,6 +4637,8 @@ extern "C" void PakLoader_Init(void) {
 }
 
 extern "C" u8 PakLoader_HasActiveModel(void) {
+    if (GerudoOwnsLocalBody())
+        return 0;
     // (The Kafei Mask used to force nei/N64_Kafei.pak from here, which meant a
     // string compare every frame. Kafei is a normal custom form now — its model
     // lives in soh.o2r and goes through custom_forms.cpp / O2rLoader.)

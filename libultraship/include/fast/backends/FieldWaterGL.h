@@ -235,7 +235,18 @@ struct GLPass {
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
         glBufferData(GL_ARRAY_BUFFER, b.vertices.size() * sizeof(Vertex), b.vertices.data(), GL_STREAM_DRAW);
-        if (b.receiverRanges.empty()) {
+        if (fog) {
+            GLint view[4], scissor[4];
+            glGetIntegerv(GL_VIEWPORT, view);
+            glGetIntegerv(GL_SCISSOR_BOX, scissor);
+            const auto* v = b.params.viewport;
+            glViewport(GLint(v[0]), GLint(v[1]), GLsizei(v[2]), GLsizei(v[3]));
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(GLint(v[0]), GLint(v[1]), GLsizei(v[2]), GLsizei(v[3]));
+            glDrawArrays(GL_TRIANGLES, 0, GLsizei(b.vertices.size()));
+            glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+            glViewport(view[0], view[1], view[2], view[3]);
+        } else if (b.receiverRanges.empty()) {
             glDrawArrays(GL_TRIANGLES, 0, GLsizei(b.vertices.size()));
         } else {
             // Match native scene capture in both backends; restore the

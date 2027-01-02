@@ -10,6 +10,7 @@
 #include "objects/object_mtoride/object_mtoride.h"
 #include "overlays/actors/ovl_Obj_Etcetera/z_obj_etcetera.h"
 #include "2s2h/BenPort.h"
+#include "2s2h/Enhancements/Graphics/MMFieldEffects.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED | ACTOR_FLAG_UPDATE_DURING_OCARINA)
@@ -380,7 +381,7 @@ void DmChar01_Update(Actor* thisx, PlayState* play2) {
         if (DMCHAR01_GET(&this->dyna.actor) == DMCHAR01_0) {
             Player* player = GET_PLAYER(play);
 
-            if (player->actor.world.pos.y > 5.0f) {
+            if (MMFieldWater_IsSummerDry(play) || player->actor.world.pos.y > 5.0f) {
                 DynaPoly_DisableCollision(play, &play->colCtx.dyna, this->dyna.bgId);
             } else {
                 DynaPoly_EnableCollision(play, &play->colCtx.dyna, this->dyna.bgId);
@@ -395,6 +396,27 @@ void DmChar01_Update(Actor* thisx, PlayState* play2) {
             }
         }
     }
+}
+
+// Bracket only the liquid display list, never the temple, walls or bed.
+static void DmChar01_DrawWater(PlayState* play, Gfx* displayList, int poison, int opaque) {
+    if (MMFieldWater_IsSummerDry(play))
+        return;
+    OPEN_DISPS(play->state.gfxCtx);
+    if (opaque) {
+        const int dynamicWater = MMFieldWater_BeginWoodfall(play, &POLY_OPA_DISP, poison, true);
+        Gfx_DrawDListOpa(play, displayList);
+        if (dynamicWater) {
+            MMFieldWater_End(&POLY_OPA_DISP);
+        }
+    } else {
+        const int dynamicWater = MMFieldWater_BeginWoodfall(play, &POLY_XLU_DISP, poison, false);
+        Gfx_DrawDListXlu(play, displayList);
+        if (dynamicWater) {
+            MMFieldWater_End(&POLY_XLU_DISP);
+        }
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 void DmChar01_Draw(Actor* thisx, PlayState* play) {
@@ -415,7 +437,12 @@ void DmChar01_Draw(Actor* thisx, PlayState* play) {
             switch (this->unk_34C) {
                 case 0:
                     AnimatedMat_Draw(play, Lib_SegmentedToVirtual(gWoodfallSceneryPoisonWaterTexAnim));
-                    Gfx_DrawDListOpa(play, gWoodfallSceneryPoisonWaterDL);
+                    if (MMFieldWater_IsSummerDry(play)) {
+                        AnimatedMat_Draw(play, Lib_SegmentedToVirtual(gWoodfallSceneryPurifiedWaterTexAnim));
+                        Gfx_DrawDListOpa(play, gWoodfallSceneryFloorDL);
+                    } else {
+                        DmChar01_DrawWater(play, gWoodfallSceneryPoisonWaterDL, true, true);
+                    }
                     break;
 
                 case 1:
@@ -459,7 +486,7 @@ void DmChar01_Draw(Actor* thisx, PlayState* play) {
                 case 2:
                     AnimatedMat_Draw(play, Lib_SegmentedToVirtual(gWoodfallSceneryPurifiedWaterTexAnim));
                     Gfx_DrawDListOpa(play, gWoodfallSceneryFloorDL);
-                    Gfx_DrawDListXlu(play, gWoodfallSceneryPurifiedWaterDL);
+                    DmChar01_DrawWater(play, gWoodfallSceneryPurifiedWaterDL, false, false);
                     break;
             }
             break;

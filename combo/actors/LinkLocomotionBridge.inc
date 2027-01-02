@@ -21,6 +21,7 @@ struct SeasonalClip {
     int frames;
 };
 
+constexpr SeasonalClip kHeldIdle = { LinkCycle::HeldIdle, "fighter_wait_long", "HeldIdle", 89 };
 constexpr SeasonalClip kHeldWalk = { LinkCycle::HeldWalk, "fighter_walk_long", "HeldWalk",
                                       LinkLocomotion::Frames(false) };
 constexpr SeasonalClip kHeldRun = { LinkCycle::HeldRun, "fighter_run_long", "HeldRun",
@@ -30,7 +31,7 @@ constexpr SeasonalClip kSeasonalClips[] = {
     { LinkCycle::Idle, "normal_wait_free", "FreeIdle3DS", LinkLocomotion::FreeIdleFrames },
     { LinkCycle::StopLeft, "normal_walk_endL_free", "FreeStopL3DS", LinkLocomotion::FreeStopFrames },
     { LinkCycle::StopRight, "normal_walk_endR_free", "FreeStopR3DS", LinkLocomotion::FreeStopFrames },
-    { LinkCycle::HeldIdle, "fighter_wait_long", "HeldIdle", 89 },
+    kHeldIdle,
     kHeldWalk,
     kHeldRun,
     { LinkCycle::HeldStopLeft, "fighter_walk_endL_long", "HeldStopL", LinkLocomotion::FreeStopFrames },
@@ -116,15 +117,30 @@ extern "C" void LinkLocomotion_CopyArmedStride(PlayState* play, void* original, 
     Player* player = GET_PLAYER(play);
     const auto path = LinkLocomotion::CanonicalPath(static_cast<const char*>(original));
     int swordRig = -1;
+    const char* outfit = PakLoader_GetSeasonalSkeletonPath();
+    constexpr size_t frameSize = sizeof(Vec3s) * PLAYER_LIMB_MAX + sizeof(int16_t);
     // Inject the six fitted joints before interpolation. The stride copy below
     // only replaces lower-body joints and never owns the weapon animation.
-    if (player && player->heldItemAction != PLAYER_IA_DEKU_STICK && ZeldaRun_UsesDinGrip(player) &&
+    if (player && ZeldaRun_UsesDinGrip(player) &&
         player->skelAnime.limbCount == PLAYER_LIMB_MAX && LinkLocomotion_CanUseSeasonalPose(play, player) &&
         (frameTable == player->skelAnime.jointTable || frameTable == player->skelAnime.morphTable ||
          ZeldaRun_IsLocomotionBlendTable(player, frameTable))) {
         const int sample = DinSwordArms::Sample(path, frame);
-        if (sample >= 0)
+        if (sample >= 0 && player->heldItemAction != PLAYER_IA_DEKU_STICK)
             swordRig = DinSwordArms::Copy(ZeldaRun_SwordSkeleton(player), sample, static_cast<Vec3s*>(frameTable));
+        // The seasonal held cycle has a pronounced arm swing. When the active
+        // mesh is not one of the measured sword rigs (or is holding a stick),
+        // retain its own fitted idle grip through the grounded walk/run cycle.
+        if (swordRig < 0 && outfit && LinkLocomotion_UsesArmedStride(play, player) &&
+            (path.ends_with("fighter_run_long") || path.ends_with("fighter_walk_long"))) {
+            if (const auto* idle = LinkLocomotion_LoadPrivate(kHeldIdle.cycle, ZeldaRun_Adult(), outfit, &kHeldIdle)) {
+                const auto* pose = static_cast<const Vec3s*>(LinkLocomotion_FrameData(idle));
+                auto* destination = static_cast<Vec3s*>(frameTable);
+                // Both native limb maps use the same contiguous six arm joints.
+                for (int joint = 14; joint <= 19; ++joint)
+                    destination[joint] = pose[joint];
+            }
+        }
     }
     if (frame >= LinkLocomotion::Frames(true) || !LinkLocomotion::IsArmedRun(path) ||
         !LinkLocomotion_UsesArmedStride(play, player) ||
@@ -134,20 +150,25 @@ extern "C" void LinkLocomotion_CopyArmedStride(PlayState* play, void* original, 
     }
 
     constexpr char freeRun[] = "__OTR__objects/gameplay_keep/gPlayerAnim_link_normal_run_free";
-    const char* outfit = PakLoader_GetSeasonalSkeletonPath();
     const auto* clip = LinkLocomotion_LoadPrivate(LinkCycle::Run, ZeldaRun_Adult(), outfit);
+    const bool privateRun = clip && outfit;
     const bool useDinPivot = !clip && swordRig >= 0;
     if (!clip) {
         clip = reinterpret_cast<const PrivateLinkAnimationHeader*>(ResourceMgr_LoadAnimByName(freeRun));
     }
-    // Keep root translation, held grip, and expression from the weapon animation.
+    // Keep root translation and held grip from the weapon animation.
     // The free-run pivot and leg joints use the same phase as the native weapon cycle.
-    constexpr size_t frameSize = sizeof(Vec3s) * PLAYER_LIMB_MAX + sizeof(int16_t);
     constexpr size_t start = PLAYER_LIMB_ROOT * sizeof(Vec3s);
     constexpr size_t size = (kLinkLocomotionUpperPivot + 1 - PLAYER_LIMB_ROOT) * sizeof(Vec3s);
     if (clip && clip->common.frameCount == LinkLocomotion::Frames(true) && LinkLocomotion_FrameData(clip)) {
         const auto* source = static_cast<const char*>(LinkLocomotion_FrameData(clip));
         std::memcpy(static_cast<char*>(frameTable) + start, source + frame * frameSize + start, size);
+        // Head rotation is independent of weapon contact. Match the same
+        // seasonal free-run gaze instead of the stock long-weapon head tilt.
+        if (privateRun && ZeldaRun_UsesDinGrip(player)) {
+            constexpr size_t head = PLAYER_LIMB_HEAD * sizeof(Vec3s);
+            std::memcpy(static_cast<char*>(frameTable) + head, source + frame * frameSize + head, sizeof(Vec3s));
+        }
     }
     if (useDinPivot)
         static_cast<Vec3s*>(frameTable)[kLinkLocomotionUpperPivot] = DinSwordArms::RunPivots(swordRig)[frame];

@@ -61,9 +61,34 @@ enum class WaterRole { Unknown, Pool, Mixed, Fall, PerimeterFall, Foam, Ice };
 inline std::string_view WaterPath(std::string_view p) {
     if (p.starts_with("__OTR__")) p.remove_prefix(7);
     if (p.starts_with("@oot:")) p.remove_prefix(5);
+    if (p.starts_with("@mm:")) p.remove_prefix(4);
     if (p.starts_with("alt/")) p.remove_prefix(4);
     return p;
 }
+// Both Southern Swamp revisions use these native water materials. Match
+// their full resource identities, including the exporter room aliases.
+inline bool SwampPool(std::string_view path) {
+    path = WaterPath(path);
+    constexpr std::string_view prefix = "scenes/nonmq/";
+    if (!path.starts_with(prefix)) return false;
+    path.remove_prefix(prefix.size());
+    const auto slash = path.find('/');
+    if (slash == path.npos) return false;
+    auto scene = path.substr(0, slash);
+    if (scene.ends_with("_scene")) scene.remove_suffix(6);
+    const auto leaf = path.substr(slash + 1);
+    if (scene == "Z2_20SICHITAI")
+        return leaf == "Z2_20SICHITAI_room_00Tex_01CB88" ||
+               leaf == "Z2_20SICHITAITex_00F360" ||
+               leaf == "Z2_20SICHITAI_room_02Tex_00DCE0";
+    return (scene == "Z2_20SICHITAI2" && leaf == "Z2_20SICHITAI2Tex_00D8F0") ||
+           (scene == "Z2_24KEMONOMITI" && leaf == "Z2_24KEMONOMITITex_002730");
+}
+
+inline uint8_t RegionalPoolCode(std::string_view path) {
+    return SwampPool(path) ? (WaterPath(path).find("Z2_24KEMONOMITI") != std::string_view::npos ? 2 : 1) : 0;
+}
+
 inline WaterRole Role(std::string_view p) {
     p = WaterPath(p);
     using R=WaterRole;
@@ -189,6 +214,7 @@ struct Batch {
     std::vector<Pool> winterOverflow;
     unsigned count = 0, next = 0;
     bool actor = false, ice = false, waterfall = false, surfaceOnly = false;
+    bool nativeDepthOverlay = false;
     uint16_t policy = 0;
     bool hasPolicy = false;
     void Policy(uint16_t flags) {
@@ -197,13 +223,13 @@ struct Batch {
         hasPolicy = true;
         policy = flags &
                  (FIELD_ROOM_DRY | FIELD_ROOM_FALL | FIELD_ROOM_WATER | FIELD_DOMAIN_POOL_ONLY | FIELD_CAVERN_SHEETS |
-                  FIELD_HIDE_LAKE_FALLS | FIELD_RIVER_CURTAIN | FIELD_RIVER_STREAM | FIELD_DOMAIN_CURTAIN);
+                  FIELD_HIDE_LAKE_FALLS | FIELD_RIVER_CURTAIN | FIELD_RIVER_STREAM | FIELD_DOMAIN_CURTAIN | FIELD_ROOM_SWAMP);
     }
     void Reset() {
         iceLayers.reset();
         shelter = {};
         rainOverlay = false;
-        active = actor = ice = waterfall = surfaceOnly = hasPolicy = false;
+        active = actor = ice = waterfall = surfaceOnly = hasPolicy = nativeDepthOverlay = false;
         policy = 0;
         slots = count = next = 0;
         vertices.clear();
@@ -282,7 +308,7 @@ struct Batch {
     // Never infer a waterfall from an unscoped steep wall.
     template <typename V>
     float Material(const V& a, const V& b, const V& c, bool original, bool textured,
-                   std::string_view texture, bool opaque) const {
+                   std::string_view texture, bool opaque, uint8_t regionalPool = 0) const {
         if (!hasPolicy && !ice && !waterfall)
             return IsSurface(a,b,c,original,textured,texture) ? 0.f : -1.f;
         const float ux=b.wx-a.wx, uy=b.wy-a.wy, uz=b.wz-a.wz;
@@ -293,6 +319,18 @@ struct Batch {
         // -2 is an intentional native triangle omission, not a shader draw.
         // Preserve steep mixed faces, entire authored curtains/runoff and foam.
         if (hasPolicy) {
+            // Room water meshes include long shore triangles outside swim
+            // bounds; the exact authored water material is the receiver.
+            // Never capture another material or any steep bank/sky plane.
+            if (policy & FIELD_ROOM_SWAMP) {
+                if (!regionalPool) regionalPool = RegionalPoolCode(texture);
+                if (actor || !textured || opaque || !regionalPool || lateral > .16f * ny * ny)
+                    return -1.f;
+                const float level = regionalPool == 2 ? -190.f : 0.f;
+                if (std::min({ a.wy, b.wy, c.wy }) < level - 3.f || std::max({ a.wy, b.wy, c.wy }) > level + 3.f)
+                    return -1.f;
+                return (policy & FIELD_ROOM_DRY) ? -2.f : ice ? 4.f : 0.f;
+            }
             const auto role=textured ? Role(texture) : WaterRole::Unknown;
             const bool steep=lateral>4.f*ny*ny;
             const bool horizontal=lateral<=.16f*ny*ny;
@@ -362,6 +400,11 @@ struct Batch {
             return opaque ? -1.f : Role(texture)==WaterRole::PerimeterFall ? 5.0625f : 5.f;
         return !surfaceOnly && IsSurface(a,b,c,original,textured,texture) ? 0.f : -1.f;
     }
+    void ActorStyle(uint16_t style) {
+        if (!active || !actor || ice || waterfall) return;
+        params.wetness[3] = (style & FIELD_WATER_POISON) ? 1.f : 0.f;
+        nativeDepthOverlay = (style & FIELD_WATER_NATIVE_DEPTH) != 0;
+    }
     void Cove() {
         if (!active || ice) return;
         params.wetness[2]=1.f;
@@ -378,7 +421,7 @@ struct Batch {
         return first == material ||
                (material >= 5.f && material <= 5.25f && first >= material && first <= material + 1.f / 64.f);
     }
-    bool OverlayMode() const { return !vertices.empty() && vertices.front().material > 3.5f; }
+    bool OverlayMode() const { return !vertices.empty() && (nativeDepthOverlay || vertices.front().material > 3.5f); }
     void Begin(uint32_t flags, uint32_t tick, float interpolation) {
         Reset();
         active = true;

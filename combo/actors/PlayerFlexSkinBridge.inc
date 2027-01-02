@@ -477,7 +477,14 @@ static void PlayerSkinStepSprings(PlayerSkinSpringState& history, const PlayerSk
     for (size_t i = 0; i < springs.size(); ++i) {
         auto& state = history.states[i];
         if (frame != history.frame) {
-            const auto& spring = springs[i];
+            auto spring = springs[i];
+            // POC14 spring anchors 1/4 are the right/left thigh matrices.
+            // Its accepted source profile permits up to 2.6 world units of
+            // displacement at the rear hip. Running drives that into an
+            // inflated silhouette. Limit only these two anchor families,
+            // retaining the authored torso/hair springs and rest mesh.
+            if (entry.gerudoPoc14)
+                spring = PlayerSpringMotion::GerudoPoc14Constrained(spring);
             const auto& m = native[spring.anchor];
             const auto& [x, y, z] = spring.point;
             PlayerSpringMotion::Step(state, spring, {

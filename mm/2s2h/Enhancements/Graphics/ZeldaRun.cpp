@@ -2,6 +2,7 @@
 #include "BenPort.h"
 #include "2s2h/resource/type/PlayerAnimation.h"
 #include "mods/items/logic/adult_link_render.h"
+#include "mods/extended_player.h"
 #include "mods/forms/custom_forms.h"
 #include "2s2h/expansions/sm64/sm64_mario.h"
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -27,7 +28,8 @@ static bool ZeldaRun_Eligible(Player* player) {
 static bool ZeldaRun_UsesDinGrip(const Player* player) {
     if (player->itemAction != player->heldItemAction || player->meleeWeaponState != 0)
         return false;
-    return player->itemAction == PLAYER_IA_SWORD_TWO_HANDED ||
+    return player->itemAction == PLAYER_IA_SWORD_TWO_HANDED || player->itemAction == PLAYER_IA_ROD_FIRE ||
+           player->itemAction == PLAYER_IA_ROD_ICE || player->itemAction == PLAYER_IA_ROD_LIGHT ||
            (!ZeldaRun_Adult() && player->itemAction == PLAYER_IA_DEKU_STICK);
 }
 static void** ZeldaRun_SwordSkeleton(const Player* player) {

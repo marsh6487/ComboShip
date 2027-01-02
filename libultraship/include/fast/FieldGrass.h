@@ -16,6 +16,18 @@ namespace Fast::FieldGrass {
 // MM uses the reviewed seasonal ground identities, not every recolored plant.
 // Keep alpha/detail/canopy textures out; only the native room pass may capture.
 inline bool MMGround(std::string_view path) {
+    // These shared native turf tiles are bound as TEXEL0/TEXEL1 on the
+    // actual swamp, forest and ranch terrain. They are not scene-local IDs.
+    constexpr std::string_view sharedTurf[] = {
+        "misc/scene_texture_06/scene_texture_06_Tex_001C60",
+        "misc/scene_texture_06/scene_texture_06_Tex_002460",
+        "misc/scene_texture_06/scene_texture_06_Tex_004460",
+        "misc/scene_texture_06/scene_texture_06_Tex_004C60",
+        "misc/scene_texture_08/scene_texture_08_Tex_001000",
+        "misc/scene_texture_08/scene_texture_08_Tex_004800",
+    };
+    if (std::find(std::begin(sharedTurf), std::end(sharedTurf), path) != std::end(sharedTurf))
+        return true;
     if (!path.starts_with("scenes/nonmq/")) return false;
     path.remove_prefix(13);
     const size_t slash=path.find('/');
@@ -113,6 +125,19 @@ inline bool IsGround(std::string_view path, bool mm=false) {
            path == "20_scene/spot20_sceneTex_00D1E0" || path == "20_scene/spot20_sceneTex_00D9E0";
 }
 
+// Woods of Mystery binds this tile to both the floor (upward) and
+// the underside of its high canopy (downward). Only the floor grows grass.
+inline bool MMSharedCanopyTile(std::string_view path) {
+    if (path.starts_with("__OTR__")) path.remove_prefix(7);
+    if (path.starts_with("@mm:")) path.remove_prefix(4);
+    if (path.starts_with("alt/")) path.remove_prefix(4);
+    return path == "misc/scene_texture_06/scene_texture_06_Tex_002460";
+}
+template <typename V>
+inline bool UpwardGround(const V& a, const V& b, const V& c) {
+    return (b.wz - a.wz) * (c.wx - a.wx) - (b.wx - a.wx) * (c.wz - a.wz) > 0.f;
+}
+
 // Authored Kokiri road includes separate alpha-blended dirt decals over the turf.
 // Normalize the same resource aliases as IsGround; never match another scene.
 inline bool IsKokiriRoad(std::string_view path) {
@@ -141,7 +166,14 @@ inline bool IsGroundCover(std::string_view path, bool mm) {
     }
     if (path.starts_with("alt/")) path.remove_prefix(4);
     if (IsGround(path, mm)) return false;
-    return mm ? path.starts_with("scenes/nonmq/Z2_") :
+    // Shared dirt and stone on Milk Road and Road to Southern Swamp
+    // must still mask a turf underlay. Never grow blades on these.
+    const bool sharedRoad = path == "misc/scene_texture_08/scene_texture_08_Tex_000000" ||
+                            path == "misc/scene_texture_08/scene_texture_08_Tex_000800" ||
+                            path == "misc/scene_texture_08/scene_texture_08_Tex_003000" ||
+                            path == "misc/scene_texture_08/scene_texture_08_Tex_003400" ||
+                            path == "misc/scene_texture_08/scene_texture_08_Tex_004000";
+    return mm ? (path.starts_with("scenes/nonmq/Z2_") || sharedRoad) :
         (path.starts_with("scenes/shared/spot") || path.starts_with("custom/prelude/spot"));
 }
 

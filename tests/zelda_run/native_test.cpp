@@ -11,6 +11,7 @@
 #include <vector>
 #ifdef ZELDA_TEST_MM
 #include "mods/forms/custom_forms.h"
+#include "mods/extended_player.h"
 #endif
 #include "combo/actors/ZeldaRunPolicy.h"
 
@@ -341,6 +342,33 @@ int main() {
       activeOutfit = nullptr;
     }
   }
+  Age(false);
+  activeOutfit = childSpring;
+  player.modelAnimType = PLAYER_ANIMTYPE_3;
+  const auto heldIdlePath = LinkLocomotion::SeasonalClipPath(childSpring, false, "HeldIdle");
+  archives->files[heldIdlePath] = std::make_shared<SOH::PlayerAnimation>(89 * words, 17);
+  const auto freePath = LinkLocomotion::ClipPath(false, true, childSpring);
+  archives->files[freePath] = std::make_shared<SOH::PlayerAnimation>(20 * words, 73);
+  ++archives->revision;
+  for (const int item : {int(PLAYER_IA_DEKU_STICK), int(PLAYER_IA_ROD_FIRE), int(PLAYER_IA_ROD_ICE),
+                         int(PLAYER_IA_ROD_LIGHT)}) {
+    player.itemAction = player.heldItemAction = item;
+    assert(ZeldaRun_UsesDinGrip(&player));
+    for (const int f : {0, 7, 19}) {
+      for (auto& joint : joints) joint = {99, 99, 99};
+      LinkLocomotion_CopyArmedStride(&play, heldRun, f, PLAYER_LIMB_MAX, joints);
+      assert(joints[PLAYER_LIMB_HEAD].x == 73 && joints[PLAYER_LIMB_HEAD].z == 73);
+      for (int j = 14; j <= 19; ++j)
+        assert(joints[j].x == 17 && joints[j].y == 17 && joints[j].z == 17);
+    }
+  }
+  archives->files.erase(heldIdlePath);
+  archives->files.erase(freePath);
+  ++archives->revision;
+  activeOutfit = nullptr;
+  player.itemAction = player.heldItemAction = PLAYER_IA_SWORD_KOKIRI;
+  player.modelAnimType = PLAYER_ANIMTYPE_1;
+  std::puts("PASS seasonal stick/rod stable grip and same-phase head, unmatched rig fallback");
   player.meleeWeaponState = 1;
   checkStride(sword, 7, 0, false);
   player.meleeWeaponState = 0;

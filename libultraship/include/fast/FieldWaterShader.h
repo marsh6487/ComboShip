@@ -1271,14 +1271,54 @@ inline std::string Source(bool dx, bool msaa = false, bool fog = false, bool sky
         s += dx ? R"fog(
 Texture2D<float4> fogTex : register(t3);
 float4 fogAt(float2 q) { return fogTex.SampleLevel(borderSampler,q,0); }
+float4 fogNearestAt(float2 q) { return fogTex.Load(int3(clamp(int2(q*128.),int2(0,0),int2(127,127)),0)); }
 float4 fogNoiseAt(float2 q) { return waveTex.SampleLevel(waveSampler,q,0); }
+float4 fogNoiseLOD(float2 q,float lod) { return waveTex.SampleLevel(waveSampler,q,lod); }
+float fogDepthAt(float2 q) {
+#ifdef WATER_MS
+    // Resolve to the nearest actual depth, never blend two unrelated surfaces.
+    uint width,height,samples;
+    depthTex.GetDimensions(width,height,samples);
+    int2 pixel=clamp(int2(q/params[4].zw),int2(0,0),int2(width-1,height-1));
+    float depth=1.;
+    for(uint i=0;i<samples;++i) depth=min(depth,depthTex.Load(pixel,i));
+    return depth;
+#else
+    return readZ(q);
+#endif
+}
 float rsqrtCompat(float q) { return rsqrt(q); }
 )fog"
                 : R"fog(
 uniform sampler2D fogTex;
 vec4 fogAt(vec2 q) { return textureLod(fogTex,q,0.); }
+vec4 fogNearestAt(vec2 q) { return texelFetch(fogTex,clamp(ivec2(q*128.),ivec2(0),ivec2(127)),0); }
 vec4 fogNoiseAt(vec2 q) { return textureLod(waveTex,q,0.); }
+vec4 fogNoiseLOD(vec2 q,float lod) { return textureLod(waveTex,q,lod); }
+float fogDepthAt(vec2 q) { return readZ(q); }
 float rsqrtCompat(float q) { return inversesqrt(q); }
+)fog";
+        // The native projection is OpenGL-style before Fast3D's clip
+        // conversion. Factor its exact inverse into the existing orthonormal
+        // camera basis and D3D/hardware [0,1] depth coefficients.
+        s += R"fog(
+float fogDistance01(float depth) {
+    float a01=.5*(params[4].x+1.);
+    float b01=.5*params[4].y;
+    return -b01/max(.0000005,a01-depth);
+}
+vec3 fogViewRay(vec2 uv) {
+    // Target() converts the captured viewport to normalized center and
+    // signed half-extents. DX11's negative Y half-extent is exactly the
+    // top-down NDC transform: y = 1 - 2 * viewport-local V.
+    vec2 ndc=(uv-params[5].xy)/params[5].zw;
+    return params[3].xyz+params[1].xyz*ndc.x/params[1].w+
+                         params[2].xyz*ndc.y/params[2].w;
+}
+vec3 fogRelative(vec2 uv,float depth) {
+    // Inverse VP in camera-relative east/north/up tile coordinates.
+    return fogViewRay(uv)*fogDistance01(depth);
+}
 )fog";
         s += FieldFog::EnvironmentBody;
         s += FieldFog::EnvironmentLighting;

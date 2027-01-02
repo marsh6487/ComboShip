@@ -31,10 +31,14 @@ def main():
              str(ROOT / "mm/2s2h/Enhancements/Graphics/MMFieldEffects.c"), "-lm", "-o", str(executable)])
         run([str(executable)])
         field_executable = Path(temporary) / "field_effects_host_test"
-        run([*compiler, *flags, str(ROOT / "mm/tests/field_effects_host_test.c"),
-             str(ROOT / "mm/2s2h/Enhancements/Graphics/MMFieldEffects.c"), "-o", str(field_executable)])
+        run([*compiler, *flags, "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+             str(ROOT / "mm/tests/field_effects_host_test.c"),
+             str(ROOT / "mm/2s2h/Enhancements/Graphics/MMFieldEffects.c"),
+             str(ROOT / "mm/src/code/z_bgcheck.c"), "-o", str(field_executable)])
         run([str(field_executable)])
         for source in ("mm/src/code/z_play.c",
+                       "mm/src/code/z_bgcheck.c",
+                       "mm/src/overlays/actors/ovl_Dm_Char01/z_dm_char01.c",
                        "mm/src/overlays/actors/ovl_Bg_Fu_Mizu/z_bg_fu_mizu.c",
                        "mm/src/overlays/actors/ovl_Bg_Goron_Oyu/z_bg_goron_oyu.c",
                        "mm/src/overlays/actors/ovl_Bg_Dblue_Waterfall/z_bg_dblue_waterfall.c",

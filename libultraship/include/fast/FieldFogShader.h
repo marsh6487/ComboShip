@@ -5,9 +5,6 @@ namespace Fast::FieldFog {
 // Translucent actor effects draw afterwards, so foreground sprites never
 // inherit fog from a distant background depth. This pass writes no depth.
 inline constexpr char Body[] = R"fog(
-float fogSceneDistance(vec2 uv) {
-    return -params[4].y/max(.000001,params[4].x+1.-2.*readZ(uv));
-}
 vec3 fogAmbient() {
     // Keep a cool muted night tint, while adapting to native sky/fog color.
     bool cold=params[6].w>3.5;
@@ -47,12 +44,26 @@ vec4 mistSurface(vec2 uv) {
     vec3 original=sceneAt(uv);
     vec2 viewCoord=(uv-params[5].xy)/params[5].zw;
     if(max(abs(viewCoord.x),abs(viewCoord.y))>1.001) return vec4(original,1.);
-    vec3 rayVector=params[3].xyz+params[1].xyz*viewCoord.x/params[1].w+
-                                  params[2].xyz*viewCoord.y/params[2].w;
+    vec3 rayVector=fogViewRay(uv);
     float rayLength=length(rayVector);
     vec3 ray=rayVector/max(.0001,rayLength);
-    float sceneDepth=fogSceneDistance(uv);
-    float farT=min(43.,max(0.,sceneDepth*rayLength-.012));
+    float depth=fogDepthAt(uv);
+    float sceneDepth=fogDistance01(depth);
+    vec3 hitRelative=fogRelative(uv,depth);
+    float hitT=length(hitRelative);
+    float farT=min(43.,max(0.,hitT-(params[6].w>4.5 ? .012 : .001)));
+    // ddx/ddy of inverse-VP positions. Face the camera so the cross
+    // product has the same orientation with GL and top-down D3D11 UVs.
+    vec3 dx=dFdx(hitRelative),dy=dFdy(hitRelative);
+    vec3 area=cross(dx,dy);
+    vec3 normal=area*rsqrtCompat(max(dot(area,area),1.e-20));
+    if(dot(normal,ray)>0.) normal=-normal;
+    float footprint=max(.0001,sceneDepth*params[4].w/(abs(params[5].w)*params[2].w));
+    float reliable=(depth<.999999 ? 1. : 0.)*smoothstep(.00001,.1,dot(normal,normal));
+    reliable*=1.-smoothstep(4.,14.,max(length(dx),length(dy))/footprint);
+    float groundFacing=smoothstep(.24,.82,normal.z);
+    // Ray angular footprint is independent of geometry discontinuities.
+    float rayPixel=max(length(dFdx(ray)),length(dFdy(ray)));
     if(params[12].w>.5 && params[15].w>0. && (params[6].w<4.5 || (int(params[12].w+.5)&3068)==0))
         original=environmentColor(uv,original,rayVector,sceneDepth);
     vec3 eye=params[0].xyz;
@@ -79,8 +90,8 @@ vec4 mistSurface(vec2 uv) {
     float opticalDepth=0.;
     float transmittance=1.;
     vec3 scatter=vec3(0.,0.,0.);
-    // Small deterministic, screen-anchored offset avoids hard marching bands
-    // at thin layer intersections without introducing a temporal RNG flicker.
+    // Retain the small native cavern dither only. Outdoor intervals have
+    // fixed interval sampling and a world-space filtered footprint.
     float jitter=fract(sin(dot(floor(uv/params[4].zw),vec2(12.9898,78.233)))*43758.5453);
     float previous=0.;
     const int STEPS=24;
@@ -94,7 +105,8 @@ vec4 mistSurface(vec2 uv) {
                             : 43.*f*(.30+.70*f);
         float next=min(farT,boundary);
         if(next<=previous+.00001) break;
-        float sampleT=cold ? mix(previous,next,.31+.38*jitter) : previous;
+        float sampleT=cavern ? mix(previous,next,.31+.38*jitter) : cold ? .5*(previous+next) : previous;
+        float nominalSpan=boundary-previous;
         float ds=next-previous;
         previous=next;
         vec3 p=eye+ray*sampleT;
@@ -103,6 +115,18 @@ vec4 mistSurface(vec2 uv) {
         if(min(edge.x,edge.y)<=0.) continue;
         vec4 ground=fogAt(tex);
         if(ground.b<.02) continue;
+        if(!cavern) {
+            // Weighted bilinear heights across a rail, cliff or stall edge
+            // invent a tall sloped surface. Preserve smooth terrain, but
+            // choose the actual nearest height across a discontinuity.
+            vec4 nearest=fogNearestAt(tex);
+            if(nearest.b>.025) {
+                float h=ground.r/max(.025,ground.b);
+                float n=nearest.r/max(.025,nearest.b);
+                float split=smoothstep(.16,.50,abs(h-n));
+                ground.r=mix(h,n,split)*ground.b;
+            }
+        }
         float inv=1./max(.025,ground.b);
         float above=p.z-ground.r*inv;
         float moisture=ground.g*inv;
@@ -125,19 +149,24 @@ vec4 mistSurface(vec2 uv) {
             // over the floor. Reuse the same four noise reads per sample.
             q=q*.68+wall*vec2(-.018,.038)*p.z;
         }
-        float coarse=fogNoiseAt(q*.52+vec2(.13,.71)).b;
-        float ribbons=fogNoiseAt(vec2(q.x*.83+q.y*.15,q.y*1.27)-wind*.22).a;
+        // Use the generated mip chain with a physical world/segment
+        // footprint. A camera pan cannot resample tiny level-zero texels
+        // at distant, undersampled marching intervals.
+        float noiseWidth=max(nominalSpan*.44*length(ray.xy),sampleT*rayPixel)*.057*256.;
+        float lod=clamp(log2(max(1.,noiseWidth)),0.,5.);
+        float coarse=fogNoiseLOD(q*.52+vec2(.13,.71),(cavern ? 0. : max(0.,lod-.94))).b;
+        float ribbons=fogNoiseLOD(vec2(q.x*.83+q.y*.15,q.y*1.27)-wind*.22,(cavern ? 0. : min(5.,lod+.35))).a;
         // Fine detail is only visible in nearby mist. Fade to its mean
         // before skipping the high-frequency texture fetch at distance.
-        float fineWeight=1.-smoothstep(8.,15.,sampleT);
+        float fineWeight=1.-smoothstep(8.,18.,sampleT);
         float fine=.5;
-        if(cold || fineWeight>.001) fine=mix(.5,fogNoiseAt(q*1.91+vec2(.31,.43)).b,cold?1.:fineWeight);
+        if(cold || fineWeight>.001) fine=mix(.5,fogNoiseLOD(q*1.91+vec2(.31,.43),(cavern ? 0. : min(5.,lod+.94))).b,cold?1.:fineWeight);
         float pocket=0.;
         if(cold) {
             // Wisps stretch over the frozen ground. A disjoint second
             // flow field makes rolling banks, rather than uniform haze.
-            float roll=fogNoiseAt(vec2(q.x*.64+q.y*.24,q.y*1.85)*1.36+
-                          vec2(.39,-.16)-wind*.52).b;
+            float roll=fogNoiseLOD(vec2(q.x*.64+q.y*.24,q.y*1.85)*1.36+
+                          vec2(.39,-.16)-wind*.52,(cavern ? 0. : min(5.,lod+1.25))).b;
             pocket=smoothstep(.22,.74,coarse*.36+ribbons*.37+roll*.22+fine*.05);
         }
         float damp=cavern ? water : max(water,clamp(-moisture,0.,1.)*.6);
@@ -180,12 +209,18 @@ vec4 mistSurface(vec2 uv) {
             float curl=rim*(.55+.45*fine);
             float top=(.37+.29*drift+.12*damp+.07*rain+.13*curl)*heightScale;
             vertical=layerAverage(above+.5*ds*ray.z,halfSpan,top);
-            density=(.88+1.21*drift+.30*rain)*(1.-.95*gap+.56*curl);
+            density=(.88+1.21*drift+.30*rain)*(1.-.63*gap+.43*curl);
             density*=mix(1.,mix(.52,.12,clamp(moisture,0.,1.)),water);
         }
-        // Keep the first few steps and the player's feet clear. Preserve
-        // wisps across the field without fading out the bank at the horizon.
-        density*=mix(1.,.34+.78*smoothstep(1.4,7.8,sampleT),lowBank);
+        if(!cavern) {
+            // Mask the surface-attached portion only: ordinary fog in
+            // front of a distant wall remains physically visible.
+            float receiver=1.-smoothstep(.08,.93,max(0.,hitT-sampleT-.5*ds));
+            density*=mix(1.,.08+.92*groundFacing,receiver*reliable);
+        }
+        // Lower bank should not also erase the camera-side layer. Keep a
+        // gentle foot wake rather than an empty foreground radius.
+        density*=mix(1.,.86+.18*smoothstep(.35,5.,sampleT),lowBank);
         density*=amount*.82*vertical*smoothstep(.025,.72,ground.b)*smoothstep(.0,.045,min(edge.x,edge.y));
         if(density>.0005) {
             if(lit) {

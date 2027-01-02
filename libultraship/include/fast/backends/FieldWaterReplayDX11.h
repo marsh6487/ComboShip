@@ -33,6 +33,26 @@ inline bool EnsureReceiverBuffer(ID3D11Device* device, Microsoft::WRL::ComPtr<ID
 }
 
 inline void DrawReceiverRanges(ID3D11DeviceContext* context, const Batch& batch, int targetHeight) {
+    if (batch.FogMode()) {
+        // Fullscreen depth reconstruction is defined by the scene viewport
+        // captured with the camera, not the last room/actor scissor.
+        D3D11_VIEWPORT savedView[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+        D3D11_RECT savedScissor[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+        UINT viewCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        UINT scissorCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+        context->RSGetViewports(&viewCount, savedView);
+        context->RSGetScissorRects(&scissorCount, savedScissor);
+        const float* v = batch.params.viewport;
+        const float top = float(targetHeight) - v[1] - v[3];
+        const D3D11_VIEWPORT view{ v[0], top, v[2], v[3], 0.f, 1.f };
+        const D3D11_RECT rect{ LONG(v[0]), LONG(top), LONG(v[0] + v[2]), LONG(top + v[3]) };
+        context->RSSetViewports(1, &view);
+        context->RSSetScissorRects(1, &rect);
+        context->Draw(static_cast<UINT>(batch.vertices.size()), 0);
+        context->RSSetScissorRects(scissorCount, scissorCount ? savedScissor : nullptr);
+        context->RSSetViewports(viewCount, viewCount ? savedView : nullptr);
+        return;
+    }
     if (batch.receiverRanges.empty()) {
         context->Draw(static_cast<UINT>(batch.vertices.size()), 0);
         return;

@@ -2997,7 +2997,8 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
             const auto init=metadata.resource ? metadata.resource->GetInitData() : nullptr;
             metadata.fieldGrass=init && FieldGrass::IsGround(init->Path,mm);
             metadata.fieldGrassRoad=!mm && (metadata.fieldGrassRoad || (init && FieldGrass::IsKokiriRoad(init->Path)));
-            metadata.fieldGrassFamily=family | ((init && FieldGrass::IsGroundCover(init->Path,mm)) ? 4u : 0u);
+            metadata.fieldGrassFamily=family | ((init && FieldGrass::IsGroundCover(init->Path,mm)) ? 4u : 0u) |
+                ((mm && init && FieldGrass::MMSharedCanopyTile(init->Path)) ? 8u : 0u);
         }
         const bool validSurface=!mm || (!use_alpha && !useModelOpacity && !mHydromancerMode &&
             !mFbActive && (mRsp->geometry_mode & G_ZBUFFER) &&
@@ -3007,7 +3008,8 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         const bool road = mFieldGrass.RoadReceiver(metadata.fieldGrassRoad, (mRdp->other_mode_l & Z_CMP) != 0,
                                                   useModelOpacity, mFbActive,
                                                   (mRdp->other_mode_l & G_ZS_PRIM) != 0);
-        const bool turf = !mFieldGrass.roadOnly && metadata.fieldGrass && !metadata.fieldGrassRoad;
+        const bool turf = !mFieldGrass.roadOnly && metadata.fieldGrass && !metadata.fieldGrassRoad &&
+            (!(metadata.fieldGrassFamily & 8u) || FieldGrass::UpwardGround(*v1, *v2, *v3));
         // Opaque paving can hide a turf underlay. Capture its actual footprint
         // independently of submission order. Only static scene room geometry
         // with a real depth write qualifies, and GroundGrid rejects walls.
@@ -3120,11 +3122,20 @@ void Interpreter::GfxSpTri1Impl(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3
         // Keep the stock records in the same batch for unsupported backends,
         // changed packs, invalid camera state and views from underneath.
         const auto init = primaryTexture ? primaryTexture->GetInitData() : nullptr;
+        uint8_t regionalPool = 0;
+        if (mFieldWater.policy & FIELD_ROOM_SWAMP) {
+            for (int slot = 0; slot < 2 && !regionalPool; ++slot) {
+                if (usedTextures[slot]) {
+                    const auto& tile = mRdp->texture_tile[effective_tile[slot]];
+                    regionalPool = mRdp->loaded_texture[tile.tmem_index].raw_tex_metadata.fieldRegionalPool;
+                }
+            }
+        }
         float material =
             !is_rect && mRsp->modelview_matrix_stack_size
                 ? mFieldWater.Material(*v1, *v2, *v3, mFieldWater.Match(vtx1_idx, vtx2_idx, vtx3_idx),
                                        usedTextures[0] || usedTextures[1],
-                                       init ? std::string_view(init->Path) : std::string_view{}, !use_alpha)
+                                       init ? std::string_view(init->Path) : std::string_view{}, !use_alpha, regionalPool)
                 : -1.f;
         if (mFieldWater.policy & FIELD_CAVERN_SHEETS) {
             material = -1.f;
@@ -3680,6 +3691,7 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
                                     (mFieldGrass.IsMM() ? 2 : 1) : 0;
     rawTexMetdata.fieldGrass = rawTexMetdata.fieldGrassFamily && FieldGrass::IsGround(texPath,mFieldGrass.IsMM());
     rawTexMetdata.fieldGrassRoad = false;
+    rawTexMetdata.fieldRegionalPool = texPath ? FieldWater::RegionalPoolCode(texPath) : 0;
     if (rawTexMetdata.resource && texPath) {
         const auto init=rawTexMetdata.resource->GetInitData();
         // Prefer the authored request identity, even if a replacement resolves
@@ -3690,6 +3702,11 @@ void Interpreter::GfxDpSetTextureImage(uint32_t format, uint32_t size, uint32_t 
         // the game family, avoiding per-triangle resource/path inspection.
         if (rawTexMetdata.fieldGrassFamily && init && FieldGrass::IsGroundCover(init->Path,mFieldGrass.IsMM()))
             rawTexMetdata.fieldGrassFamily |= 4u;
+        if (mFieldGrass.IsMM() && rawTexMetdata.fieldGrassFamily &&
+            (FieldGrass::MMSharedCanopyTile(texPath) || (init && FieldGrass::MMSharedCanopyTile(init->Path))))
+            rawTexMetdata.fieldGrassFamily |= 8u;
+        if (!rawTexMetdata.fieldRegionalPool && init)
+            rawTexMetdata.fieldRegionalPool = FieldWater::RegionalPoolCode(init->Path);
     }
     rawTexMetdata.wetSurfaceFamily =
         (mFieldWetness.open && rawTexMetdata.resource && texPath) ? (mFieldWetness.MaterialFamily()) : 0;
@@ -6065,6 +6082,11 @@ bool gfx_field_grass_handler_custom(Interpreter* gfx, F3DGfx** cmd0) {
     }
     if (field == 42) {
         gfx->mFieldWetness.ContactHeight(uint16_t(w.w0),int32_t(w.w1));
+        return false;
+    }
+    if (field == FIELD_WATER_ACTOR_STYLE) {
+        gfx->Flush();
+        gfx->mFieldWater.ActorStyle(uint16_t(w.w0));
         return false;
     }
     if (field == 40) {

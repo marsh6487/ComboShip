@@ -316,7 +316,8 @@ struct RawTexMetadata {
     std::shared_ptr<Fast::Texture> shadowOriginal = {};
     uint8_t wetSurfaceMaterial = 0; // Canonical render-tile identity, including redirected HD replacements.
     uint8_t wetSurfaceFamily = 0;   // Material mode + 1 and optional building scope bit; zero means unknown.
-    uint8_t fieldGrassFamily = 0; // 1=OoT, 2=MM, 0=unknown.
+    uint8_t fieldGrassFamily = 0; // low bits: 1=OoT, 2=MM; cover/canopy flags above.
+    uint8_t fieldRegionalPool = 0; // exact requested swamp/road pool identity, survives HD replacement.
     bool fieldGrassRoad = false; // exact authored receiver, never a generic road heuristic.
 };
 

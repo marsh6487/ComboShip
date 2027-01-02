@@ -237,6 +237,15 @@ static void GerudoForm_InstallGroupRow(const GerudoGroupBinding* b, PlayerAnimat
     } else {
         anim = Forms_LoadAnim(b->path);
     }
+    if (b->group == PLAYER_ANIMGROUP_wait && CustomForms_GerudoPoc14() && anim && anim->segmentVoid &&
+        anim->common.frameCount > 0 && anim->common.frameCount <= 512) {
+        static s16 data[512 * 67];
+        static PlayerAnimationHeader header;
+        GerudoPoc14_ComposeIdle((const s16*)anim->segmentVoid, data, anim->common.frameCount, false);
+        header = *anim;
+        header.segmentVoid = data;
+        anim = &header;
+    }
     for (s32 col = 0; col < PLAYER_ANIMTYPE_MAX; col++) {
         saved[col] = ExtPlayer_GetAnimGroupAnim(b->group, col);
         if (anim != NULL && (GMHR_FIGHTER_COLUMNS & (1 << col))) {

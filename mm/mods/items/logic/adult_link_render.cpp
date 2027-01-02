@@ -442,6 +442,9 @@ static s32 AdultLink_Setup(void) {
         }
     }
 
+    if (CustomForms_ActiveForm() == CUSTOM_FORM_GERUDO && skel->dListCount != 18)
+        SPDLOG_WARN("[AdultLink] legacy Gerudo skeleton selected ({} matrices); approved POC14 uses 18",
+                    (int)skel->dListCount);
     SPDLOG_INFO("[AdultLink] skeleton {} (mod={}) -> limbCount={} dListCount={}", (void*)skel, (int)sIsMod,
                 (int)skel->sh.limbCount, (int)skel->dListCount);
 

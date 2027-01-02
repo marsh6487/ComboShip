@@ -416,6 +416,94 @@ float4 NativePS(Input i) : SV_TARGET {
                 SavePpm((stem + "-material.ppm").c_str(), after, true);
             }
         }
+    // Real fog HLSL, hardware depth and a hostile inherited viewport/scissor.
+    // Run at full and offset 1080p: the near bank must reach the bottom row
+    // without modifying native depth or leaking rasterizer state.
+    {
+        using namespace Fast::FieldWater;
+        auto code = shader(Source(true, false, true), "WaterPS", "ps_4_0");
+        ComPtr<ID3D11PixelShader> fogPS;
+        Check(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr,
+                                        fogPS.GetAddressOf()), "fog pixel shader");
+        Batch fog;
+        fog.fogGrid.assign(FogTile * FogTile, {0.f, 0.f, 1.f, 0.f});
+        fog.vertices = {{{-1,-1,0,1},{0,0,0},0},{{3,-1,0,1},{0,0,0},0},{{-1,3,0,1},{0,0,0},0}};
+        auto& u=fog.params;
+        u.eyeTime[2]=1.f;
+        u.rightX[0]=1.f; u.rightX[3]=1.65f*Height/Width;
+        u.upY[2]=1.f; u.upY[3]=1.65f;
+        u.forwardLight[1]=u.forwardLight[3]=1.f;
+        u.depthMode[0]=1.002f; u.depthMode[1]=-.2002f;
+        u.viewport[0]=float(viewX); u.viewport[1]=float(targetHeight-viewTop-Height);
+        u.viewport[2]=float(Width); u.viewport[3]=float(Height);
+        u.fog[0]=.29f; u.fog[1]=.31f; u.fog[2]=.43f; u.fog[3]=3.f;
+        u.wetness[0]=1.f; u.wetness[2]=u.wetness[3]=-32.f;
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=desc.Height=FogTile; desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+        desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT; desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem=fog.fogGrid.data(); data.SysMemPitch=FogTile*sizeof(fog.fogGrid[0]);
+        ComPtr<ID3D11Texture2D> grid;
+        ComPtr<ID3D11ShaderResourceView> gridSRV;
+        Check(device->CreateTexture2D(&desc,&data,grid.GetAddressOf()),"fog receiver grid");
+        Check(device->CreateShaderResourceView(grid.Get(),nullptr,gridSRV.GetAddressOf()),"fog grid SRV");
+        D3D11_DEPTH_STENCIL_DESC noDepthDesc{};
+        noDepthDesc.DepthEnable=FALSE;
+        noDepthDesc.DepthWriteMask=D3D11_DEPTH_WRITE_MASK_ZERO;
+        noDepthDesc.DepthFunc=D3D11_COMPARISON_ALWAYS;
+        ComPtr<ID3D11DepthStencilState> noDepth;
+        Check(device->CreateDepthStencilState(&noDepthDesc,noDepth.GetAddressOf()),"fog depth state");
+        unbind();
+        ctx->OMSetRenderTargets(1,rtv.GetAddressOf(),dsv.Get());
+        const float clear[]{.14f,.26f,.14f,1.f};
+        ctx->ClearRenderTargetView(rtv.Get(),clear);
+        ctx->ClearDepthStencilView(dsv.Get(),D3D11_CLEAR_DEPTH|D3D11_CLEAR_STENCIL,.991f,0);
+        unbind();
+        read(color.Get(),colorCPU.Get(),before);
+        read(depth.Get(),depthCPU.Get(),depthBefore);
+        ctx->CopyResource(scene.Get(),color.Get());
+        Upload constants{fog.params,fog.shelter};
+        constants.params.Target(float(targetWidth),float(targetHeight),true);
+        upload(cb.Get(),&constants,sizeof(constants));
+        ctx->OMSetRenderTargets(1,rtv.GetAddressOf(),readDSV.Get());
+        ctx->OMSetDepthStencilState(noDepth.Get(),0);
+        ctx->PSSetShader(fogPS.Get(),nullptr,0);
+        ID3D11ShaderResourceView* views[]{sceneSRV.Get(),depthSRV.Get(),waveSRV.Get(),gridSRV.Get()};
+        ctx->PSSetShaderResources(0,4,views);
+        D3D11_VIEWPORT staleView{float(viewX+5),float(viewTop+7),float(Width-10),float(Height*2/3),0,1};
+        D3D11_RECT stale{viewX,viewTop,viewX+Width,viewTop+Height*2/3};
+        ctx->RSSetViewports(1,&staleView);
+        ctx->RSSetScissorRects(1,&stale);
+        ctx->IASetVertexBuffers(0,1,vb.GetAddressOf(),&stride,&offset);
+        upload(vb.Get(),fog.vertices.data(),fog.vertices.size()*sizeof(Vertex));
+        DrawReceiverRanges(ctx.Get(),fog,targetHeight);
+        D3D11_VIEWPORT restoredView{};
+        D3D11_RECT restoredScissor{};
+        UINT count=1;
+        ctx->RSGetViewports(&count,&restoredView);
+        if(count!=1||std::memcmp(&staleView,&restoredView,sizeof(staleView))!=0)
+            throw std::runtime_error("fog leaked viewport");
+        count=1;
+        ctx->RSGetScissorRects(&count,&restoredScissor);
+        if(count!=1||std::memcmp(&stale,&restoredScissor,sizeof(stale))!=0)
+            throw std::runtime_error("fog leaked scissor");
+        unbind();
+        read(color.Get(),colorCPU.Get(),after);
+        read(depth.Get(),depthCPU.Get(),depthAfter);
+        if(depthBefore!=depthAfter)
+            throw std::runtime_error("fog changed native depth/stencil");
+        unsigned foreground=0;
+        for(int y=Height-8;y<Height;++y)
+            for(int x=0;x<Width;++x) {
+                const size_t i=(size_t(y)*Width+x)*4;
+                foreground+=std::memcmp(before.data()+i,after.data()+i,3)!=0;
+            }
+        if(foreground<unsigned(Width))
+            throw std::runtime_error("fog missing beyond inherited viewport/scissor");
+        ctx->RSSetViewports(1,&viewport);
+        ctx->RSSetScissorRects(1,&scissor);
+        std::printf("PASS WARP %s: foreground fog, restored viewport/scissor and native depth\n",label);
+    }
     // Exercise the artwork-first sky against a real D3D11 color snapshot.
     // Synthetic native pixels intentionally vary in both axes, so incorrect
     // snapshot UVs or Y inversion cannot pass the below-horizon fallback.

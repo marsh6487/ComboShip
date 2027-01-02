@@ -12,6 +12,10 @@
 // Low half of field 10 is unused by legacy water-height packets. Hosts
 // submit a homogeneous liquid scope, and reset it on every room boundary.
 #define FIELD_WATER_POISON 1u
+// Actor-owned water has no collision-box packet. An opaque poison surface
+// must retain its native depth write before applying the liquid optics.
+#define FIELD_WATER_ACTOR_STYLE 41u
+#define FIELD_WATER_NATIVE_DEPTH 2u
 
 #define FIELD_SURFACE_ICE_CVAR "gEnhancements.Graphics.DynamicIce"
 #define FIELD_SURFACE_FALL_CVAR "gEnhancements.Graphics.DynamicWaterfalls"
@@ -66,6 +70,7 @@
 #define FIELD_RIVER_CURTAIN 64u
 #define FIELD_RIVER_STREAM 128u
 #define FIELD_DOMAIN_CURTAIN 256u
+#define FIELD_ROOM_SWAMP 512u
 #define FIELD_DYNAMIC_RAIN_BEGIN 47u
 #define FIELD_DYNAMIC_RAIN_COLUMN 48u
 #define FIELD_DYNAMIC_RAIN_DRAW 49u

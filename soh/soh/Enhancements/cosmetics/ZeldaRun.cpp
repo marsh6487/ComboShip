@@ -27,7 +27,8 @@ static bool ZeldaRun_Eligible(Player* player) {
 static bool ZeldaRun_UsesDinGrip(const Player* player) {
     if (player->itemAction != player->heldItemAction || player->meleeWeaponState != 0)
         return false;
-    return player->itemAction == PLAYER_IA_SWORD_BIGGORON ||
+    return player->itemAction == PLAYER_IA_SWORD_BIGGORON || player->itemAction == PLAYER_IA_ROD_FIRE ||
+           player->itemAction == PLAYER_IA_ROD_ICE || player->itemAction == PLAYER_IA_ROD_LIGHT ||
            (!ZeldaRun_Adult() && player->itemAction == PLAYER_IA_DEKU_STICK);
 }
 static void** ZeldaRun_SwordSkeleton(const Player* player) {

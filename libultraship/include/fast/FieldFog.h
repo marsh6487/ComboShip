@@ -21,6 +21,8 @@ inline constexpr float Cell = Extent / Size;
 inline constexpr unsigned MaxTriangles = 8192;
 inline constexpr unsigned MaxRasterCells = 220000;
 inline constexpr unsigned HistoryTicks = 48;
+inline constexpr unsigned MaxNearTriangles = 256;
+inline constexpr unsigned MaxNearCells = 24000;
 
 struct Point {
     float x, y, z; // renderer east, north, up (one tile = 60 game units)
@@ -410,8 +412,16 @@ struct Capture {
         // floor exists in the same height layer, use it in either draw order.
         // Keep the highest surface across cliffs, water and stacked floors.
         bool wins = c[2] == 0.f || h > c[0] || (h == c[0] && water);
-        if (!cavern && !water && c[2] > 0.f && c[1] == 0.f && narrowTop[index] != narrow && std::abs(h - c[0]) <= 1.25f)
-            wins = !narrow;
+        if (!cavern && !water && c[2] > 0.f && c[1] == 0.f && narrowTop[index] != narrow) {
+            const float wide = narrow ? c[0] : h;
+            const float thin = narrow ? h : c[0];
+            // A rail, stall brace or pillar cap must not replace a broad
+            // nearby floor. A truly occupied upper crossing still wins.
+            if (std::abs(h - c[0]) <= 1.25f ||
+                (thin > wide && std::abs(wide - player.z) <= 1.5f &&
+                 std::abs(thin - player.z) > std::abs(wide - player.z) + .65f))
+                wins = !narrow;
+        }
         // Wide overhead portal geometry must not replace a floor around the
         // player. Preserve narrow raised crossings and water/cliff behavior.
         // The decision is symmetric in submission order.
@@ -560,15 +570,21 @@ struct Capture {
         if (nearOnly) {
             // A camera-clipped triangle may still support nearby fog. Never
             // let offscreen terrain consume the distant receiver budget.
-            if (nearTriangles>=128 || nearCells>=12000) return;
+            if (nearTriangles>=MaxNearTriangles || nearCells>=MaxNearCells) return;
             if (std::min({p.z,q.z,r.z})>player.z+1.5f ||
                 std::max({p.z,q.z,r.z})<player.z-2.5f) return;
-            const Bounds local=GridBounds(player.x-4.f,player.y-4.f,player.x+4.f,player.y+4.f);
+            // The third-person eye often sits behind the player. Cover
+            // the bounded union of its neighborhood and the local feet,
+            // rather than cutting off the ground at a four-tile radius.
+            const float eyeX=hasCamera ? std::clamp(batch.params.eyeTime[0],player.x-7.f,player.x+7.f) : player.x;
+            const float eyeY=hasCamera ? std::clamp(batch.params.eyeTime[1],player.y-7.f,player.y+7.f) : player.y;
+            const Bounds local=GridBounds(std::min(player.x-5.f,eyeX-3.f),std::min(player.y-5.f,eyeY-3.f),
+                                          std::max(player.x+5.f,eyeX+3.f),std::max(player.y+5.f,eyeY+3.f));
             g={std::max(g.x0,local.x0),std::max(g.y0,local.y0),
                std::min(g.x1,local.x1),std::min(g.y1,local.y1)};
             if (g.x1<g.x0 || g.y1<g.y0) return;
             const unsigned cost=unsigned(g.x1-g.x0+1)*unsigned(g.y1-g.y0+1);
-            if (cost>12000-nearCells) return;
+            if (cost>MaxNearCells-nearCells) return;
             nearCells+=cost;
             ++nearTriangles;
         }
@@ -638,6 +654,36 @@ struct Capture {
             }
     }
 
+    void SuppressRaisedPropRidges() {
+        if (cavern)
+            return;
+        // A thin raised isolated cell can produce a full vertical ramp
+        // when the GPU bilinearly samples height. Replace it only when
+        // paired broad dry neighbors prove a lower, continuous terrain.
+        const auto& source = batch.fogGrid;
+        const auto narrow = narrowTop;
+        for (unsigned y=1;y+1<Size;++y) for (unsigned x=1;x+1<Size;++x) {
+            const unsigned index=y*Size+x;
+            const auto& high=source[index];
+            if (!narrow[index] || high[2]!=1.f || high[1]!=0.f)
+                continue;
+            for (const unsigned delta : {1u,Size,Size-1,Size+1}) {
+                const auto& a=source[index-delta];
+                const auto& b=source[index+delta];
+                if (narrow[index-delta] || narrow[index+delta] || a[2]!=1.f || b[2]!=1.f ||
+                    a[1]!=0.f || b[1]!=0.f || std::abs(a[0]-b[0])>.35f)
+                    continue;
+                const float h=.5f*(a[0]+b[0]);
+                if (high[0]-h>.35f && std::abs(h-player.z)<1.65f &&
+                    std::abs(high[0]-player.z)>std::abs(h-player.z)+.30f) {
+                    batch.fogGrid[index]={h,0.f,1.f,0.f};
+                    narrowTop.reset(index);
+                    break;
+                }
+            }
+        }
+    }
+
     void Close() {
         if (!Capturing()) { open=false; return; }
         closed=true;
@@ -645,6 +691,7 @@ struct Capture {
         CourtyardLights();
         if (!Mist())
             return; // No triangle raster, openness scan, wakes or bank stitching.
+        SuppressRaisedPropRidges();
         // Compute openness only for water cells. Fixed offsets avoid a
         // flood-fill and keep wider water thinner than banks.
         constexpr int d[8][2]={{-3,0},{3,0},{0,-3},{0,3},{-2,-2},{2,-2},{-2,2},{2,2}};

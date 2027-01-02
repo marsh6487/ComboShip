@@ -6,15 +6,14 @@ namespace Fast::FieldFog {
 // packets retain their original meanings. Bit order matches FieldEnvironmentHost.
 inline constexpr char EnvironmentBody[] = R"env(
 float envDepth(vec2 q) {
-    return -params[4].y/max(.000001,params[4].x+1.-2.*readZ(q));
+    return fogDistance01(fogDepthAt(q));
 }
 vec2 envBound(vec2 q) {
     vec2 extent=max(vec2(0.,0.),abs(params[5].zw)-.501*params[4].zw);
     return clamp(q,params[5].xy-extent,params[5].xy+extent);
 }
 vec3 envVector(vec2 q) {
-    vec2 s=(q-params[5].xy)/params[5].zw;
-    return params[3].xyz+params[1].xyz*(s.x/params[1].w)+params[2].xyz*(s.y/params[2].w);
+    return fogViewRay(q);
 }
 // A fixed spiral in projected world units. Integrate broad near-field shade
 // without a frame-varying kernel or a full-screen blur over silhouettes.
@@ -362,7 +361,7 @@ vec3 environmentColor(vec2 uv,vec3 original,vec3 rayVector,float z) {
     vec2 slope=vec2(.28+(clock-.5)*2.7,.68);
     vec2 q=p.xy-p.z*slope;
     vec3 color=original;
-    bool solid=readZ(uv)<.999999 && z>.01;
+    bool solid=fogDepthAt(uv)<.999999 && z>.01;
     if(solid) {
         if((mask&128)!=0 && season==1. && rain<.06 && d>10. && day>.4) {
             float hot=smoothstep(10.,27.,d)*(1.-smoothstep(.01,.28,ray.z))*sun;

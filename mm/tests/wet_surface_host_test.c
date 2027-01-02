@@ -16,7 +16,7 @@ SaveContext gSaveContext;
 static RegEditor regs;
 RegEditor* gRegEditor = &regs;
 static int buildings, lens, environment, strength, lamps, disableEffects;
-static int option, density, suppress, season, fogOption, fogDensity;
+static int option, density, suppress, season, fogOption, fogDensity, savedSummer;
 static u32 storm;
 static PlayState play;
 static Player player;
@@ -71,10 +71,10 @@ int MMWeather_SeasonForPlay(const PlayState* p) {
     return season;
 }
 u8 Seasons_SeasonCount(void) {
-    return 0;
+    return savedSummer ? 4 : 0;
 }
 u8 Seasons_GetSeason(void) {
-    return SEASON_OFF;
+    return savedSummer ? SEASON_SUMMER : SEASON_OFF;
 }
 int MMWeather_IsWinterWater(const PlayState* p) {
     return season == SEASON_WINTER;
@@ -501,7 +501,22 @@ int main(void) {
     REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 839);
     play.sceneId = SCENE_20SICHITAI;
     Step(1);
-    REQUIRE(DrawFog() == 9 && !(Lo(commands[3]) & 4)); // leave poisoned water alone
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 639); // toxic liquid + woodland effects
+    play.sceneId = SCENE_20SICHITAI2;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && Lo(commands[3]) == 639);
+    season = SEASON_SUMMER;
+    savedSummer = 1;
+    play.colCtx.colHeader = &fogCollision;
+    play.roomCtx.curRoom.num = 0;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && (Lo(commands[3]) & (4 | 8 | 16 | 32)) == (8 | 16 | 32));
+    play.sceneId = SCENE_20SICHITAI;
+    Step(1);
+    REQUIRE(DrawFog() == 9 && (Lo(commands[3]) & (4 | 8 | 16 | 32)) == (8 | 16 | 32));
+    savedSummer = 0;
+    play.colCtx.colHeader = NULL;
+    season = SEASON_AUTUMN;
     fogOption = 0;
     camera.stateFlags = CAM_STATE_UNDERWATER;
     Step(1);

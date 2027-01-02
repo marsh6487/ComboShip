@@ -174,8 +174,29 @@ void MMFieldGrass_End(Gfx** cursor) {
     gSPFieldGrass((*cursor)++, 6, 0, 0);
 }
 
+// Saved gameplay season, not the cosmetic preview or shader checkbox.
+// Preserve Woodfall’s scripted purification; the swamp boat keeps its native route over a dry bed.
+int MMFieldWater_IsSummerDry(const PlayState* play) {
+    if (!play || gSaveContext.gameMode != GAMEMODE_NORMAL || !Seasons_SeasonCount() ||
+        Seasons_GetSeason() != SEASON_SUMMER)
+        return false;
+    switch (play->sceneId) {
+        case SCENE_20SICHITAI:
+        case SCENE_20SICHITAI2:
+        case SCENE_24KEMONOMITI:
+            return true;
+        case SCENE_21MITURINMAE:
+            return gSaveContext.sceneLayer == 0 && play->csCtx.state == CS_STATE_IDLE;
+        default:
+            return false;
+    }
+}
+
 static int IceEnabled(const PlayState* play) {
-    return CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) && MMWeather_IsWinterWater(play) && Seasons_SeasonCount() &&
+    // The toxic swamp and actor-owned Woodfall pools retain their native
+    // liquid/damage behavior even in winter.
+    return play->sceneId != SCENE_20SICHITAI && play->sceneId != SCENE_21MITURINMAE &&
+           CVarGetInteger(FIELD_SURFACE_ICE_CVAR, 0) && MMWeather_IsWinterWater(play) && Seasons_SeasonCount() &&
            Seasons_GetSeason() == SEASON_WINTER;
 }
 
@@ -184,8 +205,8 @@ static int WaterEnabled(const PlayState* play, Gfx** cursor) {
         return false;
     // Keep the native winter exception in poisoned Southern Swamp. The damage
     // floor must never look like a safe sheet of seasonal ice.
-    if (play->sceneId == SCENE_20SICHITAI && MMWeather_IsWinterWater(play))
-        return false;
+    if (play->sceneId == SCENE_20SICHITAI || play->sceneId == SCENE_21MITURINMAE)
+        return CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0);
     return IceEnabled(play) || (CVarGetInteger(MM_FIELD_WATER_CVAR("Enabled"), 0) && !MMWeather_IsWinterWater(play));
 }
 
@@ -214,14 +235,19 @@ int MMFieldWater_BeginActor(PlayState* play, Gfx** cursor) {
 
 int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
     // Use the loaded scene. The original-scene alias merges the two swamp states.
-    if (!WaterEnabled(play, cursor) || room < 0 || room >= WATERBOX_ROOM_ALL) {
+    const int dry = MMFieldWater_IsSummerDry(play);
+    if ((!WaterEnabled(play, cursor) && !dry) || !cursor || !*cursor || room < 0 || room >= WATERBOX_ROOM_ALL) {
         return false;
     }
     const CollisionHeader* header = play->colCtx.colHeader;
     if (!header || !header->waterBoxes) {
         return false;
     }
-    const int poison = play->sceneId == SCENE_20SICHITAI;
+    const int swamp =
+        play->sceneId == SCENE_20SICHITAI || play->sceneId == SCENE_20SICHITAI2 || play->sceneId == SCENE_24KEMONOMITI;
+    // Woodfall is drawn by DmChar01, not its static room mesh.
+    if (play->sceneId == SCENE_21MITURINMAE)
+        return false;
     const int ice = IceEnabled(play);
     int count = 0;
     for (int i = 0; i < header->numWaterBoxes && (ice || count < 32); ++i) {
@@ -231,13 +257,15 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
             box->minPos.y <= BGCHECK_Y_MIN || box->xLength <= 0 || box->zLength <= 0) {
             continue;
         }
-        // Z2_20SICHITAI has three overlapping XZ bounds at the same height.
-        // Only room 1, light setting 4, covers the damage floor. Leave the
-        // two native transitions and unrecognized replacement boxes intact.
-        if (poison && (boxRoom != 1 || ((box->properties >> 8) & 0x1F) != 4))
-            continue;
+        // Only the purple room-1 damage floor uses the poison optical tint.
+        // The other two overlapping boxes belong to ordinary water in their
+        // own rooms; all three must participate in the dynamic liquid pass.
+        const int poison = play->sceneId == SCENE_20SICHITAI && boxRoom == 1 && ((box->properties >> 8) & 0x1F) == 4;
         if (count++ == 0) {
             BeginWater(play, (*cursor)++, false);
+            if (swamp) {
+                gSPFieldGrass((*cursor)++, FIELD_SURFACE_POLICY, FIELD_ROOM_SWAMP | (dry ? FIELD_ROOM_DRY : 0), 0);
+            }
             if (play->sceneId == SCENE_31MISAKI || play->sceneId == SCENE_33ZORACITY) {
                 gSPFieldGrass((*cursor)++, 40, 0, 0);
             }
@@ -247,6 +275,18 @@ int MMFieldWater_BeginRoom(PlayState* play, Gfx** cursor, int room) {
         gSPFieldGrass((*cursor)++, 12, box->zLength, (s32)box->minPos.z);
     }
     return count != 0;
+}
+
+// Woodfall's pool is an actor display list in both the opaque poison
+// and translucent purified states. The draw owner supplies the actual state.
+int MMFieldWater_BeginWoodfall(PlayState* play, Gfx** cursor, int poison, int opaque) {
+    if (!WaterEnabled(play, cursor) || play->sceneId != SCENE_21MITURINMAE || play->csCtx.state != CS_STATE_IDLE ||
+        play->transitionTrigger != TRANS_TRIGGER_OFF || play->transitionMode != TRANS_MODE_OFF)
+        return false;
+    BeginWater(play, (*cursor)++, true);
+    gSPFieldGrass((*cursor)++, FIELD_WATER_ACTOR_STYLE,
+                  (poison ? FIELD_WATER_POISON : 0) | (opaque ? FIELD_WATER_NATIVE_DEPTH : 0), 0);
+    return true;
 }
 
 int MMFieldSurface_BeginActor(PlayState* play, Gfx** cursor, unsigned mode) {

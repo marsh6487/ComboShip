@@ -15,12 +15,12 @@ static CollisionHeader header;
 static WaterBox boxes[40];
 static Gfx commands[108];
 static int season, grassEnabled, waterEnabled, density, distance, distant, reflections, lightweight;
-static int savedWinter, iceEnabled, fallsEnabled, livingForest;
+static int savedWinter, savedSummer, iceEnabled, fallsEnabled, livingForest;
 u8 Seasons_SeasonCount(void) {
-    return savedWinter ? 1 : 0;
+    return savedWinter || savedSummer;
 }
 u8 Seasons_GetSeason(void) {
-    return savedWinter ? SEASON_WINTER : SEASON_OFF;
+    return savedWinter ? SEASON_WINTER : savedSummer ? SEASON_SUMMER : SEASON_OFF;
 }
 
 int32_t CVarGetInteger(const char* name, int32_t fallback) {
@@ -309,7 +309,7 @@ int main(void) {
     waterEnabled = 1;
     season = -1;
     play.sceneId = SCENE_20SICHITAI;
-    REQUIRE(Water(0) == 0 && Water(1) == 0);
+    REQUIRE(Water(0) > 0 && Water(1) > 0);
     header.numWaterBoxes = 3;
     Box(0, 0, 0, -1200, 0, -800, 5200, 6000);
     Box(1, 1, 0, -2000, 0, 800, 3200, 4000);
@@ -317,9 +317,11 @@ int main(void) {
     boxes[0].properties = WATERBOX_PROPERTIES(0, 1, 0, 0);
     boxes[1].properties = WATERBOX_PROPERTIES(0, 4, 1, 0);
     boxes[2].properties = WATERBOX_PROPERTIES(0, 1, 2, 0);
-    REQUIRE(Water(0) == 0 && Water(2) == 0);
-    REQUIRE(Water(1) == 5 && Field(commands[1]) == 10 && Lo(commands[1]) == FIELD_WATER_POISON);
-    REQUIRE(commands[1].words.w1 == 0 && (s32)commands[2].words.w1 == -2000 && Lo(commands[3]) == 4000);
+    REQUIRE(Water(0) == 6 && Field(commands[1]) == FIELD_SURFACE_POLICY && Lo(commands[1]) == FIELD_ROOM_SWAMP &&
+            Lo(commands[2]) == 0);
+    REQUIRE(Water(2) == 6 && Lo(commands[2]) == 0);
+    REQUIRE(Water(1) == 6 && Field(commands[2]) == 10 && Lo(commands[2]) == FIELD_WATER_POISON);
+    REQUIRE(commands[2].words.w1 == 0 && (s32)commands[3].words.w1 == -2000 && Lo(commands[4]) == 4000);
     cursor = commands;
     REQUIRE(!MMFieldWater_BeginActor(&play, &cursor) && cursor == commands);
     boxes[1].properties |= WATERBOX_FLAG_19;
@@ -329,15 +331,67 @@ int main(void) {
     REQUIRE(Water(1) == 0);
     waterEnabled = iceEnabled = savedWinter = 1;
     season = SEASON_WINTER;
-    REQUIRE(Water(1) == 0);
+    REQUIRE(Water(1) == 6 && !(Lo(commands[0]) & FIELD_SURFACE_ICE));
     season = -1;
     iceEnabled = savedWinter = 0;
     play.sceneId = SCENE_20SICHITAI2;
-    REQUIRE(Water(1) == 5 && Lo(commands[1]) == 0);
+    REQUIRE(Water(1) == 6 && Lo(commands[2]) == 0);
     boxes[1].properties = WATERBOX_PROPERTIES(0, 1, 1, 0);
-    REQUIRE(Water(1) == 5 && Lo(commands[1]) == 0);
+    REQUIRE(Water(1) == 6 && Lo(commands[2]) == 0);
     play.sceneId = SCENE_20SICHITAI;
-    REQUIRE(Water(1) == 0);
+    REQUIRE(Water(1) == 6 && Lo(commands[2]) == 0);
+    // Saved Summer works regardless of water graphics or preview. Boat access
+    // remains enabled; its path is independent of the static water box.
+    waterEnabled = 0;
+    savedSummer = 1;
+    REQUIRE(MMFieldWater_IsSummerDry(&play) && Water(0) == 6 && Lo(commands[1]) == (FIELD_ROOM_SWAMP | FIELD_ROOM_DRY));
+    REQUIRE(Water(1) == 6 && Water(2) == 6);
+    // Exercise real native water queries, not merely the renderer packet.
+    for (int room = 0; room < 3; ++room) {
+        WaterBox* result = NULL;
+        f32 surface = 99.0f;
+        s32 bgId = -1;
+        Vec3f pos = { boxes[room].minPos.x + 50, 0, boxes[room].minPos.z + 50 };
+        play.roomCtx.curRoom.num = room;
+        REQUIRE(!WaterBox_GetSurface1(&play, &play.colCtx, pos.x, pos.z, &surface, &result));
+        REQUIRE(WaterBox_GetSurface2(&play, &play.colCtx, &pos, 5, &result, &bgId) == -1);
+        savedSummer = 0;
+        REQUIRE(WaterBox_GetSurface1(&play, &play.colCtx, pos.x, pos.z, &surface, &result));
+        REQUIRE(result == &boxes[room] && surface == 0.0f);
+        REQUIRE(WaterBox_GetSurface2(&play, &play.colCtx, &pos, 5, &result, &bgId) == room);
+        savedSummer = 1;
+    }
+    play.roomCtx.curRoom.num = 0;
+    play.sceneId = SCENE_20SICHITAI2;
+    REQUIRE(MMFieldWater_IsSummerDry(&play) && Water(0) == 6);
+    play.mainCamera.setting = CAM_SET_BOAT_CRUISE;
+    REQUIRE(MMFieldWater_IsSummerDry(&play));
+    play.mainCamera.setting = 0;
+    play.sceneId = SCENE_24KEMONOMITI;
+    REQUIRE(MMFieldWater_IsSummerDry(&play) && Water(0) == 6);
+    play.sceneId = SCENE_ROMANYMAE;
+    REQUIRE(!MMFieldWater_IsSummerDry(&play) && Water(0) == 0);
+    play.sceneId = SCENE_26SARUNOMORI;
+    REQUIRE(!MMFieldWater_IsSummerDry(&play));
+    play.sceneId = SCENE_21MITURINMAE;
+    REQUIRE(MMFieldWater_IsSummerDry(&play) && Water(0) == 0);
+    gSaveContext.sceneLayer = 1;
+    REQUIRE(!MMFieldWater_IsSummerDry(&play));
+    gSaveContext.sceneLayer = 0;
+    savedSummer = 0;
+    waterEnabled = 1;
+    cursor = commands;
+    REQUIRE(MMFieldWater_BeginWoodfall(&play, &cursor, true, true));
+    MMFieldWater_End(&cursor);
+    REQUIRE(cursor - commands == 3 && Field(commands[1]) == FIELD_WATER_ACTOR_STYLE &&
+            Lo(commands[1]) == (FIELD_WATER_POISON | FIELD_WATER_NATIVE_DEPTH));
+    cursor = commands;
+    REQUIRE(MMFieldWater_BeginWoodfall(&play, &cursor, false, false));
+    MMFieldWater_End(&cursor);
+    REQUIRE(cursor - commands == 3 && Lo(commands[1]) == 0);
+    waterEnabled = 0;
+    cursor = commands;
+    REQUIRE(!MMFieldWater_BeginWoodfall(&play, &cursor, true, true));
     play.sceneId = SCENE_00KEIKOKU;
     waterEnabled = 0;
     REQUIRE(Water(0) == 0);

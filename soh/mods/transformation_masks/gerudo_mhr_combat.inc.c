@@ -1019,6 +1019,21 @@ static LinkAnimationHeader* MmForm_GerudoPoc14Run(LinkAnimationHeader* carry, bo
     return &header[age][sprint];
 }
 
+static LinkAnimationHeader* MmForm_GerudoPoc14Idle(LinkAnimationHeader* carry) {
+    const char* marker = LINK_IS_ADULT ? "objects/forms/gerudo/object_link_boy/POC14/FreeRun"
+                                       : "objects/forms/gerudo/object_link_child/POC14/FreeRun";
+    if (!carry || !carry->segment || carry->common.frameCount <= 0 || carry->common.frameCount > 512 ||
+        !ResourceMgr_FileExists(marker) || MmForm_GerudoDemon())
+        return carry;
+    static s16 data[2][512 * 67];
+    static LinkAnimationHeader headers[2];
+    const int age = LINK_IS_ADULT ? 1 : 0;
+    GerudoPoc14_ComposeIdle((const s16*)carry->segment, data[age], carry->common.frameCount, !age);
+    headers[age] = *carry;
+    headers[age].segment = data[age];
+    return &headers[age];
+}
+
 void MmForm_GerudoInstallAnims(void) {
     if (sMhrTables.installed)
         return;
@@ -1029,6 +1044,8 @@ void MmForm_GerudoInstallAnims(void) {
                                                                                    MmForm_GerudoGroupFrames(b));
         if (b->group == PLAYER_ANIMGROUP_run)
             anim = MmForm_GerudoPoc14Run(anim, false);
+        else if (b->group == PLAYER_ANIMGROUP_wait)
+            anim = MmForm_GerudoPoc14Idle(anim);
         for (s32 col = 0; col < PLAYER_ANIMTYPE_MAX; col++) {
             sMhrTables.savedGroup[i][col] = ExtPlayer_GetAnimGroupAnim(b->group, col);
             if ((anim != NULL) && (GMHR_FIGHTER_COLUMNS_MASK & (1 << col))) {

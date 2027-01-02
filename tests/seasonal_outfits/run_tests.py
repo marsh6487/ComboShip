@@ -13,6 +13,9 @@ def function(source, name):
 for game in ('soh','mm'):
     source=(ROOT/game/'mods/pak_loader/pak_loader.cpp').read_text()
     native='\n'.join(function(source,n) for n in ('sBodySelectionEnabled','sGetActiveIndex','PakLoader_UpdateSeasonalSelection','PakLoader_GetSeasonalSkeletonPath','PakLoader_BeginDrawFrame'))
+    gerudo_guard = game == 'soh'
+    if gerudo_guard:
+        native = function(source, 'GerudoOwnsLocalBody') + '\n' + native
     frame=function(source,'PakLoader_FrameBegin')
     native += '\n' + frame[:frame.index('    CleanupRuntimeDLs();') + len('    CleanupRuntimeDLs();')] + '\n}'
 
@@ -38,6 +41,7 @@ int CVarGetInteger(const char* key,int){return !std::strcmp(key,SEASONAL_OUTFITS
 const char* CVarGetString(const char*,const char*){return set.c_str();}
 int Seasons_GetSeason(){return season;} int Seasons_SeasonCount(){return owned;}
 bool PakLoader_IsRemoteRenderActive(){return remote;}
+/* GERUDO_MOCK */
 std::vector<PakModel> sModels(12);
 int sSeasonalModelIndex=-1,sForcedModelIndex=-1,sSelectedAdultIndex=9,sSelectedChildIndex=10,mounts=0;
 bool sInitialized=true; int cleanups=0;
@@ -80,12 +84,22 @@ int main(){
     season=0;owned=0;PakLoader_UpdateSeasonalSelection();assert(sGetActiveIndex()==9);
     owned=1;PakLoader_UpdateSeasonalSelection();assert(sGetActiveIndex()==0);
     sForcedModelIndex=11;assert(sGetActiveIndex()==11&&PakLoader_GetSeasonalSkeletonPath()==nullptr);sForcedModelIndex=-1;
+    /* GERUDO_TEST */
     remote=true;PakLoader_UpdateSeasonalSelection();assert(sGetActiveIndex()==9&&!sBodySelectionEnabled()&&PakLoader_GetSeasonalSkeletonPath()==nullptr);remote=false;
     enabled=false;PakLoader_UpdateSeasonalSelection();assert(sGetActiveIndex()==9&&!sBodySelectionEnabled());
     manualEnabled=true;assert(sBodySelectionEnabled());
     std::puts("PASS production seasonal router: cycles, sets, age, Off/missing, forced/remote priority, private mounts");
 }
 '''.replace('/* NATIVE */',native)
+    fixture = fixture.replace('/* GERUDO_MOCK */', (
+        'const char* forcedForm=nullptr; const char* O2rLoader_GetForcedName(){return forcedForm;}'
+        if gerudo_guard else ''
+    )).replace('/* GERUDO_TEST */', (
+        'forcedForm="gerudo"; assert(sGetActiveIndex()==-1); '
+        'remote=true; assert(sGetActiveIndex()==9); remote=false; '
+        'forcedForm=nullptr; assert(sGetActiveIndex()==0);'
+        if gerudo_guard else ''
+    ))
     with tempfile.TemporaryDirectory(prefix='seasonal-outfits-') as directory:
         p=Path(directory);(p/'test.cpp').write_text(fixture)
         subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie','-I',str(ROOT),str(p/'test.cpp'),'-o',str(p/'test')],check=True)

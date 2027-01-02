@@ -117,7 +117,7 @@ if __name__ == "__main__":
         binary = temporary / "spring-fixture"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-O1", "-g",
                         "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
-                        "-I" + str(fixture), "-I" + str(ROOT / "combo/actors"),
+                        "-I" + str(fixture), "-I" + str(ROOT / "combo/actors"), "-I" + str(ROOT / "libultraship/include"),
                         str(fixture / "verify.cpp"), "-o", str(binary)], check=True)
         for age in ("Adult", "Child"):
             subprocess.run([str(binary), age, str(temporary)], check=True)

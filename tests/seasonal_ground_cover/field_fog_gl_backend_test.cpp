@@ -197,6 +197,11 @@ extern "C" void field_fog_gl_backend_test() {
     for(size_t i=0;i<before.size();i+=4)
         changed+=before[i]!=after[i]||before[i+1]!=after[i+1]||before[i+2]!=after[i+2];
     assert(changed>100);
+    unsigned foreground=0;
+    for(size_t i=0;i<size_t(W)*2*4;i+=4)
+        foreground+=before[i]!=after[i]||before[i+1]!=after[i+1]||before[i+2]!=after[i+2];
+    assert(foreground>20); // below inherited native scissor
+    std::puts("PASS fullscreen fog covers foreground outside stale scissor");
     // Warm shader and a real depth snapshot. Exercise the no-mist pass with
     // all controls, checking the original read/draw FBOs, bindings and depth.
     {
