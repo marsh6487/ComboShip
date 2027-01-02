@@ -17,14 +17,20 @@ struct Color_RGB8 {
 struct Camera {
     unsigned unk_14C = 0;
 };
+enum SceneID {
+    SCENE_HYRULE_FIELD, SCENE_MARKET_ENTRANCE_DAY, SCENE_MARKET_ENTRANCE_NIGHT,
+    SCENE_MARKET_DAY, SCENE_MARKET_NIGHT, SCENE_BACK_ALLEY_DAY, SCENE_BACK_ALLEY_NIGHT,
+    SCENE_MARKET_RUINS, SCENE_MARKET_ENTRANCE_RUINS, SCENE_BAZAAR
+};
 struct PlayState {
+    SceneID sceneNum = SCENE_HYRULE_FIELD;
     int skyboxId = 1;
     struct {
         bool skyboxDisabled = false, sunMoonDisabled = false, indoors = false;
         bool customSkyboxFilter = false;
         unsigned unk_17 = 0, unk_18 = 0, unk_19 = 0;
         int skyboxBlend = 0;
-        unsigned unk_EE[3] = {};
+        unsigned unk_EE[3] = {}, unk_F2[1] = {};
     } envCtx;
     struct {
         int unk_140 = 0;
@@ -38,30 +44,32 @@ struct PlayState {
     Camera camera;
     unsigned gameplayFrames = 123;
 };
+#include "soh/mods/market_weather.h"
 constexpr int SKYBOX_NORMAL_SKY = 1, SKYBOX_UNSET_1D = 29, SKYBOX_CUTSCENE_MAP = 2;
 constexpr int GAMEMODE_NORMAL = 0;
 struct {
     int gameMode = GAMEMODE_NORMAL;
     unsigned dayTime = 32768;
 } gSaveContext;
-bool dynamicSky = false, moonChanged = false, exterior = false;
+bool dynamicSky = false, moonChanged = false, render3D = false;
 int season = 1;
 unsigned strike = 4;
 Color_RGB8 customMoon{ 255, 80, 170 };
 #define CVAR_COSMETIC(name) name
+#define CVAR_ENHANCEMENT(name) name
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define GET_ACTIVE_CAM(play) (&(play)->camera)
 int CVarGetInteger(const char* key, int fallback) {
     if (std::string(key) == FIELD_SKY_CVAR)
         return dynamicSky;
+    if (std::string(key) == "3DSceneRender")
+        return render3D;
     if (std::string(key) == "World.Moon.Changed")
         return moonChanged;
     return fallback;
 }
 Color_RGB8 CVarGetColor24(const char* key, Color_RGB8 fallback) {
     return std::string(key) == "World.Moon.Value" ? customMoon : fallback;
-}
-bool MarketWeather_IsExterior(PlayState*) {
-    return exterior;
 }
 int SeasonWeather_SeasonForPlay(PlayState*) {
     return season;
@@ -165,11 +173,57 @@ int main() {
     play.envCtx.indoors = true;
     draw();
     assert(packets.empty());
-    exterior = true;
+    // Exercise the real six-scene exterior list, including indoor-lit Market
+    // assets that lack the native Gameplay Field Keep sun/moon objects.
+    play.envCtx.sunMoonDisabled = true;
+    play.envCtx.unk_EE[1] = 2;
+    play.envCtx.unk_EE[0] = 30;
+    const std::vector<std::string> noSun{ "skybox", "gradient", "stars", "clouds" };
+    for (auto scene : { SCENE_MARKET_ENTRANCE_DAY, SCENE_MARKET_ENTRANCE_NIGHT, SCENE_MARKET_DAY,
+                        SCENE_MARKET_NIGHT, SCENE_BACK_ALLEY_DAY, SCENE_BACK_ALLEY_NIGHT }) {
+        play.sceneNum = scene;
+        render3D = false;
+        draw();
+        assert(packets.empty() && events == noSun);
+        render3D = true;
+        draw();
+        assert(packets.size() == 2 && packets[0].arg == FieldSkyHost_Flags(255, season, 0, strike));
+        assert(events == noSun && dynamicMoonCalls.empty());
+        // A live toggle off, a disabled skybox, a story filter, and a
+        // pre-rendered background must all retain their native fallback.
+        dynamicSky = false;
+        draw();
+        assert(packets.empty());
+        dynamicSky = true;
+        play.envCtx.skyboxDisabled = true;
+        draw();
+        assert(packets.empty());
+        play.envCtx.skyboxDisabled = false;
+        play.envCtx.customSkyboxFilter = true;
+        draw();
+        assert(packets.empty());
+        play.envCtx.customSkyboxFilter = false;
+        play.skyboxId = 4;
+        draw();
+        assert(packets.empty());
+        play.skyboxId = SKYBOX_NORMAL_SKY;
+    }
+    play.envCtx.unk_EE[0] = 0;
+    play.envCtx.unk_F2[0] = 15;
     draw();
-    assert(packets.size() == 2);
+    assert(packets.size() == 2 && (packets[0].arg & 255u) == 127);
+    play.envCtx.unk_F2[0] = 0;
+    draw();
+    assert(packets.size() == 2 && (packets[0].arg & 255u) == 17);
+    for (auto scene : { SCENE_MARKET_RUINS, SCENE_MARKET_ENTRANCE_RUINS, SCENE_BAZAAR }) {
+        play.sceneNum = scene;
+        draw();
+        assert(packets.empty());
+    }
+    play.sceneNum = SCENE_HYRULE_FIELD;
+    play.envCtx.sunMoonDisabled = false;
     play.envCtx.indoors = false;
-    exterior = false;
+    render3D = false;
     play.camera.unk_14C = 0x100;
     draw();
     assert(packets.empty());

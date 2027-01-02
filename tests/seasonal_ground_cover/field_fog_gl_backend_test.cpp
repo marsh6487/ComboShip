@@ -702,6 +702,34 @@ extern "C" void field_sky_gl_backend_test() {
     // Daytime celestial slider should not brighten the artwork.
     assert(render(true, 100, 0, 0xffffff, 180, 32768) ==
            render(true, 100, 100, 0xffffff, 180, 32768));
+    // Sunset/dawn palettes used to switch from warm orange to cold blue
+    // at warmSky=.38, causing a discontinuity in one clock tick. Render
+    // across that exact sunrise threshold with the camera and time fixed.
+    for (bool mm : {false, true}) {
+        const auto atMinute = [&](unsigned minute) {
+            return render(mm, 100, 100, 0xffffff, 180, uint16_t(minute * 65536u / 1440u),
+                          false, false, 1.57f, .43f, 0);
+        };
+        const auto before = atMinute(446);
+        const auto after = atMinute(447);
+        unsigned long long total = 0;
+        unsigned abrupt = 0;
+        for (int y = Y; y < Y + VH; ++y)
+            for (int x = X; x < X + VW; ++x) {
+                const size_t i = (size_t(y) * W + x) * 4;
+                unsigned peak = 0;
+                for (size_t ch = 0; ch < 3; ++ch) {
+                    const unsigned delta = std::abs(int(before[i + ch]) - int(after[i + ch]));
+                    total += delta;
+                    peak = std::max(peak, delta);
+                }
+                abrupt += peak > 24;
+            }
+        const double mean = double(total) / (3 * VW * VH);
+        std::printf("GL %s dawn continuity 07:26-07:27: mean %.2f LSB, %u abrupt pixels\n",
+                    mm ? "MM" : "OoT", mean, abrupt);
+        assert(mean < 4.0 && abrupt < VW * VH / 50);
+    }
     // Sweep overlap in eight 45-degree camera headings plus the zenith.
     // Compare against the identical sky with only cloud motion disabled.
     // Even with a narrow stale scissor, every heading must have responsive

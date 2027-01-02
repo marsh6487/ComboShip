@@ -2278,15 +2278,29 @@ void Play_Draw(PlayState* play) {
         drawPhase = FrameTiming_BeginSpan();
 
         // Draw the R5 dynamic atmosphere over the native fallback before sun/moon.
+        // Converted Market image rooms can draw a real sky without the field-keep
+        // sun/moon objects. Preserve the native object guard, but not for the
+        // independent atmosphere. Stock image backgrounds remain untouched.
+        const bool marketExterior = MarketWeather_IsExterior(play);
+        const bool marketSky = marketExterior && CVarGetInteger(CVAR_ENHANCEMENT("3DSceneRender"), 0);
         const bool dynamicSky = CVarGetInteger(FIELD_SKY_CVAR, 0) && play->skyboxId == SKYBOX_NORMAL_SKY &&
-                                !play->envCtx.skyboxDisabled && !play->envCtx.sunMoonDisabled &&
-                                !play->envCtx.customSkyboxFilter &&
-                                (!play->envCtx.indoors || MarketWeather_IsExterior(play)) &&
-                                gSaveContext.gameMode == GAMEMODE_NORMAL && play->csCtx.state == 0 &&
-                                (HREG(80) != 10) && GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+                                !play->envCtx.skyboxDisabled && (!play->envCtx.sunMoonDisabled || marketSky) &&
+                                !play->envCtx.customSkyboxFilter && (!marketExterior || marketSky) &&
+                                (!play->envCtx.indoors || marketSky) && gSaveContext.gameMode == GAMEMODE_NORMAL &&
+                                play->csCtx.state == 0 && (HREG(80) != 10) && GET_ACTIVE_CAM(play) &&
+                                !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
         if (dynamicSky) {
             const int season = SeasonWeather_SeasonForPlay(play);
-            const unsigned density = season == 3 || play->envCtx.unk_EE[2] ? 0u : play->envCtx.unk_EE[1];
+            // Native overcast ownership excludes indoor-lit image rooms. In the
+            // converted exteriors, use the live rain target as well as the
+            // particle count so the sky does not enter as sunny in persistent rain.
+            unsigned density = play->envCtx.unk_EE[1];
+            if (marketSky) {
+                density = MAX(density, MAX(play->envCtx.unk_EE[0], play->envCtx.unk_F2[0]));
+            }
+            if (season == 3 || play->envCtx.unk_EE[2]) {
+                density = 0;
+            }
             const unsigned overcast = FieldSkyHost_OotOvercast(play->envCtx.unk_17, play->envCtx.unk_18,
                                                                play->envCtx.unk_19, play->envCtx.skyboxBlend);
             const unsigned storm = FieldSkyHost_Weather(density, 30u, overcast);

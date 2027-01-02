@@ -256,13 +256,27 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  vec3 fairCloud=mix(mix(vec3(.19,.34,.55),vec3(.75,.86,.97),shape),
                    vec3(1.02,1.03,1.04),lightBreak*shape);
  fairCloud=mix(fairCloud,mix(vec3(.025,.045,.10),vec3(.19,.30,.49),shape),night);
+ // In bright daylight, combine the large rounded lobes into a coherent
+ // cumulus mass. Fine noise shapes its edge, rather than tinting every
+ // cloud patch dark blue. Ease into this treatment during morning light;
+ // fully overcast and night keep the original optics.
+ float fairWeather=1.-skySmooth(.12,.65,storm);
+ float fairDay=skySmooth(.25,.70,sunHeight)*fairWeather;
+ float dayBody=skySat(.66*large.x+.48*mass+.08*small.x);
+ float dayCover=skySmooth(.38,.64,dayBody)*cap*.86;
+ float dayVolume=skySmooth(.32,.75,dayBody);
+ float dayLight=skySat(.46+.85*(facing-.5)+.66*(relief-.5)+.17*(dayVolume-.5));
+ vec3 dayCloud=mix(vec3(.37,.46,.58),vec3(.79,.84,.89),skySmooth(.11,.71,dayLight));
+ dayCloud=mix(dayCloud,vec3(.97,.98,.97),dayVolume*skySmooth(.30,.82,dayLight));
+ fairCover=mix(fairCover,dayCover,fairDay);
+ fairCloud=mix(fairCloud,dayCloud,fairDay);
  float fairAlpha=clouds*(1.-storm)*fairCover*(1.-night*.54);
  float stormAlpha=clouds*storm*mix(.97,.10+.20*hollow,night);
  c=mix(c,fairCloud,fairAlpha);
  c=mix(c,ceiling,stormAlpha);
  skyTransmission*=(1.-fairAlpha)*(1.-stormAlpha);
  float cirrus=skySmooth(.49,.73,skyFB(cloudDome*vec2(9.,24.)+vec2(.027*time,2.)));
- c+=clouds*mix(vec3(.65,.82,1.),vec3(.18,.23,.38),night)*cirrus*.22*(1.-.75*storm);
+ c+=clouds*mix(vec3(.65,.82,1.),vec3(.18,.23,.38),night)*cirrus*mix(.22,.065,fairDay)*(1.-.75*storm);
  for(int i=0;i<3;i++){
    float t=float(i);
    float a=t*1.32;
@@ -283,9 +297,15 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    // The side-on R5 bake provides distant banks. Its upper texture
    // contributes only fine wisps over the genuinely rounded cloud cap.
    vec4 v=mix(lower,upper*.46,cap);
+   // Keep the side-on volume banks near the horizon, but avoid stretching
+   // their baked strokes over the zenith in the high-contrast daylight sky.
+   v=mix(v,mix(lower,upper*.39,skySmooth(.22,.69,ray.z)),fairDay);
    float lum=skySat(v.r/max(.01,v.a)),rim=skySat(v.b/max(.01,v.a));
    float face=skySat(v.g/max(.02,v.a));
-   float warm=shot==1.?1.:autumn*.6;
+   // The old discrete shot selected a whole warm/cold palette in one frame.
+   // Retain that look in storms but smoothly light the clear dawn/dusk banks.
+   float warm=mix(shot==1.?1.:autumn*.6,
+                  mix(autumn*.6,1.,skySmooth(.10,.78,warmSky)),fairWeather);
    float silver=exp(-md*3.)*night;
    float back=exp(-sd*1.8)*solar;
    vec3 deep=mix(vec3(.16,.28,.45),vec3(.275,.158,.34),warm);
@@ -301,6 +321,16 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    col+=back*lightcol*(.055+.24*(1.-v.a));
    col+=.055*night*cloudMoon*exp(-md*3.);
    if(i==1)col=mix(col,hor,.14);
+   // The volume bake already contains occlusion and sunlight. In daylight
+   // prefer soft silver-grey bases and ivory tops over the old saturated
+   // blue tint and additive highlights. Keep their internal light detail.
+   float daylight=pow(skySat(.91*lum+.26*face+.12*max(ray.z,0.)),.70);
+   vec3 daylightCol=mix(vec3(.38,.46,.56),vec3(.76,.81,.86),skySmooth(.025,.55,daylight));
+   daylightCol=mix(daylightCol,vec3(.98,.98,.97),skySmooth(.30,.90,daylight));
+   daylightCol+=rim*lightcol*(.08+.16*back);
+   daylightCol*=.91+.13*relief;
+   daylightCol*=mix(vec3(1.),vec3(1.05,.89,.76),warmSky*.80);
+   col=mix(col,daylightCol,fairDay);
    // Strong sculpted rain-cloud shadows, cool highlights and diffuse backlight.
    // The weather ceiling is continuous even where the baked shape is thin.
    float shade=pow(skySat(.92*lum+.26*face+.21*(turbulence-.5)),.63);
@@ -316,6 +346,10 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    col=mix(col,rainCol,storm);
    col+=flash*vec3(.65,.77,1.)*(.34+.66*key)*(.55+lum);
    float cover=v.a*(i==2?storm*.67:mix(1.-.42*night,.78,storm))*skySmooth(.025,.12,h);
+   // Strengthen coherent distant banks, without adding a second mottled
+   // field over the procedurally rounded overhead bodies.
+   float dayOpacity=mix(v.a,skySmooth(.03,.82,v.a),.38)*mix(1.,.78,cap)*skySmooth(.025,.12,h);
+   if(i<2)cover=mix(cover,dayOpacity,fairDay);
    if(shot==3.){
      // Keep a moving translucent opening through the storm for the galaxy.
      float thick=skySmooth(.22,.71,mass+.16*(turbulence-.5));
