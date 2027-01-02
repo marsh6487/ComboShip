@@ -1,5 +1,6 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
+#include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 
 #include <algorithm>
 #include <array>
@@ -327,8 +328,11 @@ LivingFileIcons::Icons AcquiredIcons(const FileSnapshot& snapshot) {
     });
     return icons;
 }
+} // namespace
 
-void DrawIcon(GraphicsContext* gfxCtx, const LivingFileIcons::Icon& icon, int left, int top) {
+// OPEN_DISPS/CLOSE_DISPS declare the native C interpolation hooks in block scope.
+// Keep this helper at file scope so those declarations resolve to the C exports.
+static void DrawIcon(GraphicsContext* gfxCtx, const LivingFileIcons::Icon& icon, int left, int top) {
     constexpr int kSize = 11;
     const int width = icon.width == 16 && icon.height == 24 ? 7 : kSize;
     const int x = left + (kCell - width) / 2;
@@ -348,7 +352,6 @@ void DrawIcon(GraphicsContext* gfxCtx, const LivingFileIcons::Icon& icon, int le
                         (icon.width << 10) / width, (icon.height << 10) / kSize);
     CLOSE_DISPS(gfxCtx);
 }
-} // namespace
 
 extern "C" s32 MM_LivingFileSelect_Enabled(void) {
     return CVarGetInteger(kEnabled, 1) != 0;

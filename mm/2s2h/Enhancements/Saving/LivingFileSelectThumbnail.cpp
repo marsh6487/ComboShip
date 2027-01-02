@@ -1,5 +1,6 @@
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h/ShipInit.hpp"
+#include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/Context.h>
 
@@ -30,8 +31,11 @@ int sPendingScene = -1;
 uint32_t sPendingFrame = 0;
 uint32_t sRetryFrame = 0;
 int sLastScene = -1;
+} // namespace
 
-void CaptureThumbnail() {
+// OPEN_DISPS/CLOSE_DISPS declare the native C interpolation hooks in block scope.
+// Keep this helper at file scope so those declarations resolve to the C exports.
+static void CaptureThumbnail() {
     auto* play = gPlayState;
 #ifdef COMBO_BUILD
     if (!Combo_MmIsForeground()) {
@@ -80,7 +84,6 @@ void CaptureThumbnail() {
     OVERLAY_DISP = cursor;
     CLOSE_DISPS(play->state.gfxCtx);
 }
-} // namespace
 
 extern "C" int32_t MM_LivingFileSelect_Destination(int32_t entrance) {
     if (entrance < 0 || entrance > 0xFFFF) {

@@ -850,8 +850,11 @@ LivingFileIcons::Icons AcquiredIcons(s16 fileIndex) {
     });
     return icons;
 }
+} // namespace
 
-void DrawAcquiredIcon(FileChooseContext* thisx, const LivingFileIcons::Icon& icon, s16 x, s16 y, u8 alpha) {
+// OPEN_DISPS/CLOSE_DISPS declare the native C interpolation hooks in block scope.
+// Keep this helper at file scope so those declarations resolve to the C exports.
+static void DrawAcquiredIcon(FileChooseContext* thisx, const LivingFileIcons::Icon& icon, s16 x, s16 y, u8 alpha) {
     const int height = 10;
     const int width = icon.width == 16 && icon.height == 24 ? 7 : 10;
     x += (11 - width) / 2;
@@ -872,7 +875,6 @@ void DrawAcquiredIcon(FileChooseContext* thisx, const LivingFileIcons::Icon& ico
                             (icon.width << 10) / width, (icon.height << 10) / height);
     CLOSE_DISPS(thisx->state.gfxCtx);
 }
-} // namespace
 
 // Entry point for the native main file card. The confirmation screen retains
 // its traditional dimmed grid. The compact card shows acquired entries, which

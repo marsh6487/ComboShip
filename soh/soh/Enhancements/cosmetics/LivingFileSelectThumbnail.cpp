@@ -1,5 +1,6 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "soh/frame_interpolation.h"
 #include "soh/unbound/SceneDB.h"
 #include <ship/Context.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -38,8 +39,11 @@ int sPendingScene = -1;
 uint32_t sPendingFrame = 0;
 uint32_t sRetryFrame = 0;
 int sLastScene = -1;
+} // namespace
 
-void CaptureThumbnail() {
+// OPEN_DISPS/CLOSE_DISPS declare the native C interpolation hooks in block scope.
+// Keep this helper at file scope so those declarations resolve to the C exports.
+static void CaptureThumbnail() {
     auto* play = gPlayState;
 #ifdef COMBO_BUILD
     if (!Combo_OotIsForeground()) {
@@ -83,7 +87,6 @@ void CaptureThumbnail() {
     OVERLAY_DISP = cursor;
     CLOSE_DISPS(play->state.gfxCtx);
 }
-} // namespace
 
 extern "C" int32_t OOT_LivingFileSelect_Destination(int32_t savedScene, int32_t entrance, int32_t age,
                                                     int32_t remember) {

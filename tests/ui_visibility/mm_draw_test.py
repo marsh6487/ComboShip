@@ -124,6 +124,8 @@ navigation_prelude = r'''
 #include "global.h"
 #include "overlays/gamestates/ovl_title/z_title.h"
 #include "overlays/gamestates/ovl_file_choose/z_file_select.h"
+#include "2s2h/Enhancements/Saving/LivingFileSelect.h"
+#include "menu/LivingFileSelectScene.h"
 #include "overlays/gamestates/ovl_select/z_select.h"
 #include "misc/nintendo_rogo_static/nintendo_rogo_static.h"
 #include "ui_visibility.h"
@@ -132,6 +134,22 @@ navigation_prelude = r'''
 #include <string.h>
 static int hidden, rotation, fileUpdates, fileDraws, pulses, skyboxes, fills;
 static int menuDraws, loadingDraws, frameStarts, frameStops;
+static int livingEnabled, previews, stageDraws;
+static LivingFileSelectSceneState sLivingStage;
+s32 MM_LivingFileSelect_Enabled(void) { return livingEnabled; }
+s32 MM_LivingFileSelect_GetPreview(const FileSelectState *file, s16 slot, s32 *entrance,
+                                  u16 *time, u8 *season, u8 *playerForm) {
+  assert(slot == 1 && entrance == NULL && playerForm == NULL);
+  ++previews;
+  *time = 0x9000; *season = 2;
+  return true;
+}
+static void LivingStage_Draw(GameState *state, View *view, void *staticSegment, void *parameterSegment,
+                             void *titleSegment, int slot, unsigned season, uint16_t time, int stickX) {
+  assert(slot == 1 && season == 2 && time == 0x9000 && stickX == 25);
+  ++stageDraws;
+  ++state->gfxCtx->work.p;
+}
 static Mtx matrix;
 static Gfx work[512], opa[2048], xlu[512], overlay[512], debug[512];
 static Gfx sScreenFillSetupDL[] = { gsSPEndDisplayList() };
@@ -190,7 +208,7 @@ navigation_test = r'''
 int main(void) {
   GraphicsContext gfx={0};
   for (int step=0; step<3; ++step) {
-    hidden=step==1;
+    hidden=step==1; livingEnabled=step!=0;
     ConsoleLogoState logo={0}; logo.state.gfxCtx=&gfx; logo.coverAlpha=128;
     reset(&gfx); ConsoleLogo_Draw(&logo.state);
     assert(rotation==300*step && gfx.polyOpa.p>opa && gfx.overlay.p>overlay);
@@ -198,9 +216,14 @@ int main(void) {
     for (int menu=0; menu<3; ++menu) {
       FileSelectState file={0}; file.state.gfxCtx=&gfx; file.menuMode=menu;
       file.state.input[0].rel.stick_x=50; file.screenFillAlpha=128;
+      file.configMode=step==2 ? CM_2S2H_NEW_FILE_SETUP : CM_MAIN_MENU;
+      file.buttonIndex=1; file.state.input[0].cur.right_stick_x=25;
+      const int livingDraw = livingEnabled && menu==FS_MENU_MODE_CONFIG;
+      const int previousStages=stageDraws, previousPreviews=previews;
       reset(&gfx); FileSelect_Main(&file.state);
       assert(file.windowAlpha==1 && file.highlightColor[3]==1 && file.stickXDir==1);
-      assert(gfx.work.p==work+3 && gfx.polyOpa.p>opa && gfx.polyXlu.p>xlu && gfx.overlay.p>overlay);
+      assert(gfx.work.p==work+3+livingDraw && gfx.polyOpa.p>opa && gfx.polyXlu.p>xlu && gfx.overlay.p>overlay);
+      assert(stageDraws==previousStages+livingDraw && previews==previousPreviews+livingDraw);
     }
     for (int running=0; running<2; ++running) {
       MapSelectState select={0}; select.state.gfxCtx=&gfx; select.state.running=running;
@@ -211,6 +234,7 @@ int main(void) {
   }
   assert(fileUpdates==9 && fileDraws==9 && pulses==9 && skyboxes==9 && fills==9);
   assert(frameStarts==9 && frameStops==9 && menuDraws==3 && loadingDraws==3);
+  assert(previews==2 && stageDraws==2);
   puts("PASS native MM boot/file-select/debug navigation: visible while hidden, updates and fades preserved");
 }
 '''
