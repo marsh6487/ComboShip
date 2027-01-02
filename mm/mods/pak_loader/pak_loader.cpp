@@ -2513,6 +2513,23 @@ static bool MountO2rArchive(PakModel& model) {
     return true;
 }
 
+// File select needs a particular adult seasonal body before gameplay has
+// chosen an active model. Resolve only the exact private archive and reuse
+// the sticky mount; do not assign the seasonal/forced/ordinary model indices.
+extern "C" u8 PakLoader_MountSeasonalPreview(const char* skeletonPath) {
+    if (!skeletonPath || SeasonalOutfits::Season(skeletonPath, true) < 0)
+        return false;
+    if (!sInitialized)
+        PakLoader_Init();
+    for (PakModel& model : sModels) {
+        if (model.source == PAK_SOURCE_O2R && !model.isEquipmentOnly &&
+            SeasonalOutfits::PrivateArchive(model.pakPath) && !std::strcmp(model.o2rAdultSkelOtr, skeletonPath)) {
+            return MountO2rArchive(model);
+        }
+    }
+    return false;
+}
+
 static void UnmountO2rArchive(PakModel& model) {
     // STICKY MOUNT — intentional no-op.
     //

@@ -23,6 +23,7 @@
 #include "soh/Enhancements/boss-rush/BossRush.h"
 #include "soh/Enhancements/speedrun/Speedrun.h"
 #include "soh/Enhancements/FileSelectEnhancements.h"
+#include "soh/Enhancements/custom-message/CustomMessageInterfaceAddon.h"
 #include "soh/Enhancements/Graphics/WWSkyFileSelect.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "soh/FleetShipCombo/FleetShipCombo.h"
@@ -35,6 +36,10 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/ShipUtils.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "../../../../../combo/menu/LivingFileSelectThumbnail.h"
+#define LIVING_STAGE_MM 0
+#include "../../../../../combo/menu/LivingFileSelectStage.inc"
+#undef LIVING_STAGE_MM
 
 #ifdef COMBO_BUILD
 // ComboShip: the combo build is randomizer-only. Lock the quest-select carousel to the Randomizer
@@ -1633,6 +1638,43 @@ static s16 sQuestItemFlags[] = { 0x0012, 0x0013, 0x0014, 0x0000, 0x0001, 0x0002,
 static s16 sNamePrimColors[2][3] = { { 255, 255, 255 }, { 100, 100, 100 } };
 static void* sHeartTextures[] = { gHeartFullTex, gDefenseHeartFullTex };
 
+// Save names use the original regional font encoding, not ASCII.
+static u8 FileChoose_GetDisplayNameChar(s16 fileIndex, s16 charIndex) {
+    u8 filenameLanguage = Save_GetSaveMetaInfo(fileIndex)->filenameLanguage;
+    u8 curChar = Save_GetSaveMetaInfo(fileIndex)->playerName[charIndex];
+    if (ResourceMgr_GetGameRegion(0) == GAME_REGION_PAL && gSaveContext.language != LANGUAGE_JPN) {
+        if (filenameLanguage != NAME_LANGUAGE_PAL) {
+            // Remove JPN Characters from the pool (set them to ' ')
+            if (curChar >= 0x0A && curChar < 0xAB) {
+                curChar = 0xDF;
+            } else if (curChar == 0xE7 || curChar == 0xE8) {
+                curChar = 0xDF;
+            }
+
+            // Convert NTSC char to PAL
+            if (curChar >= 0xAB && curChar <= 0xDF) {
+                curChar -= 0xA1;
+            } else if (curChar == 0xE4) {
+                curChar -= 0xA5;
+            } else if (curChar == 0xEA) {
+                curChar -= 0xAA;
+            }
+        }
+    } else { // GAME_REGION_NTSC
+        if (filenameLanguage == NAME_LANGUAGE_PAL) {
+            // Convert PAL char to NTSC
+            if (curChar >= 0xA && curChar <= 0x3E) {
+                curChar += 0xA1;
+            } else if (curChar == 0x3F) {
+                curChar += 0xA5;
+            } else if (curChar == 0x40) {
+                curChar += 0xAA;
+            }
+        }
+    }
+    return curChar;
+}
+
 void FileChoose_DrawFileInfo(GameState* thisx, s16 fileIndex, s16 isActive) {
     FileChooseContext* this = (FileChooseContext*)thisx;
     Font* sp54 = &this->font;
@@ -1671,41 +1713,8 @@ void FileChoose_DrawFileInfo(GameState* thisx, s16 fileIndex, s16 isActive) {
         gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, sNamePrimColors[isActive][0], sNamePrimColors[isActive][1],
                         sNamePrimColors[isActive][2], this->nameAlpha[fileIndex]);
 
-        // #region SOH [NTSC] - Convert playerName to display appropriately
-        u8 filenameLanguage = Save_GetSaveMetaInfo(fileIndex)->filenameLanguage;
         for (i = 0, vtxOffset = 0; vtxOffset < 0x20; i++, vtxOffset += 4) {
-            u8 curChar = Save_GetSaveMetaInfo(fileIndex)->playerName[i];
-            if (ResourceMgr_GetGameRegion(0) == GAME_REGION_PAL && gSaveContext.language != LANGUAGE_JPN) {
-                if (filenameLanguage != NAME_LANGUAGE_PAL) {
-                    // Remove JPN Characters from the pool (set them to ' ')
-                    if (curChar >= 0x0A && curChar < 0xAB) {
-                        curChar = 0xDF;
-                    } else if (curChar == 0xE7 || curChar == 0xE8) {
-                        curChar = 0xDF;
-                    }
-
-                    // Convert NTSC char to PAL
-                    if (curChar >= 0xAB && curChar <= 0xDF) {
-                        curChar -= 0xA1;
-                    } else if (curChar == 0xE4) {
-                        curChar -= 0xA5;
-                    } else if (curChar == 0xEA) {
-                        curChar -= 0xAA;
-                    }
-                }
-            } else { // GAME_REGION_NTSC
-                if (filenameLanguage == NAME_LANGUAGE_PAL) {
-                    // Convert PAL char to NTSC
-                    if (curChar >= 0xA && curChar <= 0x3E) {
-                        curChar += 0xA1;
-                    } else if (curChar == 0x3F) {
-                        curChar += 0xA5;
-                    } else if (curChar == 0x40) {
-                        curChar += 0xAA;
-                    }
-                }
-            }
-            // #endregion
+            u8 curChar = FileChoose_GetDisplayNameChar(fileIndex, i);
             FileChoose_DrawCharacter(this->state.gfxCtx, sp54->fontBuf + curChar * FONT_CHAR_TEX_SIZE, vtxOffset);
         }
     }
@@ -1964,6 +1973,152 @@ static void FileChoose_DrawQuestLabelText(FileChooseContext* this, Vtx* labelVtx
 }
 // #endregion
 
+// Native localized status text may span several lines. Fit each line inside the left living
+// panel using the same glyph widths as Interface_DrawTextLine, without shortening its wording.
+static void FileChoose_DrawSettingsText(FileChooseContext* this, bool living, const char* text, s16 x, s16 y, u8 r,
+                                        u8 g, u8 b, u8 alpha, f32 scale) {
+    if (living) {
+        const char* processed = Interface_ReplaceSpecialCharacters((char*)text);
+        f32 lineWidth = 0.0f;
+        f32 widestLine = 0.0f;
+        for (const char* ch = processed; *ch != '\0'; ch++) {
+            if (*ch == '\n') {
+                widestLine = MAX(widestLine, lineWidth);
+                lineWidth = 0.0f;
+            } else {
+                lineWidth += Ship_GetCharFontWidth((u8)*ch) * (R_TEXT_CHAR_SCALE / 100.0f);
+            }
+        }
+        widestLine = MAX(widestLine, lineWidth);
+        if (widestLine * scale > 156.0f) {
+            scale = 156.0f / widestLine;
+        }
+    }
+    Interface_DrawTextLine(this->state.gfxCtx, (char*)text, x, y, r, g, b, alpha, scale, true);
+}
+
+// Draw the very same native randomizer / combo menu rows in either presentation. The row
+// text and readiness conditions are shared, keeping the controller action indices authoritative.
+static void FileChoose_DrawSettingsMenuRows(FileChooseContext* this, bool living) {
+    const int rowX = living ? 20 : 70;
+    const int rowY = living ? 56 : 80;
+    const f32 rowScale = living ? 0.72f : 0.8f;
+    uint8_t language = (gSaveContext.language == LANGUAGE_JPN) ? LANGUAGE_ENG : gSaveContext.language;
+    uint8_t textAlpha = this->randomizerUIAlpha;
+    // COMBO (OoTxMM) reuses this sub-screen -> combo-worded option labels.
+    bool isCombo = Combo_IsCombinedGame() || (this->questType[this->buttonIndex] == QUEST_OOTXMM);
+
+    // COMBO adds a 4th selectable option (Load Combo Seed); status/hint text uses combo indices.
+    uint8_t lastOpt = isCombo ? CBO_OPEN_SETTINGS + 1 : RSM_OPEN_RANDOMIZER_SETTINGS;
+    uint8_t noSeedTextIdx = isCombo ? CBO_NO_SEED : RSM_NO_RANDOMIZER_GENERATED;
+
+    for (uint8_t index = 0; index <= lastOpt; index++) {
+        uint8_t textColorR = 255;
+        uint8_t textColorG = 255;
+        uint8_t textColorB = 255;
+
+        // If current index is the selected one, make the text yellow.
+        if (this->randomizerIndex == index) {
+            textColorB = 80;
+        }
+
+        // Gray out "Start" when no seed is ready, and everything while generating. (COMBO
+        // generation runs on its own thread -> FleetComboFS_IsBusy joins `generating`.)
+        if ((index == RSM_START_RANDOMIZER &&
+             !ComboVanilla_CanStart(isCombo, CVarGetInteger("gCombo.NewFileVanilla", 0),
+                                    Randomizer_IsSeedGenerated() || Randomizer_IsSpoilerLoaded())) ||
+            generating || FleetComboFS_IsBusy()) {
+            textColorR = textColorG = textColorB = 100;
+        }
+
+        const bool vanilla = isCombo && CVarGetInteger("gCombo.NewFileVanilla", 0);
+        const char* optionText;
+        if (isCombo && index == CBO_OPEN_SETTINGS + 1) {
+            optionText = vanilla ? "Mode: Vanilla + NEI  (< > / A)" : "Mode: Randomizer  (< > / A)";
+        } else if (isCombo && index == RSM_START_RANDOMIZER && vanilla) {
+            optionText = "Start Vanilla + NEI";
+        } else {
+            optionText = (isCombo ? SohFileSelect_GetComboSettingText : SohFileSelect_GetSettingText)(index, language);
+        }
+        FileChoose_DrawSettingsText(this, living, optionText, rowX, rowY + index * 16, textColorR, textColorG,
+                                    textColorB, textAlpha, rowScale);
+    }
+
+    // COMBO: while the "Load Combo Seed" row is selected, show the currently-picked .fleet file
+    // (stick left/right cycles it). Drawn under the options.
+    if (isCombo && this->randomizerIndex == CBO_LOAD_SEED) {
+        static char sSeedLine[64];
+        int cnt = FleetComboFS_FleetCount();
+        if (cnt > 0) {
+            int idx = sComboFleetIdx;
+            if (idx < 0) {
+                idx = 0;
+            }
+            if (idx >= cnt) {
+                idx = cnt - 1;
+            }
+            snprintf(sSeedLine, sizeof(sSeedLine), "> %s   (<- -> to pick, A to load)", FleetComboFS_FleetName(idx));
+        } else {
+            snprintf(sSeedLine, sizeof(sSeedLine), "(no .fleet in the fleet/ folder)");
+        }
+        FileChoose_DrawSettingsText(this, living, sSeedLine, rowX, rowY + (isCombo ? 88 : 72), 255, 255, 160, textAlpha,
+                                    living ? 0.55f : 0.7f);
+    }
+
+    // Show text to indicate randomizer is being generated.
+    if (generating) {
+        u8 comboLabel = RSM_GENERATING;
+#ifdef COMBO_BUILD
+        // ComboShip: phase 3 (post-fill work) gets its own label and percent.
+        if (Combo_IsCombinedGame())
+            comboLabel = (SOH_GetComboGenPhase() == 3) ? RSM_FINALIZING : RSM_GENERATING;
+#endif
+        const char* generationText = SohFileSelect_GetSettingText(comboLabel, language);
+#ifdef COMBO_BUILD
+        // Keep progress on the status row; the next row belongs to the combo goal footer.
+        char comboProgress[128];
+        if (Combo_IsCombinedGame()) {
+            snprintf(comboProgress, sizeof(comboProgress), "%s %d%%", generationText, SOH_GetComboGenPercent());
+            generationText = comboProgress;
+        }
+#endif
+        FileChoose_DrawSettingsText(this, living, generationText, rowX, rowY + (isCombo ? 88 : 64), 255, 255, 255,
+                                    textAlpha, rowScale);
+    }
+
+    // If no seed is ready and "Start" is selected, explain why you can't start yet.
+    if (!ComboVanilla_CanStart(isCombo, CVarGetInteger("gCombo.NewFileVanilla", 0),
+                               Randomizer_IsSeedGenerated() || Randomizer_IsSpoilerLoaded()) &&
+        this->randomizerIndex == RSM_START_RANDOMIZER) {
+        FileChoose_DrawSettingsText(
+            this, living,
+            (isCombo ? SohFileSelect_GetComboSettingText : SohFileSelect_GetSettingText)(noSeedTextIdx, language), rowX,
+            rowY + (isCombo ? 88 : 72), 240, 80, 80, textAlpha, rowScale);
+    }
+
+    // COMBO: a small line describing the OoT x MM run (goal). Seed-hash icons draw via the normal
+    // rando path (IS_RANDO is true for combo) once a seed is ready.
+    if (isCombo) {
+        int goal = CVarGetInteger("gFleetCombo.GoalMode", 0);
+        const bool vanilla = CVarGetInteger("gCombo.NewFileVanilla", 0);
+        const char* comboLine;
+        if (living) {
+            comboLine = vanilla       ? "Vanilla + NEI\nNative progression in both games"
+                        : (goal == 1) ? "OoT x MM combo\nGoal: Triforce Hunt"
+                                      : "OoT x MM combo\nGoal: Beat Both Bosses";
+        } else {
+            comboLine = vanilla       ? "Vanilla + NEI  -  Native progression in both games"
+                        : (goal == 1) ? "OoT x MM combo  -  Goal: Triforce Hunt"
+                                      : "OoT x MM combo  -  Goal: Beat Both Bosses";
+        }
+        FileChoose_DrawSettingsText(this, living, comboLine, rowX, rowY + 108, 170, 200, 255, textAlpha, 0.7f);
+    }
+
+    if (!living) {
+        FileChoose_DrawListCursorArrow(this, textAlpha, 62, 85 + 16 * this->randomizerIndex, false);
+    }
+}
+
 /**
  * Draw most window contents including buttons, labels, and icons.
  * Does not include anything from the keyboard and settings windows.
@@ -2149,114 +2304,7 @@ void FileChoose_DrawWindowContents(GameState* thisx) {
     } else if (this->configMode == CM_SETTINGS_MENU && IS_SPEEDRUN) {
         FileChoose_DrawSpeedrunMenuWindowContents(this);
     } else if (this->configMode == CM_SETTINGS_MENU) {
-        uint8_t language = (gSaveContext.language == LANGUAGE_JPN) ? LANGUAGE_ENG : gSaveContext.language;
-        uint8_t textAlpha = this->randomizerUIAlpha;
-        // COMBO (OoTxMM) reuses this sub-screen -> combo-worded option labels.
-        bool isCombo = Combo_IsCombinedGame() || (this->questType[this->buttonIndex] == QUEST_OOTXMM);
-
-        // COMBO adds a 4th selectable option (Load Combo Seed); status/hint text uses combo indices.
-        uint8_t lastOpt = isCombo ? CBO_OPEN_SETTINGS + 1 : RSM_OPEN_RANDOMIZER_SETTINGS;
-        uint8_t genTextIdx = isCombo ? CBO_GENERATING : RSM_GENERATING;
-        uint8_t noSeedTextIdx = isCombo ? CBO_NO_SEED : RSM_NO_RANDOMIZER_GENERATED;
-
-        for (uint8_t index = 0; index <= lastOpt; index++) {
-            uint8_t textColorR = 255;
-            uint8_t textColorG = 255;
-            uint8_t textColorB = 255;
-
-            // If current index is the selected one, make the text yellow.
-            if (this->randomizerIndex == index) {
-                textColorB = 80;
-            }
-
-            // Gray out "Start" when no seed is ready, and everything while generating. (COMBO
-            // generation runs on its own thread -> FleetComboFS_IsBusy joins `generating`.)
-            if ((index == RSM_START_RANDOMIZER &&
-                 !ComboVanilla_CanStart(isCombo, CVarGetInteger("gCombo.NewFileVanilla", 0),
-                                        Randomizer_IsSeedGenerated() || Randomizer_IsSpoilerLoaded())) ||
-                generating || FleetComboFS_IsBusy()) {
-                textColorR = textColorG = textColorB = 100;
-            }
-
-            const bool vanilla = isCombo && CVarGetInteger("gCombo.NewFileVanilla", 0);
-            const char* optionText;
-            if (isCombo && index == CBO_OPEN_SETTINGS + 1) {
-                optionText = vanilla ? "Mode: Vanilla + NEI  (< > / A)" : "Mode: Randomizer  (< > / A)";
-            } else if (isCombo && index == RSM_START_RANDOMIZER && vanilla) {
-                optionText = "Start Vanilla + NEI";
-            } else {
-                optionText =
-                    (isCombo ? SohFileSelect_GetComboSettingText : SohFileSelect_GetSettingText)(index, language);
-            }
-            Interface_DrawTextLine(this->state.gfxCtx, optionText, 70, (80 + (index * 16)), textColorR, textColorG,
-                                   textColorB, textAlpha, 0.8f, true);
-        }
-
-        // COMBO: while the "Load Combo Seed" row is selected, show the currently-picked .fleet file
-        // (stick left/right cycles it). Drawn under the options.
-        if (isCombo && this->randomizerIndex == CBO_LOAD_SEED) {
-            static char sSeedLine[64];
-            int cnt = FleetComboFS_FleetCount();
-            if (cnt > 0) {
-                int idx = sComboFleetIdx;
-                if (idx < 0) {
-                    idx = 0;
-                }
-                if (idx >= cnt) {
-                    idx = cnt - 1;
-                }
-                snprintf(sSeedLine, sizeof(sSeedLine), "> %s   (<- -> to pick, A to load)",
-                         FleetComboFS_FleetName(idx));
-            } else {
-                snprintf(sSeedLine, sizeof(sSeedLine), "(no .fleet in the fleet/ folder)");
-            }
-            Interface_DrawTextLine(this->state.gfxCtx, sSeedLine, 70, (80 + (isCombo ? 88 : 72)), 255, 255, 160,
-                                   textAlpha, 0.7f, true);
-        }
-
-        // Show text to indicate randomizer is being generated.
-        if (generating) {
-            u8 comboLabel = RSM_GENERATING;
-#ifdef COMBO_BUILD
-            // ComboShip: phase 3 (post-fill work) gets its own label and percent.
-            if (Combo_IsCombinedGame())
-                comboLabel = (SOH_GetComboGenPhase() == 3) ? RSM_FINALIZING : RSM_GENERATING;
-#endif
-            const char* generationText = SohFileSelect_GetSettingText(comboLabel, language);
-#ifdef COMBO_BUILD
-            // Keep progress on the status row; the next row belongs to the combo goal footer.
-            char comboProgress[128];
-            if (Combo_IsCombinedGame()) {
-                snprintf(comboProgress, sizeof(comboProgress), "%s %d%%", generationText, SOH_GetComboGenPercent());
-                generationText = comboProgress;
-            }
-#endif
-            Interface_DrawTextLine(this->state.gfxCtx, generationText, 70, (80 + (isCombo ? 88 : 64)), 255, 255, 255,
-                                   textAlpha, 0.8f, true);
-        }
-
-        // If no seed is ready and "Start" is selected, explain why you can't start yet.
-        if (!ComboVanilla_CanStart(isCombo, CVarGetInteger("gCombo.NewFileVanilla", 0),
-                                   Randomizer_IsSeedGenerated() || Randomizer_IsSpoilerLoaded()) &&
-            this->randomizerIndex == RSM_START_RANDOMIZER) {
-            Interface_DrawTextLine(
-                this->state.gfxCtx,
-                (isCombo ? SohFileSelect_GetComboSettingText : SohFileSelect_GetSettingText)(noSeedTextIdx, language),
-                70, (80 + (isCombo ? 88 : 72)), 240, 80, 80, textAlpha, 0.8f, true);
-        }
-
-        // COMBO: a small line describing the OoT x MM run (goal). Seed-hash icons draw via the normal
-        // rando path (IS_RANDO is true for combo) once a seed is ready.
-        if (isCombo) {
-            int goal = CVarGetInteger("gFleetCombo.GoalMode", 0);
-            const char* comboLine = CVarGetInteger("gCombo.NewFileVanilla", 0)
-                                        ? "Vanilla + NEI  -  Native progression in both games"
-                                    : (goal == 1) ? "OoT x MM combo  -  Goal: Triforce Hunt"
-                                                  : "OoT x MM combo  -  Goal: Beat Both Bosses";
-            Interface_DrawTextLine(this->state.gfxCtx, comboLine, 70, (80 + 108), 170, 200, 255, textAlpha, 0.7f, true);
-        }
-
-        FileChoose_DrawListCursorArrow(this, textAlpha, 62, 85 + 16 * this->randomizerIndex, false);
+        FileChoose_DrawSettingsMenuRows(this, false);
 
     } else if (this->configMode != CM_ROTATE_TO_NAME_ENTRY && this->configMode != CM_START_BOSS_RUSH_MENU &&
                this->configMode != CM_ROTATE_TO_BOSS_RUSH_MENU && this->configMode != CM_BOSS_RUSH_TO_QUEST &&
@@ -2483,6 +2531,240 @@ void FileChoose_DrawWindowContents(GameState* thisx) {
     }
 }
 
+// The living presentation is a draw-only skin for the stable file/rando menus. All native
+// update functions and the original transition, copy, erase, name-entry and options screens remain.
+bool FileChoose_IsLivingMenu(FileChooseContext* this) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("FileSelect.LivingMenus"), 1) && this->menuMode == FS_MENU_MODE_CONFIG &&
+           (this->configMode == CM_MAIN_MENU || this->configMode == CM_SETTINGS_MENU);
+}
+
+static void FileChoose_LivingRect(FileChooseContext* this, s16 x, s16 y, s16 width, s16 height, u8 r, u8 g, u8 b,
+                                  u8 alpha) {
+    OPEN_DISPS(this->state.gfxCtx);
+    gSPDisplayList(POLY_OPA_DISP++, sScreenFillSetupDL);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, alpha);
+    gDPFillRectangle(POLY_OPA_DISP++, x, y, x + width - 1, y + height - 1);
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileChoose_LivingPanel(FileChooseContext* this, s16 x, s16 y, s16 width, s16 height, bool focused) {
+    // Thin gold focus line and muted, translucent cards; no individual icon backgrounds.
+    FileChoose_LivingRect(this, x, y, width, height, focused ? 239 : 61, focused ? 202 : 71, focused ? 132 : 77,
+                          focused ? 255 : 184);
+    FileChoose_LivingRect(this, x + 1, y + 1, width - 2, height - 2, focused ? 42 : 18, focused ? 44 : 28,
+                          focused ? 40 : 34, 222);
+}
+
+static void FileChoose_LivingLabel(FileChooseContext* this, const void* texture, bool ia16, s16 texWidth, s16 texHeight,
+                                   s16 x, s16 y, s16 width, s16 height, u8 alpha) {
+    OPEN_DISPS(this->state.gfxCtx);
+    Gfx_SetupDL_39Opa(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 245, 219, alpha);
+    gDPSetEnvColor(POLY_OPA_DISP++, 7, 10, 12, 0);
+    if (ia16) {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, texture, G_IM_FMT_IA, G_IM_SIZ_16b, texWidth, texHeight, 0,
+                            G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                            G_TX_NOLOD, G_TX_NOLOD);
+    } else {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, texture, G_IM_FMT_IA, G_IM_SIZ_8b, texWidth, texHeight, 0,
+                            G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                            G_TX_NOLOD, G_TX_NOLOD);
+    }
+    gSPTextureRectangle(POLY_OPA_DISP++, x << 2, y << 2, (x + width) << 2, (y + height) << 2, G_TX_RENDERTILE, 0, 0,
+                        (texWidth << 10) / width, (texHeight << 10) / height);
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileChoose_DrawLivingName(FileChooseContext* this, s16 fileIndex, s16 x, s16 y, u8 alpha) {
+    OPEN_DISPS(this->state.gfxCtx);
+    Gfx_SetupDL_39Opa(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
+                      PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 247, 222, alpha);
+    for (s16 i = 0; i < 8; i++) {
+        u8 ch = FileChoose_GetDisplayNameChar(fileIndex, i);
+        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, this->font.fontBuf + ch * FONT_CHAR_TEX_SIZE, G_IM_FMT_I, 16, 16, 0,
+                               G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                               G_TX_NOLOD, G_TX_NOLOD);
+        gSPTextureRectangle(POLY_OPA_DISP++, (x + i * 8) << 2, y << 2, (x + i * 8 + 8) << 2, (y + 10) << 2,
+                            G_TX_RENDERTILE, 0, 0, (16 << 10) / 8, (16 << 10) / 10);
+    }
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileChoose_DrawLivingHearts(FileChooseContext* this, const SaveFileMetaInfo* meta, s16 x, s16 y, u8 alpha) {
+    const s16 heartType = meta->defense != 0;
+    const s16 count = MIN(meta->healthCapacity / FULL_HEART_HEALTH, 20);
+    Color_RGB8 color = { HEARTS_PRIM_R, HEARTS_PRIM_G, HEARTS_PRIM_B };
+    Color_RGB8 border = { HEARTS_ENV_R, HEARTS_ENV_G, HEARTS_ENV_B };
+
+    // Match native cosmetic settings, including double-defense hearts.
+    if (heartType) {
+        color = (Color_RGB8){ HEARTS_DD_ENV_R, HEARTS_DD_ENV_G, HEARTS_DD_ENV_B };
+        border = (Color_RGB8){ HEARTS_DD_PRIM_R, HEARTS_DD_PRIM_G, HEARTS_DD_PRIM_B };
+        if (CVarGetInteger(CVAR_COSMETIC("Consumable.DDHearts.Changed"), 0)) {
+            color = CVarGetColor24(CVAR_COSMETIC("Consumable.DDHearts.Value"), color);
+        }
+        if (CVarGetInteger(CVAR_COSMETIC("Consumable.DDHeartBorder.Changed"), 0)) {
+            border = CVarGetColor24(CVAR_COSMETIC("Consumable.DDHeartBorder.Value"), border);
+        }
+    } else {
+        if (CVarGetInteger(CVAR_COSMETIC("Consumable.Hearts.Changed"), 0)) {
+            color = CVarGetColor24(CVAR_COSMETIC("Consumable.Hearts.Value"), color);
+        }
+        if (CVarGetInteger(CVAR_COSMETIC("Consumable.HeartBorder.Changed"), 0)) {
+            border = CVarGetColor24(CVAR_COSMETIC("Consumable.HeartBorder.Value"), border);
+        }
+    }
+
+    OPEN_DISPS(this->state.gfxCtx);
+    Gfx_SetupDL_39Opa(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, color.r, color.g, color.b, alpha);
+    gDPSetEnvColor(POLY_OPA_DISP++, border.r, border.g, border.b, 255);
+    gDPLoadTextureBlock(POLY_OPA_DISP++, sHeartTextures[heartType], G_IM_FMT_IA, G_IM_SIZ_8b, 16, 16, 0,
+                        G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                        G_TX_NOLOD);
+    for (s16 i = 0; i < count; i++) {
+        s16 left = x + i * 6;
+        gSPTextureRectangle(POLY_OPA_DISP++, left << 2, y << 2, (left + 6) << 2, (y + 7) << 2, G_TX_RENDERTILE, 0, 0,
+                            (16 << 10) / 6, (16 << 10) / 7);
+    }
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static const char* FileChoose_LivingQuestLabel(u8 quest) {
+    switch (quest) {
+        case QUEST_OOTXMM:
+            return "COMBO";
+        case QUEST_RANDOMIZER:
+            return "RAND";
+        case QUEST_SPEEDRUN:
+        case QUEST_SPEEDRUN_MASTER:
+            return "RUN";
+        case QUEST_MASTER:
+            return "MQ";
+        default:
+            return NULL;
+    }
+}
+
+static void FileChoose_DrawLivingThumbnail(FileChooseContext* this, s16 slot, const SaveFileMetaInfo* meta, s16 x,
+                                           s16 y, u8 alpha) {
+    const u8* pixels = OOT_LivingFileSelect_GetSlotThumbnail(
+        slot, meta->previewScene, meta->previewEntrance, meta->previewAge,
+        CVarGetInteger(CVAR_ENHANCEMENT("RememberSaveLocation"), 0), meta->previewMmEntrance);
+    if (pixels == NULL) {
+        return;
+    }
+    OPEN_DISPS(this->state.gfxCtx);
+    Gfx_SetupDL_39Opa(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, alpha);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
+    gDPLoadTextureBlock(POLY_OPA_DISP++, pixels, G_IM_FMT_RGBA, G_IM_SIZ_16b, LIVING_THUMB_WIDTH, LIVING_THUMB_HEIGHT,
+                        0, G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    gSPTextureRectangle(POLY_OPA_DISP++, x << 2, y << 2, (x + 36) << 2, (y + 24) << 2, G_TX_RENDERTILE, 0, 0,
+                        (LIVING_THUMB_WIDTH << 10) / 36, (LIVING_THUMB_HEIGHT << 10) / 24);
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileChoose_DrawLivingMainMenu(FileChooseContext* this) {
+    s16 y = 26;
+    const s16 x = 12;
+    const s16 width = 166;
+    const bool moreInfo = CVarGetInteger(CVAR_ENHANCEMENT("FileSelect.MoreInfo"), 1);
+    const u8 language = gSaveContext.language;
+
+    FileChoose_LivingLabel(this, sTitleLabels[language][FS_TITLE_SELECT_FILE], false, 128, 16, x, 6, 128, 16, 255);
+    for (s16 i = 0; i < 3; i++) {
+        const SaveFileMetaInfo* meta = Save_GetSaveMetaInfo(i);
+        const bool selected = this->buttonIndex == i;
+        const bool detail = selected && meta->valid && moreInfo;
+        const s16 height = detail ? 101 : 29;
+        const u8 alpha = FileChoose_IsSaveCompatible(meta) ? 255 : 100;
+
+        FileChoose_LivingPanel(this, x, y, width, height, selected);
+        FileChoose_LivingLabel(this, sFileButtonTextures[language][i], true, 64, 16, x + 3, y + 3, 30, 11, 255);
+        if (meta->valid) {
+            FileChoose_DrawLivingName(this, i, x + 35, y + 3, alpha);
+            const char* quest = FileChoose_LivingQuestLabel(meta->quest);
+            if (quest != NULL) {
+                Interface_DrawTextLine(this->state.gfxCtx, (char*)quest, x + 100, y + 3, 225, 198, 141, alpha, 0.50f,
+                                       true);
+            }
+            FileChoose_DrawLivingHearts(this, meta, x + 6, y + 17, alpha);
+            FileChoose_DrawLivingThumbnail(this, i, meta, x + 128, y + 2, alpha);
+            if (detail) {
+                FileChoose_DrawLivingMoreInfo(this, i, x + 4, y + 31, alpha);
+            }
+        } else {
+            FileChoose_LivingLabel(this, sWarningLabels[language][FS_WARNING_FILE_EMPTY], false, 128, 16, x + 48, y + 8,
+                                   110, 14, 200);
+        }
+        y += height + 4;
+    }
+
+    // Keep all three existing main-menu action indices and disabled-action warnings.
+    for (s16 i = 0; i < 3; i++) {
+        const s16 index = FS_BTN_MAIN_COPY + i;
+        const bool selected = this->buttonIndex == index;
+        const bool disabled = selected && this->warningLabel != FS_WARNING_NONE;
+        const s16 buttonX = x + i * 56;
+        const void* texture = i == 2 ? sOptionsButtonTextures[language] : sActionButtonTextures[language][i];
+        FileChoose_LivingPanel(this, buttonX, 202, 54, 16, selected);
+        FileChoose_LivingLabel(this, texture, true, 64, 16, buttonX + 2, 204, 50, 12, disabled ? 120 : 255);
+    }
+    if (this->warningLabel > FS_WARNING_NONE) {
+        FileChoose_LivingLabel(this, sWarningLabels[language][this->warningLabel], false, 128, 16, x + 4, 183, 128, 16,
+                               this->emptyFileTextAlpha);
+    }
+}
+
+static void FileChoose_DrawLivingSettingsMenu(FileChooseContext* this) {
+    const s16 x = 12;
+    const s16 width = 172;
+    bool isCombo = Combo_IsCombinedGame() || this->questType[this->buttonIndex] == QUEST_OOTXMM;
+    const u8 lastOpt = isCombo ? CBO_OPEN_SETTINGS + 1 : RSM_OPEN_RANDOMIZER_SETTINGS;
+
+    FileChoose_LivingLabel(this, FileChoose_GetSohOptionsTitleTexName(gSaveContext.language), false, 128, 16, x, 6, 128,
+                           16, 255);
+    if ((Randomizer_IsSeedGenerated() || Randomizer_IsSpoilerLoaded()) && IS_RANDO) {
+        OPEN_DISPS(this->state.gfxCtx);
+        Gfx_SetupDL_39Opa(this->state.gfxCtx);
+        gDPPipeSync(POLY_OPA_DISP++);
+        gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
+        for (s16 i = 0; i < 5; i++) {
+            Sprite* sprite = GetSeedTexture(GetSeedIconIndex(i));
+            SpriteLoad(this, sprite);
+            SpriteDraw(this, sprite, x + 4 + i * 22, 29, 18, 18);
+        }
+        CLOSE_DISPS(this->state.gfxCtx);
+    }
+
+    FileChoose_LivingPanel(this, x, 50, width, 145, false);
+    for (u8 index = 0; index <= lastOpt; index++) {
+        if (index == this->randomizerIndex) {
+            FileChoose_LivingPanel(this, x + 3, 54 + index * 16, width - 6, 16, true);
+        }
+    }
+    Gfx_SetupDL_39Opa(this->state.gfxCtx);
+    OPEN_DISPS(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
+                      PRIMITIVE, 0);
+    CLOSE_DISPS(this->state.gfxCtx);
+    FileChoose_DrawSettingsMenuRows(this, true);
+}
+
 void FileChoose_ConfigModeDraw(GameState* thisx) {
     FileChooseContext* this = (FileChooseContext*)thisx;
     f32 eyeX;
@@ -2502,6 +2784,25 @@ void FileChoose_ConfigModeDraw(GameState* thisx) {
     WWSky_DrawFileSelect(this->state.gfxCtx, &this->view);
     ZREG(11) += ZREG(10);
     Environment_UpdateSkybox(NULL, SKYBOX_NORMAL_SKY, &this->envCtx, &this->skyboxCtx);
+    CLOSE_DISPS(this->state.gfxCtx);
+
+    // Living preview host insertion point: the native skybox has been drawn and the camera is
+    // still active. Render the scene and player here, before the screen-space menu cards.
+    if (FileChoose_IsLivingMenu(this)) {
+        const int slot = this->buttonIndex < 3 ? this->buttonIndex : sLivingStage.slot;
+        const SaveFileMetaInfo* meta = slot >= 0 ? Save_GetSaveMetaInfo(slot) : NULL;
+        LivingStage_Draw(&this->state, &this->view, this->staticSegment, this->parameterSegment, NULL,
+                         meta && meta->valid ? slot : -1, meta && meta->valid ? meta->previewSeason : 4,
+                         meta && meta->valid ? meta->previewTime : 0x8000, this->state.input[0].cur.right_stick_x);
+        if (this->configMode == CM_MAIN_MENU) {
+            FileChoose_DrawLivingMainMenu(this);
+        } else {
+            FileChoose_DrawLivingSettingsMenu(this);
+        }
+        return;
+    }
+
+    OPEN_DISPS(this->state.gfxCtx);
     gDPPipeSync(POLY_OPA_DISP++);
     Gfx_SetupDL_42Opa(this->state.gfxCtx);
     FileChoose_SetView(this, 0.0f, 0.0f, 64.0f);
@@ -3307,7 +3608,9 @@ void FileChoose_Main(GameState* thisx) {
         gDPLoadTextureBlock(POLY_OPA_DISP++, controlsTextures[gSaveContext.language], G_IM_FMT_IA, G_IM_SIZ_8b, 144, 16,
                             0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                             G_TX_NOLOD, G_TX_NOLOD);
-        gSPTextureRectangle(POLY_OPA_DISP++, 0x0168, 0x0330, 0x03A8, 0x0370, G_TX_RENDERTILE, 0, 0, 0x0400, 0x0400);
+        const s16 controlsY = FileChoose_IsLivingMenu(this) ? 220 : 204;
+        gSPTextureRectangle(POLY_OPA_DISP++, 0x0168, controlsY << 2, 0x03A8, (controlsY + 16) << 2, G_TX_RENDERTILE, 0,
+                            0, 0x0400, 0x0400);
     }
 
     // Draw rando save version warning over the controls text, but before the screen fill fade out
@@ -3526,6 +3829,7 @@ void FileChoose_Destroy(GameState* thisx) {
 }
 
 void FileChoose_Init(GameState* thisx) {
+    memset(&sLivingStage, 0, sizeof(sLivingStage));
     FileChooseContext* this = (FileChooseContext*)thisx;
     size_t size = (u32)_title_staticSegmentRomEnd - (u32)_title_staticSegmentRomStart;
     s32 pad;

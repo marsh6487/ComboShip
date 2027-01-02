@@ -1,6 +1,7 @@
 #pragma once
 
 #include "z64save.h"
+#include "../../combo/menu/LivingFileSelectProgress.h"
 struct SceneDBState;
 
 #define SECTION_PARENT_NONE -1
@@ -36,6 +37,14 @@ typedef struct {
     u8 maxTriforcePieces;
     bool hasFishingRod;
     bool fishingPoleShuffled;
+    // Read-only title-screen preview metadata (not serialized).
+    s32 previewEntrance;
+    s16 previewScene;
+    u16 previewTime;
+    u8 previewSeason;
+    u8 previewAge;
+    LivingFileSelectProgress previewProgress;
+    s32 previewMmEntrance; // -1 means no readable MM peer snapshot
 } SaveFileMetaInfo;
 
 typedef enum {

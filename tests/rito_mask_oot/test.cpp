@@ -11,6 +11,10 @@ using s32 = int32_t;
 static NeiSaveData nei{};
 extern "C" NeiSaveData* Nei_Save(void) { return &nei; }
 static int vanilla, toggle = 1, randomizer;
+static bool legacyMasks;
+extern "C" bool CanMaskSelect(void) {
+    return legacyMasks;
+}
 #define IS_RANDO randomizer
 static bool Combo_IsVanilla() { return vanilla; }
 static int CVarGetInteger(const char*, int) { return toggle; }
@@ -57,7 +61,12 @@ static void MmForm_UnpinFormResources(){++unpins;}
 static void ExtEquip_ClearTransformBackup(){extendedBackup=false;++discardedBackups;}
 #include "production.inc"
 static void reset() {
-    nei = {}; vanilla=0;toggle=1;randomizer=0;formRemovals=0;
+    nei = {};
+    vanilla = 0;
+    toggle = 1;
+    randomizer = 0;
+    formRemovals = 0;
+    legacyMasks = false;
     propertyRestores=equipRestores=extendedRestores=0;extendedBackup=false;forcedModel=nullptr;
     sEquipsSaved=discardedBackups=rootFrees=unpins=windForgets=0;departedActors=false;
     gFormState={};gPlayState=nullptr;sPendingReactivateForm=MM_PLAYER_FORM_HUMAN;
@@ -143,6 +152,21 @@ int main() {
     randomizer=0;randomizerFlags[static_cast<int>(RAND_INF_CHILD_TRADES_HAS_WEIRD_EGG)+ITEM_MASK_TRUTH-ITEM_WEIRD_EGG]=false;
     assert(OotMaskWheel_Neighbor(1,0)==ITEM_RITO_MASK);
     assert(OotMaskWheel_Neighbor(1,1)==ITEM_MASK_KEATON);
+    // Gerudo ownership follows the real mask wheel's existing progression gate.
+    reset();
+    assert(!CustomForms_GerudoOwned());
+    legacyMasks = true;
+    assert(CustomForms_GerudoOwned());
+    randomizer = 1;
+    assert(!CustomForms_GerudoOwned()); // Vanilla shop unlock is not a randomizer grant.
+    randomizerFlags[static_cast<int>(RAND_INF_CHILD_TRADES_HAS_WEIRD_EGG) + ITEM_MASK_GERUDO - ITEM_WEIRD_EGG] = true;
+    assert(CustomForms_GerudoOwned());
+    reset();
+    nei.ootMasksOwned = 1u << (ITEM_MASK_GERUDO - ITEM_MASK_KEATON);
+    assert(CustomForms_GerudoOwned());
+    reset();
+    gSaveContext.inventory.items[SLOT_TRADE_CHILD] = ITEM_MASK_GERUDO;
+    assert(CustomForms_GerudoOwned());
     // The actual form-removal callback must cover active and pre-flash removal.
     for (int applied=0;applied<2;++applied) {
         reset();RitoMask_Grant();Player player;PlayState play{&player};gPlayState=&play;

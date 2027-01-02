@@ -399,8 +399,13 @@ static uint8_t OotMaskWheel_OwnsItem(s32 item, uint8_t allowVanillaMasks) {
                            static_cast<RandomizerInf>(RAND_INF_CHILD_TRADES_HAS_WEIRD_EGG + item - ITEM_WEIRD_EGG));
 }
 
+extern "C" bool CanMaskSelect(void);
+
 extern "C" u8 CustomForms_GerudoOwned(void) {
-    return OotMaskWheel_OwnsItem(ITEM_MASK_GERUDO, 0);
+    // Match the native wheel's completed vanilla mask-quest unlock as well as the
+    // independently saved/randomizer ownership bits. An equipped mask remains
+    // legitimately available when selecting another entry in the wheel.
+    return OotMaskWheel_OwnsItem(ITEM_MASK_GERUDO, !IS_RANDO && CanMaskSelect());
 }
 
 extern "C" uint8_t OotMaskWheel_Neighbor(int32_t direction, uint8_t allowVanillaMasks) {

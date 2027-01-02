@@ -19,6 +19,9 @@
 #include "SaveManager.h"
 #include "soh/unbound/SceneDB.h"
 #include "mods/ext_buttons/ext_buttons.h"
+#include "mods/nei_save.h"
+#include <limits>
+#include <type_traits>
 #ifdef COMBO_BUILD
 #include "ComboExport.h"
 #include "rando/CrossDungeonRuntime.h"
@@ -45,6 +48,8 @@ extern "C" {
 #include "macros.h"
 #include <variables.h>
 }
+#include "../../combo/menu/LivingFileSelectScene.h"
+#include "../../combo/menu/LivingFileSelectMmResume.h"
 
 extern "C" SaveContext gSaveContext;
 using namespace std::string_literals;
@@ -63,6 +68,57 @@ static ComboRando::FnComboReadSave gComboReadGameSave = nullptr;
 static ComboRando::FnComboWriteSave gComboWriteGameSave = nullptr;
 // ComboShip: whole-slot copy (both games + rando) for file-select "copy file"; launcher owns it.
 static void (*gComboCopyContainer)(int from, int to) = nullptr;
+
+// Read only the peer's persisted JSON. No MM engine state, migrations or
+// writes are performed, and an absent/corrupt optional peer leaves -1.
+static s32 LivingPeerMmEntrance(int slot) {
+    if (!Combo_IsCombinedGame() || !gComboReadGameSave)
+        return -1;
+    const auto document = nlohmann::json::parse(gComboReadGameSave(ComboRando::GAME_MM, slot), nullptr, false);
+    if (!document.is_object())
+        return -1;
+    auto integer = [](const nlohmann::json& data, const char* key, s32 fallback) -> s32 {
+        if (!data.is_object())
+            return fallback;
+        const auto it = data.find(key);
+        if (it == data.end() || !it->is_number_integer())
+            return fallback;
+        if (it->is_number_unsigned() && it->get<uint64_t>() > INT32_MAX)
+            return fallback;
+        const auto value = it->get<int64_t>();
+        return value >= INT32_MIN && value <= INT32_MAX ? static_cast<s32>(value) : fallback;
+    };
+    const auto select = [&](const char* name) -> const nlohmann::json* {
+        const auto it = document.find(name);
+        if (it == document.end() || !it->is_object())
+            return nullptr;
+        const auto save = it->find("save");
+        return save != it->end() && save->is_object() ? &*save : nullptr;
+    };
+    const auto* save = select("owlSave");
+    bool owl = save != nullptr;
+    if (!save)
+        save = select("newCycleSave");
+    if (!save)
+        return -1;
+    const auto ship = save->find("shipSaveInfo");
+    const s32 pause = ship != save->end() ? integer(*ship, "pauseSaveEntrance", -1) : -1;
+    const auto info = save->find("saveInfo");
+    auto weekFlag = [&](size_t index, u8 mask) {
+        if (info == save->end() || !info->is_object())
+            return false;
+        const auto flags = info->find("weekEventReg");
+        if (flags == info->end() || !flags->is_array() || index >= flags->size() ||
+            !(*flags)[index].is_number_integer())
+            return false;
+        return ((*flags)[index].get<uint8_t>() & mask) != 0;
+    };
+    const s32 owlEntrance =
+        LivingMmResume::Owl(pause, integer(*save, "owlSaveLocation", -1), weekFlag(20, 0x02), weekFlag(33, 0x80));
+    return LivingMmResume::Destination(owl, owlEntrance, integer(*save, "isFirstCycle", 0), pause, true,
+                                       CVarGetInteger("gEnhancements.Saving.RememberSaveLocation", 0));
+}
+
 #endif
 
 #if defined(__WIIU__) || defined(__SWITCH__)
@@ -894,6 +950,87 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
         fileMetaInfo[fileNum].fishingPoleShuffled = false;
         fileMetaInfo[fileNum].defense = baseBlock["inventory"]["defenseHearts"];
         fileMetaInfo[fileNum].health = baseBlock["health"];
+        // Preview-only optional fields must never invalidate a legacy save.
+        auto& preview = fileMetaInfo[fileNum];
+        preview.previewEntrance = -1;
+        preview.previewScene = -1;
+        preview.previewTime = 0x8000;
+        preview.previewSeason = SEASON_OFF;
+        preview.previewAge = 0;
+        preview.previewMmEntrance = -1;
+#ifdef COMBO_BUILD
+        if (comboSrc)
+            preview.previewMmEntrance = LivingPeerMmEntrance(fileNum);
+#endif
+        auto number = [](const nlohmann::json& block, const char* key, int fallback) {
+            if (!block.is_object() || !block.contains(key) || !block[key].is_number_integer()) {
+                return fallback;
+            }
+            const auto value = block[key].get<int64_t>();
+            return value >= INT32_MIN && value <= INT32_MAX ? static_cast<int>(value) : fallback;
+        };
+        preview.previewEntrance = number(baseBlock, "entranceIndex", -1);
+        preview.previewScene = number(baseBlock, "savedSceneNum", -1);
+        preview.previewTime = number(baseBlock, "dayTime", 0x8000);
+        preview.previewAge = number(baseBlock, "linkAge", 0);
+        auto& progress = preview.previewProgress;
+        progress = {};
+        std::fill(std::begin(progress.ownedItems), std::end(progress.ownedItems), ITEM_NONE);
+        std::fill(std::begin(progress.bottleSlots), std::end(progress.bottleSlots), ITEM_NONE);
+        // Malformed optional NEI fields must not make a valid file unreadable.
+        // Use the saved raw values, with the field width checked before conversion.
+        auto readUnsigned = [](const nlohmann::json& v, uint64_t max, uint64_t fallback) -> uint64_t {
+            if (v.is_number_unsigned()) {
+                const auto n = v.get<uint64_t>();
+                return n <= max ? n : fallback;
+            }
+            if (v.is_number_integer()) {
+                const auto n = v.get<int64_t>();
+                if (n >= 0 && static_cast<uint64_t>(n) <= max)
+                    return static_cast<uint64_t>(n);
+            }
+            return fallback;
+        };
+        auto copyArray = [&](auto& out, const nlohmann::json& block, const char* key) {
+            if (!block.is_object() || !block.contains(key) || !block[key].is_array())
+                return;
+            const auto& values = block[key];
+            for (size_t i = 0; i < std::min(std::size(out), values.size()); ++i) {
+                using T = std::remove_reference_t<decltype(out[i])>;
+                out[i] = static_cast<T>(readUnsigned(values[i], std::numeric_limits<T>::max(), out[i]));
+            }
+        };
+        auto hasRandoInf = [&](int flag) {
+            const auto it = baseBlock.find("randomizerInf");
+            return it != baseBlock.end() && it->is_array() && size_t(flag >> 4) < it->size() &&
+                   (readUnsigned((*it)[flag >> 4], UINT16_MAX, 0) & (1u << (flag & 15)));
+        };
+        progress.marioMask = hasRandoInf(RAND_INF_OBTAINED_MARIO_MASK);
+        progress.banjoMask = hasRandoInf(RAND_INF_OBTAINED_BANJO_MASK);
+        if (sections.contains("nei") && sections["nei"].is_object() && sections["nei"].contains("data")) {
+            const auto& nei = sections["nei"]["data"];
+            preview.previewSeason = LivingFileSelect_Season(
+                number(nei, "season", SEASON_OFF), number(nei, "seasonsOwned", 0) | number(nei, "seasonsGates", 0));
+            if (nei.is_object()) {
+                auto field = [&](const char* key, uint64_t max = UINT32_MAX) {
+                    const auto it = nei.find(key);
+                    return it != nei.end() ? readUnsigned(*it, max, 0) : uint64_t{ 0 };
+                };
+#define FIELD(name) \
+    progress.name = static_cast<uint32_t>(field(#name, std::numeric_limits<decltype(NeiSaveData::name)>::max()));
+                LIVING_PROGRESS_FIELDS(FIELD)
+#undef FIELD
+                copyArray(progress.ownedItems, nei, "ownedItems");
+                copyArray(progress.bottleSlots, nei, "bottleSlots");
+                copyArray(progress.tradeAdultRevision, nei, "tradeAdultRevision");
+                copyArray(progress.comboObtained, nei, "comboObtained");
+                copyArray(progress.comboObtainedFc, nei, "comboObtainedFc");
+                progress.foreignQuest = field("mmQuestItems");
+                progress.ritoMask = field("ritoMaskFlags", UINT8_MAX) & 1u;
+                progress.pictobox = field("pictoboxOwned", UINT8_MAX);
+                progress.separateFeather = field("separateRocsFlags", UINT8_MAX) & 1u;
+            }
+        }
 
         // isMasterQuest arrived in base version 2
         bool isMasterQuest = baseBlock.value("isMasterQuest", false);
@@ -963,6 +1100,28 @@ void SaveManager::InitMeta(int fileNum) {
         fileMetaInfo[fileNum].playerName[i] = gSaveContext.playerName[i];
     }
     fileMetaInfo[fileNum].healthCapacity = gSaveContext.healthCapacity;
+    fileMetaInfo[fileNum].previewMmEntrance = -1;
+#ifdef COMBO_BUILD
+    fileMetaInfo[fileNum].previewMmEntrance = LivingPeerMmEntrance(fileNum);
+#endif
+    fileMetaInfo[fileNum].previewEntrance = gSaveContext.entranceIndex;
+    fileMetaInfo[fileNum].previewScene = gSaveContext.savedSceneNum;
+    fileMetaInfo[fileNum].previewTime = gSaveContext.dayTime;
+    fileMetaInfo[fileNum].previewAge = gSaveContext.linkAge;
+    fileMetaInfo[fileNum].previewSeason =
+        LivingFileSelect_Season(Nei_Save()->season, Nei_Save()->seasonsOwned | Nei_Save()->seasonsGates);
+    auto& progress = fileMetaInfo[fileNum].previewProgress;
+    progress = {};
+    const auto& nei = *Nei_Save();
+    LivingProgress_CopyCommon(progress, nei);
+    progress.foreignQuest = nei.mmQuestItems;
+    progress.ritoMask = nei.ritoMaskFlags & 1u;
+    progress.pictobox = nei.pictoboxOwned;
+    progress.separateFeather = nei.separateRocsFlags & 1u;
+    progress.marioMask = (gSaveContext.ship.randomizerInf[RAND_INF_OBTAINED_MARIO_MASK >> 4] &
+                          (1u << (RAND_INF_OBTAINED_MARIO_MASK & 15))) != 0;
+    progress.banjoMask = (gSaveContext.ship.randomizerInf[RAND_INF_OBTAINED_BANJO_MASK >> 4] &
+                          (1u << (RAND_INF_OBTAINED_BANJO_MASK & 15))) != 0;
     fileMetaInfo[fileNum].questItems = gSaveContext.inventory.questItems;
     for (int i = 0; i < ARRAY_COUNT(fileMetaInfo[fileNum].inventoryItems); i++) {
         fileMetaInfo[fileNum].inventoryItems[i] = gSaveContext.inventory.items[i];

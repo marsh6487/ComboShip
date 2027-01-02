@@ -32,7 +32,12 @@ struct PlayState {
     struct { int state{}; } pauseCtx;
     struct { int status{}; struct { int num{}; } curRoom; struct { int num{-1}; } prevRoom; } roomCtx;
     struct { Input input[1]{}; } state;
-    int transitionTrigger{},transitionMode{},sceneNum{};
+    int transitionTrigger{}, transitionMode{};
+#ifdef HYDRO_HOST_MM
+    int sceneId{};
+#else
+    int sceneNum{};
+#endif
     Player* player{};
 };
 struct { int fileNum{},gameMode{}; } gSaveContext;
@@ -42,13 +47,23 @@ PlayState* gPlayState{};
 #define GET_PLAYER(play) ((play)->player)
 static int active{}, nativeCalls{}, errors{}, mode{1}, cursor{6};
 static unsigned owned=127;
-static bool enabled=true, controls=true, maskEnable=true, gerudoActive=false, magic=true;
+static bool enabled = true, controls = true, maskEnable = true, gerudoActive = false, magic = true,
+            otherCustomForm = false;
 static u8 sMedallionExplicitItemUse;
+#ifndef HYDRO_HOST_MM
+static bool allowNativeUse = true;
+enum { VB_CHANGE_HELD_ITEM_AND_USE_ITEM };
+static bool GameInteractor_Should(int, bool, int) {
+    return allowNativeUse;
+}
+#endif
 static int CVarGetInteger(const char*,int){return maskEnable;}
 static void CVarSetInteger(const char*,int v){mode=v;}
 static int HydroEnabled(){return enabled;}
 static int HydroFirstPerson(PlayState*){return 0;}
-static int HydroControls(PlayState* p,Player* player){return controls && !p->msgCtx.msgMode && !player->stateFlags1;}
+static int HydroControls(PlayState* p, Player* player) {
+    return controls && !p->pauseCtx.state && !p->msgCtx.msgMode && !player->stateFlags1;
+}
 static int Player_BanjoHasGameplayInput(PlayState*,Player*){return controls;}
 static void LuminaryError(){++errors;}
 #define FORM(name,idx) static int name##Owned(){return (owned & (1u<<(idx-1)))!=0;} \
@@ -64,7 +79,9 @@ static u8 Hydromancer_IsActive(Player* p){return HydroActive(p);}
 #ifdef HYDRO_HOST_MM
 static int OotMask_CursorIndex(){return cursor;}
 static int OotMask_IsOwnedIndex(int idx){return idx==6 && (owned & 64);}
-static int CustomForms_ActiveForm(){return gerudoActive ? CUSTOM_FORM_GERUDO : CUSTOM_FORM_NONE;}
+static int CustomForms_ActiveForm() {
+    return gerudoActive ? CUSTOM_FORM_GERUDO : otherCustomForm ? 1 : CUSTOM_FORM_NONE;
+}
 #else
 static int CustomForms_GerudoOwned(){return (owned & 64)!=0;}
 static int TransformMasks_IsTransformedAny(){return gerudoActive && mode;}
@@ -80,8 +97,13 @@ static int Message_GetState(decltype(PlayState::msgCtx)* m){return m->msgMode ? 
 static bool Message_ShouldAdvance(PlayState* p){return (p->state.input[0].press.button&BTN_A)!=0;}
 static void Player_UseItem(PlayState*,Player*,s32 item){
     assert(sMedallionExplicitItemUse);++nativeCalls;
-    if(item>=1&&item<=6){if(magic)active=item;}
-    else gerudoActive=!gerudoActive;
+    if (item >= 1 && item <= 6) {
+        if (active == item)
+            active = 0;
+        else if (magic)
+            active = item;
+    } else
+        gerudoActive = !gerudoActive;
 }
 #include "combo/gameplay/medallion/FormChoicePlayer.inc"
 
@@ -90,7 +112,18 @@ static Player player;
 static void reset(){
     scene=PlayState{};player=Player{};scene.player=&player;gPlayState=&scene;gSaveContext={};
     FormChoice_Release(&scene,&player,0);saved={};mode=1;cursor=6;owned=127;enabled=controls=maskEnable=magic=true;
-    active=nativeCalls=errors=0;gerudoActive=false;
+    active = nativeCalls = errors = 0;
+    gerudoActive = otherCustomForm = false;
+#ifndef HYDRO_HOST_MM
+    allowNativeUse = true;
+#endif
+}
+static void changeScene() {
+#ifdef HYDRO_HOST_MM
+    ++scene.sceneId;
+#else
+    ++scene.sceneNum;
+#endif
 }
 static void choose(int idx, unsigned button=BTN_A){
     scene.msgCtx.choiceIndex=idx; scene.state.input[0].press.button=button|BTN_CLEFT;
@@ -115,6 +148,85 @@ int main(){
         reset();enabled=false;assert(!FormChoice_Request(&scene,&player,k));
         reset();scene.state.input[0].cur.button=BTN_L;assert(!FormChoice_Request(&scene,&player,k));
     }
+    // A on each quest medallion must only queue while paused. No save mutation or
+    // native textbox until the gameplay player resumes and the input is safe.
+    for (int k = 1; k <= 6; ++k) {
+        reset();
+        scene.pauseCtx.state = 6;
+        assert(FormChoice_QueueQuest(&scene, k) == FORM_CHOICE_QUEST_QUEUED);
+        FormChoice_BeginTick(&scene, &player);
+        assert(!FormChoice_CurrentKind() && !saved.medallionAppearance && !scene.msgCtx.msgMode);
+        scene.pauseCtx.state = 0;
+        scene.state.input[0].press.button = BTN_A;
+        controls = false;
+        FormChoice_BeginTick(&scene, &player);
+        assert(!FormChoice_CurrentKind() && !errors);
+        controls = true;
+        FormChoice_BeginTick(&scene, &player);
+        assert(FormChoice_CurrentKind() == k && !scene.state.input[0].press.button);
+        choose(1);
+        assert(saved.medallionAppearance == k);
+        // Existing saves may already have selected that appearance before the fix.
+        scene.pauseCtx.state = 6;
+        assert(FormChoice_QueueQuest(&scene, k) == FORM_CHOICE_QUEST_QUEUED);
+        scene.pauseCtx.state = 0;
+        FormChoice_BeginTick(&scene, &player);
+        assert(FormChoice_CurrentKind() == k && FormChoice_RemovesAppearance());
+        choose(1);
+        assert(!saved.medallionAppearance);
+        reset();
+        scene.pauseCtx.state = 6;
+        assert(FormChoice_QueueQuest(&scene, k) == FORM_CHOICE_QUEST_QUEUED);
+        scene.pauseCtx.state = 0;
+        FormChoice_BeginTick(&scene, &player);
+        choose(0);
+        assert(active == k && nativeCalls == 1);
+        reset();
+        scene.pauseCtx.state = 6;
+        assert(FormChoice_QueueQuest(&scene, k) == FORM_CHOICE_QUEST_QUEUED);
+        scene.pauseCtx.state = 0;
+        FormChoice_BeginTick(&scene, &player);
+        choose(0, BTN_B);
+        assert(!active && !saved.medallionAppearance && !nativeCalls);
+        reset();
+        scene.pauseCtx.state = 6;
+        enabled = false;
+        assert(FormChoice_QueueQuest(&scene, k) == FORM_CHOICE_QUEST_DISABLED);
+        reset();
+        scene.pauseCtx.state = 6;
+        owned = 0;
+        assert(FormChoice_QueueQuest(&scene, k) == FORM_CHOICE_QUEST_REJECTED);
+    }
+    reset();
+    active = FORM_CHOICE_WATER;
+    scene.pauseCtx.state = 6;
+    assert(FormChoice_QueueQuest(&scene, ITEM_MEDALLION_WATER) == FORM_CHOICE_QUEST_QUEUED);
+    scene.pauseCtx.state = 0;
+    FormChoice_BeginTick(&scene, &player);
+    assert(!FormChoice_CurrentKind() && !active && nativeCalls == 1);
+    reset();
+    scene.pauseCtx.state = 6;
+    assert(FormChoice_QueueQuest(&scene, 1) == FORM_CHOICE_QUEST_QUEUED);
+    scene.pauseCtx.state = 0;
+    changeScene();
+    FormChoice_BeginTick(&scene, &player);
+    assert(!FormChoice_CurrentKind() && !nativeCalls && !saved.medallionAppearance);
+    reset();
+    scene.pauseCtx.state = 6;
+    assert(FormChoice_QueueQuest(&scene, 1) == FORM_CHOICE_QUEST_QUEUED);
+    scene.pauseCtx.state = 0;
+    owned = 0;
+    FormChoice_BeginTick(&scene, &player);
+    assert(!FormChoice_CurrentKind() && !nativeCalls && !saved.medallionAppearance);
+#ifndef HYDRO_HOST_MM
+    reset();
+    scene.pauseCtx.state = 6;
+    assert(FormChoice_QueueQuest(&scene, 1) == FORM_CHOICE_QUEST_QUEUED);
+    scene.pauseCtx.state = 0;
+    allowNativeUse = false;
+    FormChoice_BeginTick(&scene, &player);
+    assert(!FormChoice_CurrentKind() && !nativeCalls && !saved.medallionAppearance);
+#endif
 #ifdef HYDRO_HOST_MM
     const int mask=ITEM_OOT_MASK_PLACEHOLDER;
 #else
@@ -124,7 +236,52 @@ int main(){
     assert(!FormChoice_Request(&scene,&player,mask));
     reset();mode=0;assert(FormChoice_Request(&scene,&player,mask));choose(0);assert(mode&&gerudoActive);
     reset();assert(FormChoice_Request(&scene,&player,mask));choose(1,BTN_B);assert(mode&&!gerudoActive&&!nativeCalls);
-    reset();assert(FormChoice_Request(&scene,&player,1));scene.sceneNum=1;FormChoice_BeginTick(&scene,&player);
+    // A valid Gerudo item press just before the grounded player settles should
+    // defer a choice, not play the generic purchase-denial error.
+    reset();
+    player.actor.bgCheckFlags = 0;
+    assert(FormChoice_Request(&scene, &player, mask));
+    assert(!errors && !FormChoice_CurrentKind());
+    FormChoice_BeginTick(&scene, &player);
+    assert(!errors && !FormChoice_CurrentKind());
+    player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    FormChoice_BeginTick(&scene, &player);
+    assert(FormChoice_CurrentKind() == FORM_CHOICE_GERUDO);
+    choose(0);
+    assert(gerudoActive && nativeCalls == 1);
+    reset();
+    owned = 0;
+    assert(FormChoice_Request(&scene, &player, mask));
+    assert(errors == 1 && !nativeCalls && !FormChoice_CurrentKind());
+    reset();
+    player.actor.bgCheckFlags = 0;
+    assert(FormChoice_Request(&scene, &player, mask));
+    for (int i = 0; i < 20; ++i)
+        FormChoice_BeginTick(&scene, &player);
+    assert(errors == 1 && !nativeCalls && !FormChoice_CurrentKind());
+    reset();
+    player.actor.bgCheckFlags = 0;
+    assert(FormChoice_Request(&scene, &player, mask));
+    changeScene();
+    player.actor.bgCheckFlags = BGCHECKFLAG_GROUND;
+    FormChoice_BeginTick(&scene, &player);
+    assert(!nativeCalls && !FormChoice_CurrentKind());
+#ifdef HYDRO_HOST_MM
+    reset();
+    otherCustomForm = true;
+    assert(FormChoice_Request(&scene, &player, mask));
+    assert(FormChoice_CurrentKind() == FORM_CHOICE_GERUDO);
+    choose(0);
+    assert(gerudoActive && nativeCalls == 1);
+    reset();
+    otherCustomForm = true;
+    assert(FormChoice_Request(&scene, &player, 1));
+    assert(errors == 1 && !FormChoice_CurrentKind());
+#endif
+    reset();
+    assert(FormChoice_Request(&scene, &player, 1));
+    changeScene();
+    FormChoice_BeginTick(&scene, &player);
     assert(!scene.msgCtx.msgMode&&!FormChoice_CurrentKind()&&!player.stateFlags1&&!nativeCalls);
     reset();assert(FormChoice_Request(&scene,&player,1));scene.roomCtx.curRoom.num=1;FormChoice_BeginTick(&scene,&player);
     assert(!FormChoice_CurrentKind()&&!nativeCalls);

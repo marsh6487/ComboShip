@@ -15,6 +15,7 @@ enum FormChoiceKind {
 };
 
 enum FormChoiceDecision { FORM_CHOICE_CANCEL = -1, FORM_CHOICE_FULL = 0, FORM_CHOICE_APPEARANCE = 1 };
+enum FormChoiceQuestResult { FORM_CHOICE_QUEST_REJECTED = -1, FORM_CHOICE_QUEST_DISABLED, FORM_CHOICE_QUEST_QUEUED };
 
 static inline const char* FormChoice_Title(int kind) {
     switch (kind) {
@@ -50,6 +51,10 @@ extern "C" {
 #endif
 /* 0 unless the native local player is holding our private choice box. */
 int FormChoice_CurrentKind(void);
+int FormChoice_RemovesAppearance(void);
+/* Called by the native quest page; open the textbox only after unpause. */
+struct PlayState;
+int FormChoice_QueueQuest(struct PlayState* play, int item);
 #ifdef __cplusplus
 }
 #endif

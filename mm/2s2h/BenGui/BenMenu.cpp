@@ -1499,6 +1499,17 @@ void BenMenu::AddEnhancements() {
 
     path.column = SECTION_COLUMN_3;
     AddWidget(path, "Saving", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Living File Select", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.FileSelect.LivingMenus")
+        .Options(CheckboxOptions().Tooltip("Use the living file-select presentation.").DefaultValue(true));
+    AddWidget(path, "File Select More Info", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.FileSelect.MoreInfo")
+        .Options(CheckboxOptions()
+                     .Tooltip("Show collected items and quest progression on the file list.")
+                     .DefaultValue(true));
+    AddWidget(path, "File Select Passage of Time", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.FileSelect.TimeFlow")
+        .Options(CheckboxOptions().Tooltip("Animate day and night in the file select environment.").DefaultValue(true));
     AddWidget(path, "3rd Save File Slot", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Saving.FileSlot3")
         .Options(CheckboxOptions().Tooltip("Adds a 3rd file slot that can be used for saves").DefaultValue(true));
@@ -3879,10 +3890,10 @@ void BenMenu::AddNEI() {
         .CVar("gMods.KafeiMaskTransform")
         .Options(CheckboxOptions().Tooltip("Kafei mask transforms the player."));
     AddWidget(masksPath, "Gerudo Mask Transform", WIDGET_CVAR_CHECKBOX)
-        .CVar("gMods.GerudoMaskTransform")
-        .Options(CheckboxOptions().Tooltip("Gerudo mask transforms the player."));
+        .CVar("gForms.Gerudo")
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Gerudo mask transforms the player."));
     AddWidget(masksPath, "Gerudo Moveset", WIDGET_CVAR_CHECKBOX)
-        .CVar("gMods.GerudoMoveset")
+        .CVar("gForms.GerudoMoveset")
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Off keeps the Gerudo appearance with native Link gameplay. Re-equip the mask after changing."));
     AddWidget(masksPath, "Garo Mask Transform", WIDGET_CVAR_CHECKBOX)

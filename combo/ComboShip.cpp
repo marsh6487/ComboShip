@@ -1102,6 +1102,24 @@ static int Combo_GetLastGame(int fileNum) {
     return (g == ComboRando::GAME_MM) ? ComboRando::GAME_MM : ComboRando::GAME_OOT;
 }
 
+// File-select metadata has already read the native slot. Never open, create,
+// migrate or evict a container as a side effect of drawing its thumbnail.
+static int Combo_PeekFileSelectLastGame(int fileNum) {
+    std::lock_guard<std::mutex> lk(g_containerMutex);
+    auto it = g_containerCache.find(fileNum);
+    if (it == g_containerCache.end()) {
+        return ComboRando::GAME_OOT;
+    }
+    auto combo = it->second.find("combo");
+    if (combo != it->second.end() && combo->is_object()) {
+        auto game = combo->find("lastGame");
+        if (game != combo->end() && game->is_number_integer() && *game == ComboRando::GAME_MM) {
+            return ComboRando::GAME_MM;
+        }
+    }
+    return ComboRando::GAME_OOT;
+}
+
 // ComboShip (#165): the slot's cross-game personal notes. One note per slot, editable from either
 // game. Returned in a thread_local buffer (same lifetime contract as Combo_ReadGameSave).
 static const char* Combo_GetNotes(int fileNum) {
@@ -4726,6 +4744,11 @@ int main(int argc, char** argv) {
     // Merged per-slot save container: mediate each game's per-slot save IO through the launcher.
     if (SOH_SetComboSaveIO)
         SOH_SetComboSaveIO(&Combo_ReadGameSave, &Combo_WriteGameSave);
+    using FnSetFileSelectLastGame = void (*)(int (*)(int));
+    if (auto setLastGame = (FnSetFileSelectLastGame)GetSym(sohModule, "SOH_SetLivingFileSelectLastGame")) {
+        setLastGame(&Combo_PeekFileSelectLastGame);
+    }
+
     if (MM_SetComboSaveIO)
         MM_SetComboSaveIO(&Combo_ReadGameSave, &Combo_WriteGameSave);
     if (SOH_SetCopyContainer)

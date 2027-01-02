@@ -1256,16 +1256,21 @@ void SohMenu::AddMenuEnhancements() {
             "Ammo counts in the pause menu will work correctly regardless of the position of items in the Inventory."));
 
     AddWidget(path, "File Select", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Living File Select", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FileSelect.LivingMenus"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Use the living file and randomizer menu presentation."));
     AddWidget(path, "More Info", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FileSelect.MoreInfo"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().Tooltip(
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Shows what items you have collected in the File Select screen, like in N64 Randomizer."));
     AddWidget(path, "Enable Passage of Time", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FileSelect.TimeFlow"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().Tooltip("The skybox in the background of the File Select screen will go through the "
-                                           "day and night cycle over time."));
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "The skybox in the background of the File Select screen will go through the "
+            "day and night cycle over time."));
 
     if (!Combo_IsCombinedGame()) {
         AddWidget(path, "Hide Original", WIDGET_CVAR_CHECKBOX)

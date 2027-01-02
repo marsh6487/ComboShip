@@ -36,6 +36,14 @@ with tempfile.TemporaryDirectory() as td:
                         "-pedantic", "-fsanitize=undefined", "-fno-sanitize-recover=all",
                         "-I" + str(root), str(here / (fixture + ".c")), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
+    # Compile the actual shared chooser for both native host branches.
+    for host in ("oot", "mm"):
+        binary = Path(td) / ("form_choice_" + host)
+        host_flags = ["-DHYDRO_HOST_MM"] if host == "mm" else []
+        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", *host_flags,
+                        "-fsanitize=undefined", "-fno-sanitize-recover=all", "-I" + str(root),
+                        str(root / "tests/form_choice/test_choice.cpp"), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
 
 gbi = (root / "libultraship/include/libultraship/libultra/gbi.h").read_text()
 assert re.search(r"#define\s+MEDALLION_EYES_OPA\s+0x100\b", gbi)
@@ -116,7 +124,11 @@ for host in ("soh", "mm"):
     quest_file = root / (("soh/src/overlays/misc/ovl_kaleido_scope/z_kaleido_collect.c") if host == "soh" else
                          "mm/src/overlays/kaleido_scope/ovl_kaleido_scope/z_kaleido_collect.c")
     quest = quest_file.read_text()
-    assert "MedallionAppearance_ToggleQuestPoint(" in quest and "input->press.button &= ~BTN_A;" in quest
+    assert "FormChoice_QueueQuest(" in quest and "input->press.button &= ~BTN_A;" in quest
+    assert "NeiQuest_ClosePause(play);" in quest
+    # Independent cosmetic fallback remains available without alternative forms enabled.
+    assert re.search(r"FORM_CHOICE_QUEST_DISABLED\) \{\s+Nei_Save\(\)->medallionAppearance =\s+"
+                     r"MedallionAppearance_ToggleQuestPoint\(", quest)
     assert "MedallionAppearance_FromQuestPoint(" in quest
     assert "MedallionCosmetic" not in boots
     menu = root / ("soh/soh/SohGui/SohMenuEnhancements.cpp" if host == "soh" else "mm/2s2h/BenGui/BenMenu.cpp")
@@ -129,3 +141,11 @@ for host in ("soh", "mm"):
     assert "medallionAppearance" in (root / host / "mods/nei_save.h").read_text()
     assert "medallionCosmeticFlags" in (root / host / "mods/nei_save.h").read_text()
     print(f"PASS {host}: scoped local body, native material priority, all four sound routes, graphics menu and save fields")
+
+# Gerudo UI controls must use the native MM form settings, not obsolete OoT CVars.
+mm_menu = (root / "mm/2s2h/BenGui/BenMenu.cpp").read_text()
+assert mm_menu.count('.CVar("gForms.Gerudo")') == 2
+assert mm_menu.count('.CVar("gForms.GerudoMoveset")') == 2
+assert '.CVar("gMods.GerudoMaskTransform")' not in mm_menu
+assert '.CVar("gMods.GerudoMoveset")' not in mm_menu
+print("PASS MM Gerudo menu gates match the native form and chooser settings")

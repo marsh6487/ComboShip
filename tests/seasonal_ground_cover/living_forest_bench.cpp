@@ -61,6 +61,8 @@ int main(int argc, char** argv) {
     for (int season : { 0, 3, 1, 2 }) {
         Stats stats[2];
         Meadow m;
+        // The synthetic/default terrain represents the open Kokiri treatment.
+        m.scene = 0x55u;
         m.settings.season = season;
         int samples = 0, trees = 0, ferns = 0;
         for (int frame = -10; frame < 200; ++frame) {

@@ -356,6 +356,85 @@ static void ForestTest() {
     std::puts("PASS Living Forest in both packet families, height mask, seasonal wind, contact, road and budget");
 }
 
+// Even if an entire floor/platform is submitted as turf, trees belong only
+// to the reviewed planting pockets. Test the actual mesh emitter, including
+// seasonal branch sway, rather than just querying the placement table.
+static void ForestPlacementTest() {
+    assert(ProceduralForestTrees(0x55u) && ProceduralForestTrees(0x10040u));
+    for (unsigned scene : { 0x5bu, 0x56u, 0x10064u, 0x64u, 0x1005bu, 0x1bu })
+        assert(!ProceduralForestTrees(scene));
+
+    const Camera camera{ { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, 1.02f, .58f };
+    auto render = [&](unsigned scene, V root, float extent, float heightOffset, bool paving, int season, float time,
+                      float maxReach, float pavingOffset = 0.f) {
+        Meadow g;
+        g.scene = scene;
+        g.settings.livingForest = true;
+        g.settings.season = season;
+        g.settings.distance = 14;
+        Sample sample{};
+        sample.eye = root + V{ 0, 1.65f, -3.f };
+        sample.player = sample.feet[0] = sample.feet[1] = root;
+        g.input = sample;
+        g.BeginGround(sample.eye);
+        V a = root + V{ -extent, heightOffset, -extent };
+        V b = root + V{ extent, heightOffset, -extent };
+        V c = root + V{ extent, heightOffset, extent };
+        V d = root + V{ -extent, heightOffset, extent };
+        g.AddGround(a, b, c);
+        g.AddGround(a, c, d);
+        if (paving) {
+            const V raise{ 0, pavingOffset, 0 };
+            g.AddKokiriRoad(a + raise, b + raise, c + raise);
+            g.AddKokiriRoad(a + raise, c + raise, d + raise);
+        }
+        int count = 0;
+        auto emit = [&](Vertex a, Vertex b, Vertex c) {
+            // Winter has no ferns. Every emitted tree triangle must remain
+            // inside its pocket, even when brushed by the player.
+            if (season == 2 && maxReach > 0) {
+                for (V v : { a.p, b.p, c.p }) {
+                    assert(Square(v.x - root.x) + Square(v.z - root.z) <= Square(maxReach));
+                }
+            }
+            ++count;
+        };
+        assert(g.DrawForest(camera, sample, time, 1.f, emit) == count);
+        return count;
+    };
+    auto verifySites = [&](unsigned scene, const auto& sites) {
+        for (const auto& site : sites) {
+            const V root{ site.x / 60.f, site.y / 60.f, site.z / 60.f };
+            const int ix = int(std::floor(root.x)), iz = int(std::floor(root.z));
+            assert(ForestTreeAt(scene, ix, iz) == &site);
+            assert(!ForestTreeAt(scene ^ 0x10000u, ix, iz));
+            const float reach = ForestTreeCrownReach * site.scale;
+            // The whole crown fits natural turf (including its wind sway).
+            for (float time : { 0.f, .4f, 1.f, 4.f, 10.f })
+                assert(render(scene, root, reach + .1f, 0, false, 2, time, reach) == 32);
+            // A raised floor/replacement asset, paving, or narrow unsupported
+            // bank must not move the tree or permit an overhanging sapling.
+            assert(render(scene, root, reach + .1f, .5f, false, 2, 0, 0) == 0);
+            assert(render(scene, root, reach + .1f, 0, true, 2, 0, 0) == 0);
+            assert(render(scene, root, reach + .1f, 0, true, 2, 0, 0, .5f) == 0);
+            assert(render(scene, root, reach * .5f, 0, false, 2, 0, 0) == 0);
+            assert(render(scene, root, reach + .1f, 0, false, 0, 0, 0) > 32);
+        }
+    };
+    verifySites(0x5bu, lostWoodsTrees);
+    verifySites(0x56u, sacredMeadowTrees);
+    verifySites(0x10064u, mysteryWoodsTrees);
+
+    // Lost Woods room centres/crossing, the raised Sacred Forest Meadow
+    // medallion/Minuet platform and MM Woods of Mystery centres stay clear,
+    // even under a broad grass-only render receiver with no paving.
+    assert(render(0x5bu, { 0, 0, 0 }, .90f, 0, false, 2, 0, 0) == 0);
+    assert(render(0x5bu, { -1000.f / 60.f, 0, 0 }, 2.f, 0, false, 2, 0, 0) == 0);
+    assert(render(0x56u, { 0, 8, -3000.f / 60.f }, 2.f, 0, false, 2, 0, 0) == 0);
+    assert(render(0x10064u, { 0, 0, 0 }, .90f, 0, false, 2, 0, 0) == 0);
+    std::puts("PASS Living Forest peripheral planting, no central/altar trees, and safe support/height");
+}
+
 static void CoverHeightTest() {
     GroundGrid<24, 2, true> cover;
     // Include both signs at grid seams, edge hits on adjacent tiles,
@@ -425,6 +504,7 @@ int main() {
     PlantReplayTest();
     CoverHeightTest();
     ForestTest();
+    ForestPlacementTest();
     CoverReplayTest();
     CoverRollbackTest();
     CoverContextTest();

@@ -13,12 +13,17 @@
 #include "interface/parameter_static/parameter_static.h"
 #include "misc/title_static/title_static.h"
 #include "2s2h/Enhancements/FrameInterpolation/FrameInterpolation.h"
+#include "2s2h/Enhancements/Saving/LivingFileSelect.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
 #include "2s2h_assets.h"
 #include <string.h>
 #include "BenPort.h"
 #include "2s2h/BenGui/CosmeticEditor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "../../../../../combo/menu/LivingFileSelectThumbnail.h"
+#define LIVING_STAGE_MM 1
+#include "../../../../../combo/menu/LivingFileSelectStage.inc"
+#undef LIVING_STAGE_MM
 
 s32 D_808144F10 = 100;
 f32 D_808144F14 = 8.0f;
@@ -1614,39 +1619,43 @@ void FileSelect_DrawFileInfo(GameState* thisx, s16 fileIndex) {
         gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, this->fileInfoAlpha[fileIndex]);
         gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
 
-        timeDigits[0] = 0;
-        timeDigits[1] = TIME_TO_MINUTES_F(this->time[sp20C]) / 60.0f;
+        if (!MM_LivingFileSelect_Enabled()) {
+            timeDigits[0] = 0;
+            timeDigits[1] = TIME_TO_MINUTES_F(this->time[sp20C]) / 60.0f;
 
-        while (timeDigits[1] >= 10) {
-            timeDigits[0]++;
-            timeDigits[1] -= 10;
-        }
+            while (timeDigits[1] >= 10) {
+                timeDigits[0]++;
+                timeDigits[1] -= 10;
+            }
 
-        timeDigits[3] = 0;
-        timeDigits[4] = (s32)TIME_TO_MINUTES_F(this->time[sp20C]) % 60;
+            timeDigits[3] = 0;
+            timeDigits[4] = (s32)TIME_TO_MINUTES_F(this->time[sp20C]) % 60;
 
-        while (timeDigits[4] >= 10) {
-            timeDigits[3]++;
-            timeDigits[4] -= 10;
-        }
-        timeDigits[2] = 0x41;
+            while (timeDigits[4] >= 10) {
+                timeDigits[3]++;
+                timeDigits[4] -= 10;
+            }
+            timeDigits[2] = 0x41;
 
-        gDPPipeSync(POLY_OPA_DISP++);
-        gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0, 0,
-                          PRIMITIVE, 0);
+            gDPPipeSync(POLY_OPA_DISP++);
+            gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0,
+                              0, PRIMITIVE, 0);
 
-        gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, this->fileInfoAlpha[fileIndex]);
-        gSPVertex(POLY_OPA_DISP++, &this->windowContentVtx[D_80814654[fileIndex] + 0xF8], 20, 0);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 0, 0, 0, this->fileInfoAlpha[fileIndex]);
+            gSPVertex(POLY_OPA_DISP++, &this->windowContentVtx[D_80814654[fileIndex] + 0xF8], 20, 0);
 
-        for (i = 0, vtxOffset = 0; i < 5; i++, vtxOffset += 4) {
-            FileSelect_DrawTexQuadI4(this->state.gfxCtx, font->fontBuf + timeDigits[i] * FONT_CHAR_TEX_SIZE, vtxOffset);
-        }
+            for (i = 0, vtxOffset = 0; i < 5; i++, vtxOffset += 4) {
+                FileSelect_DrawTexQuadI4(this->state.gfxCtx, font->fontBuf + timeDigits[i] * FONT_CHAR_TEX_SIZE,
+                                         vtxOffset);
+            }
 
-        gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, this->fileInfoAlpha[fileIndex]);
-        gSPVertex(POLY_OPA_DISP++, &this->windowContentVtx[D_80814654[fileIndex] + 0xE4], 20, 0);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0x00, 0x00, 255, 255, 255, this->fileInfoAlpha[fileIndex]);
+            gSPVertex(POLY_OPA_DISP++, &this->windowContentVtx[D_80814654[fileIndex] + 0xE4], 20, 0);
 
-        for (i = 0, vtxOffset = 0; i < 5; i++, vtxOffset += 4) {
-            FileSelect_DrawTexQuadI4(this->state.gfxCtx, font->fontBuf + timeDigits[i] * FONT_CHAR_TEX_SIZE, vtxOffset);
+            for (i = 0, vtxOffset = 0; i < 5; i++, vtxOffset += 4) {
+                FileSelect_DrawTexQuadI4(this->state.gfxCtx, font->fontBuf + timeDigits[i] * FONT_CHAR_TEX_SIZE,
+                                         vtxOffset);
+            }
         }
     }
 
@@ -1877,8 +1886,146 @@ void FileSelect_DrawWindowContents(GameState* thisx) {
     CLOSE_DISPS(this->state.gfxCtx);
 }
 
+// Draw-only stable main menu. Native update/confirm/copy/erase and name entry
+// continue using the existing controls and transition state machine.
+static void FileSelect_LivingRect(FileSelectState* this, s16 x, s16 y, s16 w, s16 h, u8 r, u8 g, u8 b, u8 a) {
+    OPEN_DISPS(this->state.gfxCtx);
+    gSPDisplayList(POLY_OPA_DISP++, sScreenFillSetupDL);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, a);
+    gDPFillRectangle(POLY_OPA_DISP++, x, y, x + w - 1, y + h - 1);
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileSelect_LivingPanel(FileSelectState* this, s16 x, s16 y, s16 w, s16 h, bool focused) {
+    FileSelect_LivingRect(this, x, y, w, h, focused ? 239 : 61, focused ? 202 : 71, focused ? 132 : 77,
+                          focused ? 255 : 184);
+    FileSelect_LivingRect(this, x + 1, y + 1, w - 2, h - 2, focused ? 42 : 18, focused ? 44 : 28, focused ? 40 : 34,
+                          222);
+}
+
+static void FileSelect_LivingLabel(FileSelectState* this, const void* tex, s16 texW, s16 texH, s16 size, s16 x, s16 y,
+                                   s16 w, s16 h, u8 alpha) {
+    OPEN_DISPS(this->state.gfxCtx);
+    Gfx_SetupDL39_Opa(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 245, 219, alpha);
+    gDPSetEnvColor(POLY_OPA_DISP++, 7, 10, 12, 0);
+    if (size == G_IM_SIZ_16b) {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, tex, G_IM_FMT_IA, G_IM_SIZ_16b, texW, texH, 0, G_TX_CLAMP, G_TX_CLAMP,
+                            G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    } else if (size == G_IM_SIZ_4b) {
+        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, tex, G_IM_FMT_IA, texW, texH, 0, G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK,
+                               G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    } else {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, tex, G_IM_FMT_IA, G_IM_SIZ_8b, texW, texH, 0, G_TX_CLAMP, G_TX_CLAMP,
+                            G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    }
+    gSPTextureRectangle(POLY_OPA_DISP++, x << 2, y << 2, (x + w) << 2, (y + h) << 2, G_TX_RENDERTILE, 0, 0,
+                        (texW << 10) / w, (texH << 10) / h);
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileSelect_DrawLivingSlot(FileSelectState* this, s16 slot, s16 x, s16 y) {
+    s32 entrance = -1;
+    const bool occupied = SLOT_OCCUPIED(this, slot);
+    const bool owl = this->isOwlSave[slot + FILE_NUM_OWL_SAVE_OFFSET];
+    s16 meta = slot + (owl ? FILE_NUM_OWL_SAVE_OFFSET : 0);
+    FileSelect_LivingPanel(this, x, y, 166, 27, this->buttonIndex == slot);
+    FileSelect_LivingLabel(this, sFileButtonTextures[slot], 64, 16, G_IM_SIZ_16b, x + 3, y + 2, 30, 11, 255);
+    if (!occupied) {
+        const bool ia4 = ResourceMgr_GetGameVersion(0) == MM_NTSC_US_GC;
+        FileSelect_LivingLabel(this,
+                               ia4 ? sWarningLabelsIA4[FS_WARNING_FILE_EMPTY] : sWarningLabels[FS_WARNING_FILE_EMPTY],
+                               128, 16, ia4 ? G_IM_SIZ_4b : G_IM_SIZ_8b, x + 40, y + 7, 110, 13, 180);
+        return;
+    }
+    OPEN_DISPS(this->state.gfxCtx);
+    Gfx_SetupDL39_Opa(this->state.gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, 0, 0, 0, PRIMITIVE, TEXEL0, 0, PRIMITIVE, 0, 0, 0, 0, PRIMITIVE, TEXEL0, 0,
+                      PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 247, 222, 255);
+    for (s16 i = 0; i < 8; ++i) {
+        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, this->font.fontBuf + this->fileNames[slot][i] * FONT_CHAR_TEX_SIZE,
+                               G_IM_FMT_I, 16, 16, 0, G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                               G_TX_NOLOD);
+        gSPTextureRectangle(POLY_OPA_DISP++, (x + 35 + i * 8) << 2, (y + 2) << 2, (x + 43 + i * 8) << 2, (y + 12) << 2,
+                            G_TX_RENDERTILE, 0, 0, (16 << 10) / 8, (16 << 10) / 10);
+    }
+
+    const int heartType = this->defenseHearts[meta] != 0;
+    const s16 count = CLAMP_MAX(this->healthCapacity[meta] / 0x10, 20);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
+                      ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, sHeartPrimColors[heartType][0], sHeartPrimColors[heartType][1],
+                    sHeartPrimColors[heartType][2], 255);
+    gDPSetEnvColor(POLY_OPA_DISP++, sHeartEnvColors[heartType][0], sHeartEnvColors[heartType][1],
+                   sHeartEnvColors[heartType][2], 255);
+    gDPLoadTextureBlock(POLY_OPA_DISP++, sHeartTextures[heartType][4], G_IM_FMT_IA, G_IM_SIZ_8b, 16, 16, 0, G_TX_CLAMP,
+                        G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    for (s16 i = 0; i < count; ++i) {
+        const s16 left = x + 6 + i * 6;
+        gSPTextureRectangle(POLY_OPA_DISP++, left << 2, (y + 15) << 2, (left + 6) << 2, (y + 22) << 2, G_TX_RENDERTILE,
+                            0, 0, (16 << 10) / 6, (16 << 10) / 7);
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
+    if (owl && GameInteractor_Should(VB_DRAW_FILE_SELECT_OWL_SAVE_ICON, true, slot)) {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, gFileSelOwlSaveIconTex, G_IM_FMT_RGBA, G_IM_SIZ_32b, 24, 12, 0, G_TX_CLAMP,
+                            G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+        gSPTextureRectangle(POLY_OPA_DISP++, (x + 102) << 2, (y + 2) << 2, (x + 124) << 2, (y + 13) << 2,
+                            G_TX_RENDERTILE, 0, 0, (24 << 10) / 22, (12 << 10) / 11);
+        gDPPipeSync(POLY_OPA_DISP++);
+    }
+    const u8* pixels = MM_LivingFileSelect_GetDestinationEntrance(this, slot, &entrance)
+                           ? MM_LivingFileSelect_GetThumbnail(entrance)
+                           : NULL;
+    if (pixels != NULL) {
+        gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
+        gDPLoadTextureBlock(POLY_OPA_DISP++, pixels, G_IM_FMT_RGBA, G_IM_SIZ_16b, LIVING_THUMB_WIDTH,
+                            LIVING_THUMB_HEIGHT, 0, G_TX_CLAMP, G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                            G_TX_NOLOD);
+        gSPTextureRectangle(POLY_OPA_DISP++, (x + 128) << 2, (y + 1) << 2, (x + 164) << 2, (y + 25) << 2,
+                            G_TX_RENDERTILE, 0, 0, (LIVING_THUMB_WIDTH << 10) / 36, (LIVING_THUMB_HEIGHT << 10) / 24);
+    }
+    CLOSE_DISPS(this->state.gfxCtx);
+}
+
+static void FileSelect_DrawLivingMainMenu(FileSelectState* this) {
+    const s16 x = 12;
+    const bool warn = this->warningLabel > FS_WARNING_NONE && this->warningLabel != FS_WARNING_FILE_EMPTY;
+    if (warn) {
+        const bool ia4 = ResourceMgr_GetGameVersion(0) == MM_NTSC_US_GC;
+        FileSelect_LivingLabel(this, ia4 ? sWarningLabelsIA4[this->warningLabel] : sWarningLabels[this->warningLabel],
+                               128, 16, ia4 ? G_IM_SIZ_4b : G_IM_SIZ_8b, x, 6, 128, 16, this->emptyFileTextAlpha);
+    } else {
+        FileSelect_LivingLabel(this, sTitleLabels[this->titleLabel], 128, 16, G_IM_SIZ_8b, x, 6, 128, 16, 255);
+    }
+    for (s16 slot = 0; slot < FILE_NUM_MAX; ++slot) {
+        FileSelect_DrawLivingSlot(this, slot, x, 25 + slot * 29);
+    }
+    for (s16 i = 0; i < 3; ++i) {
+        const s16 index = FS_BTN_MAIN_COPY + i;
+        const bool selected = this->buttonIndex == index;
+        const void* tex = i == 2 ? gFileSelOptionsButtonENGTex : sActionButtonTextures[i];
+        FileSelect_LivingPanel(this, x + i * 56, 112, 54, 12, selected);
+        FileSelect_LivingLabel(this, tex, 64, 16, G_IM_SIZ_16b, x + i * 56 + 2, 113, 50, 10,
+                               selected && warn ? 120 : 255);
+    }
+    MM_LivingFileSelect_DrawGrid(this);
+}
+
 void FileSelect_ConfigModeDraw(GameState* thisx) {
     FileSelectState* this = (FileSelectState*)thisx;
+
+    if (this->configMode == CM_MAIN_MENU && MM_LivingFileSelect_Enabled()) {
+        FileSelect_DrawLivingMainMenu(this);
+        return;
+    }
 
     OPEN_DISPS(this->state.gfxCtx);
 
@@ -1987,8 +2134,13 @@ void FileSelect_ConfigModeDraw(GameState* thisx) {
                                 this->windowAlpha, COSMETIC_ID("Menus.FileWindow"));
         gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 0);
 
-        Matrix_Translate(0.0f, 0.0f, -93.6f, MTXMODE_NEW);
-        Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+        if (this->configMode == CM_2S2H_NEW_FILE_SETUP && MM_LivingFileSelect_Enabled()) {
+            Matrix_Translate(-52.0f, 0.0f, -93.6f, MTXMODE_NEW);
+            Matrix_Scale(0.58f, 0.58f, 0.58f, MTXMODE_APPLY);
+        } else {
+            Matrix_Translate(0.0f, 0.0f, -93.6f, MTXMODE_NEW);
+            Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+        }
         Matrix_RotateXFApply((this->windowRot - 314.0f) / 100.0f);
 
         MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, this->state.gfxCtx);
@@ -2467,6 +2619,16 @@ void FileSelect_Main(GameState* thisx) {
 
     FrameInterpolation_StartRecord();
     FileSelect_UpdateAndDrawSkybox(this);
+    if (this->menuMode == FS_MENU_MODE_CONFIG &&
+        (this->configMode == CM_MAIN_MENU || this->configMode == CM_2S2H_NEW_FILE_SETUP) &&
+        MM_LivingFileSelect_Enabled()) {
+        const s16 slot = this->buttonIndex < FILE_NUM_MAX ? this->buttonIndex : sLivingStage.slot;
+        u16 time = 0x8000;
+        u8 season = 4;
+        const bool occupied = MM_LivingFileSelect_GetPreview(this, slot, NULL, &time, &season, NULL);
+        LivingStage_Draw(&this->state, &this->view, this->staticSegment, this->parameterSegment, this->titleSegment,
+                         occupied ? slot : -1, season, time, input->cur.right_stick_x);
+    }
     gFileSelectDrawFuncs[this->menuMode](&this->state);
     FrameInterpolation_StopRecord();
 
@@ -2609,9 +2771,11 @@ void FileSelect_Destroy(GameState* this) {
 }
 
 void FileSelect_Init(GameState* thisx) {
+    memset(&sLivingStage, 0, sizeof(sLivingStage));
     s32 pad;
     FileSelectState* this = (FileSelectState*)thisx;
     gFileSelectState = this;
+    MM_LivingFileSelect_Reset();
     size_t size;
 
     GameState_SetFramerateDivisor(&this->state, 1);

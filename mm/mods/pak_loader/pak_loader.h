@@ -30,6 +30,9 @@ extern "C" {
  * Call once during game initialization.
  */
 void PakLoader_Init(void);
+// Title-only exact-path adult seasonal preview. Mounts a matching discovered
+// private body without selecting it as the live player's model.
+u8 PakLoader_MountSeasonalPreview(const char* skeletonPath);
 
 /**
  * Check if a custom model is active and ready to draw.

@@ -714,6 +714,95 @@ class PlantCache {
     }
 };
 
+// Tall saplings are authored placements in enclosed forest scenes. The native
+// collision/room meshes put the Lost Woods crossroads on 400-unit squares
+// and the Woods of Mystery on 480-unit octagons; turf also covers their
+// traffic lanes, so a texture match alone cannot identify a safe planting.
+// Coordinates below use the collision headers' original game-unit space.
+// Keep each root in its own peripheral pocket, on the reviewed floor height,
+// with room for the full sway/crown (smaller plants in the compact corners).
+inline constexpr float ForestTreeCrownReach = 1.9f;
+inline constexpr float ForestTreeCrownHeight = 3.65f;
+struct ForestTreeSite {
+    int x, y, z;
+    float scale;
+};
+inline constexpr ForestTreeSite lostWoodsTrees[] = {
+    // spot10 normal rooms: the tunnel axes and room centres are left open.
+    { -140, 0, -140, .48f },
+    { 140, 0, 140, .48f },
+    { 660, 0, -140, .48f },
+    { 940, 0, 140, .48f },
+    { 660, 0, -940, .48f },
+    { 940, 0, -660, .48f },
+    { 1460, 0, -940, .48f },
+    { 1460, 0, -660, .48f },
+    { 1460, 0, -1740, .48f },
+    { 1740, 0, -1460, .48f },
+    { 1460, 0, -2540, .48f },
+    { 1740, 0, -2260, .48f },
+    { 660, 0, -2540, .48f },
+    { 940, 0, -2260, .48f },
+    // Larger entry clearing, away from the stump, routes and door mouths.
+    { -1280, 0, -270, .8f },
+    { -730, 0, -270, .8f },
+    { -730, 0, 290, .78f },
+};
+inline constexpr ForestTreeSite sacredMeadowTrees[] = {
+    // spot05: preserve the approach, maze, temple entrance and Minuet warp/
+    // medallion platform. Plant only on the shoulders of the upper clearing
+    // (well south of the altar) and one lower entry clearing pocket.
+    { -275, 480, -2700, .78f }, { 275, 480, -2700, .78f }, { -275, 480, -2360, .78f },
+    { 275, 480, -2360, .78f },  { -275, 0, 1900, .78f },
+};
+inline constexpr ForestTreeSite mysteryWoodsTrees[] = {
+    // Z2_26SARUNOMORI: choose two unobstructed diagonals per octagonal
+    // room, on the native floor, away from the 160-unit cross corridors.
+    { -140, 0, 740, .35f },
+    { 140, 0, 740, .35f },
+    { -140, 0, 140, .35f },
+    { 140, 0, -140, .35f },
+    { -140, 0, -1020, .35f },
+    { 140, 0, -740, .35f },
+    { -1020, 0, 740, .35f },
+    { -740, 0, 1020, .35f },
+    { -1020, 0, -140, .35f },
+    { -740, 0, -140, .35f },
+    { -1020, 0, -1020, .35f },
+    { -740, 0, -740, .35f },
+    { -1900, 0, 1020, .35f },
+    { -1620, 0, 740, .35f },
+    { -1900, 0, -140, .35f },
+    { -1620, 0, 140, .35f },
+    // Native tree/prop collisions occupy the other corners of this room.
+    { -1620, 0, -740, .35f },
+};
+inline bool ProceduralForestTrees(unsigned scene) {
+    // Preserve the existing open forest landscape treatment; these two
+    // outdoor scenes do not have the enclosed crossroads/altar problem.
+    return scene == 0x55u || scene == (0x10000u | 0x40u);
+}
+inline const ForestTreeSite* ForestTreeAt(unsigned scene, int ix, int iz) {
+    auto find = [&](const auto& sites) -> const ForestTreeSite* {
+        for (const auto& site : sites) {
+            // A root on a tile boundary belongs to exactly one tile.
+            if (site.x >= ix * 60 && site.x < (ix + 1) * 60 && site.z >= iz * 60 && site.z < (iz + 1) * 60)
+                return &site;
+        }
+        return nullptr;
+    };
+    switch (scene) {
+        case 0x5bu:
+            return find(lostWoodsTrees);
+        case 0x56u:
+            return find(sacredMeadowTrees);
+        case 0x10000u | 0x64u:
+            return find(mysteryWoodsTrees);
+        default:
+            return nullptr;
+    }
+}
+
 struct Meadow {
     mutable PlantCache plants;
     bool active=false;
@@ -1014,13 +1103,18 @@ struct Meadow {
             tri(mid - side, p + axis, mid + side, col * .82f, col * 1.26f, col);
         };
         ground.Visit([&](int ix, int iz, int head) {
-            // One repeatable world-space candidate per tile, including a sparse upper tier.
+            // Keep the original stable fern distribution. Only the nursery of
+            // tall plants changes in the reviewed enclosed forest scenes.
             uint32_t seed = Hash(uint32_t(ix) * 0x8da6b343u ^ uint32_t(iz) * 0xd8163841u ^ 0xaef2b3c0u);
-            const bool tree = (seed & 31u) < 2u;
-            if (!tree && (winter || (seed & 31u) >= unsigned(5 + 2 * settings.density)))
+            const auto* site = ForestTreeAt(scene, ix, iz);
+            const bool randomTree = (seed & 31u) < 2u;
+            const bool tree = site || (ProceduralForestTrees(scene) && randomTree);
+            if (!tree && (winter || randomTree || (seed & 31u) >= unsigned(5 + 2 * settings.density)))
                 return true;
             Random rng{ seed | 1u };
-            const float x = ix + .14f + .72f * rng(), z = iz + .14f + .72f * rng();
+            const float randomX = ix + .14f + .72f * rng(), randomZ = iz + .14f + .72f * rng();
+            const float x = site ? site->x / 60.f : randomX;
+            const float z = site ? site->z / 60.f : randomZ;
             const float range2 = Square(x - s.eye.x) + Square(z - s.eye.z);
             if (range2 >= Square(radius))
                 return true;
@@ -1028,25 +1122,46 @@ struct Meadow {
             if (!plane || Square(plane->slopeX) + Square(plane->slopeZ) > .31f)
                 return true;
             const V root{ x, plane->Y(x, z), z };
+            // A reloaded room, replacement mesh or overlapping ledge may put
+            // another turf surface here; do not move an authored sapling up
+            // onto it. This also rules out a raised platform under its root.
+            if (site && std::abs(root.y - site->y / 60.f) > .2f)
+                return true;
             const V centre = root + up * (tree ? 1.33f : .36f) - s.eye;
             const float margin = tree ? 1.85f : .79f;
             const float d = Dot(centre, camera.forward);
             if (d < -margin || std::abs(Dot(centre, camera.right)) > d * camera.tanX + margin ||
                 std::abs(Dot(centre, camera.up)) > d * camera.tanY + margin)
                 return true;
-            if (KokiriRoadExcluded(root) || GrottoExcluded(root, tree ? 2.12f : 1.32f))
+            const float treeScale = site ? site->scale : 1.f;
+            const auto covered = [&](V point) {
+                if (!tree)
+                    return KokiriRoadExcluded(point);
+                // Raised paths, bridges or platforms can cover turf at a
+                // different elevation. Consider the full sapling envelope,
+                // not just paving at its root's exact floor height.
+                const float halfHeight = ForestTreeCrownHeight * treeScale * .5f;
+                return hasKokiriRoad && kokiriRoad.NearHeight(point + up * halfHeight, halfHeight + .22f);
+            };
+            if (covered(root) || GrottoExcluded(root, tree ? 2.12f : 1.32f))
                 return true;
             // Reject the verge of paving, open banks and discontinuous slopes.
+            // Ferns need root support; trees need their full animated crown
+            // circle on uninterrupted turf (including the open forest scenes).
             // Adjacent turf triangles at the same level may support the root.
-            const float reach = tree ? .37f : .34f;
-            for (V offset : { V{ reach, 0, 0 }, V{ -reach, 0, 0 }, V{ 0, 0, reach }, V{ 0, 0, -reach } }) {
+            const float reach = tree ? ForestTreeCrownReach * treeScale : .34f;
+            for (V offset : { V{ reach, 0, 0 }, V{ -reach, 0, 0 }, V{ 0, 0, reach }, V{ 0, 0, -reach },
+                              V{ .7071f * reach, 0, .7071f * reach }, V{ -.7071f * reach, 0, .7071f * reach },
+                              V{ .7071f * reach, 0, -.7071f * reach }, V{ -.7071f * reach, 0, -.7071f * reach } }) {
+                if (!tree && offset.x != 0 && offset.z != 0)
+                    continue;
                 offset.y = plane->slopeX * offset.x + plane->slopeZ * offset.z;
-                if (KokiriRoadExcluded(root + offset) || !ground.NearHeight(root + offset, .096f))
+                if (covered(root + offset) || !ground.NearHeight(root + offset, .096f))
                     return true;
             }
             const float range = std::sqrt(range2);
             const float fade = Smooth((radius - range) * .44f);
-            const float size = (.74f + .26f * rng()) * fade;
+            const float size = (.74f + .26f * rng()) * fade * treeScale;
             const float detail = Smooth((5.5f - range) * .85f);
             const float phase = .68f * x + 1.6f * z;
             const float time = t - .21f * Dot(root, wind);

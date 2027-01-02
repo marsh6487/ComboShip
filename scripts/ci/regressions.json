@@ -953,6 +953,12 @@
     "run": "python3 -B tests/item_receipts/run_mm_first_seed_gate_test.py --sanitizers"
   },
   {
+    "suite": "render",
+    "origin": "gate",
+    "name": "Living file-select state, seasonal mount and thumbnail cache",
+    "run": "python3 -B combo/tests/run_living_file_select_tests.py"
+  },
+  {
     "suite": "items",
     "origin": "nei",
     "name": "tests/item_receipts/run_file_select_sdl_main_tests.py",

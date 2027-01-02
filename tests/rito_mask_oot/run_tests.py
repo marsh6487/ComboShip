@@ -38,7 +38,8 @@ blocks += [function(trade, name) for name in
            ('TradeAdult_IndexOfItem', 'TradeAdult_IsConsumedIndex', 'TradeAdult_ReconcileConsumed')]
 blocks += [function(controller, 'MmForm_OnRitoMaskRemoved')]
 blocks += [function(forms, n) for n in (
-    'RitoMask_IsOwned', 'RitoItem_NoteCellItem', 'OotMaskWheel_OwnsItem', 'OotMaskWheel_Neighbor',
+    'RitoMask_IsOwned', 'RitoItem_NoteCellItem', 'OotMaskWheel_OwnsItem', 'CustomForms_GerudoOwned',
+    'OotMaskWheel_Neighbor',
     'RitoMask_MigrateLegacy', 'RitoMask_Grant', 'RitoMask_Remove', 'RitoItem_SyncCell',
     'RitoItem_FormEnabled', 'GateOn')]
 blocks += [function(controller, 'MmForm_DiscardUnownedRitoReload')]
