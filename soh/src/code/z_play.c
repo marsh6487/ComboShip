@@ -81,6 +81,10 @@ extern u16 OotStormLight(const PlayState* play);
 static OotSurfaceWetnessState sSurfaceWetness;
 static FieldWetContactState sWetContact;
 static FieldFogHostState sFieldFog;
+// The atmosphere is world-relative. Do not restart its phase when PlayState
+// is recreated at a scene boundary.
+static u32 sOotSkyFrame;
+static FieldSkyHostWeatherState sOotSkyWeather;
 static bool FieldGrass_InScene(s32 scene);
 
 static bool SurfaceWetness_Urban(s32 scene) {
@@ -1423,6 +1427,7 @@ void Play_Update(PlayState* play) {
                 PLAY_LOG(3580);
 
                 play->gameplayFrames++;
+                ++sOotSkyFrame;
                 func_800AA178(true);
 
                 // Gameplay stat tracking
@@ -2282,36 +2287,51 @@ void Play_Draw(PlayState* play) {
         // sun/moon objects. Preserve the native object guard, but not for the
         // independent atmosphere. Stock image backgrounds remain untouched.
         const bool marketExterior = MarketWeather_IsExterior(play);
-        const bool marketSky = marketExterior && CVarGetInteger(CVAR_ENHANCEMENT("3DSceneRender"), 0);
-        const bool dynamicSky = CVarGetInteger(FIELD_SKY_CVAR, 0) && play->skyboxId == SKYBOX_NORMAL_SKY &&
-                                !play->envCtx.skyboxDisabled && (!play->envCtx.sunMoonDisabled || marketSky) &&
-                                !play->envCtx.customSkyboxFilter && (!marketExterior || marketSky) &&
-                                (!play->envCtx.indoors || marketSky) && gSaveContext.gameMode == GAMEMODE_NORMAL &&
-                                play->csCtx.state == 0 && (HREG(80) != 10) && GET_ACTIVE_CAM(play) &&
-                                !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
+        const bool marketSky =
+            marketExterior && play->roomCtx.curRoom.meshHeader &&
+            (CVarGetInteger(CVAR_ENHANCEMENT("3DSceneRender"), 0) || play->roomCtx.curRoom.meshHeader->base.type != 1 ||
+             (GET_ACTIVE_CAM(play) && GET_ACTIVE_CAM(play)->setting != CAM_SET_PREREND_FIXED));
+        // A true 3D Market room (including archive-replaced rooms) needs its
+        // atmosphere even if the scene commands still name a legacy skybox
+        // or mark it disabled. Do not cover a genuine fixed-camera image room.
+        const bool normalSky = play->skyboxId == SKYBOX_NORMAL_SKY && !play->envCtx.skyboxDisabled &&
+                               !play->envCtx.sunMoonDisabled && !play->envCtx.indoors && !marketExterior;
+        const bool dynamicSky = CVarGetInteger(FIELD_SKY_CVAR, 0) && (normalSky || marketSky) &&
+                                play->skyboxId != SKYBOX_CUTSCENE_MAP && !play->envCtx.customSkyboxFilter &&
+                                gSaveContext.gameMode == GAMEMODE_NORMAL && play->csCtx.state == 0 &&
+                                (HREG(80) != 10) && GET_ACTIVE_CAM(play) && !(GET_ACTIVE_CAM(play)->unk_14C & 0x100);
         if (dynamicSky) {
             const int season = SeasonWeather_SeasonForPlay(play);
-            // Native overcast ownership excludes indoor-lit image rooms. In the
-            // converted exteriors, use the live rain target as well as the
-            // particle count so the sky does not enter as sunny in persistent rain.
-            unsigned density = play->envCtx.unk_EE[1];
-            if (marketSky) {
-                density = MAX(density, MAX(play->envCtx.unk_EE[0], play->envCtx.unk_F2[0]));
-            }
+            // Use the resolved weather target as well as the live particles
+            // in every exterior. Persistent rain must not start sunny and build
+            // a fresh storm each time a new room is loaded.
+            unsigned density = MAX(play->envCtx.unk_EE[1], MAX(play->envCtx.unk_EE[0], play->envCtx.unk_F2[0]));
             if (season == 3 || play->envCtx.unk_EE[2]) {
                 density = 0;
             }
             const unsigned overcast = FieldSkyHost_OotOvercast(play->envCtx.unk_17, play->envCtx.unk_18,
                                                                play->envCtx.unk_19, play->envCtx.skyboxBlend);
-            const unsigned storm = FieldSkyHost_Weather(density, 30u, overcast);
+            const unsigned storm =
+                FieldSkyHost_SmoothWeather(&sOotSkyWeather, sOotSkyFrame, FieldSkyHost_Weather(density, 30u, overcast));
             const Color_RGB8 moon =
                 CVarGetInteger(CVAR_COSMETIC("World.Moon.Changed"), 0)
                     ? CVarGetColor24(CVAR_COSMETIC("World.Moon.Value"), (Color_RGB8){ 204, 230, 255 })
                     : (Color_RGB8){ 204, 230, 255 };
+            if (marketSky) {
+                // Replacement sky/legacy gradient display lists may have used
+                // a separate projection. Restore the actual world camera before
+                // the full-viewport composition, including mirrored gameplay.
+                gSPMatrix(POLY_OPA_DISP++,
+                          CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? play->view.projectionFlippedPtr
+                                                                               : play->view.projectionPtr,
+                          G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+                gSPMatrix(POLY_OPA_DISP++, play->view.viewingPtr, G_MTX_NOPUSH | G_MTX_MUL | G_MTX_PROJECTION);
+            }
             gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW, FieldSkyHost_Flags(storm, season, 0, OotStormLight(play)),
-                          play->gameplayFrames);
+                          sOotSkyFrame);
             gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, gSaveContext.dayTime,
-                          ((u32)moon.r << 16) | ((u32)moon.g << 8) | moon.b);
+                          (marketSky ? FIELD_SKY_MARKET_BACKGROUND : 0u) | ((u32)moon.r << 16) | ((u32)moon.g << 8) |
+                              moon.b);
         }
 
         if ((HREG(80) != 10) || (HREG(90) & 2)) {

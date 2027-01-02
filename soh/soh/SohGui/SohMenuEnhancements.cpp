@@ -1259,7 +1259,8 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Living File Select", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FileSelect.LivingMenus"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Use the living file and randomizer menu presentation."));
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Opt in to the living file and randomizer menu presentation; off uses the standard menus."));
     AddWidget(path, "More Info", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("FileSelect.MoreInfo"))
         .RaceDisable(false)

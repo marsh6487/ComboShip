@@ -1501,7 +1501,9 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, "Saving", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Living File Select", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.FileSelect.LivingMenus")
-        .Options(CheckboxOptions().Tooltip("Use the living file-select presentation.").DefaultValue(true));
+        .Options(CheckboxOptions()
+                     .Tooltip("Opt in to the living file-select presentation; off uses the standard file select.")
+                     .DefaultValue(false));
     AddWidget(path, "File Select More Info", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.FileSelect.MoreInfo")
         .Options(CheckboxOptions()

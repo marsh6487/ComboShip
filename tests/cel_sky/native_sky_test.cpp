@@ -14,14 +14,22 @@ using u32 = uint32_t;
 struct Color_RGB8 {
     uint8_t r, g, b;
 };
+constexpr int CAM_SET_PREREND_FIXED = 1;
 struct Camera {
-    unsigned unk_14C = 0;
+  int setting = CAM_SET_PREREND_FIXED;
+  unsigned unk_14C = 0;
 };
 enum SceneID {
     SCENE_HYRULE_FIELD, SCENE_MARKET_ENTRANCE_DAY, SCENE_MARKET_ENTRANCE_NIGHT,
     SCENE_MARKET_DAY, SCENE_MARKET_NIGHT, SCENE_BACK_ALLEY_DAY, SCENE_BACK_ALLEY_NIGHT,
     SCENE_MARKET_RUINS, SCENE_MARKET_ENTRANCE_RUINS, SCENE_BAZAAR
 };
+struct MeshHeader {
+  struct {
+    unsigned type = 1;
+  } base;
+};
+MeshHeader marketMesh;
 struct PlayState {
     SceneID sceneNum = SCENE_HYRULE_FIELD;
     int skyboxId = 1;
@@ -37,10 +45,17 @@ struct PlayState {
     } skyboxCtx;
     struct {
         Vec3f eye{};
+        void *projectionPtr = nullptr, *projectionFlippedPtr = nullptr,
+             *viewingPtr = nullptr;
     } view;
     struct {
         int state = 0;
     } csCtx;
+    struct {
+      struct {
+        MeshHeader *meshHeader = &marketMesh;
+      } curRoom;
+    } roomCtx;
     Camera camera;
     unsigned gameplayFrames = 123;
 };
@@ -54,6 +69,8 @@ struct {
 bool dynamicSky = false, moonChanged = false, render3D = false;
 int season = 1;
 unsigned strike = 4;
+unsigned sOotSkyFrame = 4567;
+FieldSkyHostWeatherState sOotSkyWeather{};
 Color_RGB8 customMoon{ 255, 80, 170 };
 #define CVAR_COSMETIC(name) name
 #define CVAR_ENHANCEMENT(name) name
@@ -82,6 +99,13 @@ struct Packet {
 };
 std::vector<Packet> packets;
 unsigned displayIndex = 0;
+constexpr unsigned G_MTX_NOPUSH = 0, G_MTX_LOAD = 1, G_MTX_MUL = 0,
+                   G_MTX_PROJECTION = 4;
+unsigned cameraMatrices = 0;
+void gSPMatrix(unsigned, void *, unsigned flags) {
+  assert(flags == (G_MTX_LOAD | G_MTX_PROJECTION) || flags == G_MTX_PROJECTION);
+  ++cameraMatrices;
+}
 #define POLY_OPA_DISP displayIndex
 void gSPFieldGrass(unsigned, unsigned command, unsigned arg, unsigned value) {
     packets.push_back({ command, arg, value });
@@ -120,20 +144,24 @@ void DrawNativeSkyPhase(PlayState* play) {
 int main() {
     PlayState play;
     const std::vector<std::string> native{ "skybox", "gradient", "stars", "clouds", "sun" };
-    auto draw = [&] {
-        events.clear();
-        packets.clear();
-        dynamicMoonCalls.clear();
-        DrawNativeSkyPhase(&play);
-        // A native moon replacement may be requested only when the overlay was
-        // actually submitted. Otherwise the native moon must remain the fallback.
-        const bool nativeSunMoon = !play.envCtx.sunMoonDisabled && (hregs[80] != 10 || (hregs[90] & 2));
-        if (!nativeSunMoon) {
-            assert(dynamicMoonCalls.empty());
-        } else {
-            assert(dynamicMoonCalls.size() == 1);
-            assert(dynamicMoonCalls.front() == !packets.empty());
-        }
+    auto draw = [&](bool independentWeather = true) {
+      if (independentWeather)
+        sOotSkyWeather = {};
+      events.clear();
+      packets.clear();
+      cameraMatrices = 0;
+      dynamicMoonCalls.clear();
+      DrawNativeSkyPhase(&play);
+      // A native moon replacement may be requested only when the overlay was
+      // actually submitted. Otherwise the native moon must remain the fallback.
+      const bool nativeSunMoon =
+          !play.envCtx.sunMoonDisabled && (hregs[80] != 10 || (hregs[90] & 2));
+      if (!nativeSunMoon) {
+        assert(dynamicMoonCalls.empty());
+      } else {
+        assert(dynamicMoonCalls.size() == 1);
+        assert(dynamicMoonCalls.front() == !packets.empty());
+      }
     };
     draw();
     assert(events == native && packets.empty());
@@ -143,7 +171,7 @@ int main() {
     assert(events == native && packets.size() == 2);
     assert(packets[0].command == FIELD_SKY_DRAW);
     assert(packets[0].arg == FieldSkyHost_Flags(127, season, 0, strike));
-    assert(packets[0].value == play.gameplayFrames);
+    assert(packets[0].value == sOotSkyFrame && cameraMatrices == 0);
     assert(packets[1].command == FIELD_SKY_COLOR && packets[1].arg == gSaveContext.dayTime);
     assert(packets[1].value == 0xCCE6FFu);
     play.envCtx.unk_18 = 1;
@@ -188,16 +216,27 @@ int main() {
         render3D = true;
         draw();
         assert(packets.size() == 2 && packets[0].arg == FieldSkyHost_Flags(255, season, 0, strike));
-        assert(events == noSun && dynamicMoonCalls.empty());
-        // A live toggle off, a disabled skybox, a story filter, and a
-        // pre-rendered background must all retain their native fallback.
+        assert(events == noSun && dynamicMoonCalls.empty() &&
+               cameraMatrices == 2);
+        assert(packets[1].value == (FIELD_SKY_MARKET_BACKGROUND | 0xCCE6FFu));
+        // Entering a new scene resets gameplayFrames, not the visual sky phase.
+        play.gameplayFrames = 0;
+        draw();
+        assert(packets[0].value == sOotSkyFrame);
+        ++sOotSkyFrame;
+        draw();
+        assert(packets[0].value == sOotSkyFrame);
+        // Live toggle off and story filters retain the fallback even in 3D.
+        // Replaced room commands may still disable the native skybox or name
+        // an old pre-rendered skybox. Neither may block the independent sky.
         dynamicSky = false;
         draw();
         assert(packets.empty());
         dynamicSky = true;
         play.envCtx.skyboxDisabled = true;
         draw();
-        assert(packets.empty());
+        assert(packets.size() == 2 && cameraMatrices == 2);
+        assert(packets[1].value & FIELD_SKY_MARKET_BACKGROUND);
         play.envCtx.skyboxDisabled = false;
         play.envCtx.customSkyboxFilter = true;
         draw();
@@ -205,8 +244,31 @@ int main() {
         play.envCtx.customSkyboxFilter = false;
         play.skyboxId = 4;
         draw();
+        assert(packets.size() == 2 && cameraMatrices == 2);
+        // Actually 3D archive-replaced rooms need not enable 3DSceneRender.
+        render3D = false;
+        marketMesh.base.type = 0;
+        draw();
+        assert(packets.size() == 2 && cameraMatrices == 2);
+        marketMesh.base.type = 2;
+        draw();
+        assert(packets.size() == 2);
+        marketMesh.base.type = 1;
+        play.camera.setting = 0;
+        draw();
+        assert(packets.size() == 2);
+        play.camera.setting = CAM_SET_PREREND_FIXED;
+        draw();
+        assert(packets.empty());
+        render3D = true;
+        play.skyboxId = SKYBOX_CUTSCENE_MAP;
+        draw();
         assert(packets.empty());
         play.skyboxId = SKYBOX_NORMAL_SKY;
+        play.roomCtx.curRoom.meshHeader = nullptr;
+        draw();
+        assert(packets.empty());
+        play.roomCtx.curRoom.meshHeader = &marketMesh;
     }
     play.envCtx.unk_EE[0] = 0;
     play.envCtx.unk_F2[0] = 15;
@@ -223,6 +285,13 @@ int main() {
     play.sceneNum = SCENE_HYRULE_FIELD;
     play.envCtx.sunMoonDisabled = false;
     play.envCtx.indoors = false;
+    play.envCtx.unk_EE[0] = 30;
+    play.envCtx.unk_EE[1] = 0;
+    draw();
+    assert(packets.size() == 2 && (packets[0].arg & 255u) == 255);
+    assert(cameraMatrices == 0 &&
+           !(packets[1].value & FIELD_SKY_MARKET_BACKGROUND));
+    play.envCtx.unk_EE[0] = 0;
     render3D = false;
     play.camera.unk_14C = 0x100;
     draw();
@@ -246,6 +315,29 @@ int main() {
     play.envCtx.sunMoonDisabled = true;
     draw();
     assert(packets.empty());
-    std::puts(
-        "cel native sky phase: PASS (native ordering, opt-in packets, moon tint/reset, weather and scene guards)");
+    // Crossing into another scene with a newly resolved rain target must
+    // preserve the outgoing sheet and interpolate in simulation ticks.
+    play.envCtx.sunMoonDisabled = false;
+    play.envCtx.unk_EE[0] = play.envCtx.unk_EE[1] = 0;
+    draw();
+    assert((packets[0].arg & 255u) == 0u);
+    play.sceneNum = SCENE_MARKET_ENTRANCE_DAY;
+    render3D = true;
+    play.envCtx.unk_EE[0] = 30;
+    play.gameplayFrames = 0;
+    ++sOotSkyFrame;
+    draw(false);
+    assert((packets[0].arg & 255u) == 4u);
+    draw(false); // render more than once at the same tick
+    assert((packets[0].arg & 255u) == 4u);
+    sOotSkyFrame += 63;
+    draw(false);
+    assert((packets[0].arg & 255u) == 255u);
+    play.sceneNum = SCENE_MARKET_DAY;
+    ++sOotSkyFrame;
+    draw(false);
+    assert((packets[0].arg & 255u) == 255u);
+    std::puts("cel native sky phase: PASS (native ordering, opt-in packets, "
+              "moon tint/reset, persistent weather, world phase and legacy 3D "
+              "Market routing)");
 }

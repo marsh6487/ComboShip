@@ -699,6 +699,38 @@ extern "C" void field_sky_gl_backend_test() {
            render(false, 100, 100, 0x08ff08, 180, 1311));
     assert(render(true, 100, 100, 0xffffff, 180, 1311, false, true) == native);
     assert(render(true, 100, 100, 0xffffff, 180, 1311, true, true) == native);
+    // A legacy Market sky face can extend below the mathematical horizon.
+    // The independent 3D Market composition must cover those old texels too.
+    const auto market =
+        render(false, 100, 0, FIELD_SKY_MARKET_BACKGROUND | 0xffffff, 180,
+               32768, false, true);
+    assert(market != native);
+    assert(render(false, 100, 0, 0xffffff, 180, 32768, false, true) == native);
+    // Keep overcast visible, but limit changes between stationary-camera
+    // frames. A late-session weather transition must not teleport the field.
+    const auto stormBefore = render(false, 100, 0, 0xffffff, 2400, 32768, false,
+                                    false, 1.57f, .88f, 255);
+    const auto stormAfter = render(false, 100, 0, 0xffffff, 2450, 32768, false,
+                                   false, 1.57f, .88f, 255);
+    unsigned long long motionTotal = 0;
+    unsigned motionPixels = 0;
+    for (int y = Y; y < Y + VH; ++y)
+      for (int x = X; x < X + VW; ++x) {
+        const size_t i = (size_t(y) * W + x) * 4;
+        unsigned peak = 0;
+        for (size_t ch = 0; ch < 3; ++ch) {
+          const unsigned delta =
+              std::abs(int(stormBefore[i + ch]) - int(stormAfter[i + ch]));
+          motionTotal += delta;
+          peak = std::max(peak, delta);
+        }
+        motionPixels += peak > 30;
+      }
+    const double motionMean = double(motionTotal) / (3 * VW * VH);
+    std::printf(
+        "GL noon storm 2.5 seconds: mean %.2f LSB, %u high-contrast changes\n",
+        motionMean, motionPixels);
+    assert(motionMean > .10 && motionMean < 15. && motionPixels < VW * VH / 5);
     // Daytime celestial slider should not brighten the artwork.
     assert(render(true, 100, 0, 0xffffff, 180, 32768) ==
            render(true, 100, 100, 0xffffff, 180, 32768));

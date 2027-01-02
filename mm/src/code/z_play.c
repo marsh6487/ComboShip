@@ -80,6 +80,11 @@ PlayState* gPlayState;
 // Track when the notebook is closed so we can refresh our framebuffer captures
 u8 sJustClosedBomberNotebook = false;
 
+// Shared atmosphere phase survives room and scene loads independently of
+// the native gameplayFrames counter, which resets on every PlayState.
+static u32 sMmSkyFrame;
+static FieldSkyHostWeatherState sMmSkyWeather;
+
 typedef enum {
     /* 0 */ MOTION_BLUR_OFF,
     /* 1 */ MOTION_BLUR_SETUP,
@@ -1136,6 +1141,7 @@ void Play_UpdateMain(PlayState* this) {
 
             if (!sp5C && (IREG(72) == 0)) {
                 this->gameplayFrames++;
+                ++sMmSkyFrame;
                 Rumble_SetUpdateEnabled(true);
 
                 if ((this->actorCtx.freezeFlashTimer != 0) && ((this->actorCtx.freezeFlashTimer--) < 5)) {
@@ -1515,12 +1521,17 @@ void Play_DrawMain(PlayState* this) {
                         !(GET_ACTIVE_CAM(this)->stateFlags & CAM_STATE_UNDERWATER)) {
                         const int season = MMWeather_SeasonForPlay(this);
                         unsigned rain = this->envCtx.precipitation[PRECIP_RAIN_CUR];
+                        if (this->envCtx.precipitation[PRECIP_RAIN_MAX] > rain)
+                            rain = this->envCtx.precipitation[PRECIP_RAIN_MAX];
+                        if (this->envCtx.precipitation[PRECIP_SOS_MAX] > rain)
+                            rain = this->envCtx.precipitation[PRECIP_SOS_MAX];
                         if (MMWeather_RainDensity() > rain)
                             rain = MMWeather_RainDensity();
                         const unsigned overcast = (unsigned)(255.0f * MMWeather_Overcast());
-                        const unsigned storm = FieldSkyHost_Weather(rain, 60u, overcast);
+                        const unsigned storm = FieldSkyHost_SmoothWeather(&sMmSkyWeather, sMmSkyFrame,
+                                                                          FieldSkyHost_Weather(rain, 60u, overcast));
                         gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_DRAW,
-                                      FieldSkyHost_Flags(storm, season, 1, MmStormLight(this)), this->gameplayFrames);
+                                      FieldSkyHost_Flags(storm, season, 1, MmStormLight(this)), sMmSkyFrame);
                         gSPFieldGrass(POLY_OPA_DISP++, FIELD_SKY_COLOR, CURRENT_TIME, 0xCCE6FFu);
                     }
                     Environment_Draw(this);

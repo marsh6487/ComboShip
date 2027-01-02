@@ -563,6 +563,20 @@ float4 NativePS(Input i) : SV_TARGET {
             if (std::abs(int(below[i]) - int(before[i])) > 1)
                 throw std::runtime_error("sky overwrote native color or sampled the "
                                          "wrong coordinates below horizon");
+        // Legacy 3D Market backgrounds must not peek through below the
+        // horizon, but the shared sky path must keep its native fallback.
+        const auto marketBackground =
+            renderSky(false, 100, 0, FIELD_SKY_MARKET_BACKGROUND | 0xffffffu,
+                      true, 0.f, .55f, 0, 32768);
+        unsigned marketReplaced = 0;
+        for (size_t i = 0; i < marketBackground.size(); i += 4)
+          marketReplaced +=
+              std::abs(int(marketBackground[i]) - int(before[i])) > 1 ||
+              std::abs(int(marketBackground[i + 1]) - int(before[i + 1])) > 1 ||
+              std::abs(int(marketBackground[i + 2]) - int(before[i + 2])) > 1;
+        if (marketReplaced <= Width * Height / 2)
+          throw std::runtime_error(
+              "3D Market still exposes its legacy skybox below the horizon");
         // Full-viewport WARP coverage sweep; the offset case already tests
         // exact scissor restoration and snapshot coordinates above.
         if (viewX == 0 && viewTop == 0) {

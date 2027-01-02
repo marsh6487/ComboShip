@@ -354,7 +354,7 @@ static void DrawIcon(GraphicsContext* gfxCtx, const LivingFileIcons::Icon& icon,
 }
 
 extern "C" s32 MM_LivingFileSelect_Enabled(void) {
-    return CVarGetInteger(kEnabled, 1) != 0;
+    return CVarGetInteger(kEnabled, 0) != 0;
 }
 
 extern "C" void MM_LivingFileSelect_Reset(void) {

@@ -43,7 +43,7 @@ static void CaptureThumbnail() {
     }
 #endif
     if (!play || !play->state.running || !play->state.gfxCtx ||
-        !CVarGetInteger("gEnhancements.FileSelect.LivingMenus", 1)) {
+        !CVarGetInteger("gEnhancements.FileSelect.LivingMenus", 0)) {
         return;
     }
     const int entrance = gSaveContext.save.entrance;

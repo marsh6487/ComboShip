@@ -2534,7 +2534,7 @@ void FileChoose_DrawWindowContents(GameState* thisx) {
 // The living presentation is a draw-only skin for the stable file/rando menus. All native
 // update functions and the original transition, copy, erase, name-entry and options screens remain.
 bool FileChoose_IsLivingMenu(FileChooseContext* this) {
-    return CVarGetInteger(CVAR_ENHANCEMENT("FileSelect.LivingMenus"), 1) && this->menuMode == FS_MENU_MODE_CONFIG &&
+    return CVarGetInteger(CVAR_ENHANCEMENT("FileSelect.LivingMenus"), 0) && this->menuMode == FS_MENU_MODE_CONFIG &&
            (this->configMode == CM_MAIN_MENU || this->configMode == CM_SETTINGS_MENU);
 }
 

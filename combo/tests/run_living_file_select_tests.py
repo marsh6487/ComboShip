@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory(prefix="living-menu-tests-") as directory:
         print("PASS", test, flush=True)
     subprocess.run([os.environ.get("PYTHON", "python3"), "-B",
                     str(TESTS / "living_file_select_mount_test.py")], check=True)
+    subprocess.run([os.environ.get("PYTHON", "python3"), "-B",
+                    str(TESTS / "living_file_select_opt_in_test.py")], check=True)
     executable = temp / "thumbnail-cache"
     subprocess.run([os.environ.get("CXX", "c++"), "-std=c++20", "-Wall", "-Wextra", "-Werror",
                     str(TESTS / "living_file_select_thumbnail_test.cpp"), "-o", str(executable)], check=True)

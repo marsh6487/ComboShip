@@ -3,6 +3,8 @@
 
 #define FIELD_SKY_DRAW 57u
 #define FIELD_SKY_COLOR 58u
+// High byte of the RGB24 color packet, independent of the moon tint.
+#define FIELD_SKY_MARKET_BACKGROUND (1u << 24)
 // OoT only: native moon DL follows this marker. Skip only on successful sky composition.
 #define FIELD_SKY_NATIVE_MOON 59u
 #define FIELD_SKY_NATIVE_FILTER 60u
@@ -21,6 +23,32 @@ static inline unsigned FieldSkyHost_Weather(unsigned density, unsigned fullDensi
     const unsigned rain = fullDensity == 0u ? 0u : density >= fullDensity ? 255u : density * 255u / fullDensity;
     overcast = overcast > 255u ? 255u : overcast;
     return rain > overcast ? rain : overcast;
+}
+
+// Keep a coherent weather sheet between consecutive exterior scenes. While
+// native rain/skybox state settles, ease to a new target at simulation rate,
+// not at render rate; a first draw after a long absence starts at the target.
+typedef struct {
+    uint32_t frame;
+    unsigned value;
+    unsigned valid;
+} FieldSkyHostWeatherState;
+
+static inline unsigned FieldSkyHost_SmoothWeather(FieldSkyHostWeatherState* state, uint32_t frame, unsigned target) {
+    target = target > 255u ? 255u : target;
+    const uint32_t elapsed = frame - state->frame;
+    if (!state->valid || elapsed > 120u) {
+        state->value = target;
+        state->valid = 1u;
+    } else {
+        const unsigned step = elapsed * 4u;
+        if (state->value < target)
+            state->value += target - state->value < step ? target - state->value : step;
+        else
+            state->value -= state->value - target < step ? state->value - target : step;
+    }
+    state->frame = frame;
+    return state->value;
 }
 
 // OoT uses the blend for time of day except during a weather-row transition.

@@ -27,6 +27,14 @@ int main() {
   assert(FieldSkyHost_OotOvercast(1, 0, 3, 80) == 175);
   assert(FieldSkyHost_OotOvercast(1, 1, 0, 16) == 255);
   assert(FieldSkyHost_OotOvercast(0, 1, 2, 255) == 0);
+  FieldSkyHostWeatherState weather{};
+  assert(FieldSkyHost_SmoothWeather(&weather, 100, 200) == 200);
+  assert(FieldSkyHost_SmoothWeather(&weather, 101, 0) == 196);
+  assert(FieldSkyHost_SmoothWeather(&weather, 101, 255) == 196);
+  assert(FieldSkyHost_SmoothWeather(&weather, 111, 255) == 236);
+  assert(FieldSkyHost_SmoothWeather(&weather, 116, 255) == 255);
+  assert(FieldSkyHost_SmoothWeather(&weather, 300, 0) == 0);
+  assert(FieldSkyHost_SmoothWeather(&weather, 301, 255) == 4);
   FieldSky::MoonFallback moon;
   assert(!moon.Consume());
   moon.Record(false, false);
@@ -48,6 +56,11 @@ int main() {
   moon.Record(true, true);
   moon.Record(false, false);
   assert(!moon.Consume() && !moon.ConsumeFilter() && !moon.ConsumeStars());
+  FieldWater::Batch beforeWrap, afterWrap;
+  FieldSky::Build(beforeWrap, 0, 143999, 32768, 0xffffff, false, false);
+  FieldSky::Build(afterWrap, 0, 144000, 32768, 0xffffff, false, false);
+  assert(afterWrap.params.eyeTime[3] > beforeWrap.params.eyeTime[3]);
+  assert(afterWrap.params.eyeTime[3] - beforeWrap.params.eyeTime[3] < .06f);
   for (bool dx : {false, true}) {
     FieldWater::Batch batch;
     FieldSky::Build(batch, flags, 20, 32768, 0xff80aa, false, dx, 27, 81);
@@ -62,6 +75,14 @@ int main() {
     assert(batch.vertices.front().clip[2] == (dx ? 0.f : -1.f));
     assert(batch.params.lightPosition[0][2] == .27f);
     assert(batch.params.lightPosition[0][3] == .81f);
+    assert(batch.params.lightColor[0][3] == 0.f);
+    FieldWater::Batch market;
+    FieldSky::Build(market, FieldSkyHost_Flags(0, 1, 0, 0), 20, 32768,
+                    FIELD_SKY_MARKET_BACKGROUND | 0xff80aa, false, dx);
+    assert(market.params.lightColor[0][3] == 1.f);
+    assert(market.params.lightColor[0][0] == 1.f &&
+           market.params.lightColor[0][1] == 128.f / 255.f);
+    assert(market.params.lightColor[0][2] == 170.f / 255.f);
     assert(FieldSky::Gain(-20) == 0.f && FieldSky::Gain(160) == 1.f);
   }
 }

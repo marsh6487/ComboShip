@@ -51,7 +51,7 @@ static void CaptureThumbnail() {
     }
 #endif
     if (!play || !play->state.running || !play->state.gfxCtx ||
-        !CVarGetInteger(CVAR_ENHANCEMENT("FileSelect.LivingMenus"), 1)) {
+        !CVarGetInteger(CVAR_ENHANCEMENT("FileSelect.LivingMenus"), 0)) {
         return;
     }
     const int scene = play->sceneNum;

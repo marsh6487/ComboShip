@@ -58,7 +58,12 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  if(night>.85 && winter>.5 && storm<.1)shot=4.;
  if(night<.3 && storm>.06 && storm<.65 && warmSky>.35)shot=5.;
  float phase=1.-storm;
- float wind=.26+.48*storm;
+ // Slow continuous cloud advection. Do not multiply elapsed time by a
+ // changing weather strength: that teleports clouds on a weather change.
+ // Retain the reference preview's cloud placement at its nine-second
+ // reference pose, but drift slowly and continuously away from that pose.
+ float cloudTime=9.+(time-9.)*.60;
+ float cloudDrift=cloudTime*1.55+4.32*storm-2.61;
  // Native sun location in the same east/north/up convention as the camera.
  float angle=(clock-.5)*6.2831853;
  vec3 sunRay=normalize(vec3(-sin(angle),-cos(angle)/6.,cos(angle)));
@@ -218,7 +223,7 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  // horizontal projection. Domain-warped cells provide rounded storm billows;
  // the offset optical sample lights the side facing the obscured sun.
  vec2 plane=cloudDome/(.56+.44*max(ray.z,0.));
- vec2 flow=plane*vec2(5.2,5.2)+vec2(time*.035,-time*.013)*(1.+wind);
+ vec2 flow=plane*vec2(5.2,5.2)+vec2(cloudDrift*.035,-cloudDrift*.013);
  vec2 warp=vec2(skyFB(flow*.68+12.),skyFB(flow*.68+41.))-.5;
  vec2 field=flow+warp*2.4;
  float mass=skyFB(field+vec2(9.,17.));
@@ -232,12 +237,12 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  float facing=skySat(.50+dot(large.yz,keyDir)*1.20+dot(small.yz,keyDir)*.55+1.5*(skyFB(field+vec2(9.52,17.33))-mass));
  float shape=skySmooth(.25,.72,body);
  float lightBreak=skySmooth(.19,.86,facing)*(.50+.50*key);
- vec3 stormDeep=mix(vec3(.060,.097,.17),vec3(.012,.025,.059),night);
- vec3 stormMid=mix(vec3(.245,.36,.48),vec3(.059,.091,.16),night);
- vec3 stormSilver=mix(vec3(.82,.89,.96),vec3(.26,.39,.59),night);
+ vec3 stormDeep=mix(vec3(.105,.137,.19),vec3(.012,.025,.059),night);
+ vec3 stormMid=mix(vec3(.29,.365,.45),vec3(.059,.091,.16),night);
+ vec3 stormSilver=mix(vec3(.75,.82,.89),vec3(.26,.39,.59),night);
  // The high deck moves more slowly than the near scud. Compare two
  // densities along the light direction to shade the undersides of folds.
- vec2 anvil=plane*2.82+time*vec2(.029,-.011)*(1.+wind)+warp*.62;
+ vec2 anvil=plane*2.82+cloudDrift*vec2(.029,-.011)+warp*.62;
  float highCloud=skyFB(anvil+vec2(23.,13.));
  float downLight=skyFB(anvil+keyDir*.23+vec2(23.,13.));
  float hollow=skySmooth(.31,.72,highCloud+.15*(mass-.5));
@@ -248,7 +253,7 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  vec3 underside=mix(stormDeep*.72,stormMid*1.09,relief);
  vec3 silverBreak=mix(stormMid,stormSilver,skySmooth(.25,.77,relief));
  ceiling=mix(ceiling,mix(silverBreak,underside,hollow),.62);
- ceiling+=stormSilver*.34*(1.-hollow)*(.45+.55*key)*relief;
+ ceiling+=stormSilver*mix(.22,.34,night)*(1.-hollow)*(.45+.55*key)*relief;
  // Nested, rounded lit bodies create a proper overhead cloud canopy.
  // During clear weather the same cap has open blue gaps instead of a deck.
  float cap=smoothstep(.35,.76,ray.z);
@@ -275,7 +280,7 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  c=mix(c,fairCloud,fairAlpha);
  c=mix(c,ceiling,stormAlpha);
  skyTransmission*=(1.-fairAlpha)*(1.-stormAlpha);
- float cirrus=skySmooth(.49,.73,skyFB(cloudDome*vec2(9.,24.)+vec2(.027*time,2.)));
+ float cirrus=skySmooth(.49,.73,skyFB(cloudDome*vec2(9.,24.)+vec2(.027*cloudTime,2.)));
  c+=clouds*mix(vec3(.65,.82,1.),vec3(.18,.23,.38),night)*cirrus*mix(.22,.065,fairDay)*(1.-.75*storm);
  for(int i=0;i<3;i++){
    float t=float(i);
@@ -284,14 +289,14 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    float scale=i==0?1.02:i==1?1.24:1.13;
    vec2 uv=vec2(.50,.56)+sheet*scale;
    uv+=vec2(.034*t,-.085*t);
-   uv+=vec2((i==1?-.007:.009),.0015+ .001*t)*time*(1.+wind);
+   uv+=vec2((i==1?-.007:.009),.0015+ .001*t)*cloudDrift;
    uv+=night*vec2(.028,.10)*(i==0?1.:0.);
-   float turbulence=skyFB(cloudDome*11.+time*.06+t*7.);
-   uv+=vec2(.009*(turbulence-.5),.009*sin(.48*time+cloudDome.x*3.+t*2.));
+   float turbulence=skyFB(cloudDome*11.+cloudTime*.06+t*7.);
+   uv+=vec2(.009*(turbulence-.5),.009*sin(.48*cloudTime+cloudDome.x*3.+t*2.));
    vec4 upper=skyCloudSample(uv,i);
    vec2 bank=vec2(.5+p.x*(3./7.5398224),p.y*.828125);
-   bank.x+=(time-3.)*(i==0?.009:i==1?-.009:.012)*(1.+wind);
-   bank.y+=.008*sin(time*.48+cloudDome.x*3.+t*2.);
+   bank.x+=(cloudDrift-3.78-1.44*storm)*(i==0?.009:i==1?-.009:.012);
+   bank.y+=.008*sin(cloudTime*.48+cloudDome.x*3.+t*2.);
    if(i==0)bank+=night*vec2(.028,.119);
    vec4 lower=skyCloudSample(bank,i)*smoothstep(0.,.035,bank.y);
    // The side-on R5 bake provides distant banks. Its upper texture
@@ -341,8 +346,8 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    // Darken occluded masses and keep rims bright at thin optical edges.
    float edgeLight=skySmooth(.06,.36,v.a)*(1.-skySmooth(.36,.89,v.a));
    float shadow=skySat(hollow*.65+(1.-relief)*.35);
-   rainCol*=1.05-.44*shadow;
-   rainCol+=stormSilver*edgeLight*(.14+.30*key)*relief;
+   rainCol*=1.05-mix(.30,.44,night)*shadow;
+   rainCol+=stormSilver*edgeLight*(.14+mix(.17,.30,night)*key)*relief;
    col=mix(col,rainCol,storm);
    col+=flash*vec3(.65,.77,1.)*(.34+.66*key)*(.55+lum);
    float cover=v.a*(i==2?storm*.67:mix(1.-.42*night,.78,storm))*skySmooth(.025,.12,h);
@@ -375,8 +380,8 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
  if(shot==5.){
  vec2 ray=vec2(p.x,p.y*1.125)-vec2(.055,-.154);
  float rad=length(ray);
- float fog=skyFB(vec2(p.x*3.1+time*.072,p.y*1.6+15.));
- float mist=skyFB(vec2(p.x*14.+time*.135,p.y*2.+6.));
+ float fog=skyFB(vec2(p.x*3.1+cloudTime*.072,p.y*1.6+15.));
+ float mist=skyFB(vec2(p.x*14.+cloudTime*.135,p.y*2.+6.));
  float veil=skySmooth(.085,.35,h)*(.55+.45*skySmooth(.22,.75,fog))*(.73+.33*mist);
  float rw=clouds*skySmooth(.18,.68,phase)*veil*(1.-.51*skySmooth(.46,.79,dot(c,vec3(.30,.58,.12))))*(.65+.44*skySmooth(.29,.63,fog))*(1.-.29*skySmooth(.40,.84,p.x));
  float b=(rad-.893)/.044;
@@ -434,8 +439,13 @@ vec4 skySurface(vec3 pos, vec2 uv){
    vec3 seam=skyColor(opposite,ray,time,storm,params[7].y,params[7].w,clock,params[12].rgb,params[8].y,pixel,base,clouds,stars);
    color=mix(color,seam,.5*edge);
  }
- // Below the horizon the existing skybox is still the authority.
- return vec4(mix(base,clamp(color,0.,1.),smoothstep(-.025,.015,p.y)),1.);
+ // 3D Market rooms may use legacy image-sky faces all the way below
+ // the horizon. Continue the atmospheric horizon there instead of showing
+ // their old texture; preserve the native fallback as cloud strength is lowered.
+ float marketBackground=params[12].w;
+ float horizon=smoothstep(-.025,.015,p.y);
+ float coverage=mix(horizon,1.,marketBackground);
+ return vec4(mix(base,clamp(color,0.,1.),coverage),1.);
 }
 
 )sky";

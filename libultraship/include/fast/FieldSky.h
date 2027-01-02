@@ -58,7 +58,9 @@ inline void Build(FieldWater::Batch& batch, unsigned flags, uint32_t frame, uint
     if (!batch.iceLayers)
         return;
     auto& u = batch.params;
-    u.eyeTime[3] = float(frame % 144000u) * .05f;
+    // Host phase now survives scene changes: do not wrap it every two
+    // hours and flash to a different cloud field in long sessions.
+    u.eyeTime[3] = float(frame) * .05f;
     u.wetness[0] = float(flags & 255u) / 255.f;
     u.wetness[1] = float((flags >> 8) & 3u);
     u.wetness[3] = float((flags >> 10) & 1u);
@@ -69,6 +71,7 @@ inline void Build(FieldWater::Batch& batch, unsigned flags, uint32_t frame, uint
     u.lightColor[0][0] = float((rgb >> 16) & 255u) / 255.f;
     u.lightColor[0][1] = float((rgb >> 8) & 255u) / 255.f;
     u.lightColor[0][2] = float(rgb & 255u) / 255.f;
+    u.lightColor[0][3] = (rgb & FIELD_SKY_MARKET_BACKGROUND) ? 1.f : 0.f;
     // The quad is emitted before room geometry, without writing depth.
     // Preserve the viewport and let native actors draw in front of it.
     for (const auto& xy :
