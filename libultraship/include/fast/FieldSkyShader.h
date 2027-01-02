@@ -329,7 +329,7 @@ vec3 skyColor(vec2 p, vec3 ray, float time, float storm, float season, float mm,
    daylightCol=mix(daylightCol,vec3(.98,.98,.97),skySmooth(.30,.90,daylight));
    daylightCol+=rim*lightcol*(.08+.16*back);
    daylightCol*=.91+.13*relief;
-   daylightCol*=mix(vec3(1.),vec3(1.05,.89,.76),warmSky*.80);
+   daylightCol*=mix(vec3(1.,1.,1.),vec3(1.05,.89,.76),warmSky*.80);
    col=mix(col,daylightCol,fairDay);
    // Strong sculpted rain-cloud shadows, cool highlights and diffuse backlight.
    // The weather ceiling is continuous even where the baked shape is thin.

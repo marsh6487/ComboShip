@@ -1343,6 +1343,14 @@ def fog_pixel_fixture(g,prog,waves,scene=None,preview=None,motion=None):
 
 
 def compile_hlsl(sources):
+    # GLSL permits vecN(1.) as a scalar splat, but the shared HLSL aliases
+    # expand to floatN(1.), which D3DCompiler_47 rejects for Shader Model 4.
+    # shaderc may accept this syntax; catch literal splats even without it.
+    scalar_splat = re.compile(rb"\b(?:vec|float)[234]\(\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[fF]?\s*\)")
+    for variant, source in sources:
+        match = scalar_splat.search(source)
+        assert match is None, f"{variant}: D3DCompiler-incompatible scalar vector constructor: {match.group(0)!r}"
+    print("PASS generated HLSL literal vector constructors use explicit components")
     try:
         lib = C.CDLL("libshaderc.so.1")
     except OSError:
