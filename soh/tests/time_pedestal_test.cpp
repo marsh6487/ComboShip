@@ -7,6 +7,7 @@
 #include <vector>
 
 std::map<u32, Gfx*> fixturePakEquipment;
+const char* fixtureForcedForm = nullptr;
 static int skipStorySetting;
 static bool pakActive, altActive, replaceHandHook, invisibleLink;
 static Gfx nativeSword, altSword, pakSword, pakHandSword, emptyHand, wrongSword;
@@ -494,6 +495,7 @@ static void Reset(PlayState& play, BgTokiSwd& sword, bool adult = false, bool ra
     cameraCreates = cameraCopies = cameraClears = letterboxSize = 0;
     failSubCamera = false;
     fixturePakEquipment.clear();
+    fixtureForcedForm = nullptr;
     registeredColliders.clear();
     gPlayState = &play;
     play.state.running = true;
@@ -1139,6 +1141,13 @@ static void CheckChildSwordRendering() {
     fixturePakEquipment = {
         { 0x5098, &emptyHand }, { 0x5448, &wrongSword }, { 0x5458, &wrongSword }, { 0x5450, &pakSword }
     };
+    // The new local Gerudo owner must suppress generic Pak equipment while
+    // preserving the exact Master Sword slot selection on removal.
+    REQUIRE(PakLoader_GetEquipDL(&play.player, PLAYER_LIMB_L_HAND) == &pakSword);
+    fixtureForcedForm = "gerudo";
+    REQUIRE(PakLoader_GetEquipDL(&play.player, PLAYER_LIMB_L_HAND) == nullptr);
+    fixtureForcedForm = nullptr;
+    REQUIRE(PakLoader_GetEquipDL(&play.player, PLAYER_LIMB_L_HAND) == &pakSword);
     // B is empty: the selected Master Sword slot must not depend on ownership or equipped blade.
     REQUIRE(gSaveContext.equips.buttonItems[0] == ITEM_NONE);
     Fixture_ApplyLateHandOverrides(&play, &play.player, PLAYER_LIMB_L_HAND, &dl);

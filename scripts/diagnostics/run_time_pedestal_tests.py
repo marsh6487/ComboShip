@@ -280,11 +280,13 @@ void Fixture_DrawHandLod(PlayState* play, Player* player, s32 limb, Gfx* origina
             render["Player_CaptureDrawnSwordAura"] + "\n" + limb_done + "\n" + struct_typedef(animation_header, "LodLimb") +
             "\n" + flex_boundary + flex_limb + "\n" + flex_wrapper)
         pak_source = (ROOT / "soh/mods/pak_loader/pak_loader.cpp").read_text().replace('extern "C" ', '')
-        pak_names = ("PakLoader_IsRemoteRenderActive", "sBodySelectionEnabled", "FindEquip",
+        pak_names = ("PakLoader_IsRemoteRenderActive", "sBodySelectionEnabled", "GerudoOwnsLocalBody", "FindEquip",
                      "PakLoader_GetEquipDL", "PakLoader_UsedCombinedDL")
         pak = functions(pak_source, pak_names)
-        (build / "pak.cpp").write_text('#include "time_pedestal_fixture.h"\n' +
+        (build / "pak.cpp").write_text('#include "time_pedestal_fixture.h"\n#include <cstring>\n' +
             "extern std::map<u32, Gfx*> fixturePakEquipment;\n"
+            "extern const char* fixtureForcedForm;\n"
+            "static const char* O2rLoader_GetForcedName() { return fixtureForcedForm; }\n"
             "static int sForcedModelIndex = -1, sSelectedEquipIndex = -1, sForcedEquipIndex = -1;\n"
             "static s32 sSeasonalModelIndex = -1;\n"
             "static bool sRemoteRenderActive = false;\n"

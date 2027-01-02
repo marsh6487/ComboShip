@@ -27,6 +27,8 @@ def gpu_fixture():
     code = r'''
 #include "fast/FieldGrass.h"
 #include "fast/FieldWetness.h"
+#include "fast/FieldWater.h"
+namespace FieldWater = Fast::FieldWater;
 namespace FieldGrass = Fast::FieldGrass;
 namespace FieldWetness = Fast::FieldWetness;
 #define G_IM_SIZ_4b 0
@@ -60,6 +62,7 @@ struct RawTexMetadata {
     uint8_t autumnForestLayer = 0, zoraCosmeticLayer = 0;
     bool fieldGrass = false;
     uint8_t wetSurfaceMaterial = 0, wetSurfaceFamily = 0, fieldGrassFamily = 0;
+    uint8_t fieldRegionalPool = 0;
     bool fieldGrassRoad = false;
 };
 struct TextureTile { uint32_t palette=0,fmt=0,siz=2,cms=0,cmt=0,masks=0,maskt=0,shifts=0,shiftt=0,line_size_bytes=64,tmem=0,tmem_index=0,uls=0,ult=0,lrs=124,lrt=124; };
@@ -376,6 +379,13 @@ static void CheckComposite(PlayState* play,const char* label) {
 }
 int main() {
     PlayState play;play.pauseCtx.eye={64,0,0};save.capeOwned=1;
+    // Exercise the real requested-resource classifier and the preview's raw texture reset.
+    interpreter.GfxDpSetTextureImage(0, 2, 32, "scenes/nonmq/Z2_20SICHITAI/Z2_20SICHITAITex_00F360", 0, {}, nullptr);
+    check(interpreter.mRdp->texture_to_load.raw_tex_metadata.fieldRegionalPool == 1,
+          "swamp pool retains its requested regional identity");
+    interpreter.GfxDpSetTextureImage(0, 2, 32, nullptr, 0, {}, nullptr);
+    check(interpreter.mRdp->texture_to_load.raw_tex_metadata.fieldRegionalPool == 0,
+          "raw preview texture does not retain the preceding regional identity");
     play.pauseCtx.pageIndex = PAUSE_QUEST;
     play.state.input.press.button = BTN_L;
     KaleidoScope_HandlePageToggles(&play, &play.state.input);
